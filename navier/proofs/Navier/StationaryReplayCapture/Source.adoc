@@ -1,0 +1,103 @@
+= Stationary source and residue replay
+
+The outgoing fold scans one source row and adds each transition weight
+times the target value. The weighted adjoint fold indexes the original
+edge array and adds `mass[source] * weight * value[source]` for each
+entry at the requested target. This is the numerator of the incoming
+weighted action before division by the target mass and transition scale.
+The pairing fold adds `mass[i] * left[i] * right[i]` in the same state
+order. Each product and signed addition uses checked `i128` arithmetic.
+An out-of-range intermediate or malformed coordinate prevents a sum
+from being returned.
+
+The folds admit at most 128 state values and 8,192 edges. The signed
+comparison checker derives its two lengths from the entry time and the
+block dimensions. It requires one prefix comparison per positive
+horizon before entry and one comparison per generator and residue,
+ordered by generator first.
+Entry and period each have cap 128, the period must be positive, and
+the generator count is between 1 and 32. Each comparison uses `lhs <= rhs`
+directly. The two scans check all supplied comparisons within the
+derived lengths.
+
+The law adapter supplies the complete source rows and incoming edge
+indices. Its canonical incoming index binds the fold to the same
+original edge array. The cone adapter supplies comparisons from the
+checked entry, source traces, and block images. The capture starts at
+these word operands. The physical interpretation uses the adapter's
+positive scales and source binding.
+
+== Model contact
+
+link:Folds.lean[Fold correctness] identifies the sums of successful calls.
+link:Signs.lean[Sign coverage] proves the exact lengths and every comparison.
+link:../ObservationCertificates/StationaryReplayCapture.lean[Law interpretation]
+uses the admitted row views to recover one stationary kernel and its
+weighted adjoint. The all-ones calls establish row sums and stationarity.
+
+link:../ObservationCertificates/StationaryOrbitReplay.lean[Variance theorem]
+binds successful forward calls to adjacent source vectors. The weighted
+adjoint equation uses cross products, so it needs no division by a mass.
+Each signed comparison is tied to its measured pairing and exact tape
+position. The cone's checked entry and full block images give the
+budget at the returned variance rate. Under stationary start, the
+variance of the sum over the first n steps, divided by n, is at most
+this rate for every positive n.
+
+The native adapter's edge enumeration, word framing, exact combination
+identities and comparison-operand construction are correspondence
+premises at this boundary. Charon captures the three folds and the
+complete prefix and residue scan from the production source.
+
+== Capture and replay
+
+link:regenerate.sh[Regeneration] copies the production leaf into its
+private scratch directory at `src/observation_certificates/replay.rs`.
+Charon reads this copy through a one-module shim with four replay roots.
+The pinned Aeneas translator emits the reachable helpers and loops
+using its scalar, slice and
+option models. The two explicit `Option` propagations have function-local
+Clippy expectations. In this toolchain the `?` lowering introduces
+external `Try::branch` and `FromResidual::from_residual` declarations.
+The script checks that the selected capture is self-contained and
+compares both regenerated Lean files byte for byte. It then compares the
+captured source copy with the checkout and hashes the copy.
+
+The capture used `nightly-2026-06-01-aarch64-apple-darwin`, Charon
+`340b1af4df92608d0911fc2ba26eef3fd3a30ab4`, and Aeneas
+`daa85d7e89400fa978be83fedbc7e475a83f0889`. The checked output has these
+SHA-256 digests.
+
+[cols="1,2",options="header"]
+|===
+|Artifact | SHA-256
+
+|Charon launcher
+|`01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803`
+|Charon driver
+|`e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c`
+|Aeneas
+|`7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f`
+|`replay.rs`
+|`a22cb27e6cb47ffa237824c78bb4e3446a6a1456df7a54beb7f46e0cb51e2635`
+|Charon LLBC from the verified regeneration
+|`3c6796c2797754a122698ba3251d03ca5a5c7d8c2cad1db7b1078cc38cff8e97`
+|`Types.lean`
+|`025877c0a53a4ffc367c7796cc1b70b1acf388e3b21cb075fbcccb6bcc62f4ec`
+|`Funs.lean`
+|`fcd6af67d4f1eeefc43be6307fee9e28cc0b60b82fd86a2bcfb04aa44be484f1`
+|===
+
+Set `STATIONARY_REPLAY_AENEAS_ROOT` to the pinned tools checkout and
+`STATIONARY_REPLAY_SCRATCH_ROOT` to a writable parent directory when replacing their
+defaults. The script prints its private output directory. LLBC records
+that destination path and can vary its short-name table order. Generated
+Lean bytes are the correspondence check across invocations.
+
+[source,sh]
+----
+proofs/Navier/StationaryReplayCapture/regenerate.sh
+rustup run 1.98.0 cargo test --locked --offline --no-default-features --features surface --lib observation_certificates
+cd proofs
+lake build Navier.StationaryReplayCapture.Regressions Navier.ObservationCertificates.StationaryOrbitReplay
+----

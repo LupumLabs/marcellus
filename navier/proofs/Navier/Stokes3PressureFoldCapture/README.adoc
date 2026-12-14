@@ -1,0 +1,34 @@
+= Checked ordered pressure fold
+
+`Fold.pressure_fold_encloses` proves the emitted loop reads every
+signed support mode with the coefficient at the same index, looks
+up the shifted sinc product, and encloses the viscous seed plus the
+normalized pressure sum. Every prefix satisfies the arithmetic
+range for the next step. The final cursor is the original support
+length, which is bounded by 4096.
+
+The frame range, viscous seed enclosure and analytic interpretations
+of the table and coefficient words are premises. This contact covers
+the fold from those inputs through its returned rectangle.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3PressureFoldCapture.Fold
+----
+
+The selected root is the production
+`cartesian::stokes3::certificate::observation::row::kernel::pressure_fold`.
+The extraction retains the original loop and passes the already
+qualified pressure step by definitional equality. Types and Funs
+preserve the raw emission. There are no external models, and the
+proof guard permits `propext`, `Classical.choice` and `Quot.sound`.
+
+The retained package is under
+`$SCRATCH_ROOT/verif/navier-stokes3-pressure-fold-20261114-01`.
+The `frozen.json` SHA-256 is
+`0d91ad1b67873039fd500fac8ac09d3a36ce8c7eba85efebe62242a68dad6395`.
+The selected Rust patch SHA-256 is
+`058fba34209953c4c7d83d0d6fd4afe203aca529a68fa2dc79fd82140a1af72b`.
+The strict replay and 109 exact native comparisons are in the
+retained package.

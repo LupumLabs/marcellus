@@ -1,0 +1,649 @@
+= Navier Tunnel
+
+This crate solves steady three-dimensional incompressible potential flow in a
+bounded rectangular tunnel containing a stationary voxelized obstacle. It is
+suitable for visualizing the flow deflection around a fixed airframe with the
+propellers off. It uses a uniform cubic grid and has no runtime dependencies.
+
+== Model and units
+
+The tunnel frame uses metres and +X points downstream. +Z points up. Input
+occupancy is X-fast, in the order `x + nx * (y + ny * z)`. A `true` entry
+occupies the entire voxel. Both X end planes must be fully open.
+
+The velocity is the gradient of a scalar potential, and the divergence is
+zero. The inlet prescribes uniform streamwise normal velocity. At the outlet
+the potential is fixed to a single reference value and the normal velocity is
+computed by the solve. Tunnel side walls and obstacle faces are impermeable
+slip boundaries. Unoccupied pockets that do not share a face path to the
+outlet are excluded as stagnant, with no reported velocity samples. The
+inlet must connect to the outlet.
+
+This model resolves the deflection and speeding up of inviscid, irrotational
+flow. It omits viscosity, boundary layers, separation, turbulence and
+propeller wash. It provides no drag, wake or aerodynamic load predictions.
+The body shape is the union of the supplied voxels. Results depend on the
+grid spacing, tunnel blockage and distance to the open ends. Point samples
+interpolate the two face velocities in each direction within a fluid voxel.
+The normal component agrees across each shared face, while the tangential
+components can change abruptly. A streamline visualization should use short
+steps and check them with `Domain::segment_is_fluid`.
+
+== Conservation and convergence
+
+Each fluid control volume balances its six outward volume fluxes. One face
+normal velocity is shared with opposite signs by adjacent volumes. An
+interior face uses the difference of the two cell-center potentials divided
+by one cell width. At the outlet the reference potential is half a cell width
+from the center, giving twice the interior stencil coefficient.
+
+The solve subtracts the uniform-flow potential and represents the correction
+in units of inlet speed times cell width. The discrete negative Laplacian is
+positive definite on the outlet-connected fluid cells because the outlet
+fixes the potential. Diagonally preconditioned conjugate gradients solve this
+system. A returned field satisfies both of the requested tolerances.
+
+* The maximum absolute sum of outward fluxes in any cell, divided by the
+  inlet speed times the face area.
+* The absolute difference between the total opening fluxes, divided by the
+  inlet flux.
+
+Both quantities are evaluated from the final correction and the boundary
+conditions. A solve that exceeds its iteration budget reports the two
+observed imbalances without returning a field. Field diagnostics also report
+SI volume fluxes in cubic metres per second and maximum absolute divergence
+in inverse seconds. Changing only the (positive) inlet speed scales all
+velocities and fluxes in direct proportion.
+
+== Usage
+
+[source,rust]
+----
+use navier_tunnel::{Domain, Grid, SolverOptions, solve};
+
+let grid = Grid::new([-0.15, -0.06, -0.06], [30, 12, 12], 0.01)?;
+let mut solid = vec![false; grid.cell_count()];
+solid[grid.index([15, 6, 6]).unwrap()] = true;
+let flow = solve(Domain::new(grid, solid)?, 4.0, SolverOptions::default())?;
+let velocity_m_s = flow.sample_velocity_m_s([-0.1, 0.02, 0.02]);
+let outlet_m3_s = flow.diagnostics().outlet_flux_m3_s;
+----
+
+Use Cargo with `--manifest-path crates/navier-tunnel/Cargo.toml` from the
+repository root. The crate also builds for `wasm32-unknown-unknown`.
+
+== Exact local velocity intervals
+
+`certify_local_velocity` checks an interval for a signed Cartesian component
+of the finite-volume solution in a named voxel trace. Supply a domain and
+trace, primal correction words, an optional trial dual, and a proposed
+radius. `Flow::quantized_correction` produces compatible primal words from a
+retained solve. The checker independently recomputes the primal and dual
+residuals, the signed centre correction, and feasible current energies.
+
+The words, trace fractions and radius have denominator `LOCAL_VELOCITY_SCALE`.
+Returned integer endpoints have denominator `LocalVelocityBounds::DENOMINATOR`
+and give the velocity divided by the positive inlet speed. For a coarse-minus-fine
+interval at a common inlet speed, `certify_local_velocity_difference` also
+requires exact agreement of the physical probe coordinates and uses the same
+Cartesian component for both traces. Trace coordinates are defined from the
+grid's stored binary64 origin and cell size and the supplied exact fractions.
+At an internal grid plane, the exact geometric half-open convention selects
+the higher-index cell with fraction zero on that axis.
+`Flow::sample_velocity_m_s` uses that nominal half-open convention.
+The certificate covers the named cell and fractions. At a shared face, the
+chosen cell determines the tangential trace.
+
+The checker refuses an inactive trace, different paired points, insufficient
+radius, or certificate arithmetic outside its bounded representation. The
+interval encloses the exact solution of the supplied discrete model.
+Discretization error requires its own bound. The source capture and replay
+are documented in
+link:../../proofs/Navier/LocalVelocitySource/Source.adoc[the proof source record].
+
+== Reusing a primal certificate across probes
+
+For repeated probes of the same field, `Domain::prepare_local_velocity`
+computes a tree-based residual norm bound in time linear in the graph. Its
+`LocalVelocityTree` stores a scalar bound and borrows the domain. Call
+`prepare_primal` with each candidate's correction words to recompute the exact
+residual and check an energy bound for those words. The resulting
+`LocalVelocityPrimal` borrows both the domain and the words, so it can be reused
+across observations of that candidate. A new candidate needs a new residual
+check on the prepared tree.
+
+[source,rust]
+----
+let coarse_words = coarse.quantized_correction()?;
+let fine_words = fine.quantized_correction()?;
+let coarse_tree = coarse.domain().prepare_local_velocity()?;
+let fine_tree = fine.domain().prepare_local_velocity()?;
+let coarse_primal = coarse_tree.prepare_primal(&coarse_words)?;
+let fine_primal = fine_tree.prepare_primal(&fine_words)?;
+for (coarse_trace, fine_trace, component) in probes {
+    let interval = coarse_primal.certify_difference(
+        &fine_primal, coarse_trace, fine_trace, component, coarse_radius, fine_radius,
+    )?;
+    println!("{:?}", interval.numerators());
+}
+----
+
+== Reusing a current witness for a probe
+
+`Domain::prepare_local_velocity_impedance` checks two current columns for a
+selected voxel and Cartesian component. Each `LocalVelocityBasisCurrent`
+identifies a real shared face or outlet with its tail cell and positive-axis
+face. Its two signed words, over `LOCAL_VELOCITY_SCALE`, specify current for
+the lower and upper observation faces. A shared observation face has a unit
+face load and a genuine outlet has twice that load. Prescribed inlets and
+sealed faces have zero load. Each column is checked independently with zero
+current on unlisted edges.
+
+The prepared witness borrows its domain and stores a two-by-two resistance
+Gram matrix. `LocalVelocityPrimal::certify_with_impedance` checks a radius
+using that matrix at the requested fraction and the direct face-current
+bound. The same witness serves different fractions and separately prepared
+primal candidates. `certify_difference_with_impedance` checks the same
+physical-point equality as `certify_difference` and accepts an optional
+impedance on each side in coarse, fine order.
+
+[source,rust]
+----
+let impedance = fine.domain().prepare_local_velocity_impedance(
+    fine_trace.cell, component, &current_words,
+)?;
+let interval = coarse_primal.certify_difference_with_impedance(
+    &fine_primal, coarse_trace, fine_trace, component,
+    [coarse_radius, fine_radius], [None, Some(&impedance)],
+)?;
+----
+
+The ordinary prepared calls use the direct face-current bound. See
+link:../../proofs/Navier/ProbeImpedanceSource/Source.adoc[the impedance source record]
+for arithmetic and replay details.
+
+The graph setup and each candidate check take time linear in the voxel grid.
+Each single-grid probe uses the two interpolation faces and a direct bound for
+their affine row. Each paired probe encloses the coarse-minus-fine difference
+at the common exact coordinate, in units of the common positive inlet speed.
+Both methods use the same radius and interval representation as the single
+observation checker. The bound and word-level source replay are documented in
+link:../../proofs/Navier/SharedPrimalSource/Source.adoc[the shared primal proof source record].
+== Controlled probe
+
+The probe moves through an already solved field. During each control interval
+the action adds a constant velocity along Y, in metres per second. The probe
+has no inertia or volume and exerts no force on the fluid. X and Z follow the
+ambient velocity. A downstream finish plane carries a gate centred at the
+target Y. The same field can serve many independent episodes.
+
+`Probe::new(&flow, config)` requires a start strictly inside an active
+voxel. Call `step(command_m_s)` once per decision. The observation carries
+position, the active voxel and its one-sided ambient velocity, elapsed time,
+and accumulated effort in metres (the time integral of absolute command).
+The decision boundary is the exact tick index times the configured binary64
+tick, clipped at the horizon. Elapsed time is rounded for the observation.
+On termination it also carries the event, the distance from the gate centre
+in Y, and the episode score. Call `reset()` to replay the same start.
+For a fixed field and configuration, both reset and transition are
+deterministic. To sample initial conditions, choose the configuration before
+constructing the probe.
+
+The integrator follows the affine velocity in each voxel to the first event.
+Sampling and motion share the solver's directed face coefficients. Scaling
+preserves the affine shape at tiny inlet speeds, even when a face velocity
+rounds to zero in a public SI observation. At an exact nominal face the
+sampled normal velocity agrees with the direct SI face query.
+A common scale preserves the two words of a subnormal face product and
+keeps commanded sums finite, even when the sums exceed the binary64 range
+in SI units. A difference between the retained face coefficients supplies
+the affine gradient. The motion solver returns `UnrepresentableMotion`
+if the coefficients cannot share a scale that retains their shape.
+At a thin gap, sampling combines the face speed with the gap before it
+rounds the velocity. Away from the subnormal range, a command opposing the
+published Y trace can cancel the velocity at that face.
+Around an affine equilibrium, sampling and motion combine the opposing face
+contributions before rounding, including retained position tails and any
+held command in the motion.
+
+Contact with a wall or a solid takes priority at a certified simultaneous
+finish, including contact at an edge or corner. In-cell event times within
+four binary64 values can tie when their bounds fit that window. A terminal
+event can tie with the episode horizon when its full arrival interval fits
+within four binary64 values on either side of the configured horizon on
+the episode clock. Internal faces reached by the horizon are crossed
+before evaluating a tie in the outgoing voxel. A distinct internal face
+after the horizon remains outside the hold. Later internal predictions
+enter tie ordering only when their incidence can affect terminal contact.
+An ordinary control decision leaves later events to the next hold.
+Distinct internal faces are crossed in their certified order, even across matching traces.
+A terminal tie can include contenders through the time of a later internal
+crossing. A contender after that crossing requires the outgoing voxel.
+Faces with a certified common arrival contribute their joint incidence,
+including any solid touched only at their shared edge or corner.
+Only a proved common arrival can group internal crossings. The integrator
+compares constant flights using the original coordinate and rate components
+and carries position and flight-time uncertainty across voxel crossings and
+control decisions. A constant flight with a fractional subnormal arrival can
+cross an internal face when the outgoing fields preserve its flight and the
+other coordinate trajectories. At a terminal event the probe carries a
+retained fractional time through position and effort, then rounds the
+published clock. For an ordinary constant flight with a non-dyadic
+duration, it can round the terminal projection using the exact gap and
+rate. An unresolved terminal projection returns `UnrepresentableMotion`.
+A stable affine equilibrium can block an interior
+finish as well as a voxel face. For a reachable plane
+whose estimated flight time overflows, it uses a displacement bound to test
+whether all admissible starting positions stay short of the plane. An
+unresolved event order returns `UnrepresentableMotion`.
+
+The probe retains fractional subnormal displacement during constant-rate
+motion, including when a normal product has a fractional subnormal residual.
+It uses the same arc through voxels with the same constant field.
+Short affine flights use widened products and keep their fractional
+displacement until publication. The bounds on the combined starting rate
+and curvature must resolve any rounding midpoint. Representable affine
+subnormal offsets are carried with an error bound, including when
+approaching an impermeable face asymptotically. Near a stable equilibrium
+with a subnormal gap, the probe combines the equilibrium and the attenuated
+gap before rounding. It carries a widened error bound across decisions and
+returns `UnrepresentableMotion` if the bound leaves the position, ambient
+velocity, or centre error rounding unresolved. A hold that would discard
+all nonzero progress in a continuing trajectory returns the same error, as
+does a positive-duration step whose time rounds to the previous observation.
+The reported position and centre error each round their represented
+coordinate components together. The inclusive gate test uses that reported
+binary64 centre error. If the position, arrival time and final affine
+projection bounds admit both a gate hit and a miss, the step returns
+`UnrepresentableMotion`.
+Each continuing observation retains finite position bounds.
+An invalid command, an unresolved numerical step or
+an ambiguous crossing returns a typed error and preserves the last observation.
+One step can make at most 4,096 voxel transitions. A simultaneous crossing
+of multiple faces counts as one transition.
+
+The episode return is undiscounted. The reward is zero until termination.
+A gate hit scores from 1 to 2,
+with equal weight on accuracy within the gate and unused effort budget.
+A finish outside the gate scores half of one minus the centre error divided
+by tunnel width. Other terminal events score zero.
+
+In an empty tunnel with inlet speed U, downstream distance D and lateral
+speed limit V, arrival takes T = D/U seconds. Every admissible control
+history satisfies |y(T) - y(0)| <= V T. A constant command
+(y_target - y(0))/T attains any endpoint inside that interval and strictly
+between the side walls, provided the horizon allows arrival. With D = 0.356 m,
+U = 2 m/s and V = 0.5 m/s, T = 0.178 s and the greatest lateral displacement
+is 0.089 m. A finish halfway through a control interval consumes only the
+time and effort to the finish.
+
+The link:../../proofs/Navier/Tunnel/Reachability.lean[Lean reachability theorem]
+gives the exact endpoint interval for any positive tick. A constant command
+reaches each admissible endpoint with minimum effort, equal to the absolute
+lateral displacement. The
+link:../../proofs/Navier/Tunnel/Scoring.lean[gate theorems]
+give the least possible centre error and characterize when a
+finishing trajectory attains it. If the closest point is a wall, interior
+finishes can approach it arbitrarily closely. These are real-arithmetic results
+for the uniform field. Rust tests check the floating-point implementation
+against exact schedules. From `proofs/`, run
+`lake build Navier.Tunnel.Examples` to check the theorems and their boundary cases.
+
+From the repository root, run the three reference controllers on the empty and
+blocked lanes using the lockfile tracked at `crates/navier-tunnel/Cargo.lock`.
+
+[source,sh]
+----
+cargo run --release --locked --manifest-path crates/navier-tunnel/Cargo.toml --example probe
+----
+
+The blocked fixture has three cells along X, two along Y, and one along Z.
+One cell closes the upper lane. All policies get the same eight starts.
+The wind-aware controller subtracts local ambient Y velocity from the same
+feedback command used by the wind-blind controller. The example reports gate
+hits, centre error, effort and score, alongside forced wall and solid contacts.
+
+On the blocked fixture the wind-aware controller hits 8/8 and the wind-blind
+controller hits 2/8. On the stationary Crazyflie replay geometry in Marcellus
+revision `325f7463`, each hits 4/8 at both 4 mm and 3 mm grid spacing.
+At 4 mm the wind-aware probe touches the solid on both low outer starts.
+At 3 mm both reach the finish outside the gate. Counting gate hits alone
+hides this sensitivity to the obstacle discretization.
+
+The replay used a 2 m/s inlet, X from -154 to 202 mm, initial Y in
+{−32.5, −15.5, 15.5, 32.5} mm and initial Z in {6.5, 21.5} mm.
+The gate was centred at zero with half-width 4 mm, the command limit was
+0.5 m/s, the tick was 5 ms, and the horizon was 400 ms.
+
+Grid lookup and probe integration use the same nominal voxel faces.
+`Grid::upper_m()` rounds the nominal origin plus extent once. Lookup and
+velocity sampling exclude the nominal upper face on each axis. If the
+published upper coordinate rounds down, it belongs to the last voxel and
+can be used to restart a probe when the point is strictly inside an active voxel.
+Using `upper_m()[0]` for the finish X still selects the nominal outlet plane.
+At a point strictly beside a face, a rounded cell quotient can select the
+opposite voxel. Correcting this lookup changes a downstream replay statistic
+at Marcellus revision `325f7463`. Its 4 mm and 3 mm grids now have 687 common
+fluid samples on the predefined comparison lattice, up from 685. Their RMS
+velocity difference is 7.09% of inlet speed, previously 6.76%.
+Marcellus reproduces its archived animation with its pinned Navier tree.
+Switching its animation generator to this lookup requires handling face
+events that round to the same binary32 output time. Its existing recorder
+rejects such a pair at time zero. The controlled probe uses binary64 time.
+
+== Certifying the first gate of a held probe
+
+At the initial state, `Probe::certify_first_gate(command, request)` checks one
+held lateral command against an interior finish plane. Prepare the primal once
+on `probe.flow().domain()` and borrow it for each request on that field.
+Supply a first-finish time bracket and one `FirstGateCell` per consecutive
+X voxel in the corridor, starting at the probe's voxel. Each cell supplies a
+radius and an optional prepared impedance for each velocity component.
+The probe supplies the domain, inlet speed, start, gate and action clock.
+
+The checker bounds both face values for each component in every corridor
+voxel. Their hull encloses the component throughout the row because its
+interpolant is affine in that coordinate. It scales the hull by the inlet
+speed, adds the command on Y and rounds the lower and upper rates outward.
+The first-event check requires positive X progress and clearance from the
+corridor boundary. It accepts a hit when the entire terminal Y interval lies
+in the closed gate and a miss when the interval lies strictly to one side.
+
+On acceptance the certificate returns the exact discrete checker operands
+and the terminal observation from a fresh native step on the same flow.
+The native class and reported time must agree with the class and bracket.
+The caller's probe stays at its start. A refusal can leave a physically
+decisive run unclassified, for example when its certified Y interval
+straddles the gate edge. The link:tests/first_gate_certificate.rs[regressions] exercise
+the same nonuniform flow with different gate positions.
+
+The link:../../proofs/Navier/Tunnel/FirstEvent/AffineGateWords.lean[Lean theorem]
+connects checked face enclosures, signed outward rounding and the emitted
+first-event checker for a continuous path following the affine field. Its
+premises identify the finite-volume faces, covered geometry and path dynamics.
+Native replay checks the reported event for this execution.
+
+== Transferring a first gate across grids
+
+`certify_first_gate_transfer` checks two exact discrete fields for one shared
+`FirstGateEpisode`. Supply the common start, interior finish, inlet speed,
+open corridor and physical hold end times. The start must be strictly inside
+the corridor and strictly inside a voxel on each grid. The corridor closure
+must lie strictly inside the common tunnel bounds. Each `FirstGateField` supplies
+its own domain, prepared primal and sorted `TransferTraceCell` witnesses.
+The geometry words have the same length unit as the held-command certificate.
+The checker verifies every voxel meeting the closed corridor against each
+mask, and checks the six named endpoint rows of each supplying cell it visits.
+Direct residual bounds and prepared two-face impedances are both supported.
+
+In a cell and hold, each component follows a scalar affine equation. Its
+lower and upper endpoint rates give comparison flows up to the first guard.
+An outward Taylor enclosure bounds these analytic maps and their directional
+roots. The checker covers each continuous arc with the hull of its initial and
+terminal intervals, using the fixed sign of the scalar derivative within the
+arc. Every accepted arc has strict corridor clearance and a positive axial
+speed bound. A shared face also requires a checked outgoing trace and a
+strictly positive oriented normal speed. The graph supplies the common normal
+rate, and the outgoing voxel supplies the new tangential components.
+
+Every panel checks both faces of each axis, the reachable finish, the deadline
+and the next hold end using the path's own incoming clock. Geometric root
+trials use the smaller of the outward deadline and pending hold upper bounds.
+A first guard needs a finite arrival bound that precedes the remaining
+eligible arrivals. Proved singleton physical-terminal ties use wall, solid,
+finish and open-end priority before deadline and hold. Unresolved guard order,
+grazing or a missing incident trace returns a typed refusal. The checker caps
+the pair at 1,024 attempted panels and keeps a single itinerary per grid. The
+analytic series bounds trials with `abs(slope * duration) <= 4`. When that
+limit shortens a trial, a possible contact later in the hold stays in the
+guard inventory with an unproved upper bound.
+The link:../../proofs/Navier/FirstGateTransferSource/Source.adoc[scalar root proof]
+gives the enclosure for this bounded search and its binary64 premises.
+
+The result exposes both certified paths, their checked arc and trace counts,
+and outward fine-minus-coarse time, Y and effort at their respective first
+finishes. `classify([lower, upper])` reuses those finishes for each gate. A hit
+includes the endpoints, and a miss requires strict separation. A successful
+path can still leave a gate unresolved.
+
+The link:tests/first_gate_transfer.rs[first-gate transfer regressions] use the 4d and 3d
+obstacle masks and check the two native itineraries against independent packet
+root brackets. This implementation acquires and checks both paths from solver
+candidates quantized to `3 * 2^24` and prepared in the crate. The packet used
+30-bit dyadic candidates and an independently validated exact coarse reference.
+Here both paths use the base normalized radius `512 / (3 * 2^24)` and only the
+fine radii are increased in the sensitivity run. The paths take 11 coarse and
+12 fine panels and check 40 and 46 distinct face rows, respectively. The base
+and `2^-12` cases certify the broad-gate hit on both grids and a narrow-gate
+miss on the fine grid. The lower-edge fine hit slack exceeds `0.0587d` at base
+precision and `0.0454d` at `2^-12`. At `2^-9` the fine narrow-gate miss still
+certifies with strict slack greater than `0.0206d`, while the fine broad-gate
+hit is unresolved. At `2^-6` the fine X and Y face windows overlap in cell
+`[1, 0, 0]` and the checker refuses at the second fine panel.
+
+== Continuation from a known interior edge contact
+
+Given first arrival at a live edge, `certify_edge_junction` checks which of
+the four incident voxels admit an immediate open arc. Name the edge by its
+parallel axis and the voxel on the lower side of both incident planes.
+Supply bounds on the coordinate along the edge and on the absolute contact
+time. Proving simultaneous first arrival at the two planes belongs to the
+caller. Equal outward root windows can enclose different first arrivals.
+
+The checker derives the four cells and their shared faces from the domain,
+checks the primal rows on both sides of each face, and selects the hold at
+the contact time. An exact contact at a command tick uses the new command.
+All four shared normal rates must exclude zero. With the transverse
+coordinates measured from the contact, a sector admits an open arc exactly
+when both normal rates point into it. Zero can allow motion along an
+interface even when one open sector has two strictly inward rates.
+
+The result retains every sector. Two opposite sectors can both admit a
+continuation on the same field. A verdict covering both trajectories
+requires following each to its own first finish. The paired transfer
+checker continues to require a separated itinerary for each grid.
+link:../../proofs/Navier/JunctionSource/Source.adoc[Translated checker and proof boundary]
+
+On a +4 × 2 × 2+ grid with unit spacing, block cells +[2,0,0]+ and +[2,1,1]+
+and use unit inlet speed with zero lateral command. From +(9/8,3/4,3/4)+,
+the incoming transverse coordinates obey the same affine equation. They
+reach +y = z = 1+ together at +x = 193/128+. The exact solve admits two
+outgoing arcs. At their first finish at +x = 7/4+, both hit +[3/4,5/4]+.
+Only the southeast arc hits +[1,3/2]+.
+link:../../proofs/Navier/JunctionContinuation/OpenOutlet.lean[Exact field, arrivals and finishes] ·
+link:tests/edge_junction.rs[Native checks]
+
+== First finish on an exact zero-normal face
+
+`check_zero_normal_face` takes a launch on a shared plane, an open rectangular
+patch with two exact held traces, a closed gate and an absolute deadline.
+Each integer word represents a multiple of +2^-24+ in its physical unit.
+The caller identifies the local field and establishes arrival and clearance
+from other guards inside the patch. A normal interval straddling zero
+does not establish the required exact zero.
+
+In the admitted chart the tangential equations are +X′ = v + a X+ and
++Y′ = w + a Y/2+, with positive +v+, +w+ and opposite slopes in the two
+cells. A named path chooses one cell for all components at each instant.
+On any such path, and on any convex mixture using one common weight,
+the derivative of +Y²/X+ equals +w²/v − v (Y/X − w/v)²+.
+A launch on +Y = (w/v) X+ can reach or exceed that line at first finish by
+the critical time +(Xf − X0)/v+ only if it follows the line throughout.
+Each named slope leaves the line. The mixture which cancels the slopes
+reaches the line endpoint exactly at the critical time.
+
+For example, use +v = 2+, +w = 1+, slopes +1+ and +-1+, a launch at
++(1/4, 1/8)+, finish +Xf = 3/4+ and gate +[3/8, 1/2]+. With a clear
+reference path and an elapsed deadline of +1/4+, the checker returns
+`RelaxedOnlyHit`. A strictly earlier deadline or strictly higher lower
+gate edge gives `Excluded` within the admitted regime. Both results
+allow a named path to time out or reach a side before finishing.
+link:src/zero_normal_face.rs[Exact input and refusals] ·
+link:../../proofs/Navier/ZeroNormalFaceSource/Source.adoc[Translated checker and theorem boundary]
+
+== Replaying an exact grounded field
+
+`replay_grounded_potential` checks a proposed solution against the actual
+voxel mask and every active cell's original balance equation. At each
+active cell, the numerator divided by the common denominator is
+`(outlet_reference_potential - cell_potential) / (inlet_speed * cell_width)`.
+Use the full physical cell potential, including the uniform-flow term.
+For a straight two-cell tunnel, the inlet and outlet cell values are
+`3/2` and `1/2`. Supply one entry per cell in X-fast order and a positive
+denominator. Active numerators and the denominator each
+occupy four little-endian 64-bit words. Solid and enclosed cells have
+distinct entries. A mask mismatch or unbalanced row identifies the cell.
+
+On success, call `GroundedPotential::face` on a shared active face to
+recover the signed outward fluxes of both incident cells in units of inlet
+speed times face area. All accepted
+face magnitudes fit four words. The fifth word provides spare capacity
+during outlet doubling. Row replay must still check the terminal carry
+to reject unbalanced candidates. The translated Rust arithmetic proves
+equality of the unbounded integer row. Outlet reachability gives uniqueness
+once the row terms are identified with the graph.
+link:../../proofs/Navier/GroundedPotentialSource/Source.adoc[Source and assumptions] ·
+link:tests/grounded_potential.rs[Native regression tests]
+
+On a +101 × 15 × 16+ mask with two full openings, the native regression
+and Lean read the same 2,498 occupied coordinates and potential numerators.
+Their checks recover equal potentials at +[50,7,7]+ and +[50,7,8]+ and all
+twelve surrounding face fluxes. The shared normal flux is zero. The two
+tangential components exchange roles between the cells.
+link:../../proofs/Navier/GroundedPotential/Routed.lean[Original rows and unique field] ·
+link:tests/routed_grounded_face.rs[Native flux and refusal tests]
+
+Launch at the shared-face midpoint, local +x = y = z = 0+, with zero
+lateral command. The first finish is at local +x = 1/8+, with closed gate
++y ∈ [1/8, 1/4]+ and open lateral bounds +−1/2 < y < 1/2+. Local
+coordinates are measured in cell widths. A half mixture of the two face
+velocities reaches the lower gate endpoint at the deadline
++(79427/3228996) log(2369831/2100748)+, in units of cell width divided by
+inlet speed. Every path from this launch that selects one of the two face
+velocities almost everywhere misses this gate by the deadline. One such
+path reaches the finish plane earlier, below the gate. The comparisons
+use the same globally solved field.
+link:../../proofs/Navier/SwappedFace/Global.lean[Gate attainment in the routed mask] ·
+link:../../proofs/Navier/SwappedFace/ZeroDeterminant.lean[An equality case with a named hit]
+
+== First-gate limits near a stationary face
+
+Two launch families can approach the same limiting trace and endpoint while
+keeping different first-gate labels at every sufficiently small positive
+scale. The gate-tie example uses `0 < epsilon < min(tau, 1 - tau)` for
+`0 < tau < 1`. A limit retains the label earned on its approaching family.
+Every panel in one run uses the same field and clock. Combining normal rates from different
+allowed fields can manufacture a gate hit.
+
+For a fixed ordered panel list, launch, finish plane, positive deadline
+and ordered gate bounds, the Lean relation `Reaches` witnesses a complete
+finite-time schedule to the first axial finish with the indicated label.
+The launch is at the first supplied panel's left boundary. Consecutive
+panel boundaries coincide, and the finish plane is the last panel's right
+boundary. To model an interior launch or finish, truncate the corresponding
+panel bounds at those endpoints and retain the original affine laws.
+A continued finish after the deadline earns the deadline label. A finish
+at or before the deadline is scored against the closed lateral gate, with
+both gate endpoints included.
+
+The schedule includes at least one positive-duration passage. Its launch and
+internal axial panel entries are off the normal face. An interior normal
+crossing follows the shared nonzero normal rate. A terminal face contact is
+scored from the preceding live side. Face residence and contact at an
+internal axial boundary need their own selection and priority rules.
+
+`Reaches` is a lower-level schedule and scoring relation. For a physical
+baseline claim, callers separately establish strict clearance of the whole
+path in the prescribed transverse strip, the prescribed uniform positive axial
+speed floor, and axial velocity matching for each side at each internal
+axial boundary. Comparison with a native label also requires a field,
+schedule and observation supported by the native checker.
+
+`PositiveFamily` takes caller-supplied chart entries and their label indices.
+`Attached` closes observations at scale zero with the supplied label.
+For a physical first-gate interpretation, each feasible entry needs a
+separately proved schedule with that label and the same recorded observation.
+An exact description of all physical limits also needs coverage of the
+admitted run family. The gate-tie chart proves its realizations and yields a
+sequence of scored schedules converging to each attached trace.
+The scale stabilization theorem assumes a local interval condition on each
+label's projected scales.
+
+For a shared normal intercept and bounded side-dependent affine slopes,
+the normal equation admits at most one crossing per panel. With a
+nonzero intercept, the direction at a zero is forced. With zero
+intercept, a launch on the face stays there and an off-face launch
+preserves its side. These conclusions follow for absolutely continuous
+solutions of the normal equation.
+link:../../proofs/Navier/StationaryFaceLimits/NormalPanel.lean[Physical-time crossing bound] ·
+link:../../proofs/Navier/StationaryFaceLimits/TiedLimits.lean[Trace limits with their labels] ·
+link:../../proofs/Navier/StationaryFaceLimits/Nonlinear.lean[Unequal-slope counterexample]
+
+`certify_stationary_face_family` checks one supplied family whose velocity is
+constant in each open side of each panel. The two axial rate polynomials
+apply across all panels. Each panel's normal rate is shared by its sides.
+The normal rates and the launch's normal coordinate vanish at scale zero,
+and both limiting axial rates are positive.
+
+Supply complete polynomial coefficients through degree two in one positive
+scale and a matching schedule of rational segment durations with one common
+time factor. The checker verifies the initial side, proposed crossings, axial
+boundaries and strict transverse clearance. For an accepted schedule on this
+supported field, launch and observation, the returned label agrees with the
+finite Lean scoring rule at every sufficiently small positive scale. A finish
+at the deadline counts, and both endpoints belong to the closed gate.
+A verdict across a larger admissible set requires separate coverage evidence.
+link:../../proofs/Navier/StationaryFaceLimitsSource/Source.adoc[Translated predicates and proof boundary] ·
+link:tests/stationary_face_limits.rs[Native controls]
+
+== Crossing phase on two scales
+
+Suppose the lower normal law is +z′ = qᵢ(1 + z)+ on both panels, with
+positive rates, +q₂ < 4/3+ and a common positive first-panel flight time.
+A phase-matched launch exits the first panel at +z = -r q₂+. The choices
++r = 1/4+ and +r = 3/4+ reach the next normal face more than half a time
+unit apart when both contacts occur within the second panel. Time is measured
+in cell widths divided by inlet speed. Linearizing the launch can lose the
+later crossing even when it preserves the first-order launch direction.
+link:../../proofs/Navier/TwoScaleCrossings/Counterexamples.lean[Exact flight and lost crossing]
+
+Let `A = Q₁² − Q₂` and round `F₂/A − g` down to the even integer ℓ.
+When `A > 0` and `ℓ + g > 0`, the scalar response satisfies
+`q₂ ≥ Q₁²`. Here Q₁ is the first rate before installing the third route.
+Applying the inequality to a graph requires an induced path of ℓ edges,
+a positive edge count meeting the model's minimum, and a graph response
+`qᵢ = Qᵢ + Fᵢ/(ℓ + g)` for both rates. The first rate is preserved when
+`F₁ = 0`.
+link:../../proofs/Navier/TwoScaleCrossings/Tuning.lean[Final rate ratio and rounding controls]
+
+== Source-free corridors
+
+`certify_corridor` checks an ordered path against the active faces of one
+tunnel. Its interior cells have exactly the two specified neighbours and
+carry neither inlet forcing nor outlet grounding. Both terminals retain
+their other contacts and boundary terms. For +L+ unit edges the path adds
++(u_start − u_finish) / L+ to the first grounded row and the opposite current
+to the last. Linear interpolation uniquely reconstructs the eliminated
+potentials. The certificate borrows the domain and the ordered coordinates.
+link:../../proofs/Navier/CorridorSource/Source.adoc[Source predicate and proof boundary] ·
+link:tests/corridor.rs[Route and shortcut regressions]
+
+== Signed rates from approximate potentials
+
+`certify_grounded_face_sign` checks the outward potential drop from a cell
+to its neighbour across a shared face. The caller chooses the domain and
+the oriented face. A witness supplies trial primal and dual potentials and
+two current fields over one denominator. The checker visits every original
+cell, including inlet forcing and outlet grounding, and checks the divergence
+of each current against its residual. The scan uses constant extra storage.
+
+The signed current product shifts the centre of the error interval. On a
+two-cell tube, a trial drop of −1 can certify the true outward rate +1 with
+an exact dual. A coarser dual on the same trial leaves the sign unresolved.
+A singleton at zero yields `ExactZero`. A nondegenerate interval meeting
+zero yields `Unresolved`. Invalid evidence and arithmetic range failures
+return errors.
+link:../../proofs/Navier/GroundedCancellation/Certificate.lean[Signed error enclosure] ·
+link:../../proofs/Navier/GroundedCancellationSource/Source.adoc[Translated decision and proof boundary]
+
+Licensed under link:../../LICENSE[AGPL-3.0-only].

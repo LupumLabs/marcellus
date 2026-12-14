@@ -1,0 +1,28 @@
+= Stokes3 native problem ID byte append
+
+The selected source is `Encoder::byte` in
+`src/cartesian/stokes3/certificate/identity.rs`. The explicit `Some` and
+`None` branches retain the checked lookup, slot write, increment and typed
+`Capacity` refusal. The only native edit replaces the `Option::ok_or`
+and `?` syntax. The append and its concrete 1024-byte caller emitted from
+the full module. The selected Lean body uses the existing Aeneas mutable
+array and slice operations directly.
+
+`byte_success` identifies the single written array slot, the incremented
+length bounded by capacity, and the exact append to the prior prefix.
+`byte_refused` gives the same encoder back when its length is at or above
+capacity. The checked slot establishes that the success increment fits
+in `usize`. `native_id_written_after_byte` then uses the emitted freeze
+of that encoder for the same problem owner. The bytes of the complete
+preceding prefix and the final byte still have to agree with the full
+problem encoding.
+
+The same capture re-emitted the unchanged freeze and owner comparison
+roots. Their native bodies are identical and moved down two lines. The
+ten retained Lean declarations agree after source-span comments are
+removed, so the existing freeze and owner proofs apply to this postimage.
+The historical receipts retain their original exact input files.
+
+The native patch, captures, four differential controls and strict Lean
+replay are under
+an archived verification run outside Git.

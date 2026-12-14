@@ -1,0 +1,2494 @@
+= Finite action for signed face transfers
+
+The field of a phase is the rectangular RT0 interpolation of its four
+coordinate-normal values. A phase uses one clock for every side, so matching
+normals remain matched. The local mass change is the negative outward
+transfer. The action charges the whole field, including a throughflow cell
+or periodic self-face with zero net amount change.
+
+For a nonzero uniform-density phase, the endpoint amounts must be
+nonnegative with a positive sum. The cubic clock keeps the cell positive
+on the open phase. The unit-phase integral of squared clock speed divided
+by interpolated amount is at most five divided by the sum of the endpoint
+amounts. When both are wet, a second bound is `6/5` divided by the smaller
+endpoint amount. Multiply the time factor by cell area times the integrated
+squared phase field and divide by phase duration. The guard uses strict
+absence before contact, including every earlier phase seam.
+link:PhaseLift.lean[Local RT0 phase] · link:WetStates.lean[Contact construction]
+
+A physical cell with zero mass and nonnegative density has zero momentum.
+For a rectangular RT0 field that makes every face trace zero. Therefore a
+nonzero total on a face supplies a wet time in its integration window.
+If the cumulative ledgers are in one convex feasible set with nonnegative
+amounts, averaging one such ledger for each used cell supplies a common
+wet state in that set. A guarded prefix can include a strict affine
+constraint. Prefix and suffix use their own supports at the common
+contact. link:PhysicalWitness.lean[Physical wet-state evidence]
+
+On the recorded five-cell periodic patch, a nonnegative weighted amount
+invariant keeps the west cell dry in every admissible prefix. Its actual
+east subface trace must then vanish almost everywhere, contradicting its
+required transfer. link:Controls/Obstruction.lean[Tied-trace obstruction]
+
+On the translated bootstrap patch, each of the four active trace groups
+needs an initially dry input. The simultaneous cubic lift wets those cells
+with quadratic onset, carries the submitted signed ledger, and has summed
+space-time action at most `2735/8`.
+link:Controls.lean[Simultaneous physical lift]
+
+With rational geometry, ledger, amounts, and guard data, one can encode a
+fixed choice of prefix and suffix trace groups with rational affine rows.
+For a supplied row encoding, a real solution gives a rational solution
+with the same row signs. Encoding correctness, a solver, and a bound on the
+witness bit width are separate obligations.
+link:WetStates/Rational.lean[Rational feasibility]
+
+A rate cap saturated by the required total over the unit slab fixes the
+rate almost everywhere. In the reached drain's unit west cell the other
+three sides are disabled. The cap theorem uses the east-only RT₀ field and
+the amount path determined by its cumulative outflow. A cap of `1/32768`
+then forces infinite west-cell action. The retimed west current peaks at
+`3/65536` and uses the same integrated ledger.
+link:RateCap.lean[Saturated cap]
+
+== Wet affine pricing and compact clocks
+
+For an affine phase with positive endpoint amounts, the mean of their
+reciprocals bounds the integral of the reciprocal amount in unit time.
+The physical price multiplies this by the same local cell quadratic and
+divides by the positive duration. The all-dry case requires a zero field.
+link:AffinePricing.lean[Wet trapezoid price]
+
+The reflected two-cell template derives its receiver amount from a checked
+rational polynomial and its reflection. The rational coefficient norm bounds
+the clock residual, and its price bounds the sum of integrable physical
+kinetic actions. The decoded mass and momentum also realize the two cells at
+their dry endpoints. Reflection enforces the exact midpoint contact. Applying
+this template to other input records requires a verified match of geometry,
+signed totals, and observation.
+link:ReflectedProfile.lean[Reflected profile]
+
+On a supplied straight transfer segment, a positive polynomial majorant of
+the parameter-space metric speed yields a normalized physical clock. The
+upper price depends on its integral. Applying the price to kinetic action
+requires nonnegative amounts and zero reconstructed current at vacuum along
+the decoded clock. The action bound sums the resulting space-time integrals
+over the cells and open time panels. Zero net amount change permits
+throughflow, so a check of incidence alone cannot establish the vacuum condition.
+link:ChordTiming.lean[Chord timing]
+
+Even fully wet cells can make a common transfer fraction expensive. For
+two unit transfers sharing a buffer cell of mass `1/32`, every finite-action
+realization of the common route spends at least `32` in that cell. The bound
+allows spatially varying densities. Staged transfers have summed local action
+at most `40/3`. Both routes admit the same exact first-contact guard.
+link:InteractingRoutes.lean[Shared-buffer control]
+
+The native episode still supplies the geometry and exact decoded ledger.
+A native phase admission would need to bind those operands and replay
+the sign, trace, endpoint, time, and guard checks before interpreting an
+action bound. Summed weak continuity across all spatial interfaces and
+phase seams is a separate proof obligation for a general mesh checker.
+
+== Wet polynomial panels and scope of prices
+
+On a physical-time polynomial panel of positive duration, a certified
+mass band `a/2 ≤ m(s) ≤ 4a` with `a > 0` on the closed parameter
+interval gives a geometric-series enclosure of the reciprocal. Multiply
+the reciprocal polynomials by the cell quadratic of the cumulative normal
+derivatives in that parameter, integrate on the unit interval, and divide
+by the physical duration. The resulting rationals enclose the space-time
+kinetic action of the spatially uniform RT₀ reconstruction.
+`CellPanel.conservative_action_bounds` also requires exact polynomial
+incidence to certify local continuity. Complete sign replay and work
+budgets are further admission obligations.
+link:MassBandPricing.lean[Mass-band pricing]
+
+An affine-in-state potential with absolutely continuous time coefficients
+gives a lower price when it passes the state and rate tests in `Verified`.
+The traversals are absolutely continuous and meet the wet state and rate
+constraints almost everywhere. The price uses spatially uniform density
+on each RT₀ cell.
+The seam term added to the lower price is at most the prefix potential
+minus the suffix potential at every admitted seam state.
+In the three-square comparison, the staged cubic first reaches receiver
+amount `3/2` at time `3/4`. Its reconstructed action is the sum of the
+four half-phase receipts and is at most `15`. With the same timed
+admission and cells, diagonal traversals cost at least `128/3`.
+link:PotentialLower.lean[Scoped lower prices]
+
+Suppose the first reference velocity component stays at or above a positive
+floor and the continuous reference slope separates at a positive linear
+rate in time. The integrated squared velocity error on each bounded-slope
+straight panel within the observed prefix is at least a positive constant
+times its duration cubed, for any traversal speed with integrable error.
+When the panels cover the prefix, the sum gives an inverse-square lower
+bound in the panel count. The action gap requires stability that controls
+this squared velocity error.
+link:CurvatureGap.lean[Curvature and panel count]
+
+Each active leg of the timing control uses the local unit-cell field, with
+unit amount and unit throughflow. Valid local receipts from different
+unit-duration clocks sum to `5/2`. Every common clock with the same total
+duration for these ordered legs has action at least `4`. With equal
+geometric lengths a single normalization reaches the contact at
+`1/2`. Assigning the prefix `3/4` of the duration makes the requested contact
+exact and costs `16/3` with constant leg speeds. The active-leg guard requires
+a positive time and strict inequality on its full prefix.
+link:ClockBinding.lean[Clock binding controls]
+
+== Cubic panels in physical time
+
+On a panel `[a, a+l]` with `l > 0` the shifted Legendre polynomial
+satisfies `P₃((t-a)/l) = -K'''(t)` for a nonnegative kernel `K` that
+vanishes to third order at both ends. Take `f`, `f'`, `f''` continuous up
+to the ends and `f'''` integrable and at least `m` on the open panel. Then
+the `P₃` moment of `f` is at least `m l⁴/840`, with no endpoint terms, and
+for `m ≥ 0` every quadratic misses `f` by at least `m² l⁷/100800` in
+squared `L²` norm. Let `P` panels start at `0` and cover `[0, τ]`, with
+arbitrary real seams; `τ` may lie inside a panel. A velocity that agrees
+with a quadratic on each open panel pays `m² τ⁷/(100800 P⁶)` on `[0, τ]`.
+link:CubicGap/Legendre.lean[Legendre moment] · link:CubicGap/Panels.lean[Panel seams]
+
+The fixed algebraic model has `G = diag(g(x₁), g(x₂))/2` with
+`g(s) = 1 + 1/(1+s)` and horizon `1`. An admissible competitor is
+absolutely continuous with finite action, has nonnegative coordinates,
+runs from `(0, 0)` to `(1, 1)` and meets `x₁ + x₂ = 1` at `τ = 1/2`, at
+any point. Its diagonal average `w` costs no more and keeps its cubic
+seams. On each slab the clock of constant metric speed exists as an
+inverse of the metric length. Integrating the support remainder of
+`g(s)v²` against it gives `A - A* ≥ ∫₀^{1/2} (w' - s*')²` with
+`A* = 2(I₁² + I₂²)`. The first slab velocity has third derivative at
+least `16/225`. Hence an admissible competitor whose coordinates are cubic
+on the same `P` panels covering `[0, 1/2]` pays
+`A - A* ≥ 1/(2551500000 P⁶)`. A budget less than `3 · 2^-Q` above `A*`
+needs `2^Q < 7654500000 P⁶`: at least `37`, `59519` and `157263164501`
+panels at `Q = 64, 128, 256`. The same gap is also stated conditionally
+on any reference velocity whose third derivative is at least `16/225` on
+`[0, 1/2]` and on a supplied stability premise.
+link:CubicGap/Stability.lean[Stability] · link:CubicGap/Existence.lean[Slab clocks]
+
+The family is algebraic and is not embedded in square cells. The degree
+bound matters to the Legendre step: the third-derivative premise alone
+gives no positive misfit for quartic positions, since `m t⁴/24` has zero
+misfit against the velocity `m t³/6`. Quartic competitors in the fixed
+model are not treated, and nothing here bounds variable-degree witnesses.
+The count forces nothing for `Q ≤ 32`, a second panel from `Q = 33` and a
+third from `Q = 39`. From the state domain only nonnegative coordinates
+are used. That `A*` is attained is not mechanized.
+
+== Active-constraint controls
+
+A control is a nonempty list of physical-time panels with positive
+durations and rational polynomial coordinates in the local parameter.
+Abutting seams with equal positions and closed-interval state and rate tests
+give a Lipschitz route in the state set with forward rates almost
+everywhere. A guard gap positive before the final
+prefix seam gives a strict prefix; first contact at that seam needs, in
+addition, an exact zero of the gap there. A positive mass floor makes the
+reconstructed energy finite. A gap `(1-u)^j g` with `j ≥ 1` and `g > 0`
+passes both tests; a gap vanishing earlier, or identically, fails the
+guard.
+In the staged model the stopped-coordinate smoothstep route costs at most
+`48/5`, below the `40/3` of the generic phase bound. An early plateau
+passes every timed check except the strict prefix. A dip of the first
+coordinate passes state, contact and endpoint rate checks, yet its rate is
+`-3/64` at `5/8`. An even interior rate zero and a near-corner bridge with
+contact of order two pass the timed admission. Separate per-coordinate
+clocks reconstruct a state outside the triangle. The three-square trace
+matrices give the cell forms and mass slopes for any initial amounts;
+`staged_cells` identifies the staged model.
+link:ActiveControls.lean[Active-constraint controls]
+
+== Global corner optimality
+
+Take a convex state set with `x₂ ≥ 0` and `x₁ ≤ 1` containing the origin,
+the corner `(1,0)` and `(1,1)`, wet cells, and `0 < τ < T`. Competitors run
+from `(0,0)` at time `0` to `(1,1)` at time `T` and hit `x₁ = 1` at `τ`, at
+a free contact `(1,z)`. Suppose on `[0,1]` that `0 < a₋ ≤ G₁₁(u,0) ≤ a₊`,
+`0 < G₂₂(1,v) ≤ b₊`, `G₁₂(u,0) ≥ c ≥ 0` and `∂₂G₁₁(u,0) ≥ 0`, and take
+reference clocks on the two faces with continuous positive speed and
+constant metric speed, with energies `E₁` and `E₂`. Then every absolutely
+continuous competitor in the set with forward rates costs at least
+`E₁τ + E₂(T-τ) + 2γz`, with `γ = c√(a₋/a₊)/τ - b₊/(T-τ)`, also in extended
+physical action. With integrable action, `I₁ = ∫√a` and `I₂ = ∫√b`, the
+bound reads `I₁²/τ + I₂²/(T-τ) + 2γz`. The proof integrates affine
+supports of the perspective action at the two reference arcs: the bottom
+momentum obeys the scalar Euler identity, and the mean value theorem bounds
+the boundary term of the right face. `γ ≥ 0` is exactly
+`c²a₋(T-τ)² ≥ b₊²a₊τ²`. The corner route has strict first contact, keeps
+one coordinate stopped on each slab and costs `E₁τ + E₂(T-τ)`; under the
+condition it is a global minimizer among competitors with integrable
+action, over the whole contact section.
+For three unit squares with amounts two on the triangle, `T = 1` and
+`τ = 1/8`, sine clocks give
+`E* = 8π²/27 + 160 arcsin(1/5)²/21`, `3 < E* < 7/2` and
+`γ = 2√3/9 - 20/63 > 0`; the condition margin is `47/186624`. For the
+constant metric `[[5,2],[2,1]]` the two-chord objective is least at the
+corner for `τ = 1/2`, where the condition holds, and not for `τ = 3/4`,
+where it fails; optimality of two chords for a constant metric is not
+mechanized here.
+The reference clocks are hypotheses, not an existence theorem. The corner
+condition is sufficient, not necessary, and availability of short witnesses
+with active constraints is not settled in general.
+link:CornerDominance.lean[Corner dominance]
+
+== Calibrated stops and lost smoothness
+
+For the metric `I/8` on `[0, 1]` with endpoints `(0, 0)`, `(1, 1)` and the
+contact `x₁(1/4) = 1/2`, the action of an absolutely continuous path with
+integrable action is `7/24` plus an eighth of its squared rate defects from
+`(2, 1)` on `[0, 1/4]` and from `(2/3, 1)` on `[1/4, 1]`. The intermediate
+height cancels. Hence every such path costs at least `7/24`, and one that
+costs no more than the two-chord route is that route on `[0, 1]`. The route
+stays in the unit square with forward rates and strict first contact, so
+every minimizer of the landed class has velocity `(2, 1)` before and
+`(2/3, 1)` after `τ` and is not differentiable at `τ`. A unit throughflow
+cell of constant mass `2` realizes `I/8` as the landed action.
+link:StopCalibration.lean[Velocity jump]
+
+A metric `[[a, b], [b, c]](x₁)` admits a slope calibration on forward
+paths: if `φ(x) ≤ F(x, u) - su` for every slope `u ≥ 0`, with
+`F = √(a + 2bu + cu²)`, and `s ≤ √c`, then `√(vᵀGv) ≥ φ(x₁) v₁ + s v₂`.
+Along an absolutely continuous forward path from `(0, 0)` to `(1, 1)` the
+potential `Φ(x₁) + s x₂` gives length at least `∫₀¹ φ + s`. When that bound
+is nonnegative, the action on a slab is at least its square over the
+duration. For an elliptic metric with `s² < c` pointwise, the positive part
+of the root of `F_u = s` attains the minimum `φ_s` and vanishes exactly
+where `s ≤ b/√a`. At a release point the root leaves zero with slope
+`-B'/F_uu(0)`, `B = b/√a`. With total rise `∫₀¹ u_s = 1` the calibrated
+graph, run at constant metric speed, attains the bound.
+link:StopCalibration/Lower.lean[Calibration] · link:StopCalibration/Route.lean[Calibrated route]
+
+Two cells, as a prescribed metric `G = Σ Sᵢ/mᵢ`: numerators `I/64` and
+`w wᵀ/64` with `w = (1, 3)`, masses `1` and `1 + 9x₁`, `τ = 1/2`, level
+`x₁ + x₂ = 2`. An RT₀ cell with the rank-one form `w wᵀ` would need zero
+mass slope along `(3, -1)`, so the displayed cells are not RT₀ cells. With the
+scale `1/64` factored out, the threshold `b/√a` falls strictly from `3/√2`
+to `3/√110`, and a seven-point Riemann sum with rational root brackets gives
+rise above one at `s = 1723/1250`. Continuity gives a momentum with unit
+rise. Its route is a minimizer. It rides `x₂ = 0` up to the release point
+`x₀ ∈ (0, 1)`, where the slope has one-sided derivatives `0` and
+`27k²(k + 2)/(2(1 + 10k)) > 0`. So its velocity is not differentiable at an
+interior time of the first slab.
+link:StopCalibration/Boundary.lean[Two cells] · link:StopCalibration/BoundaryOptimum.lean[Minimizer]
+
+Three cells, again a prescribed metric whose cells are not RT₀ cells (the
+rank-one forms vanish along `(1, 40)`, where the mass slopes are `±16`):
+masses `1`, `1 + 16x₁`, `17 - 16x₁`, scale `1/32768`. With the scale
+factored out, `b` changes sign and `b/√a` falls strictly in `k`. For a
+momentum between the end threshold and zero the slope vanishes exactly on
+`[x₀, 1 - x₀]`, `0 < x₀ < 1/2`. At zero momentum the rise is at least
+`145/142`. The route at unit rise is a minimizer that holds `x₂ = 1/2` with
+zero rate while `x₁` crosses `[x₀, 1 - x₀]`, inside the open square.
+link:StopCalibration/Interior.lean[Interior stop]
+
+Witness-language hypotheses tested here:
+
+* H-C1, minimizers are `C¹` across the timed contact: refuted.
+  `jump_minimizer`, `jump_cells_minimizer`, `jumpRoute_admitted`,
+  `jumpRoute_optimal_kink`. Scope: every minimizer in any class between the
+  landed one and absolutely continuous paths with the contact equation and
+  integrable action, for this instance.
+* H-C2, minimizers are `C²` on open slabs: refuted.
+  `edge_minimizer_kink`, with `edge_lower`, `edge_release`,
+  `edgeSlope_release`, `edge_graph_not_C2`. Scope: the prescribed two-cell
+  metric action, not a landed RT₀ cell action. The calibrated route is a
+  minimizer over absolutely continuous unit-square paths with forward rates,
+  the contact equation at `τ` and integrable action, and has strict first
+  contact itself. It is the unique minimizer (`edge_unique`).
+* H-S, a coordinate stops only on polygon faces: refuted.
+  `interior_minimizer_stop`, with `central_stop`, `rise_zero`, `mid_lower`.
+  Scope as for H-C2, for the prescribed three-cell metric action; the route
+  is the unique minimizer (`mid_unique`).
+* H-Q, junctions of optimal routes are rational: refuted in the landed class, see R4.
+
+== Metrics displayed by landed cells
+
+A landed cell displays `q(v)/m(x)` with `q` its form and `m` its affine
+mass. The net outflow obeys `net² ≤ 24 meanSq`, so
+`side² (∇m·v)² ≤ 24 q(v)`: a direction with zero form carries no mass
+slope. Conversely a form `S` and an affine mass with
+`ε (∇m·v)² ≤ vᵀSv` for some `ε > 0` are the form and mass of one cell of
+side `√(24ε)`, so the inequality characterizes cell data. The metrics of
+wet families on a domain are the finite sums of such pairs with every mass
+positive there. For a wet family the landed action is convex along lines in
+the state: its second difference is a sum of `2t² q(v) (∇m·u)²/(m m₊ m₋)`.
+Flat second differences with step `1/2` on the two midlines through the
+centre of the unit square, along `x₂` at `v = e₂` and along `x₁` at a
+direction with nonzero first component, force constant masses. With the
+null directions `(3, -1)` and `(1, 40)` of the rank-one summands, no wet
+landed family displays the two-cell or the three-cell metric. In a wet
+family whose action ignores `x₂` the masses depend on `x₁` alone, and a cell
+whose mass moves has a form positive off `v₁ = 0`.
+link:StopCalibration/Display.lean[Displayed metrics]
+
+Landed realizability:
+
+* R0, the report metrics are not landed: proved. `twoCell_not_displayed`,
+  `threeCell_not_displayed`, with `kernel`, `displayed_iff`,
+  `family_displayed_iff`, `second_difference`, `one_coordinate`. Scope: wet
+  families on the unit square.
+* R3, the calibrated routes of the two-cell and three-cell models are the
+  unique minimizers: proved. `edge_unique`, `mid_unique`, with
+  `Route.Admissible.unique` and `route_form_integral`. A competitor at the
+  calibrated price is stationary on the second slab; on the first, the
+  defect `∫ (√L - λ)² + 2λ (∫ √L - ℓ)` vanishes, so the speed is constant,
+  strict minimization of `F - su` gives `x₂' = u_s(x₁) x₁'` and the
+  competitor is the route. Scope: every competitor of `edge_lower` or
+  `mid_lower` costing no more than the route equals it on `[0, 1]`.
+* R1, a landed minimizer can lose `C²` inside an open slab: proved.
+  `landed_stop_kink`, with `landed_action_eq`, `landed_wet`,
+  `landed_lower`, `stopSlope_landing`. Three wet landed unit cells display
+  the three-cell metric with `a = 101 + (4832/3)k`, a definite version of
+  the prescribed one. With `T = 1`, `τ = 1/2` and level `x₁ + x₂ = 2` the
+  unique minimizer over landed competitors lands on its stopped segment at
+  `x₀`, where its slope has one-sided derivatives `R'(x₀) < 0` and `0`; its
+  velocity is not differentiable at that interior time of the first slab.
+  link:StopCalibration/LandedStop.lean[Landed stop]
+* R2, a landed minimizer can stop a coordinate in the open square: proved.
+  `landed_stop_kink`: the same minimizer holds `x₂ = 1/2` with zero rate
+  while `x₁` crosses `[x₀, 1 - x₀]`, `0 < x₀ < 1/2`.
+* R4, H-Q: an optimal junction can be irrational in the landed class:
+  proved. `irrational_contact`, with `contact_identity`, `contact_point`,
+  `contactRoute_admitted`, `contact_irrational`, `contact_wet`. Two wet
+  landed unit cells display `v₁²/8 + v₂²/(24 (2 - x₂))`. On the unit square
+  with `T = 1`, `τ = 1/2`, level `x₁ = 1/3` and endpoints `(0, 0)`, `(1, 1)`,
+  every competitor costs at least `5/36 + (√2 - 1)²/6`, the route with
+  `x₂(t) = 2 - (√2 - (√2 - 1)t)²` attains it, and every competitor at that
+  price meets the level at `(1/3, (5 - 2√2)/4)`, an irrational point. The
+  report's triangle release at `(5 - √21)/8` is not formalized.
+  link:StopCalibration/Contact.lean[Irrational contact]
+
+== Time-only dual certificates
+
+Perspective integrands `f(x, v) = ∑ vᵀSᵢv/mᵢ(x)` with forms `Sᵢ` and affine masses
+`mᵢ(x) = aᵢ + bᵢ·x`; every landed cell family is one (`action_eq_integrand`). `test_bound_forward`:
+for positive semidefinite `Sᵢ`, a state `x` with every `mᵢ(x) > 0`, test vectors `zᵢ` with both
+coordinates of `P - 2∑ Sᵢzᵢ` nonpositive, and `v ≥ 0`, `P·v - f(x, v) ≤ ∑ mᵢ(x) zᵢᵀSᵢzᵢ`.
+`test_bound_free`: if `P = 2∑ Sᵢzᵢ`, the same for every `v`. `convexOn_integrand`: for positive
+semidefinite `Sᵢ`, `f` is jointly convex on the positive-mass region times all velocities.
+link:DualArc/Perspective.lean[Per-term rule]
+
+`H₊(G, P)` is `sSup {P·v - vᵀGv | v ≥ 0}` and `H(G, P)` the same over all `v`. For positive
+definite `G`: one of the branches zero, axis 1, axis 2, interior holds (`branch_cases`); the branch
+velocity `v̂` satisfies `v̂ ≥ 0`, `P - 2Gv̂ ≤ 0`, `(P - 2Gv̂)·v̂ = 0` (`kkt_maximizer`) and attains
+`H₊` (`hplus_eq`); a velocity `v ≥ 0` attaining `H₊` is `v̂` (`maximizer_unique`), so two such
+velocities coincide (`branch_agree`); `P·v - vᵀGv ≤ H₊` for `v ≥ 0` (`fenchel`); `H₊ ≤ H = PᵀG⁻¹P/4`
+(`hplus_le_hfull`). For an anchor `x̂` with every `mᵢ(x̂) ≠ 0` and any `v̂`, the test vectors
+`zᵢ = v̂/mᵢ(x̂)` have residual `P - 2G(x̂)v̂` and majorant `G(x̂)(v̂) + g·(x - x̂)` with
+`G(x) = ∑ Sᵢ/mᵢ(x)` and `g = ∑ bᵢ v̂ᵀSᵢv̂/mᵢ(x̂)²` (`anchor_residual`, `anchor_value`).
+`tangent_bound`: for positive semidefinite `Sᵢ`, that residual nonpositive, every `mᵢ(x) > 0` and
+`v ≥ 0`, `P·v - f(x, v)` is at most that majorant; the anchor may lie anywhere its masses are
+nonzero. `hplus_tangent`: if moreover every `mᵢ(x̂) > 0`, `G(x̂)` is positive definite and `v̂` is
+the branch velocity of `G(x̂)` and `P`, then `H₊(G(x), P) ≤ H₊(G(x̂), P) + g·(x - x̂)`.
+`concaveOn_hplus`: for positive semidefinite `Sᵢ` and `G` positive definite at every point of the
+positive-mass region, `x ↦ H₊(G(x), P)` is concave there.
+link:DualArc/Hamiltonian.lean[Branches] · link:DualArc/Perspective.lean[Tangent bound]
+
+`weak_duality`: take `0 < k < N`, times `t 0 ≤ … ≤ t N` (pieces may have zero length), sets `K₁`,
+`K₂`, `Z`, `R₁`, `R₂`, any integrand `L`, and on each piece `j` a costate `P j` absolutely
+continuous on `[t j, t (j + 1)]`, an envelope `Q j` interval integrable there with
+`Q j s ≥ (P j)'(s)·x + P j s·v - L(x, v)` for `s` in the open piece, `x ∈ K₁` and `v ∈ R₁` if
+`j < k`, `x ∈ K₂` and `v ∈ R₂` otherwise, and charges `c j ≥ (P j (t j) - P (j - 1) (t j))·x` for
+every `x ∈ K₁` if `j < k`, `x ∈ Z` if `j = k`, `x ∈ K₂` if `j > k`. Every `r` absolutely continuous
+on `[t 0, t N]` with `r s ∈ K₁` on `[t 0, t k]`, `r s ∈ K₂` on `[t k, t N]`, `r (t k) ∈ Z`, rates
+almost everywhere in `R₁` before `t k` and in `R₂` after, and integrable action then satisfies
+`P (N - 1) (t N)·r (t N) - P 0 (t 0)·r (t 0) - ∑ ∫ Q j - ∑_{1 ≤ j < N} c j ≤ ∫ L(r, r')`. Nothing
+relates the costate to the path and the endpoint values of `r` are free. For a state set `D`, a
+guard `ℓ ≤ θ` and `τ = t k`, the sets `K₁ = K₂ = D`, `Z = D ∩ {ℓ = θ}` admit every path with
+states in `D` that meets the guard line at `τ`, and `K₁ = D ∩ {ℓ ≤ θ}`, `K₂ = D`,
+`Z = D ∩ {ℓ = θ}` give the weak contact class. `weak_duality_hplus`: for a perspective integrand,
+forward rates and `G` positive definite on `K₁ ∪ K₂`, the envelope may be stated as
+`Q j s ≥ (P j)'(s)·x + H₊(G(x), P j s)`. `verified_chain` chains landed `Verified` slabs with a
+seam charge at every cut; `twoSlab_lower` is its two-piece case (`twoSlab_of_chain`).
+`envelope_of_tests`: for positive semidefinite `Sᵢ`, a set `V` of generators with positive
+masses, a nonpositive residual and `P'·w + ∑ mᵢ(w) zᵢᵀSᵢzᵢ ≤ q` at every `w ∈ V`, the envelope
+inequality with bound `q` holds on the convex hull of `V` for forward rates; `V` may be a segment
+or a point.
+link:DualArc/Duality.lean[Weak duality]
+
+`H₊` and `H` above are `sSup` values. They are the suprema when the value set is bounded above, as
+for positive definite `G`; for `G = 0` and `P = (1, 0)` the set is unbounded and `sSup` is not a
+supremum.
+
+A bounded language prices lower certificates exactly. A `Model` gives rational terms
+(`RatTerm`: a form and an affine mass), points `start` and `finish`, a contact time `τ`, a horizon
+`T` and generator lists `first`, `second`, `touch`; `hull V` is the convex hull of a list, empty
+for the empty list. A `Certificate` gives a contact index `cut` and a list of pieces, each with a
+right endpoint and, as rational polynomials in local time `u`, a costate, one test vector per term
+and an envelope; `time 0 = 0` and piece `j` ends at `time (j + 1)`. `Certificate.Valid` checks
+that the forms are positive semidefinite, the masses are positive at every generator of
+`first ++ second`, `0 < cut < length`, the times increase, `time cut = τ`, `time length = T`, and
+the claims `Nonneg` (nonnegative on `[0, 1]`, the unit-interval sign claim:
+`nonneg_iff_certificate`) of both coordinates of the rate test `2∑ Sᵢzᵢ - P` of every piece and of
+the vertex test `d Q - P'·w - d ∑ mᵢ(w) zᵢᵀSᵢzᵢ` of every piece at every generator `w` of its
+list (`first` before `cut`, `second` from `cut` on), `d` the duration and `P'` the local-time
+derivative. `Certificate.price` is the rational
+`P_last(1)·finish - P_first(0)·start - ∑ d·mean Q - ∑_{1 ≤ j < length} support (cutSet j) (jump j)`
+with `mean Q = ∫₀¹ Q` summed over the support of `Q`, `jump j` piece `j` at `u = 0` minus piece
+`j - 1` at `u = 1`, `cutSet j` the list `first`, `touch` or `second` for `j` below, at or above
+`cut`, and `support V q` the largest `q·w` over `V`, `0` for the empty list.
+`Valid.lower`: the price of a valid certificate is at most `∫₀ᵀ f(r, r')` for every `r`
+absolutely continuous on `[0, T]` with `r 0 = start`, `r T = finish`, `r t ∈ hull first` on
+`[0, τ]`, `r t ∈ hull second` on `[τ, T]`, `r τ ∈ hull touch`, rates nonnegative almost
+everywhere and integrable action. `Valid.relaxed_lower`: if every rate test is the zero polynomial
+(`Free`), the same without the rate condition. `Model.Admissible` and `Model.Relaxed` are these
+two classes together with `0 < τ < T`, which a valid certificate implies (`Valid.ordered`); a
+model without it admits no path (`Model.not_admissible`, `Model.not_relaxed`). `Valid.bracket`:
+for an admissible `r₀` with action at most `U`, the price is at most the infimum of the admissible
+actions, which is at most `U`. `Valid.refutes`: a budget below the price is below every
+admissible action. `budget_undecided`: one model has a valid certificate of price `4` with an
+admissible path of action at most `4`, and one of price `0`, below every admissible action.
+link:DualArc/Language.lean[Language]
+
+`rateCert_valid`, `rateCert_price`, `rate_isLeast`: for `rateModel` (integrand
+`v₁² + v₂²/(2 - x₁)`, `(0, 0)` to `(1, 1)`, `T = 1`, `τ = 1/2`, `first = second` the corners of the
+unit square, `touch = [(1, 0)]`) the certificate with costates `(4, 0)` and `(4t - 4, 4)`, tests
+`(2, 0)` and `(0, 2)` and envelopes `4` and `8` is valid with price `4`, and `4` is the least
+action of the class, attained by the edge clocks (`edgeRoute_admissible`). `Staged.cert_valid`,
+`Staged.cert_free`, `Staged.cert_price`, `Staged.timed_lower`: for `Staged.model` (the three squares
+of `PotentialLower.Staged`, `(0, 0)` to `(1, 1)`, `T = 1`, `τ = 3/4`, `first = second` the corners
+of the triangle `0 ≤ x₂ ≤ x₁ ≤ 1`, `touch = [(1/2, 1/2), (1, 1/2)]`) the landed global tests with
+envelope `25/22` give a valid free certificate of price `97/66`, and every
+`Staged.TimedTraversal` has reconstructed kinetic action at least `97/66`.
+link:DualArc/Obstruction.lean[Rate obstruction] · link:DualArc/Staged.lean[Three squares]
+
+Rate-constrained dual against its relaxation, decided:
+
+* D1, a stopped coordinate forces an `H`-only gap: refuted. `stopped_no_gap`: for
+  `unitModel τ T` (one term `S = I` with mass `1`, `(0, 0)` to `(1, 1)` in the unit square, `touch`
+  the right edge, rational `0 < τ < T`) the free certificate `stopCert τ T` with constant costates
+  `(2/τ, 2/T)` and `(0, 2/T)` is valid with price `1/τ + 1/T`, the least action of the class and
+  of its rate-relaxed class; `stopRoute`, which attains it (`stopRoute_admissible`), has first
+  rate `0` on `(τ, T)`.
+* D2, the `H`-only dual is sound and never exceeds the rate-relaxed value: proved.
+  `Valid.le_relaxed`: a valid free certificate prices every path of the rate-relaxed class from
+  below. `relaxation_gap`, `bendRoute_relaxed`: for `rateModel` every valid free certificate has
+  price at most `1987/500`, below the least action `4`, because `bendRoute`, in the rate-relaxed
+  class with first rate negative on `(1/2, 3/4)`, has action at most `1987/500`; `rateCert` is
+  not free.
+* D3, a wrong branch tag is harmless: refuted for the residual sign test. `wrong_branch`: for
+  `unitModel (1/2) 1`, whose least action is `3`, the certificate with costate `(2, 2)`, zero
+  tests and zero envelopes passes every check of `Valid` except the rate tests (`AllButRate`), is
+  not valid, and has price `4`. For the test vectors of an anchor the rate test is the dual
+  feasibility `P - 2G(x̂)v̂ ≤ 0` (`anchor_residual`); that `v̂` attains `H₊` needs in addition
+  `v̂ ≥ 0` and complementary slackness (`Form.KKT`), which neither the language nor soundness
+  uses: `tangent_bound` has no such premise and `anchor_outside` uses `v̂ = (0, -2)`.
+* D4, two slab constants are value-complete: refuted. `constants_incomplete`: for `diagModel`
+  (one term `S = I` with mass `1 + x₁`, `(0, 0)` to `(1, 1)`, `T = 1`, `τ = 1/2`, `first` the
+  diagonal segment to `(1/2, 1/2)`, `second` the diagonal segment to `(1, 1)`,
+  `touch = [(1/2, 1/2)]`) the prices of
+  valid two-piece certificates with constant costates have greatest element `7/6`, and the least
+  action of the class is `16((√(3/2) - 1)² + (√2 - √(3/2))²)`, which exceeds `7/6`.
+* D5, a rational certificate attains the optimum: false in general, true in instances.
+  `price_lt_of_irrational`: if the class of a model has an irrational least action, every valid
+  certificate prices strictly below it. `exactness`: the least action of `diagModel` is
+  irrational, so every valid certificate there prices strictly below it; `rateCert` and
+  `stopCert (1/2) 1` price exactly the least actions `4` and `3` of their models.
+* D6, dropping the charge at an artificial cut is harmless: refuted. `dropped_charge`: for
+  `unitModel (1/2) 1` the valid certificate `cutCert`, whose costate jumps by `(0, 1)` at the
+  artificial cut `3/4`, has price `43/16`; that cut is charged `1`, and `43/16 + 1 = 59/16` exceeds
+  the least action `3`.
+* D7, the anchor may leave `K_s`: proved, against the expectation. `anchor_outside`: the valid
+  certificate `anchorCert` of price `4` for `rateModel` has on its two pieces exactly the test
+  vectors of the anchors `(-1, 5)` with velocity `(2, 0)` and `(3, -1)` with velocity `(0, -2)`,
+  both outside the unit square; the second mass is negative at `(3, -1)`.
+* D8, landed calibrations are time-only instances: decided per theorem. Instances:
+  `PotentialLower.Verified.lower` (`verified_envelope`); `twoSlab_lower`, the two-piece case of
+  `verified_chain` (`twoSlab_of_chain`); by inspection of their proofs, which apply
+  `Verified.lower` or `twoSlab_lower`, `Staged.global_lower`, `Staged.timed_diagonal_lower`,
+  `corner_lower` and `squares_lower`; `jump_lower`, re-derived from `weak_duality`
+  (`jump_time_only`). The bound of `contact_lower` is re-derived from `weak_duality` with a
+  non-polynomial costate (`contact_time_only`), though its own proof changes variable in the
+  state. Not instances: `StopCalibration.Lower` and its uses in `Boundary`, `Interior`,
+  `LandedStop`, `Route` and `Unique`, whose potential `Φ(x₁) + s x₂` is nonlinear in the state and
+  calibrates the metric length.
+
+link:DualArc/Relaxation.lean[Relaxation] · link:DualArc/Checks.lean[Checks] ·
+link:DualArc/Slab.lean[Slab constants] · link:DualArc/Landed.lean[Landed]
+
+== Separable diagonal metrics
+
+* `flatten_action`: `a`, `c` continuous and positive on `[0, 1]`, `r` absolutely continuous in
+  the unit square, `w = (∫₀^{x₁} √a, ∫₀^{x₂} √c)` on `[t₀, t₁]`; the action
+  `a(x₁) x₁'² + c(x₂) x₂'²` of `r` is the Euclidean action of `w`, with matching rate signs.
+* `unflatten_path`: same `a`, `c`, `w` absolutely continuous in `[0, F_a(1)] × [0, F_c(1)]`;
+  `w` is the flattening of a path in the unit square.
+* `flatten_region`: same `a`, `c`, `L`, `U` mapping `[0, 1]` into itself, `ψ` inverting `F_a`
+  (`flatten_inverse`); the flattening maps `L(x₁) ≤ x₂ ≤ U(x₁)` in the unit square onto the region
+  between the graphs `F_c ∘ L ∘ ψ` and `F_c ∘ U ∘ ψ`.
+  link:Separable.lean[Flattening]
+* `separable_cells`, `separable_coefficients`: a wet landed family on the unit square with
+  action `a(x₁) v₁² + c(x₂) v₂²`; each cell has constant mass, or form `q(e₁) v₁²` and mass in
+  `x₁` only, or form `q(e₂) v₂²` and mass in `x₂` only.
+* `separable_displayed`: `a₀, c₀ ≥ 0`, positive `αⱼ`, `γₖ`, denominators positive on
+  `[0, 1]`; `(a₀ + Σ αⱼ/(pⱼ + qⱼ x₁)) v₁² + (c₀ + Σ γₖ/(p'ₖ + q'ₖ x₂)) v₂²` is displayed.
+* `prescribed_separable`, `prescribed_displayed`: positive semidefinite `Sᵢ`, affine masses
+  positive on the unit square, `Σ Sᵢ/mᵢ` separable diagonal there; each summand has constant
+  mass, or is an `x₁`-cell or an `x₂`-cell as above, or has `Sᵢ = 0` and any positive mass; a wet
+  landed family has the same summed action.
+  link:Separable/Display.lean[Displayed class]
+* `wronski_natDegree_le`, `curvature_natDegree_le`: `deg Pⱼ, deg Qⱼ ≤ nⱼ`; `W = P'Q - PQ'` has
+  degree at most `2n - 2`, and the curvature numerator `N = k W₂(kX + b) P₁Q₁ - W₁ (P₂Q₂)(kX + b)`
+  at most `2n₁ + 2n₂ - 2`. Subtraction here and in the cut counts below is truncated at zero.
+* `face_slope_hasDerivAt`: `a = P₁/Q₁`, `c = P₂/Q₂` on `[0, 1]` with `Pⱼ, Qⱼ > 0` there, `x` and
+  `kx + b` in `(0, 1)`; the slope `k √(c(kx + b)/a(x))` of the flattened face has derivative
+  `k N(x)` over a positive factor.
+* `face_convexity`, `face_pieces`: the same `a`, `c`, `ψ` inverting `F_a` on `[0, F_a(1)]`, `x` and
+  `kx + b` in `[0, 1]` for `x` in the edge interval; `u ↦ F_c(kψ(u) + b)` is strictly convex where
+  `kN > 0`, strictly concave where `kN < 0`, affine where `kN = 0`, with at most `deg N` cuts, all
+  at roots of `N`.
+* `displayed_rational`: `a₀ + Σⱼ αⱼ/(pⱼ + qⱼ x)` with `n₁` summands is `P/Q`, `Q = Πⱼ (pⱼ + qⱼ x)`,
+  `deg P, deg Q ≤ n₁`, wherever no denominator vanishes.
+* `displayed_face_pieces`: denominators `pⱼ + qⱼ x` and `p'ᵢ + q'ᵢ y` positive on `[0, 1]`,
+  `a = a₀ + Σⱼ αⱼ/(pⱼ + qⱼ x)` with `n₁` summands and `c = c₀ + Σᵢ γᵢ/(p'ᵢ + q'ᵢ y)` with `n₂`
+  summands positive on `[0, 1]`, `ψ` and the edge as above; at most `2n₁ + 2n₂ - 2` cuts per face.
+  link:Separable/Inflection.lean[Inflections]
+* `slab_pieces`: `lo < hi` on `(α, β)`, both continuous on `[α, β]`, cuts `Ph ∋ α, β` with `hi`
+  strictly concave or `C²` with `hi'' ≥ 0` on each gap and `Pl ∋ α, β` with `lo` strictly convex or
+  `C²` with `lo'' ≤ 0` on each gap, `t₀ ≤ t₁`, a minimizer of `∫ |w'|²` over absolutely continuous
+  forward paths in the region on `[t₀, t₁]` with integrable action and its ends, which differ; at
+  most `4|Ph| + 4|Pl| + 4` cuts into pieces that are affine and interior at interior times, affine
+  on one wall, stopped, or riding `hi` over one gap of `Ph` or `lo` over one gap of `Pl`.
+* `Minimal.pieces`: the same count for a slab minimizer (`Minimal`) in a region with a `Region`
+  certificate and distinct ends.
+* `timed_pieces`, `TwoSlab.minimal`: a minimizer over the `TwoSlab` class (absolutely continuous
+  forward paths on `[t₀, t₁]`, `t₀ ≤ τ ≤ t₁`, in `Ω₁` up to `τ` and in `Ω₂` after it, meeting `Z`
+  at `τ`, with finite action and the same ends) is a slab minimizer on each slab; with `Ω₁`, `Ω₂`
+  regions with `Region` certificates, each slab with distinct ends has the pieces of `slab_pieces`.
+* `Minimal.chord`: a slab minimizer, `t₀ ≤ s₁ < s₂ ≤ t₁`, the segment from `w(s₁)` to `w(s₂)` in
+  `Ω`; `w` is affine on `[s₁, s₂]`.
+* `Minimal.pinned`: a slab minimizer, `t ∈ (t₀, t₁)`, `w(t) = p`, a convex `C ⊆ Ω` containing the
+  points of `Ω` within some `ε > 0` of `p`, and for every nonzero `V ≥ 0` and `δ > 0` some
+  `s ∈ (-δ, δ)` with `p + sV ∉ Ω`; then `w(t₀) = w(t₁) = p`.
+* `calibration`: `h` twice differentiable with continuous `h''` on an open `J`, `w = (u, v)`
+  absolutely continuous on `[s₁, s₂]`, `s₁ < s₂`, with `u' ≥ 0`, finite action,
+  `u ∈ [u(s₁), u(s₂)] ⊆ J`, ends on the graph of `h`, `h''(u)(h(u) - v) ≥ 0`; action at least
+  `L²/(s₂ - s₁)` for the arc length `L` over `[u(s₁), u(s₂)]`, with equality only on the graph.
+* `Minimal.follow`: a slab minimizer, `t₀ ≤ s₁ < s₂ ≤ t₁`, such an `h` with `[u(s₁), u(s₂)] ⊆ J`,
+  `w(s₁)`, `w(s₂)` on its graph, the graph over `[u(s₁), u(s₂)]` in `Ω`, `h''(u)(h(u) - v) ≥ 0` on
+  `[s₁, s₂]`, `h' ≥ 0` on `[u(s₁), u(s₂)]` if `u(s₁) < u(s₂)`; `w` follows the graph on
+  `[s₁, s₂]`.
+  link:Separable/Chord.lean[Slab minimizers] · link:Separable/Contact.lean[Arc contacts] ·
+  link:Separable/Count.lean[Count]
+* `face_arc`, `face_pieces_region`: the same `a`, `c`, `ψ`, `x₀ < x₁` with `x` and `kx + b` in
+  `[0, 1]` on `[x₀, x₁]`; where `kN ≥ 0` (`≤ 0`) on `(x₀, x₁)` the flattened face over
+  `(F_a(x₀), F_a(x₁))` is twice differentiable with continuous second derivative `≥ 0` (`≤ 0`),
+  where `kN > 0` (`< 0`) strictly convex (concave); for `k ≠ 0` the second derivative is `kN(ψ u)`
+  over a positive factor.
+* `polygon_region`, `polygon_pieces`: `a = P₁/Q₁`, `c = P₂/Q₂` on `[0, 1]` with `Pⱼ, Qⱼ > 0` there
+  and degrees `≤ nⱼ`, `ψ` inverting `F_a` on `[0, F_a(1)]`, nonempty `U`, `L`, `0 ≤ p < q ≤ 1`,
+  `0 ≤ max_{i ∈ L} ℓ'ᵢ` and `min_{j ∈ U} ℓⱼ ≤ 1` on `[p, q]`, `max < min` on `(p, q)`; the
+  flattening of the polygon `max ≤ x₂ ≤ min` over `[p, q]` has a `Region` certificate with at most
+  `2 + 2|U| + |U|(2n₁ + 2n₂ - 2)` upper and `2 + 2|L| + |L|(2n₁ + 2n₂ - 2)` lower cut points and
+  one active face on each gap, and a slab minimizer (`Minimal`) in it with distinct ends has the
+  pieces of `slab_pieces`, each riding piece on one active face.
+* `flatten_minimal`, `flatten_timed_minimal`: `a`, `c` continuous and positive on `[0, 1]`,
+  `D ⊆ [0, 1]²` and `Ω ⊆ [0, F_a(1)] × [0, F_c(1)]` with `x ∈ D` iff its flattening is in `Ω`,
+  `t₀ ≤ t₁`; the flattening of a minimizer over absolutely continuous forward paths in `D` with
+  integrable action and its ends is a slab minimizer in `Ω`; with the same correspondence for `D₁`,
+  `D₂` and `Z`, for the timed class with `D₁` up to `τ`, `D₂` after it and contact `Z`,
+  `t₀ ≤ τ ≤ t₁`, it is one on each slab.
+* `separable_route_pieces`, `report_bound`: the hypotheses of `polygon_region`, `t₀ ≤ t₁`, a
+  minimizer of `∫ a(x₁) x₁'² + c(x₂) x₂'²` over absolutely continuous forward paths in the polygon
+  on `[t₀, t₁]` with integrable action and its ends, which differ; at most
+  `4 (2 + 2|U| + |U|(2n₁ + 2n₂ - 2)) + 4 (2 + 2|L| + |L|(2n₁ + 2n₂ - 2)) + 4` cuts into pieces with
+  affine flattening and interior at interior times, with affine flattening on a wall `x₁ = p` or
+  `x₁ = q` at interior times, stopped, or on one line `ℓⱼ` or `ℓ'ᵢ`, hence at most
+  `3(f + 1)(4n + 1) + 1` pieces for `f = |U| + |L|` and `n ≥ max(1, n₁ + n₂)`.
+* For a fixed polygon presentation the count above is linear in `n`; general metrics are the subject
+  of the sibling slice `JunctionCount` ( not part of this change).
+* `landed_weak`: `a`, `c` continuous and nonnegative on `[0, 1]` with `a(x₁) v₁² + c(x₂) v₂²`
+  midpoint convex in state and rate on `[0, 1]²`, a convex `D ⊆ [0, 1]²`, `g = g₁ x₁ + g₂ x₂`,
+  `t₀ ≤ t₁`; an absolutely continuous forward path `r` in `D` with integrable action,
+  `g(r(τ)) = θ` and `g(r(t)) < θ` on `[t₀, τ)`, minimizing over all such paths with its ends, costs
+  no more than any absolutely continuous forward path `r'` in `D` with integrable action, its ends,
+  `g(r'(τ)) = θ` and `g(r'(t)) ≤ θ` on `[t₀, τ]`: the timed class with `D ∩ {g ≤ θ}` up to `τ`,
+  `D` after it and contact `{g = θ}`. For `t₀ ≤ τ ≤ t₁` and `a`, `c` also positive,
+  `flatten_timed_minimal` makes the flattening a slab minimizer on each slab, and `Minimal.pieces`
+  applies to each slab with a `Region` certificate and distinct ends.
+* `displayed_mid`: `a₀, c₀ ≥ 0`, `αⱼ, γᵢ ≥ 0`, denominators positive on `[0, 1]`; the displayed
+  density `(a₀ + Σⱼ αⱼ/(pⱼ + qⱼ x₁)) v₁² + (c₀ + Σᵢ γᵢ/(p'ᵢ + q'ᵢ x₂)) v₂²` is midpoint convex in
+  state and rate on `[0, 1]²`.
+  link:Separable/Faces.lean[Faces] · link:Separable/Polygon.lean[Polygon] ·
+  link:Separable/Link.lean[Separable route] · link:Separable/Landed.lean[Strict guard]
+* `landed_stop_not_separable`, `contact_algebraic`: the landed interior stop is not separable
+  diagonal; the landed irrational contact is, with ordinate a root of `16 y² - 40 y + 17`.
+* `separable_interior_pause`: for `x₁'² + x₂'²` on the unit square, `(t, 1/2)` on `[1/4, 3/4]`
+  lies in the open square, has rates `(1, 0)` and minimizes over paths with absolutely continuous
+  coordinates in the square, forward rates, integrable action and its ends.
+  link:Separable/Verdicts.lean[Landed examples]
+
+Hypotheses of the slab-regularity slice:
+
+* N1, pieces per slab bounded by faces alone: not decided for routes. `displayed_face_pieces`
+  bounds face inflections by `2n₁ + 2n₂ - 2`; no family with growing route pieces is formalized.
+* N2, the count is uniform in the ellipticity ratio: confirmed. The bounds of `slab_pieces` and
+  `separable_route_pieces` contain no ellipticity constant.
+* N3, a coordinate pause (zero rate of one coordinate on an interval) occurs only where the
+  flattened route follows a face: refuted for separable metrics by `separable_interior_pause`, a
+  pause of `x₂` on a whole interior segment. The landed interior stop is not separable
+  (`landed_stop_not_separable`); its pause begins at an interior time at a point of the open square.
+  For a flattened minimizer `Minimal.affine_of_interior` gives an affine route on every interval of
+  times spent in the interior of `Ω`, so no coordinate pause of it begins or ends inside such an
+  interval; `x₂` pauses exactly when `F_c(x₂)` does. A constant route piece, the stopped kind of
+  `separable_route_pieces`, pauses both coordinates; nothing formalized excludes one.
+* N4, junctions algebraic of degree bounded in `n`: base case `contact_algebraic`, degree two; the
+  general claim is not decided.
+
+== Slab regularity
+
+A metric `G = [[g₁₁, g₁₂], [g₁₂, g₂₂]](x)` is elliptic on `K` when `λ |v|² ≤ vᵀ G(x) v ≤ Λ |v|²`
+there, `λ > 0`, with coefficients continuous on `K`. A path on the slab `[a, b]`, `a ≤ b`, is
+admissible in `K` when it is absolutely continuous, stays in `K`, has forward rates almost
+everywhere and integrable action; rates are `rate` of the landed class, the coordinatewise `deriv`,
+which is the classical derivative wherever that exists. A slab minimizer has least action among
+admissible paths with its endpoints. The landed class embeds: the landed action is the energy of
+`cellMetric cells` (`cellMetric_energy`), and a path that is absolutely continuous on `[0, T]` with
+states in `K`, forward rates and integrable landed action is admissible in `K` for
+`cellMetric cells` on every slab `[a, b] ⊆ [0, T]` (`landed_admissible`).
+link:SlabRegularity/Class.lean[Slab class]
+
+For an elliptic metric the energy density of a slab minimizer on `[a, b]`, `a < b`, is `L²/h²`
+almost everywhere, `L` its metric length and `h = b - a` (`Minimizer.constant_energy`). For
+`ε > 0` there is an admissible path with the same endpoints and action at most `L (L + εh)/h`
+(`exists_reparam`; the proof runs the path with a clock of density proportional to `√f + ε` on
+`[a, b]` that maps `[a, b]` onto itself), so minimality gives `E ≤ L²/h`, `E` the action, and
+Cauchy and Schwarz give `L² ≤ h E` (`length_sq_le`). For convex `K` the endpoint chord is
+admissible, the increments of `r` being nonnegative, and comparison with it, constant energy and
+ellipticity give `|r'|² ≤ (Λ/λ) |r(b) - r(a)|²/h²` almost everywhere (`Minimizer.speed_le`), so
+`|r'| ≤ √(2Λ/λ)/h` almost everywhere when `K` is convex and lies in the unit square
+(`Minimizer.speed_le_unit`).
+link:SlabRegularity/Energy.lean[Constant energy]
+
+Let `α < β`, let `g` be square integrable on `[α, β]`, `h₀ > 0` and `C ≥ 0`. If on every
+subinterval of `[α, β]` of length `0 < h ≤ h₀` the squared deviation of `g` from its mean is at
+most `C² h³`, then `g` agrees almost everywhere on `[α, β]` with a `2√3 C`-Lipschitz function
+(`lipschitz_of_oscillation`). For pair-valued `g` with both components square integrable on
+`[α, β]`, if for every `C' > C` there is `h₀ > 0` such that on every subinterval of `[α, β]` of
+length `0 < h ≤ h₀` the summed squared deviations of the two components are at most `C'² h³`,
+then `g` agrees almost everywhere on `[α, β]` with a function that is
+Euclidean `2√3 C`-Lipschitz on `[α, β]` (`pair_lipschitz_of_oscillation`). For `0 < h ≤ h₀` and a
+window `[x - h/2, x + h/2]` inside `(α, β)`, the parabolic average `∫ g(t) (h²/4 - (t - x)²)` over
+the window has derivative twice the first moment `∫ g(t) (t - x)`; the moment only sees `g` minus
+its mean, so Cauchy and Schwarz and the oscillation hypothesis bound it by `C h³/(2√3)`. The
+constant is sharp: the identity has `C = 1/(2√3)` (`constant_sharp`). The report's constant `4√2`,
+from a dyadic argument, also holds; Lean derives it from `2√3 ≤ 4√2`
+(`lipschitz_of_oscillation_report`).
+link:../../../Semantics/MeanOscillation.lean[Mean oscillation]
+
+A slab minimizer minimizes on every subslab, since absolutely continuous pieces glue
+(`Minimizer.sub_minimal`). Let `K` be convex, `G` elliptic on `K`, `L ≥ 0` a Lipschitz constant of
+`G` on `K` in operator norm, and `|r'| ≤ V` almost everywhere on `[a, b]`, `V ≥ 0`. On
+`[s, s + h] ⊆ [a, b]`, `h > 0`, the velocity of a slab minimizer deviates from its mean by at most
+`C h^(3/2)` in `L²`, `C = (1/√2 + 1/√3) L V²/(λ - √2 L V h)`, whenever `√2 L V h < λ`
+(`Minimizer.chord_comparison`). Freezing `G` at the chord midpoint makes the linear term in
+`r' - c`, `c` the chord velocity, integrate to zero, so neither convexity of `f` in the state nor a
+derivative of `G` is used. When `a < b` the velocity then has a
+representative on `[a, b]` of Lipschitz constant `(2 + √6) L V²/λ`, and the path is `C¹` on the
+closed slab (`Minimizer.velocity_lipschitz`). The report's `24√2 L V²/λ` follows
+(`Minimizer.velocity_lipschitz_report`), and at the report's scale `4 L V h ≤ λ` the chord constant
+is `2 L V²/λ` (`Minimizer.chord_comparison_report`), a third of the report's `6 L V²/λ`. On the
+unit square the metric `(2 - x₁²) I` is elliptic with `λ = 1`, `Λ = 2` and has Lipschitz constant
+`2`, while `x ↦ f(x, (1, 0))` is not convex there (`concaveMetric_hypotheses`).
+link:SlabRegularity/Chord.lean[Chord comparison] ·
+link:SlabRegularity/Velocity.lean[Lipschitz velocity]
+
+Under the hypotheses of `Minimizer.velocity_lipschitz`, a slab minimizer with `r a ≠ r b` never
+sits at a vertex `x₀` at an interior time, for convex `K` inside two half-planes with independent
+normals through `x₀` (`Minimizer.no_vertex`). A path admissible on `[a, b]` in a set `K₀`, with
+least action among admissible paths in `K₀` through its values at `a`, `s`, `t`, `b`,
+`a ≤ s ≤ t ≤ b`, is a slab minimizer on `[s, t]` in every `K ⊆ K₀` that it stays in there
+(`minimizer_of_global`); the landed examples are of this form. Let `N ≥ 1` and
+`G_N = (1 + 1/(1 + N x₁)) I` on the diagonal segment, where `λ = 1`, `Λ = 2` and `N` is a valid
+Lipschitz bound for `G_N` (`diagMetric_hypotheses`). On `[0, 1]` the slab minimizer from
+`(0, 0)` to `(1, 1)` exists and is unique (`routeN_unique`), and no representative of its velocity
+is Lipschitz on `[0, 1]` with constant below `N/10` (`diag_lipschitz_lower`). So no bound on the
+Lipschitz constant of the velocity in terms of `λ`, `Λ` and `h` alone holds: at `λ = 1`, `Λ = 2`,
+`h = 1` no `M` bounds it for every `N ≥ 1` (`conditioning_does_not_bound`).
+link:SlabRegularity/Bounds.lean[Bounds] · link:SlabRegularity/Conditioning.lean[Conditioning]
+
+Let `T ≥ 0`. Two minimizers of the landed action with the same start, over a class of paths on
+`[0, T]` that is closed under midpoints, agree on `[0, T]` when every path in the class is
+absolutely continuous, has integrable landed action and stays in a set `D` on which every cell has
+mass at least `m₀ > 0` and the landed action is elliptic: their midpoint lies in the class, so its
+action is at least their common action, while it equals that action minus the integral of the
+nonnegative summed gap; so every perspective gap `q(m₂ v₁ - m₁ v₂)/(2 m₁ m₂ (m₁ + m₂))` vanishes
+almost everywhere. With ellipticity, the mass floor and bounds of the cell forms and mass slopes,
+this bounds `|v₁ - v₂|` by `C |x₁ - x₂| |v₁|` almost everywhere, and Gronwall closes
+(`unique_of_midpoint`). With convex state
+sets `K₁`, `K₂` inside such a `D` and `0 ≤ τ ≤ T`, two minimizers of the weak timed problem agree
+on `[0, T]`, so it has at most one minimizer there (`timed_unique`; the proof shows the problem is
+closed under midpoints). Rank-deficient forms, frozen coordinates and thin polygons are allowed.
+link:SlabRegularity/Uniqueness.lean[Uniqueness]
+
+Slab regularity hypotheses:
+
+* R1, constant energy: proved for an elliptic metric and `a < b`. `Minimizer.constant_energy`; the
+  speed bound `Minimizer.speed_le_unit` needs a convex `K` in the unit square.
+* R2, chord comparison: proved, `C = (1/√2 + 1/√3) L V²/(λ - √2 L V h)`.
+  `Minimizer.chord_comparison`; at the report's scale `Minimizer.chord_comparison_report` gives
+  `2 L V²/λ`, a third of the report's `6 L V²/λ`.
+* R3, mean oscillation to Lipschitz: proved with the sharp constant `2√3`.
+  `lipschitz_of_oscillation`, `pair_lipschitz_of_oscillation`, `constant_sharp`.
+* R4, slab regularity: proved with `(2 + √6) L V²/λ`. `Minimizer.velocity_lipschitz`,
+  `Minimizer.velocity_lipschitz_unit`, `Minimizer.velocity_lipschitz_report`.
+* R5, no vertex visits: proved for convex `K` under the hypotheses of
+  `Minimizer.velocity_lipschitz` and `r a ≠ r b`. `Minimizer.no_vertex`; full dimension is not
+  needed.
+* R6, the bound needs `L`: proved. For `N ≥ 1` the diagonal family has fixed `λ`, `Λ`, `h`, and no
+  velocity representative of its minimizer is Lipschitz on `[0, 1]` with constant below `N/10`.
+  `conditioning_does_not_bound`, with `diag_lipschitz_lower`, `diagMetric_hypotheses`,
+  `routeN_unique`.
+* R7, `C^(1,1)` is sharp: proved. `landed_not_C2`, from `landed_stop_kink`, with
+  `landedMetric_hypotheses`.
+* R8, regularity stops at the contact: proved. `jump_slab_minimizers`, from `jumpRoute_admitted`
+  and `jump_lower`.
+* R9, joint convexity: not needed. `concaveMetric_hypotheses`; `Minimizer.velocity_lipschitz`
+  assumes no convexity of the energy density, only a convex state set `K`.
+* R10, the weak timed problem has at most one minimizer: proved for convex state sets,
+  `0 ≤ τ ≤ T`, a positive mass floor and elliptic landed action. `timed_unique`, with
+  `unique_of_midpoint`, `diff_bound` and `gronwall_zero`.
+
+== Oblique mass symmetry and piece counts
+
+When every mass is affine in the progress `z = x₁ + x₂` (cell forms written in `(dz, dy)`,
+`y = x₂`, slope `w = dy/dz ∈ [0, 1]`), the length density is `F(z, w) = √(A + 2Bw + Cw²)` with
+no `y`. For an elliptic form the momentum `F_w` maps into `(-√C, √C)`, so the root of `F_w` at
+the momentum clamped into `[L, H]`, `L = F_w(z, 0)`, `H = F_w(z, 1)`, is the unique minimizer of
+`F - pw` on `[0, 1]`; the landed one-sided lemmas (`Slope.Elliptic.tangent_lt`,
+`momentum_strictMono`, `momentum_root`) do the work. Integrating the support inequality over
+graphs gives the calibrated lower bound and its equality case. A piece is a maximal nonempty
+open subinterval on which the regime (lower stop `w = 0`, free, upper stop `w = 1`) is
+constant; an interior point in no piece is a seam (the end points lie in no open piece).
+Regimes change only at level points of `L` or `H`, and a piece ends at `z₁` or at such a point,
+so `k` level points per threshold give at most `2k + 1` pieces. Sign conditions of the examples
+are discharged by landed unit-interval certificates (`Navier.Semantics.UnitSign.Certificate`,
+claim `Positive`, one Bernstein leaf, pulled back from the rational interval). The timed problem
+enters only through its first slab: in the unit square the guard `x₁ + x₂ = 2` is met only at
+the corner `e = (1, 1)`, so with the contact at time `1/2` that slab is the fixed-endpoint
+problem from `0` to `e`, which is what is formalized (graphs from `(z, y) = (0, 0)` to
+`(2, 1)`).
+link:ObliqueCount/Clamp.lean[Two-sided clamp] · link:ObliqueCount/Graph.lean[Calibrated graphs] ·
+link:ObliqueCount/Pieces.lean[Pieces] · link:ObliqueCount/Count.lean[Level-set count] ·
+link:ObliqueCount/Masses.lean[Oblique masses] · link:ObliqueCount/Sign.lean[Certificates] ·
+link:ObliqueCount/OneCell.lean[One cell] · link:ObliqueCount/Five.lean[Five pieces] ·
+link:ObliqueCount/Seven.lean[Seven pieces] · link:ObliqueCount/Eleven.lean[Eleven pieces]
+
+Junction-count slice hypotheses:
+
+* X1, `++Two-sided calibration. For an elliptic quadratic (a c > b^2, a > 0) and p real, the
+  function w -> sqrt(a + 2 b w + c w^2) - p w on [0, 1] has a unique minimizer w_p: 0 if p <= L,
+  1 if p >= H, the interior root of F_w = p otherwise; L < H; w_p is continuous and monotone in
+  p. Pointwise support inequality with its equality case. Integrated: any admissible graph y(z)
+  with the same end ordinates has length at least that of the calibrated graph, with equality
+  only for it (use the landed length and action machinery; say what path class you used).++`
+  Proved. `two_sided_calibration` (with `support_lt`, `support_le`, `clampCost_isLeast`,
+  `clampSlope_unique`, `clampSlope_continuousOn`: continuity also jointly in the coefficients),
+  `calibrated_graph_shortest`, `Coefficients.graph_admissible`, `Coefficients.rise_continuous`.
+  Path class: graphs `y` over `[z₀, z₁]`, absolutely continuous, slope in `[0, 1]` almost
+  everywhere, length `∫ F(z, y')`; equality forces `y = y(z₀) + ∫ w_p`. The landed
+  time-parametrized `calibration_length` is one-sided and fixed to `x₁ ∈ [0, 1]`, so it is not
+  used; the reduction of forward time-parametrized routes to graphs over `z` (the progress rate
+  `v₁ + v₂` vanishes only at rest) is not formalized, and no action bound is stated.
+* X2, `++Piece count 4n - 1. With P = product of the n masses (degree n in z), L and H are of the
+  form N_t / sqrt(D_t P) with N_t, D_t polynomials of degree at most n - 1 after clearing; the
+  equation threshold = p is N_t^2 - p^2 D_t P = 0, of degree at most 2n - 1; hence each threshold
+  crosses the level p at most 2n - 1 times unless it is identically p, and the calibrated route
+  has at most 4n - 1 pieces, isolated tangencies counted. Prove the count from the two root bounds
+  as a statement on the real line (a clean combinatorial lemma: two continuous functions L < H on
+  an interval, each meeting the level p in at most k points: at most 4k + 3 ... work out and prove
+  the right bound; the report says 4n - 1 with k = 2n - 1; check that arithmetic and report if it
+  is off).++` Proved, with the right bound `2k + 1`. Only one direction of the quoted equation
+  holds and only that one is used: every level point of a threshold is a root of
+  `N_t² - p² D_t P`; a root is a level point only when `N_t` and `p` have matching signs, and an
+  identically zero polynomial makes the threshold equal to `p` or to `-p` throughout (handled
+  separately). Lean: `encard_regime_le` (each threshold equal to `p` on the whole open interval
+  or meeting it in at most `k` points; continuity at interior points; `L < H` is not needed),
+  `encard_pieces_le`, `oblique_pieces_le` (at most `4n - 1`), `threshold_eq_cleared`,
+  `upper_eq_cleared`, `natDegree_cleared_le`, `natDegree_levelPoly_le`, `level_alternative`.
+  The report's `4n - 1 = 2 (2n - 1) + 1` is right; `4k + 3` is not sharp.
+  An isolated touch is one of the `k` level points either way; it splits a piece only when the
+  regime at the touch differs from the common regime on both sides (a singleton stop, which is a
+  seam), and leaves one piece otherwise (example, not formalized: the `Five` metric at
+  `p = 1/2`, where `L ≥ p` with equality only at `z = 1`, so `w = 0` throughout). Counting
+  singleton stops themselves as pieces would give `4k + 1`.
+* X3, `++One cell, three pieces: G = S/(1 + x1), S = [[1, r],[r, 1]], r = 24/25, guard x1 + x2 = 2
+  at time 1/2. This is the landed one-sided class (progress x1). The calibrated route has an
+  initial horizontal stop up to x1 = 527/625, a free arc, and a terminal vertical run of positive
+  length at x1 = 1, because the total ordinate gained before x1 = 1 is below (7/25)(1 + pi/2) < 1.
+  Prove the three regimes and their order with the landed route theory; the vertical terminal run
+  is the new element (the landed class may not carry it: if so, say exactly what is missing and
+  prove the ordinate bound and the equality condition 1/sqrt(1 + x) = p only at x = 1).++`
+  Proved in the fallback form the hypothesis allows: `one_cell`. The landed slope is
+  `max(0, -24/25 + (7/25) √((1 + x)/(1 - x)))` on `[0, 1)`, zero exactly up to `527/625`
+  (`Slope.Elliptic.slope_eq_zero_iff`), positive after; `∫₀¹ u ≤ 196/625 < (7/25)(1 + π/2) < 1`
+  (`OneCell.rise_lt`: the majorant `(7/25) √2 (1 - x)^(-1/2)` integrated over the free arc
+  `[527/625, 1]` only); `1/√2 ≤ √c(x)` on `[0, 1]` with equality exactly
+  at `x = 1`, also as `s v₂ = √(vᵀGv)` for `v = (0, v₂)` with `v₂ > 0` in the landed `form`.
+  Missing in the landed class: `Route.Admissible.below` needs `s² < c` on `[0, 1]` but
+  `s² = c(1)`, so `Route.Admissible.route_spec`, `Route.Admissible.unique` and
+  `Route.rise_continuousOn` do not apply; `route_spec` has no vertical piece; the landed
+  `Slope.cost` at `x = 1` divides by `√(c - s²) = 0` and gives `1/√2` instead of the unattained
+  infimum `24/(25√2)`. The minimizer statement (graph plus vertical run attains the bound,
+  uniquely) is not formalized.
+* X4, `++Five pieces with identical numerators (masses 2 + t and 2 - t, t = z - 1, K = 1000):
+  regimes horizontal, free, vertical, free, horizontal. This refutes "a metric conformal to a
+  constant matrix has at most three pieces".++` Proved: `five_pieces`, `Five.conformal`. For every
+  momentum in `[507/1000, 53/100]` exactly five pieces (each threshold is `√S` times a constant,
+  a quadratic level equation in `z`: at most two level points each), stops `0, 1, 0` at
+  `1/10, 1, 19/10`, and a momentum in the open bracket has unit rise. The conformal three-piece
+  hypothesis is refuted.
+* X5, `++Seven pieces at two cells (m1 = z + 1/20, m2 = z + 81/20, N = (4264 z + 1427)/1000,
+  K = 10^7): the momentum bracket (999/1000, 1001/1000), the four interval certificates (cubic
+  Bernstein), the four point checks, alternation 0,1,0,1, hence at least seven pieces; with X2,
+  exactly seven. This refutes "two cells need at most five pieces" and shows 4n - 1 is attained at
+  n = 2.++` Proved: `seven_pieces` (a momentum in the open bracket has unit rise; for every
+  momentum in the closed bracket exactly seven pieces), `seven_shortest` (that graph is the unique
+  shortest admissible graph from `(0, 0)` to `(2, 1)`). Certificates `Seven.cert_low₁`,
+  `cert_low₂`, `cert_high₁`, `cert_high₂` (least Bernstein coefficients as in the report) and
+  `Seven.gap_cert` for `H - L < 10⁻⁵` (`Seven.gap`, via X7; `0 < H - L` is
+  `threshold_lt_upper`; the report's `A < 21` is not used). Point checks at
+  `1/10, 3/5, 13/10, 19/10`: the report's end points `0` and `2` are moved inside, where the
+  stops are strict on a neighbourhood. Refuted: two cells need at most five
+  pieces; `4n - 1` is attained at `n = 2`.
+* X6, `++Eleven pieces at three cells (degree five, 36 Bernstein coefficients, K = 10^11). Same
+  shape. Stretch goal: do it only if X1, X2, X5 are complete.++` Proved: `eleven_pieces`. Six
+  degree-five certificates `Eleven.cert_low₁` to `cert_high₃` (36 coefficients) and
+  `Eleven.gap_cert` for `H - L < 10⁻⁷` (`Eleven.gap`); stops at
+  `1/10, 7/20, 3/4, 23/20, 31/20, 19/10` (report: `0` and `2` at the ends);
+  the residues `dⱼ` stated as rationals (their value `N(-aⱼ)/P'(-aⱼ)` is not used by Lean),
+  `Σ dⱼ/mⱼ = N/P` checked by `Eleven.cleared_values`. `4n - 1` is attained at `n = 3`.
+* X7, `++The upper threshold bound 0 < H - L <= C/(K sqrt A)-type estimate used to transfer sign
+  statements from L to H: prove the inequality actually needed (for instance H - L <= sup F_ww on
+  [0,1]) in general form once.++` Proved: `upper_sub_threshold_le` (`H - L ≤ M` for any bound `M`
+  on `F_ww` over `[0, 1]`, mean value theorem), `curvature_le` (`F_ww ≤ c/F`),
+  `upper_sub_threshold_le_of_nonneg` (`b ≥ 0`: `0 < H - L ≤ c/√a`); instances `Seven.gap`,
+  `Eleven.gap`.
+
+== Comparison for a family of minimizing chords
+
+For a `2 × 2` matrix `S`, `q(z) = zᵀ S z` and `m₁, m₂ > 0`,
+`q(z₁)/m₁ + q(z₂)/m₂ - q(z₁ + z₂)/(m₁ + m₂) = (m₁m₂/(m₁ + m₂)) q(z₁/m₁ - z₂/m₂)`;
+no symmetry is used. With weights `θ₁ + θ₂ = 1` the deficit carries the factor `θ₁θ₂`. For
+positive semidefinite `Sᵢ`, possibly singular, and affine `mᵢ`, `f(x, v) = Σᵢ vᵀ Sᵢ v/mᵢ(x)`
+is jointly convex on `{x : mᵢ(x) > 0 for all i}`. Its midpoint deficit is
+`Σᵢ mᵢ(x₁)mᵢ(x₂)/(2(mᵢ(x₁) + mᵢ(x₂))) · qᵢ(v₁/mᵢ(x₁) - v₂/mᵢ(x₂))` and vanishes exactly when
+every `Sᵢ(v₁/mᵢ(x₁) - v₂/mᵢ(x₂))` does. The report's numerators are arbitrary positive
+semidefinite matrices, not the fixed RT₀ forms of `PotentialLower.Cell`, so the statements take
+matrices. link:Comparison/Perspective.lean[Perspective deficit]
+
+A `Family a b` holds `z d s`, the route to the moving end `d ∈ (a, b]` minus the arc at
+progress `s`, and its slope `z' d s`: `HasDerivWithinAt (z d) (z' d s) (Icc a d) s` on
+`[a, d]`, `z d a = z d d = 0`, and joint continuity of `(d, t) ↦ z d (a + t(d - a))` and of
+`(d, t) ↦ z' d (a + t(d - a))` on `(a, b] × [0, 1]`. A member is good when `z d < 0` on
+`(a, d)` and `z' d a < 0 < z' d d`. The tangency rule: wherever `z d s = 0` and `z' d s = 0`,
+`z d` is positive on a punctured neighbourhood of `s` relative to `[a, d]`. Good members form a
+relatively open set by continuity of values and slopes (a compact margin inside, transverse
+ends), and a relatively closed one under the rule (a limit is nonpositive, so an interior zero
+is a local maximum and a tangency, as is a flat end). With one good member every member is
+good; the mirrored statement swaps all signs. The theorem uses no convexity. Its hypotheses are
+`C¹` continuity of the family (the structure), the tangency rule, and a good member; that the
+members are minimizers is not used. The rule holds at a tangency near which `F` is `C²` and the
+route is twice differentiable and satisfies the Euler equation, with `F_ww > 0` and `R_g > 0`:
+the chain rule expands the equation and gives `z'' = R_g/F_ww > 0`. At a contact on a face or a
+stop the route need not satisfy the equation.
+link:Comparison/Continuation.lean[Continuation]
+
+The start in the form the analysis supplies: a member whose slope increases strictly is good,
+so the continuation starts once the members with `d` near `a` have `z_d'' > 0`;
+`Family.comparison_short` takes that strict increase as a hypothesis. It follows when short
+chords satisfy the Euler equation `y'' = H(s, y, y')` with `H` and `g''` continuous, their slopes
+converge uniformly to `g'(a)`, `R_g(a) > 0` and `F_ww > 0` at `(a, g(a), g'(a))`, since
+`z_d''` then tends to `H - g'' = R_g/F_ww > 0` there. For the last, a graph `y` on
+`[a, d]` with `W`-Lipschitz slope stays within `W (d - a)/2` of its secant, the mean slope, so
+if it meets `g` at both ends,
+`|y' - g'(a)| ≤ W (d - a)/2 + |(g d - g a)/(d - a) - g'(a)|`; this tends to zero when one `W`
+serves all short chords (or `W_d (d - a) → 0`) and `g` is differentiable at `a`. The constant
+`W` is not proved here. link:Comparison/ShortChord.lean[Short chords]
+
+Take an arc `g` on `[a, b]` with, for every left end `p ∈ [a, b)`, a family on `(p, b]` that
+obeys the tangency rule and has a good member, and a route `y` with `y - g = z_{p,d}` on
+`[p, d]` between any two meetings `p < d`. Between two meetings the route lies strictly below
+`g`; where route and arc have one-sided derivatives at the meetings, the route leaves `p` with
+right slope below `g'(p)` and reaches `d` with left slope above `g'(d)`.
+So it meets `g` at most twice, and two meetings at which route and arc are differentiable, with
+route slopes weakly on the same side of the arc slopes, coincide. An arc whose slope is
+everywhere below the least route slope, or above the greatest, meets a route with slopes in
+that range at most once. The agreement of the route with the family member between meetings is
+a hypothesis; for a minimizing route it follows from optimality of subroutes and uniqueness of
+fixed-endpoint minimizers, which are not proved here.
+link:Comparison/Meetings.lean[Meetings]
+
+For a constant metric `[[p, q], [q, r]]`, `p > 0`, `q² < pr`, the progress density
+`F(w) = √(p(1 - w)² + 2q(1 - w)w + rw²)` has `F_ww = (pr - q²)/F³`, and the report's residual
+`R_g = F_y - F_ws - F_wy g' - F_ww g''` (partials by `deriv`) is `-F_ww(g') g''`. Straight
+segments minimize `∫ F(y')` among `C¹` graphs with the same ends, and no other such graph does.
+Their family minus an arc with `g'' < 0` meets every hypothesis of the continuation, and the
+conclusion is the report's `R_g > 0` case: each chord from `a` lies strictly below the arc, with
+slope below `g'(a)` and above `g'(d)`. link:Comparison/Chord.lean[Straight chords]
+
+Comparison hypotheses tested here:
+
+* K1, perspective deficit, "For m1, m2 > 0 and vectors z1, z2 (state it for the quadratic form
+  of a PSD 2x2 matrix S, possibly singular): q(z1)/m1 + q(z2)/m2 - q(z1+z2)/(m1+m2) =
+  (m1 m2/(m1+m2)) q(z1/m1 - z2/m2)": proved for every `2 × 2` matrix.
+  `perspective_deficit`, `perspective_weighted`, `cell_convex`. Consequences "f(x,v) = sum_i
+  v^T S_i v/m_i(x) is jointly convex on {m_i > 0}; the midpoint deficit vanishes iff S_i-seminorm
+  of v1/m_i(x1) - v2/m_i(x2) vanishes for every i": proved. `action_convexOn`,
+  `midpoint_deficit`, `midpoint_deficit_eq_zero_iff`, `midpoint_deficit_eq_zero_iff_mulVec`.
+* K2, continuation, "every d in (a, b] is good", with openness and closedness as separate
+  lemmas, then the mirrored statement: proved. `Family.comparison`, `Family.good_open`,
+  `Family.good_closed`, `Family.comparison_neg`. The start hypothesis is one good member in
+  `(a, b]`, which "short chords are good" implies; `Family.comparison_short` takes instead
+  strictly increasing slopes on the members with `d` near `a` (`Family.good_of_strictMonoOn`),
+  and `slope_sub_secant_le`, `slope_sub_arc_le` give uniform slope convergence to `g'(a)` from
+  `W`-Lipschitz slopes with one `W` for all short chords.
+* K3, consequences for a route that restricts to the family member between any two meetings:
+  proved. (i) "at most two meetings with a strict-sign arc": `meetings_le_two`,
+  `meetings_le_two_neg`, with `meeting_below`, `meeting_slopes`. (ii) "two meetings at which
+  the route slope is on the same side of the arc slope (both below, or both above) are
+  impossible": `mark`, `mark_neg`, for weak inequalities. (iii) "at most one meeting when the
+  arc slope is everywhere below or everywhere above the route's slope range":
+  `meeting_subsingleton_of_lt`, `meeting_subsingleton_of_gt`, with the route's slope range
+  given by increments and no family.
+* K4, sign convention on an exact family, "constant metric, minimizing chords are straight
+  segments, arc y = g(s) with g'' of one sign": proved for `g'' < 0`, the concave case asked
+  for. `chord_below_concave` (all three hypotheses of `Family.comparison` discharged for
+  `chordFamily`), `chord_below_of_residual_pos`, `residual_const`, `residual_const_pos_iff`,
+  `segment_le`, `segment_unique`. "R_g = -F_ww g'' for a constant metric": pointwise `R_g > 0`
+  iff `g'' < 0`, and `R_g > 0` throughout `[a, b]` suffices for strict chord separation with
+  transverse ends, the report's sign. It is not necessary: a strictly concave arc may have
+  `g'' = 0` at isolated points. The slope range `0 < g' < 1` is not needed.
+* K5, "C^0 continuity of the family suffices": refuted. `not_continuationC0` refutes
+  `ContinuationC0`; witness `CZero.witness`: on `(0, 1]`, `h = max (d - 1/2) 0`,
+  `z d s = (d - s) · s(h - s)/(h + s)`, each member `C¹`, values jointly continuous, no
+  tangency, good for `d ≤ 1/2`, and `z' 1 0 = 1` with `z 1 > 0` on `(0, 1/2)`. The slope at
+  `s = 0` jumps from `-1/2` to `1/2` across `d = 1/2`.
+* K6, "The tangency rule can be dropped": refuted. `not_continuationNoTangency` refutes
+  `ContinuationNoTangency`; `z d s = s(s - d)((2s - d)² + 1 - d)` on `(0, 1]` is polynomial,
+  good for `d ≤ 1/2`, and at `d = 1` touches zero from below at `s = 1/2` with zero slope
+  (`NoTangency.bad_member`). "a weak residual sign gives the strict conclusion": refuted twice.
+  `not_continuationWeakTangency` refutes `ContinuationWeakTangency` (nonnegativity near each
+  tangency) with `z d s = s(s - d)(1 - d)`; `not_weakResidualStrict` refutes
+  `WeakResidualStrict` (constant metric, `R_g ≥ 0`) with `g s = s/2` on `[0, 1]`, whose
+  residual is zero and whose chord from `0` to `1` is itself.
+* K7, "Strict convexity in the slope alone gives two meetings": open for the report's arcs
+  (interior, `0 < g' < 1`); refuted for strict-residual arcs allowed to touch a face. The
+  continuation and its consequences use no convexity, so a counterexample must break one of
+  their hypotheses: `C¹` continuity of the family, the tangency rule, a good member, or
+  agreement of the route with the family between meetings. For minimizing chords, uniqueness of
+  fixed-endpoint minimizers with optimality of subroutes is one way to get agreement. Joint
+  convexity gives the midpoint inequality and its equality case; the report adds ellipticity of
+  `G` and a Gronwall argument for uniqueness and an equicontinuity estimate for `C¹`
+  continuity, neither proved here, and joint convexity alone gives neither (the singular form
+  `(v₁ + v₂)²` is constant on progress velocities). `not_slopeConvexUnique`
+  refutes `SlopeConvexUnique` (stated for integrands analytic in `(s, y, w)`, `ContDiff ℝ ⊤`;
+  the polynomial witness refutes the smooth version too): `F(s, y, w) = w² + y(1 - y)` is
+  polynomial and strictly convex in `w`, and in
+  the strip `0 ≤ y ≤ 1` over `[0, 2π]` from `y = 0` to `y = 1` the graphs that wait on `y = 0`
+  until `t₀ ∈ {0, π}`, rise by `(1 - cos)/2` in time `π` and wait on `y = 1` are two distinct
+  minimizers (lower bound `G(1)`, `G(u) = ∫₀ᵘ 2√(t(1 - t)) dt`). `not_slopeConvexTwoMeetings`
+  refutes `SlopeConvexTwoMeetings` (`C²` arcs in the closed strip): the minimizer with `t₀ = π`
+  meets `g = (1 - cos 8s)/256`, with `R_g = 1 - 2g - 2g'' ≥ 1/2`, at `π/4`, `π/2` and `3π/4` on
+  the face `y = 0` (example from the gate review). For arcs inside the open strip this example
+  gives at most two meetings, by a Sturm argument on the rise (not mechanized).
+* K8, discharging the hypotheses of K2 for a nonconstant metric: not attempted.
+link:Comparison/CZero.lean[C⁰ family] · link:Comparison/Tangency.lean[Tangency rule] ·
+link:Comparison/SlopeConvex.lean[Slope convexity]
+
+== Junction count from residual marks
+
+Progress coordinates `s = x₁ + x₂`, `y = x₂`, slope `w`, `v = (1 - w, w)`, `u = (-1, 1)`.
+With `P = ∏ mᵢ`, `A = P G = [[a, b], [b, c]]`, `N = vᵀAv`, `B = uᵀAv` and
+`D_w = ∂_s + w ∂_y` at fixed `w`, the residual numerator is
+`J = N (P N_y - N P_y) - 2 P N D_w B + B D_w(P N)` and `K₀ = 2 P det A` (`residualNum`,
+`curvatureNum`, ring expressions in values and first derivatives). For `F = √(N/P)` and a graph
+`y = g(s)`, with `g` and `deriv g` differentiable at `s` and `P > 0`, `N > 0` at `(s, g s)`, the
+Euler residual satisfies `2 (P N)^(3/2) (F_y - d/ds F_w) = J - K₀ g''` with slope `deriv g`
+(`graph_residual_identity`). The general `residual_identity` takes any slope field `g'` with
+`g' s = deriv g s`; its left side is the graph residual when `g' = deriv g` near `s`. The same
+expressions over polynomials with formal partial derivatives give the degree counts. The
+comparison theorem is not formalized. Of Bezout's theorem the affine inequality for points is:
+over an infinite field, an irreducible curve and a curve it does not divide, of total degrees
+`d` and `e`, have at most `d e` common points in any field extension (`commonZeros_encard_le`;
+no multiplicities, no points at infinity). The
+two-cell theorems take the mark map, its orientation and its injectivity as named hypotheses.
+For the general capacity the branch section proves the budget arithmetic and the degree of the
+branch test, and `Cuts` derives the cut and polar-point bound from that inequality, for tests
+meeting a degree budget that `Q` does not divide (`cut_points_le`, section "Cut points by
+elimination"). That a slab carries at most `M` marks per direction (the input
+`∑ marks ≤ 2 * M` of `slab_pieces`) is still a hypothesis. Three steps remain, none formalized:
+applying `cut_points_le` to the concrete slope, branch and clipping tests (its hypotheses are
+`TotalDegLE` bounds and nondivisibility for nested polynomials `K[X][Y]`, while
+`branchTest_degree` bounds an `MvPolynomial` by `Bideg`); a count of retained branches; and the
+comparison theorem.
+link:JunctionCount/Residual.lean[Residual] · link:JunctionCount/Degree.lean[Degrees] ·
+link:JunctionCount/Branch.lean[Branch test]
+
+On the line, a continuous slope with values in `[0, 1]` has at most one stop component reaching
+each end of a gap. With at most `m` inner stop components (complete or singleton) the free set has
+at most `m + 1` components: the free component left of a stop component is recovered from that
+component through its supremum. Hence at most `3 + 2m` pieces. The capacity is a function on
+natural numbers defined by recursion on `n`, with no subtraction.
+link:JunctionCount/Gap.lean[Gap accounting] · link:JunctionCount/Capacity.lean[Capacity] ·
+link:JunctionCount/Oriented.lean[Oriented roots] · link:JunctionCount/TwoCellCount.lean[Two cells]
+
+Junction-count ledger:
+
+* N1, residual identity: proved, real-function formulation. `graph_residual_identity`: the
+  graph form, with `DifferentiableAt ℝ g s`, `DifferentiableAt ℝ (deriv g) s`, `0 < P (s, g s)`,
+  `0 < quad (a (s, g s)) (b (s, g s)) (c (s, g s)) (deriv g s)` and slope `deriv g`, curvature
+  `deriv (deriv g) s`. It specializes `residual_identity`: for
+  `a b c P : ℝ × ℝ → ℝ` with `HasFDerivAt` at `(s, g s)`, `HasDerivAt g (g' s) s`,
+  `HasDerivAt g' j s`, `0 < P (s, g s)` and
+  `0 < quad (a (s, g s)) (b (s, g s)) (c (s, g s)) (g' s)`,
+  `2 * √(P N) ^ 3 * (deriv (fun y => density a b c P (s, y) (g' s)) (g s) -
+  deriv (fun t => deriv (density a b c P (t, g t)) (g' t)) s) =
+  residualNum ... - curvatureNum ... * j`, where `J` takes `∂_y = a' (0, 1)` and
+  `D_w = a' (1, g' s)`. Also `B = N_w/2`
+  (`hasDerivAt_quad`) and `F_ww = det G / F³` for positive definite `G` (`density_curvature`).
+  The E-form identity was not needed.
+* N2, degrees: proved for every `n ≥ 1`. `residualPoly_degree`: masses with every monomial of
+  degree at most one in `(s, y)` and none in `w`, constant numerators; every monomial of `J` has
+  state degree at most `3 * n - 3` and `w`-degree at most `4`. `curvaturePoly_degree`: `K₀` has
+  state degree at most `3 * n - 2` and no `w`. Positivity of the numerators is not used. Both
+  are the N1 expressions with formal partial derivatives; that these evaluate to the analytic
+  partials of polynomial data is standard and not formalized here.
+* N3, one cell: proved. `oneCell_lower_num`, `oneCell_upper_num`: `J(·, 0) = S₁₁ (S₁₂ b₁ - S₁₁ b₂)`
+  and `J(·, 1) = S₂₂ (S₂₂ b₁ - S₁₂ b₂)` at every state. `oneCell_lower`, `oneCell_upper`: the line
+  residuals are `(S₁₂ b₁ - S₁₁ b₂) / (2 √S₁₁ √m³)` and `(S₂₂ b₁ - S₁₂ b₂) / (2 √S₂₂ √m³)`
+  (hypotheses `0 < S₁₁`, resp. `0 < S₂₂`, and `0 < m`). `oneCell_lower_sign`,
+  `oneCell_upper_sign`: their signs are those of the numerators at every state.
+* N4, two cells: proved. `twoCell_num`: with `A = S₁ m₂ + S₂ m₁`, `P = m₁ m₂` and constant mass
+  derivatives `βᵢ = ∂_y mᵢ`, `δᵢ = D_w mᵢ`, `J = c₀ m₁³ + c₁ m₁² m₂ + c₂ m₁ m₂² + c₃ m₂³` with
+  `c = twoCellCoeff` of `σᵢ = vᵀSᵢv`, `τᵢ = uᵀSᵢv`, `βᵢ`, `δᵢ`, at every slope.
+  `twoCell_residualPoly`: for masses `C αᵢ + C γᵢ X₀ + C βᵢ X₁` the polynomial `J` of N2 at
+  `n = 2` is that cubic with `δᵢ = γᵢ + w βᵢ`.
+  `twoCell_lines`: if `c ≠ 0`, the zeros with `m₂ > 0` satisfy `m₁ = l * m₂` for `l` in a set of
+  at most three ratios. This is a statement in mass coordinates: in the state plane a ratio `l`
+  gives a line when `m₁ - l m₂` is nonconstant, the empty set when it is a nonzero constant, and
+  the whole plane when it vanishes identically; a constant mass ratio on the slab makes the
+  metric a one-cell metric, outside this count.
+* N5, oriented roots: proved. `eligible_le_two`: for `Q ≠ 0`, `Q.natDegree ≤ 3`, `D r = d₀ + d₁ r`
+  and any `σ`, `{α | Eligible Q D σ α}.encard ≤ 2`, where `Eligible` asks `0 < α`, a root of odd
+  multiplicity, `D α ≠ 0` and `0 < σ * changeValue Q α * D α`. `changeValue_right`,
+  `changeValue_left`: `changeValue` is the direction of the sign change. `eligible_two_attained`:
+  `(X - 1)(X - 2)(X - 3)`, `D = 1`, `σ = 1` has exactly two. `quartic_three_eligible`:
+  `(X - 1)(X - 2)(X - 3)(X - 4)`, `D r = r - 3/2`, `σ = 1` has three (`1, 2, 4`).
+* N6, gap accounting: proved. `stop_reach_le_one`: at most one stop component reaches each end.
+  `stopComponent_clamp`: each stop component lies in `{w = 0}` or `{w = 1}`. `gap_pieces`: with
+  `ContinuousOn w (Ioo a b)`, `∀ t ∈ Ioo a b, w t ∈ Icc 0 1` and
+  `(innerStops a b w).encard ≤ m`, `(pieces a b w).encard ≤ 3 + 2 * m`. `singleton_seams`:
+  `(t³ - t/4)²` on `(-1, 1)` has no inner stop component of positive length and more than three
+  pieces, so dropping singletons from `m` undercounts. The accounting sees only the slope, so it
+  does not use uniqueness of the clamped momentum (which fails on a saturated gap).
+* N7, slab accounting and capacity: proved. `slab_pieces`: `facePieces ≤ C`,
+  `gaps.card ≤ C + 1`, `gapPieces g ≤ 3 + 2 * marks g` and `∑ marks ≤ 2 * M` give
+  `facePieces + ∑ gapPieces ≤ 4 * C + 3 + 4 * M`; the per-face count `2 d₀ + 1` (roots and sign
+  intervals of a nonzero face residual, one component when it vanishes identically) is the
+  report's and enters only as the hypothesis `facePieces ≤ C`. `capacity n f p = 4C + 3 + 4M` on `ℕ`
+  (`capacity_eq` for `n ≥ 2`, over `ℤ`). `capacity_three_square`: `capacity 3 0 4 = 2307`.
+  `capacity_three_weak`: `1 * faceComponents 3 = 13`, `capacity 3 1 5 = 2407`.
+  `two_cell_weak`: `1 * faceComponents 2 = 7`, `slabBound (1 * faceComponents 2) 4 = 39` (four
+  marks in all). `capacity_one_cell`: `capacity 1 0 p = 3`. `capacity_mono`,
+  `capacity_le_quadratic`: `capacity n f p ≤ 612 n² + 24 n p + 24 n f + 4 f + 3`.
+* N8, branch arithmetic: proved, side condition `n ≥ 1` (weaker than `n ≥ 2`). `branch_identity`
+  over `ℤ`; `budget_eq` on `ℕ` for `1 ≤ d`, `1 ≤ n`: arcs `d + 2 P_c + U_d` plus cut points
+  `P_c + U_d` equal `d (15d + 6n + 2p - 20)`. `budget_int_nonneg`, `budget_add_le`,
+  `budget_mono`, `budget_sum_le`: factors with `∑ dᵢ ≤ d₀` cost at most the budget at `d₀`.
+  `le_budget`: the factor budget dominates the vertical budget `d`. `markBudget_eq_budget`.
+  `branchTest_degree`: with `J` of degrees `(3n - 3, 4)`, `K₀` of `(3n - 2, 0)`, `Q` of `(d, 0)`,
+  `1 ≤ n`, `1 ≤ d`, `W = B₁⁴ J(s, y, -A₁/B₁) + K₀ B₁ L₁` has degrees `(3n + 4d - 7, 0)`.
+  `branchTest_eval`: `W = B₁⁴ (J(s, y, -A₁/B₁) - K₀ (-L₁/B₁³))` where `B₁ ≠ 0`.
+  Cut points: `cut_points_le` in link:JunctionCount/Cuts.lean[Cuts] proves the count
+  `P_c + U_d` of polar and test points under the test hypotheses stated in "Cut points by
+  elimination". Open: those hypotheses for the concrete tests (the bridge from `Bideg` on
+  `MvPolynomial` to `TotalDegLE` on `K[X][Y]`, and the drop rule), the arc count
+  `d + 2 P_c + U_d`, and the comparison theorem.
+* N9, two cells need at most eleven pieces: proved conditionally.
+  `two_cell_eleven_of_momentum`: slope `deriv y`, named hypotheses verbatim
+  `hq : ClampedMomentum F a b y` (threshold step: `y` differentiable on the face-free open progress
+  interval with `y' ∈ [0, 1]`, `F_w` existing at `0`, `1`, `y'` and `F_y` a.e. along the route,
+  and a Lipschitz `q` with `q' = F_y(s, y, y')` a.e., `y' = 0` where
+  `q < F_w(s, y, 0)`, `y' = 1` where `q > F_w(s, y, 1)`, `F_w(s, y, y') = q` where
+  `0 < y' < 1`, plus the normal-cone clauses
+  `q ≤ F_w(s, y, 0)` where `y' = 0` and `q ≥ F_w(s, y, 1)` where `y' = 1`; `q` need not be
+  unique, only up to clamp-preserving additive shifts on a saturated gap),
+  `hmark : ClampedMomentum F a b y → ∀ K ∈ innerStops a b (deriv y), Eligible (Q (mark K).1)
+  (fun r => d₀ (mark K).1 + d₁ (mark K).1 * r) (σ (mark K).1) (mark K).2` and
+  `hinj : InjOn mark (innerStops a b (deriv y))`. It specializes `two_cell_eleven`, hypotheses
+  verbatim: `hmark : ∀ K ∈ innerStops a b w, Eligible (Q (mark K).1) (fun r => d₀ (mark K).1 +
+  d₁ (mark K).1 * r) (σ (mark K).1) (mark K).2` (orientation of each mark: Rolle, the singleton
+  expansion, traversal along the axis line) and `hinj : InjOn mark (innerStops a b w)` (one mark
+  per ratio line: the comparison theorem), besides `Q k ≠ 0` and `(Q k).natDegree ≤ 3` (an
+  identically zero stop cubic, which the report handles by threshold invariance, is excluded
+  here). `two_cell_fifteen`: with
+  `hmark : ∀ K ∈ innerStops a b w, 0 < (mark K).2 ∧ (Q (mark K).1).IsRoot (mark K).2` instead,
+  at most fifteen (`two_cell_fifteen_of_momentum` with `hq` as above).
+* N10, slack of the general capacity: recorded. `capacity_two_square`: `capacity 2 0 4 = 543`
+  against `11`. `capacity_gt_oblique`: for `2 ≤ n`, `4 * n - 1 < capacity n f p` and
+  `11 < capacity n f p`. `two_cell_square_slack`: under the hypotheses of
+  `two_cell_eleven_of_momentum`, at most `11` pieces, `11 < capacity 2 0 4 = 543`. At `n = 1`
+  the capacity `3` equals the reported one-cell worst case (its lower-bound example is not
+  formalized here); at `n = 2` it exceeds the conditional bound by `532`; tightness for `n ≥ 3`
+  is not decided here.
+
+== Face-free necessity by transfer of rate mass
+
+On an open interval `I` (`IsOpen I`, `I.OrdConnected`) the cone premise for a weight `H` and
+a rate `v` reads
+`∀ α β, α < β → Icc α β ⊆ I → ∀ z : ℝ → ℝ, ContinuousOn z (Icc α β) →
+(∀ t ∈ Icc α β, 0 ≤ z t) → ∫ t in α..β, z t = ∫ t in α..β, v t →
+0 ≤ ∫ t in α..β, H t * (z t - v t)`.
+The box premise for `w` replaces `0 ≤ z t` by `0 ≤ z t ∧ z t ≤ 1`. Only continuous
+replacements are asked for. The core `level_le_of_transfer`: for `H`, `w`, `u` continuous on
+`I`, `0 ≤ w ≤ u` on `I` and the premise with the band `0 ≤ z t ∧ z t ≤ u t`, points
+`t₀, t₁ ∈ I` with `0 < w t₀` and `w t₁ < u t₁` have `H t₀ ≤ H t₁`. The proof moves a multiple
+of a tent at `t₀` to a tent at `t₁`, both inside one compact subinterval. No multiplier
+theorem is used.
+link:Threshold.lean[Thresholds]
+
+Hypotheses of the threshold slice:
+
+* T1, cone threshold: proved. `cone_threshold`, with hypotheses `IsOpen I`,
+  `I.OrdConnected`, `ContinuousOn H I`, `ContinuousOn v I`, `∀ t ∈ I, 0 ≤ v t`,
+  `(∀ t ∈ I, v t = 0) → BddBelow (H '' I)` and the cone premise, gives
+  `∃ k, (∀ t ∈ I, k ≤ H t) ∧ ∀ t ∈ I, 0 < v t → H t = k`. `cone_threshold_of_pos`: without
+  the bound, `t₀ ∈ I` with `0 < v t₀` gives `H t₀ ≤ H t` for every `t ∈ I` and `H t = H t₀`
+  wherever `0 < v t`.
+  `cone_threshold_zero`: if `v = 0` on `I`, every `k` with `k ≤ H` on `I` is a level.
+* T2, box threshold: proved. `box_threshold`, with `IsOpen I`, `I.OrdConnected`,
+  `ContinuousOn H I`, `ContinuousOn w I`, `∀ t ∈ I, 0 ≤ w t ∧ w t ≤ 1`,
+  `(∀ t ∈ I, w t = 0) → BddBelow (H '' I)`, `(∀ t ∈ I, w t = 1) → BddAbove (H '' I)` and the
+  box premise, gives `k` with `k ≤ H t` where `w t = 0`, `H t = k` where `0 < w t < 1`,
+  `H t ≤ k` where `w t = 1`, for `t ∈ I`. `box_level_le`: under the hypotheses of
+  `box_threshold` other than the two bounds, `t₀, t₁ ∈ I` with `0 < w t₀` and `w t₁ < 1` give
+  `H t₀ ≤ H t₁`. Measurable version `box_threshold_ae` on `Ioo a b`: `Measurable H`,
+  `∀ t ∈ Ioo a b, |H t| ≤ C`, `Measurable w`, `∀ t ∈ Ioo a b, 0 ≤ w t ∧ w t ≤ 1` and the box
+  premise over `Measurable z`; the three clauses hold for almost every `t ∈ Ioo a b`.
+  `box_no_crossing` moves mass in proportion to `w` and to `1 - w` between two sets of
+  positive measure in one `Ioc α β`; no differentiation theorem is used.
+* T3, face-free costate: proved on `Ioo a b`. `faceFree_costate`, with `a < b`,
+  `ContinuousOn M (Ioo a b)`, `∀ t ∈ Ioo a b, C ≤ (M t).1 ∧ C ≤ (M t).2`,
+  `∀ t ∈ Ioo a b, ‖f t‖ ≤ B`, `∀ t ∈ Ioo a b, HasDerivAt Φ (f t) t`,
+  `ContinuousOn v (Ioo a b)`, `∀ t ∈ Ioo a b, 0 ≤ (v t).1 ∧ 0 ≤ (v t).2` and the cone
+  premise for `(M t).1 - (Φ t).1`, `(v t).1` and for `(M t).2 - (Φ t).2`, `(v t).2`, gives
+  `P` with `P t = Φ t + k`, `HasDerivAt P (f t) t`, `(P t).1 ≤ (M t).1`,
+  `(v t).1 * ((P t).1 - (M t).1) = 0`, the same for `.2`, and `‖P s - P t‖ ≤ B * |s - t|`
+  on `Ioo a b`, and limits of `P` at `a` from the right and at `b` from the left. The norm on
+  `ℝ × ℝ` is the max norm, the one bounding `f`. `costate_euclidean_lipschitz`: from
+  `√((f t).1 ^ 2 + (f t).2 ^ 2) ≤ B` and `HasDerivAt Φ (f t) t` on `Ioo a b`, the Euclidean
+  length of `Φ s - Φ t` is at most `B * |s - t|` for `s, t ∈ Ioo a b`. Weaker than the
+  interface: `f` need not be continuous and `M` is only bounded below. A bounded interval is
+  needed, T6 (v).
+* T4, first variation: proved, with one named premise. `hasDerivAt_integral_add_smul` (L4):
+  `L : E → ℝ`, `E` finite-dimensional with its Borel sets, `ContDiffOn ℝ 1 L U`, `IsOpen U`,
+  `K` compact, `K ⊆ U`, `γ` and `η` a.e.-strongly measurable for `volume.restrict (Ι α β)`,
+  `∀ t ∈ Ι α β, γ t ∈ K` and `∀ t ∈ Ι α β, ‖η t‖ ≤ C` give `HasDerivAt` of
+  `ε ↦ ∫ t in α..β, L (γ t + ε • η t)` with value `∫ t in α..β, fderiv ℝ L (γ t) (η t)`
+  at `0`. `transfer_of_blend_minimality`: `L : (ℝ × ℝ) × (ℝ × ℝ) → ℝ` with
+  `ContDiffOn ℝ 1 L U`, `IsOpen U`, `α < β`, `r`, `v`, `c`, `z` continuous on `Icc α β`,
+  `(r t, v t) ∈ U` there, `HasDerivAt Φ (fderiv ℝ L (r t, v t) (e, 0)) t` there,
+  `∫ t in α..β, z t = ∫ t in α..β, c t`, and the premise that for small `ε > 0`,
+  `∫ t in α..β, L (r t, v t) ≤ ∫ t in α..β, L ((r t, v t) + ε • ((∫ s in α..t, (z s - c s))
+  • e, (z t - c t) • e))`, give
+  `0 ≤ ∫ t in α..β, (fderiv ℝ L (r t, v t) (0, e) - Φ t) * (z t - c t)`: for a coordinate
+  vector `e` and its rate `c`, the cone premise for that `z`. The proof is L4,
+  `deriv_nonneg_of_right_min` and one integration by parts, `integral_force_eq`.
+  `blend_admissible`: for `r` continuous with values in an open `W` on `Icc α β` and `c`, `z`
+  continuous and nonnegative there, some `ε₁ > 0` keeps `c t + ε * (z t - c t) ≥ 0` and
+  `r t + (ε * ∫ s in α..t, (z s - c s)) • e ∈ W` for `ε ∈ Icc 0 ε₁`, `t ∈ Icc α β`. Not
+  mechanized: the comparison premise from global minimality in a path class. The blended path
+  equals the route off `[α, β]`; deriving the premise needs its derivative almost everywhere
+  and additivity of the action, so the premise stays a hypothesis.
+* T5, scalar form: proved. `clamped_momentum` is the continuous clamped momentum that the
+  comparison and junction-count slices take as a hypothesis; no module consumes it
+  yet. With `a < b`, `ContinuousOn w (Ioo a b)`,
+  `0 ≤ w s ∧ w s ≤ 1`, `ContinuousOn Fw (Ioo a b)`, `|Fw s| ≤ C`, `|Fy s| ≤ B`,
+  `HasDerivAt Φ (Fy s) s` on `Ioo a b` and the box premise for `Fw s - Φ s`, it gives
+  `q = Φ + k` with `HasDerivAt q (Fy s) s`, `q s ≤ Fw s` where `w s = 0`, `q s = Fw s` where
+  `0 < w s < 1`, `Fw s ≤ q s` where `w s = 1`, `|q s - q t| ≤ B * |s - t|` on `Ioo a b`,
+  and limits at both ends. `slope_transfer_of_blend_minimality` is T4 for
+  `F : ℝ × ℝ × ℝ → ℝ`. Assume `ContDiffOn ℝ 1 F U`, `IsOpen U`, `α < β`, `(s, y s, w s) ∈ U`
+  and `y`, `w`, `z` continuous on `Icc α β`, `Φ` with derivative
+  `fderiv ℝ F (s, y s, w s) (0, 1, 0)` on `Icc α β`, and
+  `∫ s in α..β, z s = ∫ s in α..β, w s`. If changing the slope to `w + ε (z - w)` and the
+  ordinate to `y s + ε ∫ u in α..s, (z u - w u)` together does not lower
+  `∫ s in α..β, F (s, y s, w s)` for small `ε > 0`, then the inequality of the box premise holds
+  for `z` with `Fw s = fderiv ℝ F (s, y s, w s) (0, 0, 1)`. `clamp_maximizes`
+  (`ConvexOn ℝ (Icc 0 1) φ`, `HasDerivWithinAt φ φ' (Icc 0 1) w`, `w ∈ Icc 0 1`) and
+  `clamp_unique` (`StrictConvexOn ℝ (Icc 0 1) φ`): the clamp rule makes `w` a maximizer of
+  `q u - φ u` over `Icc 0 1`, the only one for strictly convex `φ`. Lift: `momentum_eq`
+  (for `G = [[g₁₁, g₁₂], [g₁₂, g₂₂]]`, from `0 < F`, `F ^ 2 = v(w)ᵀ G v(w)` with
+  `v(w) = (1 - w, w)` and `F_w` as in `length_hasDerivAt`:
+  `2 G (s' (1 - w), s' w) = 2c (F - w F_w, F + (1 - w) F_w)` with `c = s' F`),
+  `physical_costate_sub` (`P - M = 2c (q - F_w) (-w, 1 - w)` for
+  `P = 2c (F - w q, F + (1 - w) q)`), `transformed_costate_sub` (`2c (q - F_w) (-w, 1)` in
+  `(s, y)`, physical pair `(P_s, P_s + P_y)`), `clamp_normal` (for `0 < c`, `w ∈ Icc 0 1`
+  and the clamp rule of `q` against `F_w`: `Pᵢ ≤ Mᵢ` and `vᵢ (Pᵢ - Mᵢ) = 0` at
+  `v = s' (1 - w, w)` for every real `s'`; for `s' ≥ 0`, where `v` is in the rate cone, this is
+  `P - M` in its normal cone at `v`). The report's formulas are right; its
+  `(-w, 1)` is the difference in `(s, y)`. `deriv_eq_zero_ae_of_eq`: for every `c`, at almost
+  every `s` with `w s = c`, every `w'` with `HasDerivAt w w' s` is `0`. `clamp_deriv_ae`:
+  given `0 ≤ w s ∧ w s ≤ 1` and `q s = Fw s` where `0 < w s < 1` on `Ioo a b`,
+  `(Fw s - q s) * w' = 0` for almost every `s ∈ Ioo a b` and every `w'` with
+  `HasDerivAt w w' s`. `transformed_euler`: under that identity, `q' = Fy` and the chain rule
+  for the integrand, `(F - w q)' = F_s`.
+* T6, counterexamples: proved. (i) `disconnected_levels`: on `Ioo 0 1 ∪ Ioo 2 3` with `v = 1`
+  and the continuous `H t = min 1 (max 0 (2 * t - 2))` the cone premise holds, `H = 0` on
+  `Ioo 0 1`, `H = 1` on `Ioo 2 3`, and no `k` equals `H` on the union. (ii)
+  `discontinuous_level`: on `Ioo (-1) 1` with `v = 1` and `H t = if t = 0 then 1 else 0` the
+  cone premise holds, `H` is not continuous on the interval, no `k` equals `H` there, and
+  `H = 0` almost everywhere there. (iii) `support_restricted_level`: on `Ioo (-1) 1` with
+  `v t = max t 0` and `H t = min t 0`, the cone premise restricted to `z` with
+  `max t 0 = 0 → z t = 0` on `Icc α β` holds and `H = 0` where `v > 0`, but no `k` has
+  `k ≤ H` on the interval and `H = k` where `v > 0`. (iv) `saturated_box_level`: on `Ioo 0 1`
+  with `w = 1` and `H t = t` the box premise holds, the box conclusion holds exactly for
+  `1 ≤ k`, no `t₀ ∈ Ioo 0 1` has `t ≤ t₀` for every `t ∈ Ioo 0 1` (no value of `H` is a level)
+  and no `k` equals `H` on the interval. (v) `unbounded_zero_rate`: on `Ioi 0` with `v = 0`
+  and `H t = 0 - t` the cone premise holds and no `k` has `k ≤ H t` for all `t > 0`.
+* T7, the scalar integrand is not jointly convex: proved. `progress_hessian`: for
+  `F y w = √((100 * (1 - w) ^ 2 + w ^ 2) / (1 + y))`, the length of
+  `G = diag(100, 1)/(1 + x₂)` in progress coordinates, the iterated derivatives at `y = w = 0`
+  are `F_yy = 15/2`, `F_yw = 5` (first `y`, then `w`), `F_wy = 5` (first `w`, then `y`),
+  `F_ww = 1/10`, and `F_yy F_ww - F_yw F_wy = -97/4`. `progress_not_convex`: `F` is not convex on
+  `Icc 0 1 ×ˢ Icc 0 1`; the midpoint of `(1/2, 0)` and `(0, 1/2)` lies above the chord.
+link:Threshold/Cone.lean[Cone] · link:Threshold/Box.lean[Box] ·
+link:Threshold/BoxMeasurable.lean[Box a.e.] · link:Threshold/FaceFree.lean[Face-free costate] ·
+link:Threshold/Variation.lean[First variation] · link:Threshold/Scalar.lean[Clamped momentum] ·
+link:Threshold/Counterexamples.lean[Counterexamples] · link:Threshold/NonConvex.lean[Not convex]
+
+== How minimizers move with their endpoints
+
+The threshold and stability lemmas L21 to L24 and L26 (L25,
+the costate comparison, is not in this slice). Norms on `Coord` are max
+norms; `euclid z = √(z₁² + z₂²)` where written.
+
+The two-cell family. Cells `diag(1, 0)` over `1 + x₂` and `diag(0, 1)` over
+`1` give `action x v = v₁²/(1 + x₂) + v₂²` and
+`cost r = ∫₀¹ action (r t) (rate r t)`. `Admissible B r`: `AC r 0 1`,
+`r 0 = (0, 0)`, `r 1 = B`, both rates nonnegative a.e. on `(0, 1]`, `r t`
+in the unit square for `t ∈ [0, 1]`, integrable action. `IsMinimizer B r`:
+admissible, and no admissible path for `B` costs less. For
+`0 ≤ ε ≤ 1/4` put `k = (1 + (2/3)ε³)/(1 + ε²)`, `t* = 2ε/k`,
+`P₂(t) = 2kε - k²t`. `route ε` is `(kt + k²εt²/2 - k³t³/12, kεt - k²t²/4)`
+for `t ≤ t*` and `(1 - k(1 + ε²)(1 - t), ε²)` for `t ≥ t*`
+(`route_apply`, for `ε ∈ [0, 1/4]`).
+No wet landed RT₀ family displays this action on the unit square
+(`family_not_displayed`, from `Display.one_coordinate`: the action at
+`v = e₂` ignores `x₂`, so every landed mass would ignore `x₂`, while the
+action at `v = e₁` depends on `x₂`), so optimality is proved directly:
+`defect_identity` writes the cost of every AC path from `(0, 0)` to
+`(1, ε²)` with second rate nonnegative a.e. on `(0, 1]` and integrable
+action as `k²(1 + ε²)` plus the integral of
+`(v₁ - k(1 + x₂))²/(1 + x₂) + (v₂ - P₂⁺/2)² + P₂⁻ v₂`.
+link:Stability/Family.lean[Family] · link:Stability/Exponents.lean[Exponents]
+
+Exact instance and refutations:
+
+* S4, the family path is admissible and the unique minimizer with action
+  `k²(1 + ε²)`: proved. `family_minimizer`: for `ε ∈ [0, 1/4]`,
+  `IsMinimizer (1, ε²) (route ε)`, `cost (route ε) = k²(1 + ε²)`, and every
+  `r` with `IsMinimizer (1, ε²) r` equals `route ε` on `[0, 1]`.
+  `family_lower` and `family_unique` drop the first-rate and state
+  constraints. `eighth_values`: at `ε = 1/8`, `k = 769/780`,
+  `t* = 195/769`, cost `591361/599040`; `eighth_values_rat` checks the
+  rational arithmetic by `decide +kernel`.
+* S5, velocity is Lipschitz in the endpoint: refuted.
+  `velocity_not_lipschitz`: no `C` satisfies
+  `‖rate r t - rate r₀ t‖ ≤ C ‖(1, ε²) - (1, 0)‖` for a.e. `t ∈ (0, 1]`,
+  for all `ε ∈ [0, 1/4]`, all `r` with `IsMinimizer (1, ε²) r` and all `r₀`
+  with `IsMinimizer (1, 0) r₀`. `velocity_gap`: for such `r`, `r₀`, the gap
+  is at most `ε` a.e. on `(0, 1]`, at least `kε - k²t/2` for
+  `t ∈ (0, t*)`, and `kε ≥ (16/17)ε`.
+* S6, squared `L²` velocity distance of exact order `ε³` and position
+  distance of exact order `ε²`: proved for this family. For `r`, `r₀` as
+  in S5, `l2_gap`:
+  `∫₀¹ (Δv₂)² = (2k/3)ε³` and
+  `(2k/3)ε³ ≤ ∫₀¹ ((Δv₁)² + (Δv₂)²) ≤ (2k/3)ε³ + ε⁴`, `Δv = rate r - rate r₀`.
+  `l2_exponent`: with `δ = ‖(1, ε²) - (1, 0)‖ = ε²` the same integral lies
+  in `[(32/51) δ^(3/2), δ^(3/2)]`. `position_gap`: `‖r t - r₀ t‖ ≤ δ` for
+  `t ∈ [0, 1]`, with equality at `t = 1`. The report's `L²` exponent `3/4`
+  is attained; its position exponent `3/4` is not attained in these
+  comparisons, which give a constant-`1` position bound relative to the
+  minimizer for `(1, 0)`.
+
+Analytic lemmas:
+link:Stability/Interpolation.lean[Interpolation] ·
+link:Stability/Truncation.lean[Truncation] ·
+link:Stability/Progress.lean[Progress]
+
+* S2 (L23, eq. 8.3), interpolation: proved. `interpolation`: for
+  `g : ℝ → E`, `E` a normed group, `h > 0`, `D > 0`,
+  `‖g x - g y‖ ≤ 2D|x - y|` on `[0, h]`, `t₀ ∈ [0, h]`, `‖g t₀‖ = m`:
+  `(m²/4) min(h, m/(4D)) ≤ ∫₀ʰ ‖g‖²`. `interpolation_max`, same hypotheses:
+  `m ≤ max(2√I/√h, (16 D I)^(1/3))`, `I = ∫₀ʰ ‖g‖²`.
+* S3 (L24), truncation: proved. `truncation`: `Z` absolutely continuous on
+  `[a, b]`, `U` open, `U ∩ [a, b]` nonempty, `|Z| ≤ c` on `U ∩ [a, b]`,
+  `deriv Z = 0` a.e. on `[a, b] \ U`: then `|Z| ≤ c` on `[a, b]`.
+* S10 (eqs. 9.4, 9.5), short chords: proved, with the report's constant.
+  `slope_progress_lipschitz`: if on `[a, b]` the velocity `v` has
+  `v₁, v₂ ≥ 0`, `v₁ + v₂ ≥ m₀ > 0` and `‖v t - v t'‖ ≤ D|t - t'|`
+  (`D ≥ 0`), and `σ y - σ x ≥ m₀ (y - x)` for `x ≤ y` in `[a, b]`, then
+  `|w(v t) - w(v t')| ≤ (D/m₀²) |σ t - σ t'|` on `[a, b]`,
+  `w(v) = v₂/(v₁ + v₂)` (`slopeOf`). `slope_along_inverse`: under the same
+  hypotheses, if `τ` maps `[p, q]` into `[a, b]` with `σ (τ s) = s`, then
+  `|w(v(τ s)) - w(v(τ s'))| ≤ (D/m₀²) |s - s'|` on `[p, q]`.
+  `slope_constant`: `D/m₀² = 24√2 L_G Λ²/λ³` for
+  `D = 24√2 L_G V²/λ`, `V² = (Λ/λ)R²`, `m₀² = (λ/Λ)R²`, `λ, Λ, R > 0`; `D`
+  itself is a sibling premise. `mean_deviation`: a function with
+  `|f x - f y| ≤ W|x - y|` on `[a, d]`, `a < d`, `W ≥ 0`, is within
+  `W(d - a)/2` of `(∫ₐᵈ f)/(d - a)` at every point of `[a, d]`.
+  `chord_slope`: if `y` has derivative `w x` at every `x ∈ [a, d]`,
+  `|w x - w x'| ≤ W|x - x'|` on `[a, d]`, `a < d`, `W ≥ 0`, `y a = g a`,
+  `y d = g d`, then for `x ∈ [a, d]` and any `μ`:
+  `|w x - (g d - g a)/(d - a)| ≤ W(d - a)/2` and
+  `|w x - μ| ≤ W(d - a)/2 + |(g d - g a)/(d - a) - μ|`.
+* S11 (L26, eqs. 9.1, 9.2), progress inverse: proved.
+  `slope_lipschitz`: `v₁, v₂ ≥ 0`, `v₁ + v₂ ≥ m₀ > 0`, `w₁ + w₂ ≥ m₀`:
+  `|slopeOf v - slopeOf w| ≤ ‖v - w‖/m₀`. `inverse_stability`: if
+  `s y - s x ≥ m₀ (y - x)` for `x ≤ y` in `[a, b]`, then for
+  `t₁, t₂ ∈ [a, b]` and any `σ`,
+  `m₀ |t₁ - t₂| ≤ |s t₁ - σ t₂| + |σ t₂ - s t₂|`. `grow_of_deriv`: the
+  growth hypothesis holds if `s` has derivative `s' t ≥ m₀` at every
+  `t ∈ [a, b]`. `slope_composed` (9.2): if `v t₁`, `u t₁`, `u t₂` have
+  nonnegative rates with sum at least `m₀ > 0` and
+  `‖u t₁ - u t₂‖ ≤ D|t₁ - t₂|`, then `|slopeOf (v t₁) - slopeOf (u t₂)|`
+  is at most `(‖v t₁ - u t₁‖ + D|t₁ - t₂|)/m₀`.
+* S1 (L21, L22, eq. 8.1), coercivity: proved for `C¹` paths with the first
+  variation written out as `variation` (its identification with the
+  derivative of the action is not formalized), through an exact Bregman
+  identity in place of the Hessian.
+  link:Stability/Coercivity.lean[Coercivity] ·
+  link:Stability/Gronwall.lean[Gronwall]
+  `MassTerm` is an abstract term (free PSD form, affine mass), `lagrangian`
+  is `L`, `variation T x v d w` is `L_x·d + L_v·w` written out, `metric` is
+  `zᵀG(x)z'`. `bregman_eq` (perspective gap), `schur` (completion),
+  `pointwise_growth`, `euclid_le_integral`, and `l2_gronwall`: for
+  `g, f ≥ 0` continuous on `[0, h]`, `a, h ≥ 0`, `g t ≤ f t + a ∫₀ᵗ g`:
+  `∫₀ʰ g² ≤ e^{2ah} ∫₀ʰ f²` (scalar core of the controlled ODE bound
+  `‖d'‖₂ ≤ e^{ah} ‖d' + Td‖₂`). `coercivity`: let `h ≥ 0`, `λ > 0`,
+  `L_G ≥ 0`, `V ≥ 0`; `r`, `r'` have derivatives `v`, `v'` at every point of
+  `[0, h]`, `v`, `v'` continuous on `[0, h]`, `r' 0 = r 0`, both paths in
+  `K` on `[0, h]`; every form is PSD; on `K` every mass is positive,
+  `λ(z₁² + z₂²) ≤ zᵀG(x)z`, and
+  `|zᵀ(G(y) - G(x))z'| ≤ L_G euclid(y - x) euclid z euclid z'`;
+  `euclid (v t) ≤ V` on `[0, h]`. Then
+  `λ e^{-2ah} ∫₀ʰ euclid(v' - v)²` is at most the integral over `[0, h]` of
+  `L(r', v') - L(r, v) - variation T r v (r' - r) (v' - v)`, with
+  `a = L_G V/λ`: the report's `κ` and `a`. The rate cone and the polygon
+  are not used. Not formalized: the second-derivative form of the Schur
+  step, and the identity of `variation` with the derivative of the action
+  (the step that needs differentiation under the integral).
+* Finite metric bounds. `metric_lipschitz_of_vertices` supplies the Lipschitz
+  premise above on the convex hull of the supplied vertices. For each PSD
+  numerator, check a positive lower mass `lᵢ` at the vertices and a nonnegative
+  bound `Bᵢ` on the mass gradient by squaring. The resulting constant is
+  `Σᵢ trace(Sᵢ) Bᵢ / lᵢ²` (`metricLipschitzBound`).
+  link:Stability/MetricBounds.lean[Finite metric bounds]
+
+Open question and ordering:
+link:Stability/Ordering.lean[Ordering]
+
+* S7, position is Lipschitz in the endpoint: open in general; proved for
+  the calibrated graphs of the one-coordinate class. `height_gap`: for
+  `Route.Admissible a b c s₁`, `Route.Admissible a b c s₂`, `s₁ ≤ s₂`,
+  `x ∈ [0, 1]`: `0 ≤ Y₂(x) - Y₁(x) ≤ Y₂(1) - Y₁(1)`,
+  `Yᵢ = Route.height a b c sᵢ`. `rise_strict`: under the same admissibility,
+  if `s₁ < s₂` and `∫₀¹ u_{s₂} > 0` then `∫₀¹ u_{s₁} < ∫₀¹ u_{s₂}`,
+  `u_s = Route.slopeAt a b c s`. So the endpoint map `s ↦ ∫₀¹ u_s` is
+  strictly increasing wherever it is positive, and whatever its derivative
+  does, the graph gap stays within the end gap: a flat point of that map
+  (a free piece born at a threshold minimum) cannot break the graph bound.
+  The landed `Route.Admissible.unique` identifies a calibrated route with
+  the minimizer only at unit rise. Not formalized: that identification at
+  other end ordinates, the clock comparison for time-parametrized
+  position, an instance with a flat point, and any class beyond the
+  one-coordinate one. Searched: the two-cell family against `(1, 0)`
+  (`position_gap`) and the one-coordinate class with a stop born at a slab
+  end or at a threshold minimum (`height_gap`); merging stops and oblique
+  edge exits were not searched.
+* S8, non-crossing: proved abstractly. `non_crossing`: admissible graphs are
+  closed under pointwise `min` and `max`;
+  `len (min f g) + len (max f g) = len f + len g` for admissible `f`, `g`;
+  minimizers for the end values `p₁` at `a` and `q₁` at `d` are unique on
+  `[a, d]` (`UniqueBetween`); `p₁ ≤ p₂`, `q₁ ≤ q₂`; `y₁` and `y₂` minimize
+  (`MinimizesBetween`) for `(p₁, q₁)` and `(p₂, q₂)`. Then `y₁ ≤ y₂` on
+  `[a, d]`. `translation_lipschitz`: if moreover `f ↦ f + k` preserves
+  admissibility and length for every `k` and minimizers are unique for all
+  end values, minimizers from `p` to `q₁ ≤ q₂` satisfy
+  `0 ≤ y₂ - y₁ ≤ q₂ - q₁` on `[a, d]`. In these abstract statements closure
+  and the cut-and-paste identity are hypotheses. For the class
+  `GraphAdmissible` both are proved (`GraphAdmissible.min_max`, section
+  "Order and exchange of minimizing graphs"). Without translation
+  invariance ordering alone gives no rate.
+* S9, the velocity constant needs no bound on `D²G`: open. Candidate family,
+  not formalized and not computed: the one-coordinate metric
+  `G(x) = I + ε² e₂e₂ᵀ/(ε + x₁)` on the unit square, whose first derivative
+  stays bounded while its second derivative grows like `1/ε` at `x₁ = 0`,
+  with calibrated routes as candidate minimizers.
+
+For radii of approximate witnesses:
+
+* On the exact family, exact minimizers compared with the one for `(1, 0)`
+  have a velocity gap of order `√δ`, not `δ` (S5); no general velocity
+  radius and no transfer to approximate witnesses is proved here.
+* General inputs proved here are S1, S2, S3; the costate comparison of
+  section 8.4 and the transfer to approximate witnesses remain open.
+* Linear position bounds are proved only for exact minimizers of the
+  family against `(1, 0)`, for calibrated graphs of the one-coordinate
+  class, and under S8's hypotheses with translation symmetry.
+
+== Canonical Lipschitz costate
+
+Notation. `polygon n c = {x | ∀ j, n j · x ≤ c j}` with `n : Fin p → ℝ × ℝ`. A face is an axis
+face (`Axis`) when `(n j).1 = 0` or `(n j).2 = 0`, the zero normal included; `reduced n c`
+keeps the other faces. `len` is the Euclidean length. `Cone M v P` says `P i ≤ M i` and
+`v i (P i - M i) = 0` for both coordinates; for `v ≥ 0` this is `P - M ∈ N_C(v)`, and `v ≥ 0`
+is a separate hypothesis. `primitive f t₀ t = ∫_{t₀}^t f` coordinatewise.
+`normalCone K x = {ξ | ∀ y ∈ K, ξ · (y - x) ≤ 0}`. `contact n c h r` is the set of
+`t ∈ (0, h)` with `n j · r t = c j` for a non-axis `j`. `density n c h r M f j t` is
+`n j · (deriv M t - f t) / |n j|²` if `t ∈ (0, h)`, `j` is not an axis face and
+`n j · r t = c j`, and `0` otherwise.
+
+`canonical_costate` assumes `0 < h` and:
+
+* a common strict point of the non-axis faces, `∃ x₀, ∀ j, ¬ Axis (n j) → n j · x₀ < c j`, and
+  any two distinct non-axis faces with parallel normals have `n j · n k < 0` (facets listed once);
+* `r` continuous on `[0, h]`, `HasDerivAt r (v t) t` for `t ∈ (0, h)`, `r t` in the polygon
+  for `t ∈ [0, h]`;
+* `v` continuous on `[0, h]` with nonnegative coordinates there, and `v t ≠ 0` for
+  `t ∈ (0, h)`;
+* `len (M t - M s) ≤ B |t - s|` and `|(M t).i| ≤ Mmax` on `[0, h]`;
+* `f` continuous on `[0, h]` with `len (f t) ≤ F` there, and `F ≤ B`;
+* the transfer inequality `Transfer` (`0 ≤ ∫_α^β H (z - w)` for every `[α, β] ⊆ I` and every
+  measurable `z`, bounded and nonnegative on `[α, β]`, with `∫_α^β z = ∫_α^β w`) for
+  `H = (M t).i - (primitive f t₀ t).i` and `w = (v t).i`, both coordinates, on every open
+  order-connected `I ⊆ (0, h)` on which every non-axis face is inactive, for every `t₀ ∈ I`;
+* the local normal residual (L9): for every open `U ⊆ (0, h)` and `γ > 0` with both rates at
+  least `γ` on `U`, `deriv M t - f t ∈ normalCone (polygon n c) (r t)` for almost every `t ∈ U`;
+* `FaceFreeCostate` (I3, consumed from the threshold slice): on an open, order-connected,
+  bounded `I` containing `t₀`, with `M`, `f`, `v` continuous on `I`, `M` and `f` bounded on
+  `I`, `v ≥ 0` on `I` and the transfer inequality for both coordinates, some constant `k` gives
+  `Cone (M t) (v t) (primitive f t₀ t + k)` on `I`. Boundedness of `I` is needed and is added
+  to the work order's "open interval": on `I = ℝ` with `f = (1, 1)`, `M = 0`, `v = 0`,
+  `M - primitive f 0` is unbounded below, so no `k` exists (not formalized).
+
+It gives `P` with `len (P t - P s) ≤ B |t - s|`, `Cone (M t) (v t) (P t)` and
+`|(P t).i| ≤ Mmax + h F` on `[0, h]`; `HasDerivAt P (f t + Σ j, density j t • n j) t` for almost
+every `t ∈ (0, h)`; each density nonzero only at `t ∈ (0, h)` with `n j · r t = c j`, and
+identically zero on axis faces; `0 ≤ density j t` and `density j t · |n j| ≤ B + F` almost
+everywhere; each density integrable on `[0, h]`; and in each coordinate a time in `[0, h]` with
+`(P t).i = (M t).i`. With the report's `B = 2ΛD + 2L_G V²`, `F = L_G V²`, `Mmax = 2ΛV` these
+are its bounds; the theorem takes `B`, `F`, `Mmax` as hypotheses and derives none of them from
+the metric.
+link:Costate/Canonical.lean[Canonical costate] · link:Costate/FaceFree.lean[I3]
+The premises other than I3 are consistent: `ride_costate` applies `axis_costate` to the ride
+`r t = (t, 0)` in the unit square on `[0, 1]` with `v = (1, 0)`, `M = (2, 0)`, `f = 0`,
+`B = F = 0`, `Mmax = 2`, proving the transfer and residual premises (`ride_transfer`,
+`ride_residual`) and taking only I3 as a hypothesis. `diagonal_costate` applies
+`canonical_costate` itself, with I3 as the only unproved premise, to `r t = (t, t)` in the
+half-plane `x₁ ≤ x₂` on `[0, 1]` with `v = (1, 1)`, `M = (2, 2)`, `f = (-2, 2)`, `B = F = 3`,
+`Mmax = 2`: every interior time is a contact, the canonical density is `2` on `(0, 1)` and the
+costate is `(2, 2)` on `[0, 1]`. `touch_costate` does the same for
+`r t = (2t, 2t + (t - 1)²)` in that half-plane on `[0, 2]` with `v t = (2, 2t)`, `M = (2, 2)`,
+`f = 0`, `B = F = 0`, `Mmax = 2`: the contact set is `{1}`, between two gaps, and the costate
+is `(2, 2)` on `(0, 2]`.
+`frozen_costate` applies `canonical_unique` to the horizontal ride with `v = (1, 0)`,
+`M t = (2, t)`, `f = 0`, `B = 1`, `F = 0`, `Mmax = 2`: the canonical system is a costate and
+equals `(2, 0)` on `[0, 1]`, so in the frozen second coordinate it takes the largest constant
+`0`, below `M₂ = t`.
+
+Costate hypotheses C1 to C11:
+
+* C1, monotone box (L2): proved. `coordinate_box`: `g` absolutely continuous on `[0, h]` with
+  `0 ≤ deriv g` almost everywhere on `[0, h]` has `g 0 ≤ g t ≤ g h` for `t ∈ [0, h]`.
+  `Admissible` paths have absolutely continuous coordinates, `r 0 = A`, `r h = B` and
+  nonnegative rates almost everywhere on `[0, h]`. `Admissible.box`: `A ≤ r t ≤ B`
+  coordinatewise. `Admissible.mem_polygon_iff`: if each axis inequality holds at `A` and at `B`,
+  `r t ∈ polygon n c ↔ r t ∈ reduced n c` for `t ∈ [0, h]`. `deletion_iff`: for `0 < h`,
+  `A ≤ B` coordinatewise and `A`, `B ∈ reduced n c`, that equivalence along every admissible path
+  holds if and only if each axis inequality holds at both endpoints. `square_free`: for the unit
+  square presented by its four axis inequalities, `reduced = univ`, and every admissible path
+  from `(0, 0)` to `(1, 1)` stays in the square.
+* C2, contact geometry (L3): proved, with a correction. `isLocalMax_of_contact`,
+  `tangent_of_isLocalMax`: if `t ∈ (0, h)`, `n · r s ≤ c` for `s ∈ [0, h]`, `n · r t = c` and
+  `HasDerivAt r v t`, then `n · v = 0`. `eq_zero_of_two_tangent`, `no_vertex`: two active
+  normals with `n₁ w₂ ≠ n₂ w₁` force `v = 0`. `not_tangent_of_same_sign`: `0 < n₁ n₂` is never
+  tangent to a nonzero `v ≥ 0`. "Both components of one sign, not both zero" is false for axis
+  normals: `axis_tangent`, `(1, 0)` is tangent to `(0, 1)`. `rates_pos_of_contact`,
+  `rate_eq_of_mixed`, `rate_lower_of_mixed`: a non-axis `n` tangent to a nonzero `v ≥ 0` has
+  `n₁ n₂ < 0`, `v₁ |n| = |n₂| |v|`, `v₂ |n| = |n₁| |v|`, so both rates are at least
+  `χ |v| > 0`, `χ = min(|n₁|, |n₂|) / |n|` (`chi`). `normalCone_single`: given a common strict
+  point of the non-axis faces, at a polygon point where the non-axis face `j₀` is active and every
+  active normal is tangent to some `τ ≠ 0`, every element of the normal cone is `μ n j₀` with
+  `μ ≥ 0`; `smul_mem_normalCone`: conversely `μ n j ∈ normalCone (polygon n c) x` whenever
+  `μ ≥ 0` and `n j · x = c j`.
+* C3, Lipschitz gluing (L10): proved. `lipschitz_glue`: `E` closed, `|M t - M s| ≤ B |t - s|`
+  on `[a, b]`, `P = M` on `E ∩ [a, b]`, and `|P t - P s| ≤ B (t - s)` whenever
+  `a ≤ s ≤ t ≤ b` and `(s, t)` misses `E`; then `|P t - P s| ≤ B |t - s|` on `[a, b]`. For
+  `s < t`, a closed interval whose interior misses `E` lies in the closure of one component of
+  the complement, so the last hypothesis is the per-component one with endpoint agreement; for
+  `s = t` it is trivial. `lipschitz_glue_len` is the Euclidean version.
+* C4, derivative on a coincidence set (L11): proved, with no measurability or absolute
+  continuity. `deriv_eq_of_eqOn`: if `F = G` on `S`, then `deriv F t = deriv G t` for almost
+  every `t ∈ S` at which both are differentiable. `deriv_eq_of_eqOn_ac`: for `F`, `G` absolutely
+  continuous on `[a, b]`, almost everywhere on `S ∩ [a, b]`.
+* C5, canonical system (L12): proved under the premises above (`canonical_costate`). The true
+  density bound is the report's: `ρ j |n j| ≤ B_M + L_G V²`, from Euclidean bounds on `M'` and
+  `f`.
+* C6, canonical formula and uniqueness (L13): proved. `IsCostate`: `len (P t - P s) ≤ L |t - s|`
+  on `[0, h]` for some `L`, `HasDerivAt P (f t + force n ρ t) t` for almost every `t ∈ (0, h)`
+  (`force n ρ t = Σ j, ρ j t • n j`), `0 ≤ ρ j t` for almost every `t ∈ (0, h)`, each `ρ j`
+  integrable on `[0, h]`, `n j · r t = c j` at every `t ∈ (0, h)` with `ρ j t ≠ 0`, and
+  `Cone (M t) (v t) (P t)` on `[0, h]`.
+  `IsCostate.integral_form`: for `0 ≤ h`, `P t = P 0 + Ψ t` on `[0, h]`,
+  `Ψ = primitive (f + force n ρ) 0`. `IsCostate.formula_fst`,
+  `formula_snd`: if `(P s₀).i = (M s₀).i` for some `s₀ ∈ [0, h]`, then
+  `(P t).i = (Ψ t).i + sInf ((M s).i - (Ψ s).i over s ∈ [0, h])` on `[0, h]`; `IsCostate.touch`:
+  a positive rate gives such a time. `IsCostate.shift_frozen_iff`: if `(v t).1 = 0` on `[0, h]`,
+  `P + (δ, 0)` is a costate if and only if `δ ≤ (M t).1 - (P t).1` on `[0, h]`.
+  `force_determined`: for `r`, `v` with the derivative, polygon, continuity, sign and nonzero
+  hypotheses of C5 and zero axis densities, `force n ρ t` is `deriv M t - f t` at contacts and `0`
+  elsewhere, for almost every `t ∈ (0, h)`. `IsCostate.unique`: for `0 ≤ h`, two such costates
+  differ on `[0, h]` by a constant vector whose coordinate `i` is zero if `(v s).i > 0` for some
+  `s ∈ [0, h]`. `canonical_unique`: under the premises of C5 the canonical system is such a
+  costate, satisfies the formula in both coordinates, and every costate with zero axis densities
+  is it plus such a constant.
+* C7, every costate of a minimizer is atom-free: refuted. `StepSystem.costate` is
+  `P₀ + λ₀ ∫₀ᵗ f + Σ_{τ k < t} mass k • n (face k)`. `StepSystem.Valid`: `λ₀ ∈ {0, 1}`, both
+  coordinates of `f` integrable on `[0, h]` (so `P` is left-continuous at the atoms),
+  `τ k ∈ (0, h)`, `0 ≤ mass k`, `n (face k) · r (τ k) = c (face k)`, and
+  `Cone (λ₀ M t) (v t) (P t)` on `[0, h]`. `step_sufficiency`, an action comparison that does
+  not assume `r` in the polygon: for `G = I`, if `0 ≤ h`, `r` is
+  admissible from `A` to `B` with `|r'|²` integrable on `[0, h]`, and a valid step system for
+  `r`, `r'`, `M = 2 r'`, `f = 0` has `λ₀ = 1`, then every admissible `y` from `A` to `B` in the
+  polygon on `[0, h]` with `|y'|²` integrable has action at least that of `r`. `optional_atom`:
+  on the unit square with `h = 1`, `A = (0, 0)`, `B = (1, 0)`, the ride `r t = (t, 0)` is
+  admissible, stays in the square and has action `1`; every admissible competitor in the square
+  with integrable action costs at least `1`; `P = (2, 0)` without atoms and `P t = (2, 0)` for
+  `t ≤ 1/2`, `(2, -1)` after (a unit atom at `1/2` on the bottom face, normal `(0, -1)`) are
+  valid with `λ₀ = 1`; so not every valid normal step system of this minimizer is atom-free. The
+  Cantor staircase is not formalized.
+* C8, convexity excludes abnormal multipliers: refuted. `abnormal_coexists`: on the same convex
+  data, `λ₀ = 0`, `P = (0, -1)` without atoms is a valid nontrivial step system beside the valid
+  normal one.
+* C9, atoms at oblique contacts and genuine axis junctions: proved for valid step systems with
+  `λ₀ = 1`, `f` continuous on `[0, h]`, `t₀ ∈ (0, h)` and `M` continuous at `t₀`.
+  `trace_eq_of_frequently`, `trace_le_of_eventually`, `jump_zero_of_left`,
+  `jump_zero_of_right`: a trace pinned to a continuous `M` at times accumulating on one side
+  equals `M`; a trace of a function below `M` on a side is at most `M`; so an outward jump is
+  zero. `no_entry_atom`: for `e = (1, 0)` or `(0, 1)`, if `e · v > 0` at times accumulating at
+  `t₀` from the left and every atom at `t₀` has `e · n (face k) ≥ 0`, each atom at `t₀` with
+  `e · n (face k) > 0` has mass zero. `no_exit_atom`: the same with times from the right,
+  `e · n (face k) ≤ 0`, and mass zero when `e · n (face k) < 0`. `no_oblique_atom`: if both
+  rates are positive at times accumulating from both sides and `w · n (face k) > 0` for every
+  atom at `t₀`, every atom at `t₀` has mass zero.
+* C10, costates need not be `C¹`: the jump from the formulas only. `exit_kink`: `0` for
+  `t ≤ t₀` and `2k tan(k(t - t₀)/2)` after has one-sided derivatives `0` and `k²` at `t₀`, and
+  for `k ≠ 0` is not differentiable there. That these formulas solve the oblique-exit example and
+  that its costate is forced are not formalized.
+* C11, lower-dimensional polygons: singleton and axis cases proved; oblique segment not
+  attempted. `singleton_constant`: if the polygon has at most one point `x₀`, a path in it on
+  `[0, h]` equals `x₀` there. `zero_costate`: `v = 0` and `M = 0` on `[0, h]` and `f = 0` on
+  `(0, h)` make the zero system a costate. `axis_costate`: if every face is an axis face, the
+  premises of C5 other than the two conditions on non-axis faces (the face-free clause of the
+  transfer premise is then vacuous and omitted) give `P` with the bounds of C5 and
+  `HasDerivAt P (f t) t` for almost every `t ∈ (0, h)`.
+
+link:Costate/Geometry.lean[Geometry] · link:Costate/Glue.lean[Gluing] ·
+link:Costate/Uniqueness.lean[Uniqueness] · link:Costate/Atoms.lean[Atoms] ·
+link:Costate/Junction.lean[Junctions] · link:Costate/Degenerate.lean[Degenerate cases]
+
+What a certificate format must and need not represent. Under the premises of C5 (for a slab
+minimizer the report obtains them from first variation and sibling results; they are not derived
+here) the path has a normal costate that is Lipschitz on the closed slab, with face multipliers
+given by integrable, bounded densities that vanish on axis faces; this system has no state atom,
+the slab ends included. Step systems (C7) place atoms at interior times by definition. A format
+representing Lipschitz costates and bounded densities can therefore represent a normal costate
+system of every such path; it need not represent atoms, singular parts or general BV costates.
+Whether a format may require a continuous derivative is not settled here: the report's
+oblique-exit costate has a corner, but C10 checks only the corner of its formula, not that the
+example forces it. Atoms remain admissible in a valid certificate (C7). Under the hypotheses of
+C9 a normal step system carries no atom at an oblique contact, and at a genuine axis junction no
+atom whose face normal has a nonzero component in the moving coordinate; atoms on faces with zero
+component there, such as zero-normal faces, are not excluded by these theorems. The cost
+multiplier must be fixed to `1`, since a format admitting `λ₀ = 0` accepts the abnormal system
+of C8 for a minimizer of convex data. Canonicality is a generation convention, not a validity
+condition: zero axis densities leave only constants in coordinates that never move (C6), and the
+largest-constant choice fixes those, giving the formula of `canonical_unique`. Sufficiency of
+step certificates is formalized here only for `G = I`.
+
+== When dual arc evidence is exact
+
+At a wet state the per-cell bound of `Verified` splits exactly into the perspective defects
+`q_i(v - m_i z_i)/m_i`, the rate slack at `v` and the state slack at `x`, all nonnegative.
+A price that reaches the action of an allowed route forces all three to vanish almost
+everywhere along it (`exact_ae`): each test is `v/m_i` where the cell form is definite, the
+rate test is tight on the route rate and the state test is tight on the route state. The
+state slack is affine in the state (`stateSlack_affine`).
+link:Attained/Gap.lean[Zero-gap forcing]
+
+Evidence read off a route `r` with velocity `u` (`readTest`): tests `z_i = u/m_i(r)`, slope
+`∑ 2 S_i z_i + n` with `n` pairing nonpositively with every allowed rate and to zero with `u`,
+slope derivative `-∑ q_i(z_i) ∇m_i + μ` (the state gradient of the action, `action_hasDerivAt`,
+plus a state normal `μ` in the normal cone of the state set at `r`), and an offset that makes
+the state test tight on the route. Costate and offset are data of the route, not derived. Such
+evidence passes the landed rule (`readOff_verified`), its price is the action of the route
+(`readOff_exact`, which needs no sign condition), so a route whose rates are allowed is a
+minimizer on the slab among allowed competitors with the same endpoints and integrable action
+(`readOff_minimizer`);
+with `μ = 0` its state slack is zero at every state (`readOff_flat`).
+The landed state test reads Lean's `deriv` (two-sided, zero where not differentiable) at both
+closed slab ends, so the costate equation is checked there too. A costate smooth across the ends
+supplies the two-sided derivative; the equation must still hold with the supplied velocity and
+state normal at the ends: at the diagonal stop `τ` the velocity is the first-slab one
+(`Diagonal.velocity`), not the route's `rate`, which is zero at the kink.
+link:Attained/ReadOff.lean[Read-off evidence]
+
+Diagonal instances: one landed unit cell with amount `3/c²` and west and south columns `3/c`
+has action `|v|²/(1 + c(x₁ + x₂))`; unit square, `T = 1`, `τ = 1/2`, guard `x₁ + x₂ = 2` at
+`τ`, which forces `e`. With `c, h > 0`, `(1 + h)² = 1 + 2c`, the route
+`x₁ = x₂ = ((1 + 2ht)² - 1)/(2c)` on `[0, 1/2]`, rest afterwards, has normalized mass
+`1 + c(x₁ + x₂) = (1 + 2ht)²` and first reaches the guard at `τ`; read off
+it: `z = (2hc/3)/(1 + 2ht) (1, 1)`, slope `(4h/c)/(1 + 2ht)`, offset `(4h/c²)/(1 + 2ht)`,
+price `4h²/c²`. Instance I is `c = 3/2`, `h = 1`; instance I' is `c = 1/2`, `h = √2 - 1`.
+Plain certificates use the normalized test `(3/c²) z` (`plain_verified`).
+link:Attained/Diagonal.lean[Diagonal] · link:Attained/Plain.lean[Plain headlines] ·
+link:Attained/Polynomial.lean[Polynomial gap] · link:Attained/Closing.lean[Closing] ·
+link:Attained/Fraction.lean[One denominator] · link:Attained/Face.lean[Face ride] ·
+link:Attained/ClampSign.lean[Clamp sign] · link:Attained/Strict.lean[Strict contact] ·
+link:Attained/Stopped.lean[Closed bracket with a stop]
+
+Existence ledger:
+
+* E1, "Exact evidence exists in the continuous class": proved. `instanceI_lower`,
+  `instanceI_attained`; generic `Diagonal.lower`, `Diagonal.attained`, `Diagonal.verified`,
+  `Diagonal.price`; I' as `instancePrime_lower`, `instancePrime_attained`. Every absolutely
+  continuous route in the unit square from `(0, 0)` to `(1, 1)` with `x₁ + x₂ = 2` at
+  `t = 1/2` and integrable action `∫ (x₁'² + x₂'²)/(1 + (3/2)(x₁ + x₂))` costs at least `16/9`
+  (rates unrestricted); the route `x₁ = x₂ = (4/3)(s + s²)`, `s = min t (1/2)`, has forward
+  rates, first reaches the guard at `τ` and costs exactly `16/9`. For I' the minimum is
+  `48 - 32√2`. The landed rule takes the evidence as stated: general `Potential` with
+  coefficients `k/(1 + 2ht)`, all rates admitted, zero potential on the second slab, seam on the
+  singleton contact. No widening was needed.
+* E2, "for any route in the landed path class that is C^1 on a slab with costate
+  P = 2 G(r) r' + n(t), n(t) in the normal cone of the rate cone at r'(t), P absolutely
+  continuous (or C^1) with P' = grad_x f(r, r') on a face-free stretch, the evidence read off
+  the route has zero gap on that slab": proved as a conditional verification result, with the
+  face case included. Conditions: a supplied absolutely continuous offset (`P.RegularOn`) whose
+  state test is tight on the route at every time of the closed slab (`tight`), not constructed;
+  the costate equation checked with Lean's `deriv` (two-sided, zero where not differentiable)
+  at every point of the closed slab against the supplied velocity and state normal, including
+  the ends; a velocity `u` equal to the route rate almost everywhere; positive masses on the state
+  set; for the minimizer statement also route rates in the allowed set. `readOff_verified`,
+  `readOff_exact`, `readOff_minimizer`, `action_hasDerivAt`.
+  Face case decided on one instance: the landed triangle `0 ≤ x₂ ≤ x₁ ≤ 1`, mass
+  `3 + 2(x₂ - x₁)`, form `|v|²/3`, diagonal ride from `(0, 0)` to `(1, 1)` in unit time; the
+  state normal `(4/27)(-1, 1)` makes the read-off evidence exact (`ride_verified`,
+  `ride_minimizer`, price `2/9`) and without it no read-off costate exists
+  (`face_normal_needed`); the state slack is `(4/27)(x₁ - x₂)` (`ride_slack`).
+* E3, "Polynomial evidence is never exact on instance I (and I')": proved, sharp form.
+  `instanceI_polynomial_gap`, `instancePrime_polynomial_gap`; generic `polynomial_gap`,
+  `polynomial_certificate_gap`. A first-slab certificate passing the rate test on forward rates
+  and the state test on the unit square whose slope sum is a real polynomial on `[0, 1/2]`
+  prices strictly below `16/9` (I) or `48 - 32√2` (I'), whatever the test vectors and the
+  offset; so does the full certificate with any verified second slab allowing the rest at `e`
+  and a seam jump at most the prefix minus the suffix potential at `e`
+  (`polynomial_certificate_gap`). Only the perspective and rate parts of `exact_ae` are used:
+  exactness forces `(1 + 2ht)(P₁ + P₂) = 8h/c` on a set of positive measure.
+  Exactness depends on the instance and on the evidence class: on instance I polynomial
+  evidence is never exact while one rational denominator is (E6), and on the two-cell instance
+  of E9 polynomial evidence with a cut is exact.
+* E9, polynomial evidence can be exact: proved. `Stopped.eighth_bracket`
+  (plain, `ε = 1/8`), generic `Stopped.lower`, `Stopped.attained` for every real
+  `0 < ε ≤ 1/4` with `k(1 + ε²) = 1 + (2/3)ε³`. Cells `diag(1, 0)` with mass `1 + x₂` and
+  `diag(0, 1)` with mass `1`, one unit slab from `(0, 0)` to `(1, ε²)`: the slope `(2k, 2kε - k²t)`
+  with a cubic offset before the stop `t⋆ = 2ε/k` and an affine one after (`Stopped.early`,
+  `Stopped.late`) prices `k²(1 + ε²)` over every absolutely continuous route between the
+  endpoints with `x₂ ≥ 0`, second rate nonnegative almost everywhere and integrable action, and
+  the route that frees `x₂` until `t⋆` and then stops it costs exactly that. At `ε = 1/8`:
+  `k = 769/780`, `t⋆ = 195/769`, closed bracket `591361/599040` with rational polynomial evidence
+  cut at a rational time. The first cell has zero form on `e₂` and mass moving along `x₂`, which
+  no landed cell family displays, so the bound uses `density_lower`, the argument of
+  `Verified.lower` for any density bounded below by the potential, with the fixed time-only
+  per-cell tests `(k, 0)` and `(0, max(0, kε - k²t/2))`, the second being the second rate of
+  the explicit minimizing route.
+* E4, "The gap closes: an explicit sequence of polynomial evidence ... whose lower bounds
+  converge to the minimum. ... Decide whether the rate is geometric": proved, geometric.
+  `instanceI_closing`, `closing_verified`, `closing_bracket`, `closing_tendsto`. The truncated
+  geometric series of `1/(1 + s)` about `s = 1/2` (ratio `1/3`) to `n` terms gives rational
+  test, slope and offset of degrees at most `n - 1`, `2n - 1`, `2n - 1` for `n ≥ 1`, with price
+  in `[16/9 - 43·3⁻ⁿ, 16/9)`: in the slope degree `d` the gap is at most `43·3^(-(d+1)/2)`,
+  positive at every finite `n` and tending to zero geometrically. The
+  truncation about `t = 0` diverges at `t = τ` (paper remark, not used). No lower bound on the
+  gap of degree-`d` evidence is proved.
+* E5, "The inner state maximizer does not see the route": proved. `instanceI_flat` (the
+  evidence read off the optimizer has state slack zero at every state and time of the first
+  slab), `instanceI_exact_flat` and generic `exact_flat` (every certificate on the square whose
+  rates contain the optimizer's and whose price reaches the minimum, in any class, has state
+  slack zero on the whole square at almost every time), `readOff_flat` (every
+  face-free read-off evidence). On a face ride the slack sees the face (`ride_slack`).
+* E6, "With evidence allowed one common positive denominator polynomial ... instance I has
+  exact evidence with rational coefficients" and "I' : no evidence with rational coefficients is
+  exact, in the polynomial or the one-denominator class": both proved.
+  `FractionalPotential.verified` (cleared obligations: rate residual times `q`, state residual
+  times `duration·q²`, as polynomial nonnegativity on `[0, 1]`), `instanceI_fraction_exact`
+  (`q = 1 + s`, both residuals identically zero, the potential is the read-off one, price
+  `16/9`), `price_rational`, `instancePrime_fraction_gap` (price strictly below `48 - 32√2`).
+  With real coefficients one denominator suffices on I' too: `Diagonal.verified` and
+  `Diagonal.price` at `c = 1/2`, `h = √2 - 1` use the denominator `1 + 2ht`.
+  Not proved: that the optimizer of a generic free arc is not a rational curve. On paper, a seam
+  and a second slab with rational data keep the full price rational, so the I' verdict extends.
+* E7, "Clamp signs matter": proved. `clamp_sign_matters`, `stair_readOff`,
+  `stair_normal_wrong`, `stair_price_eq_action`, `ClampSign.lower`. One throughflow cell, form
+  `|v|²`, mass `1`, guard `x₁ + x₂ = 1` at `1/2`: the staircase (`x₁` then `x₂`, rate `2`) with
+  constant costate `(4, 4)` and normals `(0, 4)`, `(4, 0)` meets every read-off hypothesis except
+  the normal sign, its evidence prices `4`, the diagonal costs `2`, every route costs at least
+  `2`, and the evidence fails the landed rate test at the allowed test rate `(0, 1)`, which
+  moves the stopped coordinate.
+* E8, "the strict first-contact problem is strictly feasible, has the same infimum, and has no
+  minimizer": weaker target proved, concrete instance not formalized. `mix_strict`,
+  `strict_unattained`, `action_convex`. In a convex wet state set, a weak route mixed with
+  weight `κ ∈ (0, 1]` toward a strict route is strict and costs at most the combination; if a
+  strict route exists and the weak minimizer is unique (hypothesis) and meets the guard before
+  `τ`, strict routes come within any `ε` of the weak minimum and every strict route costs
+  strictly more. The report's
+  `G = diag(100, 1)/(1 + y)` ride is not formalized; its terminal run is at the extremal momentum,
+  outside the landed `Route.Admissible`.
+
+For the verifier outcome type: a polynomial lower price can equal the minimum (the affine
+face-ride evidence in landed cells; E9 with a stop, for a density outside the landed cell
+model) but need not, even on a one-cell rational instance (E3). Where a lower price equals the
+minimum, the matching upper bound proved here is the cost of an explicit route: with polynomial
+evidence for the face ride (`2/9`) and E9 (`591361/599040`), with the one-denominator evidence
+`q = 1 + s` for instance I (`16/9`). Those brackets close mathematically; a verifier closes them
+only if its upper price replays such a route exactly, and this patch adds Lean proofs, not a
+verifier. Closure is an exception a producer cannot rely on. On instance I polynomial lower prices
+approach the minimum geometrically in the degree while staying below it at every finite degree,
+so a width target is the right request. One positive denominator with rational coefficients
+gives a lower price equal to the minimum on instance I but not on I' (real coefficients give it
+on both, but a kernel replays rationals); its gain is such exact lower prices, its cost a
+positivity obligation for the denominator and obligations whose degree grows by up to twice the
+denominator degree. On the diagonal instances exact evidence has a flat state test, so no regime
+list can be read off it there.
+
+== Existence of weak minimizers
+
+Throughout, `G` elliptic on `K` with constants `λ`, `Λ` and admissible paths are those of the slab
+class above. Let `G` be elliptic on `K`. For an admissible path on `[a, b]` in `K` with action at
+most `E`, each coordinate `x_j` has `(∑ |Δx_j|)² ≤ (E/λ) ∑ |Δt|` on every finite family of pairwise
+disjoint half-open intervals with endpoints in `[a, b]` (`modulus_of_admissible`, from
+`sqrtModulus_of_ac`). For `a ≤ b`, a bound `(∑ |Δf|)² ≤ C ∑ |Δt|` of this form passes to pointwise
+limits on `[a, b]` (`SqrtModulus.of_tendsto`), and with `C ≥ 0` it gives absolute continuity of `f`
+on `[a, b]`, the coordinate condition of the landed `AC` (`SqrtModulus.ac`).
+link:Existence/Modulus.lean[Modulus]
+
+Let `G` be elliptic on `K` and `a ≤ b`. Admissible paths `rₙ` on `[a, b]` in `K` with actions at
+most `E` and starts with `dist (rₙ a) p ≤ R` in the sup metric of the plane have a subsequence
+converging uniformly on `[a, b]` to a continuous path whose coordinates are nondecreasing on
+`[a, b]` and whose states on `[a, b]` lie in the closure of `K` (`compactness`). The proof is Arzelà
+and Ascoli for the bounded continuous functions on `[a, b]`.
+link:Existence/Compact.lean[Compactness]
+
+On the uniform partition of `[a, b]`, `a < b`, into `N ≥ 1` cells of length `h = (b - a)/N`, the
+frozen sum of a path is `∑ₖ Δₖᵀ G(x_k) Δₖ / h`, with `x_k` its state at the left node of cell `k`
+and `Δₖ` its increment over the cell. Let `G` be elliptic on `K` and the path admissible on `[a, b]`
+in `K`. If on every cell the coefficients at `x_k` and at the state of any time of the cell satisfy
+`|Δg₁₁| + |Δg₁₂| + |Δg₂₂| ≤ η`, the frozen sum is at most the action plus `η ∫ |r'|²`
+(`frozenSum_le`, from `energy_increment_le`). Let `G` be elliptic on `K`, `a < b`, and `r`
+absolutely continuous on `[a, b]` with states in `K` there. If for every `ε > 0` its frozen sums are
+eventually at most `L + ε`, its action density is integrable on `(a, b]` and its action is at most
+`L` (`action_le_of_frozen`). At a time `t ∈ (a, b)` where both coordinates are differentiable, the
+difference quotients over the cells containing `t` converge to `r'(t)` (`slope_tendsto`), and
+their energies with the metric frozen at the left node converge to `f(r(t), r'(t))`
+(`frozenStep_tendsto`); Fatou's lemma applies to these step functions (`lintegral_frozenStep`).
+link:Existence/Frozen.lean[Frozen sums] · link:Existence/Fatou.lean[Fatou]
+
+Let `G` be elliptic on a closed `K` and `a < b`. If admissible paths on `[a, b]` in `K` with actions
+at most `L` converge pointwise on `[a, b]` to `r`, then `r` is admissible on `[a, b]` in `K` and its
+action is at most `L` (`limit_admissible`). If they converge pointwise on `[a, b]` and their actions
+are at most some `E`, the action of `r` is at most the limit inferior of their actions
+(`action_le_liminf`). Continuity of the coefficients on `K`, part of ellipticity, is the only
+regularity of `G` used.
+
+Let `G` be elliptic on a closed `K` and `P t` closed for every `t`. If some admissible path `ρ` on
+`[a, b]` in `K` from `p` to `q` has `ρ t ∈ P t` for every `t ∈ [a, b]`, one such path has least
+action among all such paths (`exists_constrained`). With every `P t` the plane, if some admissible
+path on `[a, b]` in `K` runs from `p` to `q`, a slab minimizer on `[a, b]` in `K` from `p` to `q`
+exists (`exists_minimizer`); its statement assumes neither convexity of `K` nor `a < b`. For a
+closed convex `K`, `a < b` and `p, q ∈ K` with `p ≤ q` coordinatewise, a slab minimizer on
+`[a, b]` in `K` from `p` to `q` exists, the chord making the class nonempty
+(`exists_minimizer_convex`). Let `G` be elliptic on a closed `K`, `a < b`, and let some
+admissible path on `[a, b]` in `K` run from `p` to `q`. Then a slab minimizer `r` from `p` to `q`
+exists, its coordinates are Lipschitz on `[a, b]`, and its action is the least action both among
+admissible paths on `[a, b]` in `K` from `p` to `q` and among those of them with Lipschitz
+coordinates on `[a, b]` (`no_lavrentiev_gap`). The Lipschitz bound comes from constant energy
+(`minimizer_lipschitz`).
+link:Existence/Slab.lean[Slab existence]
+
+Let `G` be elliptic on `K₁ ∪ K₂` with `K₁`, `K₂`, `Z` closed and `0 ≤ τ ≤ T`. If some admissible
+path on `[0, T]` in `K₁ ∪ K₂` from `p` to `e` lies in `K₁` on `[0, τ]` and in `K₂` on `[τ, T]` and
+has `ρ τ ∈ Z`, one such path has least action among all such paths (`timed_exists`). For `0 ≤ τ ≤ T`
+the landed class `Timed` is this class for `cellMetric cells` with `Z` the contact line `n · x = θ`
+(`timed_iff`). Let `0 ≤ τ ≤ T`, let `K₁`, `K₂` be closed, convex and contained in a set `D` on which
+the cell metric is elliptic and every cell has mass at least `m₀ > 0`, and let the landed timed
+class be nonempty. Then some landed timed path has least landed action, and every landed timed path
+of least landed action agrees with it on `[0, T]` (`timed_exists_unique`, with `timed_unique`).
+link:Existence/Timed.lean[Timed problem]
+
+A model of the time-only dual has integrand `∑ vᵀSᵢv/mᵢ(x)`, the energy of `modelMetric` at every
+state (`modelMetric_energy`); hulls of generator lists are closed (`isClosed_hull`), and when
+`0 < τ < T` the forward class is a timed class (`model_admissible_iff`). Let `c` be a valid
+certificate for `M`, let `modelMetric M` be elliptic on the union of the hulls of `M.first` and
+`M.second`, and let `r₀` be in the forward class with action at most `U`. Then some `r` in the
+forward class has the least action of the class, equal to `sInf M.actions`, and
+`price ≤ M.action r ≤ U` (`bracket_attained`). A valid certificate checks semidefinite forms and
+positive masses at the generators; ellipticity, in particular `λ > 0`, is a hypothesis.
+link:Existence/Bracket.lean[Brackets]
+
+`notchedSquare`, the unit square without the open square `(5/8, 7/8) × (1/8, 3/8)`, is closed and
+not convex, and for the concave metric `(2 - x₁²) I` a slab minimizer on `[0, 1]` in `notchedSquare`
+from `(0, 0)` to `(1, 1)` exists (`nonconvex_minimizer`).
+link:Existence/Nonconvex.lean[Nonconvex state set]
+
+Let `edgeMetric` be `I/64 + w wᵀ/(64 (1 + 9 x₁))`, `w = (1, 3)`, the metric of
+`edge_minimizer_kink`, and `edgeSet` the unit square without the points `(x₁, 0)` with `x₁ ≠ 0`.
+Then `edgeSet` is convex and not closed, its closure is the unit square, `edgeMetric` is elliptic on
+the closure with `λ = 1/64`, `Λ = 11/64` and `45/32`-Lipschitz there in operator norm, `(0, 0)` and
+`(1, 1)` lie in `edgeSet`, and there is `m` such that: on `[0, 1/2]` the closure has a slab
+minimizer from `(0, 0)` to `(1, 1)` of action `m`; every admissible path on `[0, 1/2]` in `edgeSet`
+from `(0, 0)` to `(1, 1)` costs more than `m`; and for every `ε > 0` one such path costs less than
+`m + ε` and has `x₂ > 0` on `(0, 1/2]` (`closed_needed`). The level `x₁ + x₂ = 2` at `1/2` forces
+`(1, 1)`, so the route of `edge_minimizer_kink` restricts to a slab minimizer in the closure;
+continued by that route, a path in `edgeSet` costing at most `m` would equal the route by
+`edge_unique`, and the route visits `(x₀, 0)` with `x₀ > 0` (`edge_route`, `edge_extend`). Mixtures
+with the diagonal chord stay in `edgeSet`, and joint convexity of the action density on `x₁ ≥ 0`
+bounds their cost (`edge_convex`, `combo_admissible`).
+link:Existence/Closed.lean[Nonclosed state set]
+
+`degenerateMetric = diag((x₂ - 1/2)², 1)` has polynomial coefficients and `vᵀGv ≤ |v|²` on the unit
+square, and vanishes at the state `(0, 1/2)` and rate `(1, 0)`, so no `λ > 0` bounds it below on the
+unit square. Every admissible path on `[0, 1]` in the unit square from `(0, 0)` to `(1, 1)` costs
+more than `1`, and for every `ε > 0` one costs less than `1 + ε` (`degenerate_not_attained`). In
+`degenerate_lower`, Cauchy and Schwarz give `∫ x₂'² ≥ 1` with equality only for `x₂ = t`, and then
+`∫ (t - 1/2)² x₁'² = 0` forces `x₁' = 0` almost everywhere. In the proof, the paths for small `ε`
+have `x₂ = t` and `x₁` a `ramp` across a short window around `t = 1/2`.
+link:Existence/Degenerate.lean[Degenerate metric]
+
+If `G'(x) = G(c - x)` as energies, time reversal on `[0, h]` composed with `x ↦ c - x` maps an
+admissible path on `[0, h]` in `K` to an admissible path for `G'` on `[0, h]` in `{x | c - x ∈ K}`
+with equal action (`admissible_reverse`). `guardMetric` is `I/64 + w wᵀ/(64 (10 - 9 x₁))`,
+`edgeMetric` reflected through `x ↦ (1, 1) - x` (`guardMetric_energy`). It is elliptic on the unit
+square with `λ = 1/64`, `Λ = 11/64`, and there is `m` such that: on `[0, 1/2]` the unit square has a
+slab minimizer for `guardMetric` from `(0, 0)` to `(1, 1)` of action `m`; every admissible path on
+`[0, 1/2]` in the unit square from `(0, 0)` to `(1, 1)` with `x₂ < 1` on `[0, 1/2)` costs more than
+`m`; and for every `ε > 0` one such path costs less than `m + ε` (`strict_guard_not_attained`). The
+guard is `x₂ = 1`: these paths have `x₂ = 1` at `τ = 1/2` and `x₂ < 1` on `[0, 1/2)`, so the guard
+asked strictly before `τ` leaves the infimum unattained. The proof reverses each such path into a
+path in `edgeSet`. The converse fails: the reflected state set `{x | (1, 1) - x ∈ edgeSet}`
+contains `(1, 1)`, so a path in it may reach `(1, 1)` before `τ`. Only the near-minimizers of
+`closed_needed`, which have `x₂ > 0` on `(0, 1/2]`, are reversed into paths with the strict
+guard.
+link:Existence/Guard.lean[Strict guard]
+
+Existence hypotheses:
+
+* X1, compactness: proved. `compactness`. Scope: `G` elliptic on `K`, `a ≤ b`, actions at most `E`,
+  starts within sup distance `R` of a point; uniform convergence on `[a, b]`, states in the closure
+  of `K`.
+* X2, the limit is admissible: proved for `G` elliptic on a closed `K`, `a < b`, and admissible
+  paths on `[a, b]` in `K` with actions at most `L` converging pointwise on `[a, b]`.
+  `limit_admissible`, with `SqrtModulus.ac` and `deriv_nonneg_of_monotoneOn`.
+* X3, lower semicontinuity: proved for `G` elliptic on a closed `K`, which includes continuity of
+  the coefficients on `K`, `a < b`, and admissible paths on `[a, b]` in `K` with bounded actions
+  converging pointwise on `[a, b]`. `action_le_liminf`, `limit_admissible`. No Lipschitz bound on
+  `G` is used.
+* X4, existence on a slab: proved for `G` elliptic on a closed `K` and some admissible path on
+  `[a, b]` in `K` from `p` to `q`. `exists_minimizer`; `exists_minimizer_convex` for closed convex
+  `K`, `a < b` and `p ≤ q` in `K`; `exists_constrained` for pointwise closed constraints with a
+  nonempty constrained class.
+* X5, convexity is needed: refuted. `nonconvex_minimizer`; `exists_minimizer` does not assume
+  convexity.
+* X6, closedness is needed: proved by the instance `closed_needed`.
+* X7, ellipticity from below is needed: proved by the instance `degenerate_not_attained`.
+* X8, the timed problem: existence proved for closed `K₁`, `K₂`, `Z`, `G` elliptic on `K₁ ∪ K₂`,
+  `0 ≤ τ ≤ T` and a nonempty timed class (`timed_exists`); exactly one minimizer on `[0, T]` in the
+  landed class under the hypotheses of `timed_unique` with closed state sets and a nonempty landed
+  timed class (`timed_exists_unique`, `timed_iff`).
+* X9, no Lavrentiev gap: proved for `G` elliptic on a closed `K`, `a < b` and some admissible path
+  on `[a, b]` in `K` from `p` to `q`. `no_lavrentiev_gap`, with `minimizer_lipschitz`.
+* X10, a strict state constraint still has a minimizer: refuted. `strict_guard_not_attained`, with
+  `admissible_reverse`.
+* X11, brackets become minima: proved for a valid certificate, a path of the forward class, and
+  `modelMetric M` elliptic on the union of the two state hulls. `bracket_attained`.
+
+== Guard, slab values and attainment of the time-only dual
+
+A slab is `[a, b]` with a state set `K`, a rate set `C` and an integrand `L`. A path is `Admissible`
+from `A` to `B` if `a ≤ b`, it is absolutely continuous, `r(a) = A`, `r(b) = B`, `r(t) ∈ K` on
+`[a, b]`, `r' ∈ C` almost everywhere and `L(r, r')` is integrable; `cost` is `∫ L(r, r')` and
+`value` (`W(A, B)`) is the real `sInf` of the costs of admissible paths: `0` when no path is
+admissible or the costs are unbounded below, the infimum when they are nonempty and bounded below
+(for instance for `L ≥ 0` on `K × C`, `value_le_cost`). `Supports`: almost everywhere,
+`L(r, r') + f·(y - r) + M·(w - r') ≤ L(y, w)` for `y ∈ K`, `w ∈ C`. `CostateSystem`: `P` absolutely
+continuous and, almost everywhere, `(P' - f)·(y - r) ≤ 0` for `y ∈ K` and `(P - M)·(w - r') ≤ 0` for
+`w ∈ C`. `state_of_densities` and `cone_of_quadrant` give these from `P' = f + Σ ρⱼ nⱼ` (`ρⱼ ≥ 0`,
+zero off the line `nⱼ·x = cⱼ`, `K = {nⱼ·x ≤ cⱼ}`) and from `P ≤ M` with `vᵢ (Pᵢ - Mᵢ) = 0` at the
+rate `v`. link:Guard/Support.lean[Support]
+
+* G1, endpoint supporting inequality (L15, eq. 7.1): proved. `endpoint_support`: `a ≤ b`, `r`
+  admissible from `A` to `B` with `Supports` and a `CostateSystem` `P`, `r~` admissible from `A~` to
+  `B~` in the same slab; then `A(r) - P(a)·(A~ - A) + P(b)·(B~ - B) ≤ A(r~)`. With `A~ = A`,
+  `B~ = B` it is sufficiency (`Admissible.minimal`, `value_eq`). It is an instance of
+  `DualArc.piece_bound` with the envelope `P'·r + P·r' - L(r, r')` (`endpoint_support_of_piece`),
+  not of `PotentialLower.Verified.lower`, whose tests are asked at every time of the slab.
+* G2, value (L16): proved. `value_support`: for `r`, `P` as in G1,
+  `W(A, B) - P(a)·(A~ - A) + P(b)·(B~ - B) ≤ W(A~, B~)` when `(A~, B~)` has an admissible path.
+  `value_lipschitz`: for `Certified` pairs `p`, `q` (an admissible path with `Supports` and a
+  `CostateSystem` with `|P₁| + |P₂| ≤ bound` at `a` and at `b`),
+  `|W(q) - W(p)| ≤ bound (‖q.1 - p.1‖ + ‖q.2 - p.2‖)`, sup norm on `ℝ × ℝ`. `value_convexOn`: for
+  `K`, `C` convex and `L` measurable on `ℝ² × ℝ²`, convex and nonnegative on `K × C`, `W` is convex
+  on the set of endpoint pairs joined by an admissible path.
+* G3, one-dimensional convex analysis (L19): proved for `φ` convex and Lipschitz on `[0, 1]`
+  (Lipschitz added, as in L19; without it `φ'₊(0)` can be `-∞`). Supporting slopes are relative to
+  `[0, 1]` (`Subgradient`). `hasDerivWithinAt_Ioi`, `hasDerivWithinAt_Iio`: the one-sided
+  derivatives exist on `[0, 1)` and `(0, 1]`. `tendsto_right_derivative`: `s k ∈ (s₀, 1]`,
+  `s k → s₀`, `0 ≤ s₀`, `ξ k` supporting at `s k` give `ξ k → φ'₊(s₀)`; `tendsto_left_derivative`:
+  `s k ∈ [0, s₀)`, `s₀ ≤ 1`, the same with `φ'₋(s₀)`. For a minimizer `s₀` of `φ + ψ` on `[0, 1]`,
+  both convex and Lipschitz: `IsMinOn.interior_slopes` (`s₀ ∈ (0, 1)`: `φ'₋ + ψ'₋ ≤ 0 ≤ φ'₊ + ψ'₊`
+  and supporting slopes with `ξ₁ + ξ₂ = 0`), `IsMinOn.right_nonneg` (`s₀ ∈ [0, 1)`:
+  `0 ≤ φ'₊ + ψ'₊`), `IsMinOn.left_nonpos` (`s₀ ∈ (0, 1]`: `φ'₋ + ψ'₋ ≤ 0`).
+  link:Guard/Scalar.lean[Scalar]
+* G4, slopes from costates (7.4): proved. With `z(s) = z₀ + s d` and every `z(u)`, `u ∈ [0, 1]`,
+  reachable: `slope_first`, for a path admissible from `A` to `z(s)` on `[a, τ]` with `Supports` and
+  a `CostateSystem` `P₁`, `P₁(τ)·d` supports `s ↦ W(A, z(s))` at `s` relative to `[0, 1]`;
+  `slope_second`, likewise `-P₂(τ)·d` supports `s ↦ W(z(s), B)` for a path from `z(s)` to `B` on
+  `[τ, b]`. `CostateSystem.combo`: convex combinations of costate systems of one path are costate
+  systems.
+* G5, transversality (7.5, eq. 7.3): proved with compactness imported. `transversal` is the abstract
+  step. `guard_transversality`, premises verbatim: `L` measurable on `ℝ² × ℝ²`, convex and
+  nonnegative on `K₁ × C` and `K₂ × C`, `K₁`, `K₂`, `C` convex; `path₁`/`path₂`: for `s ∈ [0, 1]`
+  paths `ρ₁ s` admissible from `A` to `z(s)` on `[a, τ]` in `K₁` and `ρ₂ s` from `z(s)` to `B` on
+  `[τ, b]` in `K₂`, with `Supports` for `(fᵢ s, Mᵢ s)`; `costate₁`/`costate₂` (a hypothesis): for
+  `s ∈ [0, 1]` a `CostateSystem` of `ρᵢ s` with `|P(τ)₁| + |P(τ)₂| ≤ bound`; `compact₁`/`compact₂`
+  (L17, L18): `TraceCompact` of the trace sets `endTraces`, `startTraces` (values `P(τ)` of costate
+  systems with `|P(τ)₁| + |P(τ)₂| ≤ bound`), i.e. for `s k → s₀` in `[0, 1]` and such traces `p k`
+  at `s k` a subsequence converges to such a trace at `s₀`; `hmin`: `s₀ ∈ [0, 1]` minimizes
+  `W(A, z(s)) + W(z(s), B)` on `[0, 1]`. Conclusion: costate systems `P₁`, `P₂` of `ρ₁ s₀`, `ρ₂ s₀`
+  with `(P₂(τ) - P₁(τ))·(z(u) - z(s₀)) ≤ 0` for all `u ∈ [0, 1]`. Costate existence, compactness,
+  the minimality of the contact of a two-slab minimizer and the canonical selection of 7.5 (which
+  needs the corner endpoints `0`, `e`) are not proved here.
+  link:Guard/Transversality.lean[Transversality]
+* G6, dual equality (7.6): proved. `hamiltonian_le`: for a subgradient `(f, M)` at `(x₀, v)` and
+  `p - M ∈ N_C(v)`, `p·w - L(x, w) ≤ p·v - L(x₀, v) - f·(x - x₀)` on `K × C`. `state_max`: with
+  `p' - f ∈ N_K(x₀)`, `p'·x + p·w - L(x, w) ≤ p'·x₀ + p·v - L(x₀, v)` on `K × C`, a maximum when
+  `x₀ ∈ K` and `v ∈ C`. `piece_attained`: `Q = P'·r + P·r' - L(r, r')` is interval integrable, is an
+  envelope for `piece_bound` (it dominates the scores `P'·x + P·w - L(x, w)` on `K × C` almost
+  everywhere), and `P(b)·B - P(a)·A - ∫ Q = A(r)`. `dualValue` is the raw dual formula with the
+  least envelopes (real `sSup` of the score sets `{P'(s)·x + P(s)·w - L(x, w) | x ∈ Kᵢ, w ∈ C}`, `0`
+  when unbounded above) and the least charge (`sSup` of `{J·x | x ∈ Z}`, `J = P₂(τ) - P₁(τ)`);
+  feasibility on ordered slabs guarantees that it bounds paths, and an infeasible pair can
+  overestimate the primal minimum. `FeasibleAE`, the contract of `DualArc.chain_bound`: ordered
+  slabs `a ≤ τ ≤ b`, costates absolutely continuous on their slabs, least envelopes interval
+  integrable and dominating the scores almost everywhere, least charge dominating `J·x` on `Z`;
+  `FeasiblePointwise`, the contract of `DualArc.weak_duality`: the same with domination at every
+  time of the open slabs. `FeasibleAE.lower`, `FeasiblePointwise.lower`: the formula with `ρ(a)`,
+  `ρ(b)` in place of `A`, `B` is at most `A(ρ)` for every `ρ` absolutely continuous on `[a, b]` with
+  states in `K₁` on `[a, τ]` and in `K₂` on `[τ, b]`, `ρ(τ) ∈ Z`, rates in `C` almost everywhere and
+  integrable action. `dual_eq_cost`: `r₁` on `[a, τ]` from `A` to `z` in `K₁` and `r₂` on `[τ, b]`
+  from `z` to `B` in `K₂`, each admissible with `Supports` and a `CostateSystem` (`P₁`, `P₂`),
+  `z ∈ Z` and `J·(x - z) ≤ 0` on `Z`; the dual value is `A(r₁) + A(r₂)`. `certified_feasible`: under
+  the same premises the pair is `FeasibleAE` (`dual_lower` is the resulting bound).
+  `FeasibleAE.le_cost`: for `r₁` admissible from `A` to `z` on `[a, τ]` in `K₁`, `r₂` admissible
+  from `z` to `B` on `[τ, b]` in `K₂` and `z ∈ Z`, every `FeasibleAE` pair has dual value at most
+  `A(r₁) + A(r₂)`. `FeasiblePointwise.ae`: pointwise feasibility implies almost-everywhere
+  feasibility. `certified_feasible_pointwise`: if moreover the score sets are bounded above at every
+  time of the open slabs, the pair is `FeasiblePointwise`; without that bound a costate with a kink
+  can have no finite envelope at the kink. `score_bddAbove`: `|x₁|, |x₂| ≤ R` on `K` and
+  `λ|w|² - c ≤ L(x, w)` on `K × C` with `λ > 0` bound every score set. `dual_attained`: under the
+  premises of `guard_transversality`, costate systems at `s₀` that are `FeasibleAE` on the guard
+  segment `Z` with dual value `W(A, z(s₀)) + W(z(s₀), B)`, the greatest value among `FeasibleAE`
+  pairs. `dual_attained_pointwise`: with also these bounds on `K₁`, `K₂` and the quadratic lower
+  bound on `K₁ × C`, `K₂ × C`, the pair is `FeasiblePointwise`, with the same greatest value.
+  Per-term form, `terms_readoff`: perspective terms (`DualArc.Term`; landed cells by
+  `DualArc.action_eq_integrand`), forward rates, `K` inside the positive-mass region, `r` admissible
+  in `K` with a `CostateSystem` for the gradients `termState`, `termVelocity`; almost everywhere the
+  evidence `zᵢ = r'/mᵢ(r)` has nonpositive residual, the affine expression `P'·x + ∑ mᵢ(x) zᵢᵀSᵢzᵢ`
+  is largest over `K` at `r`, and there it equals `Q`; for positive semidefinite forms the
+  expression bounds the score for forward rates (`DualArc.test_bound_forward`). `terms_supports`
+  supplies `Supports` for positive semidefinite forms. The `twoSlab_lower` form would need
+  `Verified`, whose tests are asked at every time with `deriv`, so a costate with kinks is stated in
+  the `piece_bound` form; G7 and G8 reach the action in the landed form. No change to `Verified`.
+  link:Guard/Dual.lean[Dual]
+* G7, "a costate continuous across `τ` always suffices": refuted. Unit square, `G = I` (one
+  throughflow cell of amount `1/4`, `unitCells_action`), `T = 1`, `τ = 1/4`, guard `x₁ + x₂ = 1`.
+  `Forced.lower`: every absolutely continuous `r` from `(0, 0)` to `(1, 1)` with `x₁ + x₂ = 1` at
+  `1/4` and integrable action costs at least `8/3`, by `twoSlab_lower` with covectors `(4, 4)`,
+  `(4/3, 4/3)` and seam price `8/9`. `Forced.route_admitted`, `Forced.minimum`: the two chords
+  through `(1/2, 1/2)` are admitted (square, forward rates, `x₁ + x₂ ≤ 1` on `[0, 1/4]`, on the
+  guard segment at `1/4`, integrable action) and cost `8/3`, the minimum over that class.
+  `Forced.forced_jump`: every pair of costate systems of the chords with `M = 2r'` has
+  `P₂(1/4) - P₁(1/4) = (-8/3, -8/3)`. `Forced.Certifies` (landed: `Verified` on `[0, 1/4]` with the
+  square below the guard line and on `[1/4, 1]` with the square, rates forward, seam on the guard
+  segment, bound `ℓ`); `Forced.no_continuous`: equal covectors at `1/4` force `ℓ ≤ 2`;
+  `Forced.certified`: the jump certificate reaches `8/3`. In the feasible class of G6:
+  `Forced.feasible_jump`, the constant pair `(4, 4)`, `(4/3, 4/3)` is `FeasibleAE` on the guard
+  segment with dual value `8/3`, greatest among `FeasibleAE` pairs; `Forced.no_continuous_feasible`,
+  a `FeasibleAE` pair with `P₁(1/4) = P₂(1/4)` has dual value at most `2`. Beside `jump_lower`
+  (`7/24`, `G = I/8`, guard `x₁ = 1/2`; its costates `2Gr' = (1/2, 1/4)` and `(1/6, 1/4)` and jump
+  `(-1/3, 0)` are not mechanized), the same phenomenon: there one component jumps, here both.
+  link:Guard/Forced.lean[Forced jump]
+* G8, "the jump is always along the guard normal": decided. `interior_jump_parallel`: at
+  `s₀ ∈ (0, 1)` the normal-cone condition gives `J·d = 0`, and `J = c (-d₂, d₁)` if `d ≠ 0`.
+  `tight_jump`: for a landed two-slab certificate (`Verified` on both slabs, seam on a contact set)
+  whose bound is at least the action of an admitted path `r`, `(Q(τ) - P(τ))·(x - r(τ)) ≤ 0` for
+  every `x` of the contact set, so the jump lies in the normal cone of the contact set at `r(τ)`
+  when `r(τ)` belongs to it. Instance at an end: unit square, `G = I`, `τ = 1/4`, guard
+  `x₁ - x₂ = 3/4` (`Corner.guard_param`: the segment `(3/4, 0) + u (1/4, 1/4)`, `u ∈ [0, 1]`).
+  `Corner.lower`: absolutely continuous paths from `(0, 0)` to `(1, 1)` with `x₁ - x₂ = 3/4` and
+  `x₂ ≥ 0` at `1/4` and integrable action cost at least `11/3`; `Corner.route_admitted`: the chords
+  through the end `(3/4, 0)` are admitted (square, forward rates, `x₁ - x₂ ≤ 3/4` on `[0, 1/4]`) and
+  cost `11/3`; `Corner.certified`: covectors `(6, 0)`, `(2/3, 8/3)`, seam `20/9`.
+  `Corner.jump_not_normal`: the jump `(-16/3, 8/3)` is not parallel to `(1, -1)` and has
+  `J·(1/4, 1/4) = -2/3`. `Corner.tight_jump_sign`: every certificate with `Verified` on `[0, 1/4]`
+  (square, `x₁ - x₂ ≤ 3/4`, forward rates) and on `[1/4, 1]` (square, forward rates), a seam price
+  on the guard segment and bound `11/3` has `J·(1/4, 1/4) ≤ 0`. link:Guard/Corner.lean[End contact]
+* G9, strict guard: proved. `WeakPath`, `StrictPath`: `τ ∈ [a, b]`, admissible in `K` from `A` to
+  `B` on `[a, b]`, `n·r(τ) = θ`, and `n·r ≤ θ` on `[a, τ]` or `n·r < θ` on `[a, τ)`.
+  `StrictPath.weak`, `strict_lower`: weak lower bounds bound strict paths. `mixing`: `K`, `C`
+  convex, `L` measurable on `ℝ² × ℝ²`, convex and nonnegative on `K × C`, `0 < ε ≤ 1`, `r` weak, `ρ`
+  strict; then `(1 - ε) r + ε ρ` is strict with action at most `(1 - ε) A(r) + ε A(ρ)`.
+  `strict_value_eq`: with also `r` a weak minimizer and a strict `ρ`, the strict infimum is `A(r)`.
+  Non-attainment is not addressed. link:Guard/Strict.lean[Strict guard]
+
+A two-slab certificate carries at `τ` the contact `z` and two costate traces `P₁(τ)`, `P₂(τ)`;
+continuity of the costate at `τ` cannot be required (G7). Its feasibility is `FeasibleAE` or
+`FeasiblePointwise`: ordered slabs, absolutely continuous costates, integrable envelopes dominating
+the scores, and a charge dominating `J·x` on `Z`, `J = P₂(τ) - P₁(τ)`. The seam equality, least
+charge `J·z` with `z ∈ Z`, follows from `J·(x - z) ≤ 0` on `Z`; on a segment `z₀ + [0, 1] d` this is
+`J·d = 0` at a relative-interior contact and one sign of `J·d` at an end, where `J` need not be
+normal (G8).
+
+== The clamped momentum from minimality
+
+Progress `s`, ordinate `y`, slope `deriv y`, integrand `F (s, y) w`; `slopeDeriv` and
+`stateDeriv` are the `deriv`s of `JunctionCount`, and `Fu` abbreviates
+`fun p : ℝ × ℝ × ℝ => F (p.1, p.2.1) p.2.2`. A competitor, `GraphAdmissible F W a b Y`, has
+`∃ K, LipschitzOnWith K Y (Icc a b)`, `deriv Y s ∈ Icc 0 1` for almost every `s ∈ Ioo a b`,
+`(s, Y s) ∈ W` for `s ∈ Icc a b`,
+`IntervalIntegrable (fun s => F (s, Y s) (deriv Y s)) volume a b`, and `a ≤ b`.
+`graphAction F a b Y = ∫ s in a..b, F (s, Y s) (deriv Y s)`. `GraphMinimal F W a b y`: `y` is a
+competitor and `graphAction F a b y ≤ graphAction F a b Y` for every competitor `Y` with
+`Y a = y a` and `Y b = y b`. The class is Lipschitz, not `C¹`, because the blend of J1 has
+corners at the ends of the subinterval.
+link:Join.lean[Join]
+
+Hypotheses of the join slice:
+
+* J1, transfer from minimality: proved, Lipschitz competitors. `transfer_of_graphMinimal`: from
+  `IsOpen W`, `IsOpen U`, `ContDiffOn ℝ 1 Fu U`, `GraphMinimal F W a b y`, and for every
+  `s ∈ Ioo a b`: `DifferentiableAt ℝ y s`, `(s, y s, deriv y s) ∈ U`,
+  `HasDerivAt Φ (stateDeriv F (s, y s) (deriv y s)) s`, together with
+  `ContinuousOn (deriv y) (Ioo a b)`, the `transfer` hypothesis of `Threshold.clamped_momentum`
+  holds with `w = deriv y` and `Fw s = slopeDeriv F (s, y s) (deriv y s)`. `F` is assumed `C¹`
+  in `(s, y, w)` jointly, more than in `(y, w)`. The competitor is
+  `y + ε bump (deriv y) z α β`, `bump w z α β s = ∫ u in α..max α (min s β), (z u - w u)`,
+  admissible for small `ε ≥ 0`; only the one-sided derivative at `ε = 0` from the right enters
+  (`Threshold.slope_transfer_of_blend_minimality`).
+* J2, `ClampedMomentum` from minimality: proved. `clampedMomentum_of_graphMinimal`: from
+  `IsOpen W`, `IsOpen U`, `ContDiffOn ℝ 1 Fu U`, `a < b`, `GraphMinimal F W a b y`,
+  `ContinuousOn (deriv y) (Ioo a b)`, a compact `K ⊆ U`, and for every `s ∈ Ioo a b`:
+  `DifferentiableAt ℝ y s`, `(s, y s, deriv y s) ∈ K`, `DifferentiableAt ℝ (F (s, y s)) 0`,
+  `DifferentiableAt ℝ (F (s, y s)) 1` and `ConvexOn ℝ (Icc 0 1) (F (s, y s))`, it concludes
+  `ClampedMomentum F a b y`. Convexity enters only the two converse clauses, through
+  `deriv_mono_of_convex` (`φ'(0) ≤ φ'(w) ≤ φ'(1)` for `φ` convex on `Icc 0 1`, `w ∈ Icc 0 1`,
+  differentiable at `0`, `w`, `1`). `mem_Icc_of_ae`: a function continuous on `Ioo a b` with
+  values in `Icc 0 1` almost everywhere on `Ioo a b` takes them at every point there.
+  `exists_primitive`: a function continuous on `Ioo a b`, `a < b`, has a primitive there.
+* J3, converse clauses without convexity: refuted. `converse_needs_convexity`: for
+  `cubicSlope x w = w * (w - 1 / 2) ^ 2` and `halfLine s = s / 2`, the uncurried integrand is
+  `ContDiff ℝ 1`, `GraphMinimal cubicSlope univ 0 1 halfLine`, `deriv halfLine s = 1 / 2`,
+  `¬ ConvexOn ℝ (Icc 0 1) (cubicSlope x)` for every `x`, and
+  `¬ ClampedMomentum cubicSlope 0 1 halfLine`. `Threshold.NonConvex` concerns joint convexity
+  and does not contain this instance.
+* J4, graph reduction: proved, with the explicit lower bound and the Lipschitz constant.
+  `progress_rate_ge`: from `a < b`, `Elliptic G K lam Lam`, `Convex ℝ K`,
+  `LipschitzMetric G K LG`, `0 ≤ LG`, `Minimizer G K a b r`, `0 ≤ V`,
+  `sqNorm (rate r t) ≤ V ^ 2` for almost every `t ∈ Ioc a b` (the hypotheses of
+  `velocity_lipschitz`) and `r a ≠ r b`, with `m₀ = length G r a b / ((b - a) * √Lam)`:
+  `0 < m₀`, and some continuous `v` has
+  `sqNorm (v s - v t) ≤ ((2 + √6) * LG * V ^ 2 / lam) ^ 2 * (s - t) ^ 2`,
+  `HasDerivWithinAt r (v t) (Icc a b) t` for `t ∈ Icc a b`, `rate r t = v t` for almost every
+  `t ∈ Icc a b`, and `0 ≤ (v t).1`, `0 ≤ (v t).2`, `m₀ ≤ (v t).1 + (v t).2` for
+  `t ∈ Icc a b`. `graph_of_minimizer`: from the same hypotheses, with
+  `σ t = (r t).1 + (r t).2`: `σ a < σ b`, and some `y` has `y (σ t) = (r t).2` for
+  `t ∈ Icc a b`, `∃ t ∈ Icc a b, r t = (s - y s, y s)` for `s ∈ Icc (σ a) (σ b)`,
+  `0 ≤ y s' - y s ∧ y s' - y s ≤ s' - s` for `s ≤ s'` in `Icc (σ a) (σ b)`,
+  `DifferentiableAt ℝ y s` and `deriv y s ∈ Icc 0 1` for `s ∈ Ioo (σ a) (σ b)`, and
+  `|deriv y s - deriv y s'| ≤ (2 + √6) * LG * V ^ 2 / lam / m₀ ^ 2 * |s - s'|` for `s`, `s'`
+  there. So the converse hypothesis "the slope is Lipschitz in `s`" holds with that constant.
+* J5, action to length: proved with two named premises. `graphMinimal_of_timed`: from `a < b`,
+  `Elliptic G K lam Lam`, `Minimizer G K a b r`, `GraphAdmissible F W p q y` for any `F`,
+  `hlen : length G r a b = graphAction F p q y`, and `hreparam`: every `Y` with
+  `GraphAdmissible F W p q Y`, `Y p = y p`, `Y q = y q` has some `ρ` with
+  `Admissible G K a b ρ`, `ρ a = r a`, `ρ b = r b` and
+  `length G ρ a b = graphAction F p q Y`; then `GraphMinimal F W p q y`. The proof uses
+  `exists_reparam` and `Minimizer.constant_energy`. For `metricGraphDensity G` on a positive
+  progress interval, `graphMinimal_of_timed_affineLift` proves the competitor premise when
+  `MapsTo graphState W K` holds and the lifted endpoints equal `r a` and `r b`. The length
+  equality `hlen` along the chosen minimizer remains a separate premise. `timed_instance`:
+  for `euclidMetric` (`G = I`) on
+  `unitSquare` and `vertical t = (0, t)`: `Minimizer euclidMetric unitSquare 0 1 vertical`,
+  `id ((vertical t).1 + (vertical t).2) = (vertical t).2`,
+  `GraphAdmissible unitDensity univ 0 1 id`, both premises with `r = vertical`, `F = unitDensity`,
+  `W = univ`, `p = 0`, `q = 1`, `y = id`, and `GraphMinimal unitDensity univ 0 1 id`. The
+  premises hold there because every competitor from `0` to `1` has slope `1` almost
+  everywhere, so the instance is degenerate. `unitDensity_euclid`:
+  `unitDensity x w = √(euclidMetric.energy (x.1 - x.2, x.2) (1 - w, w))`.
+* J6, a clamped momentum certifies minimality: proved under joint convexity, refuted under
+  convexity in the slope alone. `graphMinimal_of_clampedMomentum`: from
+  `GraphAdmissible F W a b y`, `ClampedMomentum F a b y`, and for every `s ∈ Ioo a b`:
+  `DifferentiableAt ℝ (fun p : ℝ × ℝ => F (s, p.1) p.2) (y s, deriv y s)` and
+  `ConvexOn ℝ ({x | (s, x) ∈ W} ×ˢ Icc 0 1) (fun p : ℝ × ℝ => F (s, p.1) p.2)`; then
+  `GraphMinimal F W a b y`. The proof integrates the tangent inequality
+  (`tangent_le_of_convexOn`) against the momentum; the Bregman identity of Stability is not
+  used, and on the graph class no identification of the first variation with the derivative of
+  the action is needed. `stationary_not_minimal`: for
+  `oscillator x w = (w - 1 / 2) ^ 2 - 20 * (x.2 - x.1 / 2) ^ 2` and
+  `bowed s = s / 2 + s * (1 - s) / 4`: the uncurried integrand is `ContDiff ℝ 1`,
+  `ConvexOn ℝ univ (oscillator x)` for every `x`, `ClampedMomentum oscillator 0 1 halfLine`,
+  `GraphAdmissible oscillator univ 0 1 bowed`, `bowed 0 = halfLine 0`, `bowed 1 = halfLine 1`,
+  `graphAction oscillator 0 1 halfLine = 0`, `graphAction oscillator 0 1 bowed = -1 / 48`, and
+  `¬ GraphMinimal oscillator univ 0 1 halfLine`.
+* J7, marks on inner stops: the Rolle step is proved for nontrivial inner stop components; the
+  step to `Eligible` is not. `innerStop_interval`: for `ContinuousOn w (Ioo a b)` with
+  `w t ∈ Icc 0 1` on `Ioo a b`, `K ∈ innerStops a b w` and `K.Nontrivial`, there are `c < d`
+  with `K = Icc c d`, `Icc c d ⊆ Ioo a b`, `w` constant `0` or constant `1` on `K`,
+  `c ∈ closure (freeSet a b w ∩ Iio c)` and `d ∈ closure (freeSet a b w ∩ Ioi d)`.
+  `stop_mark`: from `ClampedMomentum F a b y`, `ContinuousOn (deriv y) (Ioo a b)`,
+  `ContinuousOn (fun p : ℝ × ℝ => slopeDeriv F (p.1, y p.1) p.2) (Ioo a b ×ˢ Icc 0 1)`,
+  `k = 0 ∨ k = 1`, `c < d`, `Icc c d ⊆ Ioo a b`, `deriv y s = k` on `Icc c d`,
+  `c ∈ closure (freeSet a b (deriv y) ∩ Iio c)`, `d ∈ closure (freeSet a b (deriv y) ∩ Ioi d)`,
+  `HasDerivAt (fun t => slopeDeriv F (t, y c + k * (t - c)) k) (φ' s) s` for `s ∈ Icc c d`,
+  `ContinuousOn φ' (Icc c d)` and
+  `ContinuousOn (fun s => stateDeriv F (s, y c + k * (s - c)) k) (Icc c d)`, with
+  `ρ s = stateDeriv F (s, y c + k * (s - c)) k - φ' s`: `∫ s in c..d, ρ s = 0`, `ρ s = 0` for
+  some `s ∈ Ioo c d`, and for `t ∈ Icc c d`, `∫ s in c..t, ρ s ≤ 0` if `k = 0` and
+  `0 ≤ ∫ s in c..t, ρ s` if `k = 1`. Missing for `hmark`: singleton stop components (the
+  expansion at an isolated touch), and the passage from this zero of `ρ` to `Eligible` for the
+  landed cubic (the residual identity along the axis line, the binary cubic of `twoCell_num`,
+  the ratio `m₁/m₂` along the line with its numerator `D`, and parity and orientation of the
+  root). `boundary_stop_no_mark` refutes "every stop, including one touching `a` or `b`, carries
+  a mark": for `rampF x w = (w - x.1) ^ 2` and `ramp s = ∫ u in 0..s, max u 0`:
+  `ClampedMomentum rampF (-1) (1 / 2) ramp`, `GraphMinimal rampF univ (-1) (1 / 2) ramp`,
+  `stopSet (-1) (1 / 2) (deriv ramp) = Ioc (-1) 0`, `Ioc (-1) 0` is a component of that stop
+  set, `-1 ∈ closure (Ioc (-1) 0)`, and for every `y₀` and `s`,
+  `HasDerivAt (fun t => slopeDeriv rampF (t, y₀) 0) (-2) s` and
+  `stateDeriv rampF (s, y₀) 0 = 0`, so the residual of every horizontal axis line is `2`.
+* J8, `hinj` from Comparison: proved from one mark per arc, with route agreement discharged.
+  `OneMark y g a b k`: any `p`, `q ∈ Icc a b` with `y p = g p`, `y q = g q`, `HasDerivAt y k p`
+  and `HasDerivAt y k q` are equal. `mark_injOn`: if each `K ∈ innerStops a b (deriv y)` has
+  `pt K ∈ K`, `HasDerivAt y ((mark K).1 : ℕ) (pt K)`, `y (pt K) = g (mark K) (pt K)` and
+  `OneMark y (g (mark K)) a b ((mark K).1 : ℕ)`, then
+  `InjOn mark (innerStops a b (deriv y))`. Sources, for `g` with `HasDerivAt g (g' s) s` on
+  `Icc a b`: `oneMark_of_slope_lt` (`g' s < 0` on `Icc a b` and
+  `0 ≤ y t - y s` for `s ≤ t` there) and `oneMark_of_slope_gt` (`1 < g' s` and
+  `y t - y s ≤ t - s`) use no Comparison hypothesis; `oneMark_of_comparison` and
+  `oneMark_of_comparison_neg` (`0 ≤ g' s ≤ 1` on `Icc a b`, `k = 0 ∨ k = 1`) use the four
+  hypotheses of `Comparison.mark`, resp. `mark_neg`: the family `fam` continuous in `C¹`, the
+  tangency rule (the Euler step), a good member (`start`), route agreement. `route_of_unique`
+  discharges route agreement: from `GraphMinimal F W a b y`, members
+  `(fam p).z d s = Y p d s - g s` on `Icc p d` with `GraphMinimal F W p d (Y p d)`,
+  `Y p d p = g p` and `Y p d d = g d`, and agreement on `Icc p d` of any two graph minimizers on
+  `[p, d]` with equal end values (all for `a ≤ p < d ≤ b`). `GraphMinimal.restrict`: a graph
+  minimizer on `[a, b]` is one on `[p, d]` for `a ≤ p ≤ d ≤ b`. Still named: `fam`, the tangency
+  rule, `start`, and uniqueness of graph minimizers (the landed uniqueness is for timed paths).
+* J9, end to end: proved with named premises, and closed on an instance without inner stops.
+  `two_cell_eleven_of_graphMinimal`: the hypotheses of `clampedMomentum_of_graphMinimal`, and
+  `hQ : ∀ k, Q k ≠ 0`, `hdeg : ∀ k, (Q k).natDegree ≤ 3`, `hmark` as in
+  `two_cell_eleven_of_momentum`, and for every `K ∈ innerStops a b (deriv y)`: `hpt : pt K ∈ K`,
+  `hdir : deriv y (pt K) = ((mark K).1 : ℕ)`, `hon : y (pt K) = g (mark K) (pt K)`,
+  `hone : OneMark y (g (mark K)) a b ((mark K).1 : ℕ)`; then
+  `(pieces a b (deriv y)).encard ≤ 11`. Premises left named: `hQ`, `hdeg` (the cubics),
+  `hmark` (J7 stops short of `Eligible`), `hpt`, `hdir`, `hon` (where each mark sits), and
+  `hone` (J8: free for arcs with slope below `0` or above `1`; otherwise the family, tangency
+  rule, start and route agreement of `oneMark_of_comparison`, where route agreement follows by
+  `route_of_unique` from uniqueness of graph minimizers when the family members come from graph
+  minimizers). `unit_two_cell`: for
+  `unitDensity = density (fun _ => 1) (fun _ => 0) (fun _ => 1) (fun _ => 1)` (cells
+  `diag(1, 0)` and `diag(0, 1)` over unit masses) and `halfLine` on `[0, 1]`:
+  `GraphMinimal unitDensity univ 0 1 halfLine`, `innerStops 0 1 (deriv halfLine) = ∅`, and
+  `(pieces 0 1 (deriv halfLine)).encard ≤ 11`, the last from `two_cell_eleven_of_graphMinimal`
+  with every premise proved (those on inner stops vacuously, `Q k = X`).
+  `twoCellCoeff_const`: `twoCellCoeff σ₁ σ₂ τ₁ τ₂ 0 0 0 0 = 0`, so constant masses give no stop
+  cubic. No instance with an inner stop is closed; `hmark` blocks it.
+* J10, the count needs the minimizer: decided in the second form.
+  `two_cell_eleven_of_comparison`: from `ContinuousOn (deriv y) (Ioo a b)`,
+  `ClampedMomentum F a b y`, and `hQ`, `hdeg`, `hmark`, `hpt`, `hdir`, `hon`, `hone` as in J9,
+  `(pieces a b (deriv y)).encard ≤ 11`; no minimality is assumed. Of the sources of `OneMark`
+  above, only route agreement in `oneMark_of_comparison` and `oneMark_of_comparison_neg` comes
+  from minimality (`route_of_unique`). No stationary route with more than eleven pieces was
+  constructed.
+link:Join/Graph.lean[Graph] · link:Join/Momentum.lean[Momentum] ·
+link:Join/Progress.lean[Progress] · link:Join/Length.lean[Length] ·
+link:Join/Sufficiency.lean[Sufficiency] · link:Join/Stops.lean[Stops] ·
+link:Join/Marks.lean[Marks] · link:Join/Count.lean[Count]
+
+== Cut points by elimination
+
+The plane-curve step behind the mark budget of `JunctionCount/Capacity` has two halves: a count
+of cut points and a count of retained branches. This section proves the first, without
+intersection theory, on top of
+link:../../../Semantics/PlaneElimination/README.adoc[plane elimination]
+(resultant degree, elimination certificates, a shear, Gauss's lemma). A factor is
+`Q : K[X][Y]` over a field `K` of characteristic zero, with `X` the progress `s` and `Y` the
+ordinate `y`; `derivative Q` is `∂Q/∂y`; `TotalDegLE Q d` bounds the total degree; points have
+coordinates in any field `A` that is a `K`-algebra (for instance `K = ℚ`, `A = ℝ`).
+`commonZeros Q T A` is the set of `z : A × A` at which `Q` and `T` both vanish.
+link:JunctionCount/Cuts.lean[Cuts]
+
+* `cut_points_le`: `Irreducible Q`, `Q.natDegree ≠ 0` (positive degree in `y`),
+  `TotalDegLE Q d`, and a finite family of tests `T i`, `i ∈ s`, with `¬Q ∣ T i`,
+  `TotalDegLE (T i) (e i)` and `∑ i ∈ s, e i ≤ 2 * (d - 1) + 3 * n + 4 * d - 7 + p`. Then
+  `(commonZeros Q (derivative Q) A ∪ ⋃ i ∈ s, commonZeros Q (T i) A).encard ≤
+  polarPoints d + regularCuts n p d`.
+  Points are counted without multiplicity. The tests are arbitrary polynomials meeting the
+  degree budget: that the slope tests `Q_s`, `Q_s + Q_y`, the branch test `W` of `Branch` and
+  the `p` clipping lines fit it, and that a test divisible by `Q` is dropped, is not part of
+  the statement.
+
+* `interior_cut_points_le`: the same hypotheses on `Q` and on the tests `T i` with
+  `TotalDegLE (T i) (deg i)`, and `∑ i ∈ s, deg i ≤ 2 * (d - 1) + (e + 4 * (d - 1))`. Then
+  `(commonZeros Q (derivative Q) A ∪ ⋃ i ∈ s, commonZeros Q (T i) A).encard ≤ cutBudget e d`,
+  with `cutBudget e d = d * (e + 7 * (d - 1))`. No clipping line enters.
+
+Budget arithmetic on natural numbers, for the sharper branch-count bound.
+`factorBudget e p d = d + 2 * cutBudget e d + d * p / 2` (natural-number division).
+
+* `cutBudget_add_le`: `cutBudget e x + cutBudget e y ≤ cutBudget e (x + y)`.
+* `factorBudget_add_le`: `factorBudget e p x + factorBudget e p y ≤ factorBudget e p (x + y)`.
+* `factorBudget_mono`: `x ≤ y` gives `factorBudget e p x ≤ factorBudget e p y`.
+* `factorBudget_le_budget`: `1 ≤ n`, `1 ≤ d` give
+  `factorBudget (stopDegree n) p d ≤ budget n p d`.
+* `sharpMarkBudget n p = factorBudget (stopDegree n) p (stopDegree n)` and
+  `sharpCapacity n f p = slabBound (f * faceComponents n) (2 * sharpMarkBudget n p)`.
+  `sharpMarkBudget_le`: `sharpMarkBudget n p ≤ markBudget n p`.
+  `sharpCapacity_le`: `sharpCapacity n f p ≤ capacity n f p`.
+* `sharpCapacity_table`: `sharpCapacity 2 0 4 = 447`, `sharpCapacity 3 0 4 = 2043`,
+  `sharpCapacity 3 1 5 = 2107`, `sharpCapacity 4 0 4 = 4791`, `capacity 4 0 4 = 5295`.
+
+These five items are arithmetic. `sharpCapacity` bounds nothing by itself: no theorem here says
+that a factor carries at most `cutBudget e d + d + d * p / 2` retained branches. That count
+(maximal graphs, end limits, ends charged to shifted test levels) is paper mathematics in the
+branch-count analysis. It also holds only for marks inside the polygon over the open progress range,
+under a one-mark rule that covers branches on which the branch test vanishes identically.
+
+Not proved: any retained-branch count, neither the paper's `d + 2 P_c + U_d` behind `budget_eq`
+nor the sharper one above. So `slab_pieces` still takes its mark bound as a hypothesis.
+
+== Order and exchange of minimizing graphs
+
+First steps of a position estimate that never names a costate (costate-free position estimate): order two
+minimizing graphs, then exchange their slopes. Graphs are functions `ℝ → ℝ` of progress; the
+competitor class is `GraphAdmissible F W a b` of `Join/Graph`.
+link:Stability/Paste.lean[Paste] · link:Join/Order.lean[Order] ·
+link:Stability/Exchange.lean[Exchange] · link:Stability/HeightConvex.lean[HeightConvex] ·
+link:Stability/InterpolationL1.lean[InterpolationL1]
+
+* `paste_pointwise`: `f`, `g` differentiable at `s`, and `f s = g s → deriv f s = deriv g s`.
+  If `f s ≤ g s`, then `fun t => min (f t) (g t)` has derivative `deriv f s` at `s` and
+  `fun t => max (f t) (g t)` has derivative `deriv g s`. If `g s < f s`, the two derivatives
+  are swapped.
+* `paste_exceptional_countable`: for any `f g : ℝ → ℝ`, the set of `s` at which both are
+  differentiable, `f s = g s` and `deriv f s ≠ deriv g s` is countable.
+* `paste_ae`: any `F : ℝ → ℝ → ℝ → ℝ` and any `f g : ℝ → ℝ`, with no hypothesis on them. For
+  almost every `s`: if `f` and `g` are differentiable at `s`, then
+  `F s (min (f s) (g s)) (deriv (fun t => min (f t) (g t)) s) +
+  F s (max (f s) (g s)) (deriv (fun t => max (f t) (g t)) s) =
+  F s (f s) (deriv f s) + F s (g s) (deriv g s)`.
+* `GraphAdmissible.min_max`: `GraphAdmissible F W a b f` and `GraphAdmissible F W a b g`, for
+  any `F` and `W`. Then `fun s => min (f s) (g s)` and `fun s => max (f s) (g s)` are
+  `GraphAdmissible F W a b`, and
+  `graphAction F a b (fun s => min (f s) (g s)) + graphAction F a b (fun s => max (f s) (g s)) =
+  graphAction F a b f + graphAction F a b g`.
+* `graphMinimal_non_crossing`: `GraphMinimal F W a b y₁`, `GraphMinimal F W a b y₂`,
+  `y₁ a ≤ y₂ a`, `y₁ b ≤ y₂ b`, and
+  `UniqueBetween (GraphAdmissible F W a b) (graphAction F a b) a b (y₁ a) (y₁ b)`. Then
+  `y₁ s ≤ y₂ s` for every `s ∈ Icc a b`. Uniqueness is a hypothesis.
+* `increment_mono`: `ConvexOn ℝ D φ`, `y ∈ D`, `y' + δ ∈ D`, `y ≤ y'`, `0 ≤ δ`. Then
+  `φ (y + δ) - φ y ≤ φ (y' + δ) - φ y'`.
+* `exchange_pointwise`: `F : ℝ → ℝ → ℝ` (height, slope), sets `D S : Set ℝ`.
+  `hcvx : ∀ w ∈ S, ConvexOn ℝ D fun y => F y w`.
+  `hmix : ∀ y δ, ∀ w ∈ S, ∀ z ∈ S, y ∈ D → y + δ ∈ D → 0 ≤ δ →
+  (F (y + δ) w - F y w) - (F (y + δ) z - F y z) ≤ K₀ * δ * |w - z|`.
+  `0 ≤ d`, `y₁ + d ≤ y₂`, `y₁ ∈ D`, `y₂ ∈ D`, `w₁ ∈ S`, `w₂ ∈ S`. Then
+  `(F (y₂ - d) w₂ - F y₁ w₁) + (F (y₁ + d) w₁ - F y₂ w₂) ≤ K₀ * d * |w₁ - w₂|`.
+* `exchange`: `F : ℝ → ℝ → ℝ → ℝ` (progress, height, slope), `a ≤ b`, `0 < μ`, `0 ≤ K₀`,
+  `0 ≤ d`. Hypotheses, all on `Ioc a b`: for almost every `s`,
+  `(F s (Y₂ s - d) (deriv Y₂ s) - F s (Y₁ s) (deriv Y₁ s)) +
+  (F s (Y₁ s + d) (deriv Y₁ s) - F s (Y₂ s) (deriv Y₂ s)) ≤ K₀ * d * |deriv Y₂ s - deriv Y₁ s|`;
+  the four integrands `F s (Y₁ s) (deriv Y₁ s)`, `F s (Y₂ s) (deriv Y₂ s)`,
+  `F s (Y₂ s - d) (deriv Y₂ s)`, `F s (Y₁ s + d) (deriv Y₁ s)` and
+  `(deriv Y₂ s - deriv Y₁ s) ^ 2` are integrable; and quadratic growth twice,
+  `μ * ∫ (deriv Y₂ - deriv Y₁) ^ 2 ≤ ∫ F s (Y₂ s - d) (deriv Y₂ s) - ∫ F s (Y₁ s) (deriv Y₁ s)`
+  and
+  `μ * ∫ (deriv Y₂ - deriv Y₁) ^ 2 ≤ ∫ F s (Y₁ s + d) (deriv Y₁ s) - ∫ F s (Y₂ s) (deriv Y₂ s)`.
+  Then `∫ s in Ioc a b, |deriv Y₂ s - deriv Y₁ s| ≤ K₀ / (2 * μ) * d * (b - a)`.
+  No differentiability of `Y₁`, `Y₂` and no end condition is asked: `deriv` is Mathlib's total
+  derivative. The two growth inequalities do not follow from minimality, which gives only
+  nonnegative action gaps for competitors with matching end values (`F = 0`: every gap is
+  zero). They are a separate property of the functional, to be proved by the caller.
+* `exchange_of_convex`: the almost-everywhere bound of `exchange` replaced by its causes. For
+  every `s ∈ Ioc a b`: `∀ w ∈ S, ConvexOn ℝ (D s) fun y => F s y w`; the mixed-increment bound
+  of `exchange_pointwise` for `F s` on `D s` and `S`; `Y₁ s + d ≤ Y₂ s`; `Y₁ s ∈ D s`;
+  `Y₂ s ∈ D s`. For almost every `s` in `Ioc a b`: `deriv Y₁ s ∈ S ∧ deriv Y₂ s ∈ S`. The
+  integrability and growth hypotheses and the conclusion are those of `exchange`.
+* `toy_density`: `fun y => ((1 + w) * y ^ 2 + (1 + y) * w ^ 2) / 2` is convex on `Icc 0 1` for
+  `w ∈ Icc 0 1`, and satisfies the mixed-increment bound with `K₀ = 2` for
+  `w z y (y + δ) ∈ Icc 0 1`, `0 ≤ δ`.
+* `inv_sqrt_combo`: `0 < x`, `0 < z`, `0 ≤ a`, `0 ≤ b`, `a + b = 1`. Then
+  `(√(a * x + b * z))⁻¹ ≤ a * (√x)⁻¹ + b * (√z)⁻¹`.
+* `sqrt_sum_sq_combo`: `0 ≤ a`, `0 ≤ b`, any `U V : ι → ℝ` on a finite set `s`. Then
+  `√(∑ i ∈ s, (a * U i + b * V i) ^ 2) ≤ a * √(∑ i ∈ s, U i ^ 2) + b * √(∑ i ∈ s, V i ^ 2)`.
+* `sqrt_sum_div_convexOn`: `D` convex, `0 ≤ c i` and `0 < α i * y + β i` for `i ∈ s`, `y ∈ D`.
+  Then `fun y => √(∑ i ∈ s, c i / (α i * y + β i))` is convex on `D`. This is convexity in the
+  height alone; nothing is claimed jointly in height and slope.
+* `interpolation_l1`: `E` a normed group, `0 < h`, `0 < D`, `g : ℝ → E` with
+  `‖g x - g y‖ ≤ 2 * D * |x - y|` for `x y ∈ Icc 0 h`, `t₀ ∈ Icc 0 h`, `‖g t₀‖ = m`. Then
+  `m / 2 * min h (m / (4 * D)) ≤ ∫ t in 0..h, ‖g t‖`.
+  `interpolation_l1_max`: same hypotheses;
+  `m ≤ max (2 * (∫ t in 0..h, ‖g t‖) / h) (√(8 * D * ∫ t in 0..h, ‖g t‖))`.
+* `l2_sq_le_sup_mul_l1`: `0 ≤ h`, `‖g t‖ ≤ m` for `t ∈ Icc 0 h`, `‖g‖` and `‖g‖ ^ 2`
+  interval integrable on `0..h`. Then `∫ t in 0..h, ‖g t‖ ^ 2 ≤ m * ∫ t in 0..h, ‖g t‖`.
+
+The short-window growth theorem below can supply the two growth inequalities of
+`exchange` under its stated hypotheses. A whole-window endpoint estimate for
+perspective minimizers still needs the mixed-increment bound, the excursion
+decomposition and the passage from slopes over progress to velocities over time.
+
+== Growth on short progress windows
+
+`integral_abs_mul_deriv_le` bounds the integral of `|h h'|` by
+`(b - a) / 4` times the integral of `(h')²` for an absolutely continuous
+perturbation with square-integrable derivative and zero at both endpoints.
+`graphAction_short_growth` applies it to admissible graphs with matching
+endpoints. Height convexity, strong slope convexity of modulus `m`,
+partial differentiability, the mixed slope-derivative bound `K`, and a
+nonnegative integrable first variation give growth coefficient
+`m / 2 - K * (b - a) / 4`.
+`graph_firstVariation_nonneg_of_minimal` proves the sign using the
+graph segment, convex height slices and integrability along that segment.
+The one-sided action derivative at zero and its identification with the
+integrated first variation are supplied.
+link:Stability/ShortGrowth.lean[Short-window growth]
+
+`graph_density_height_convexOn` supplies height convexity for the
+perspective graph density on a convex slice with positive masses and PSD
+numerators. `graph_density_slope_strongConvexOn` supplies modulus
+`λ / √Λ` on the slope interval from pointwise elliptic bounds.
+link:Stability/MetricBounds.lean[Metric bounds]
+
+`flat_height_amplification_minimizers` gives two minimizing graphs in the
+separable metric `diag(1, 1 / (1 - y))`, with a common start and terminal
+progress `863/576`. Their height gap at `93/92` exceeds twice their positive
+terminal gap. The graph lengths are Euclidean after the change of ordinate.
+`product_bound_one_endpoint_counterexample` tests the endpoint requirement:
+`h(t) = t` on `[0, 1]` gives product integral `1/2` and squared derivative
+integral `1`. link:Stability/GrowthControls.lean[Growth controls]
+
+== Displacement between fixed-endpoint graphs
+
+`ClosedLens.exists_rows_metric_and_energy` factors each PSD numerator into
+two rows over its original affine mass. The same rows recover the metric
+and the exact perspective remainder. Singular forms are allowed.
+`ClosedLens.connector_norm_le` derives the bound `√(Λ h E)` for the row
+connector integral from the signed cap and whole-region identities and
+upper ellipticity for the row representation. The proof uses each row's
+fixed curl sign before the weighted sum. `connector_midpoint_quadratic`
+converts the integral bound into a quadratic inequality on displacement
+given the line integrals, arclength bounds, ellipticity and metric
+Lipschitz bound along the connector.
+
+`ClosedLens.polynomial_growth_of_transfer` combines the strict small-residual
+branch with the large-residual bound. It takes the quadratic displacement
+inequality, a change-of-clock slope estimate and the comparison between
+residual energy and length gap as premises. `threshold_excursion` gives
+a continuous displacement with zero endpoints that crosses the quadratic
+maximum when the small-residual threshold holds with equality. The
+connector construction, the signed area identities for actual graph
+regions and the clock and variation arguments for perspective minimizers
+remain to be supplied. link:Stability/ClosedLens.lean[Closed-lens estimates]
+
+== Common-clock balances on a finite phase network
+
+`PhaseNetwork.cell_balance_iff_cuts` identifies the labelled cell balances with
+the balances on every finite cut. Each registered face has an orientation and
+one signed transfer. A face between two cells in the cut cancels. Singleton
+cuts recover the individual cell balances.
+`PhaseNetwork.cut_integral` gives the difference in cut stock from the integral
+of the crossing rates, assuming continuous stocks on the closed panel,
+the cell derivative law on its interior, and integrable face rates.
+
+`PhaseNetwork.periodic_face_rates` uses the existing matching certificate
+for the five-cell patch to identify each length-weighted outward trace with
+the oriented segment rate. `PhaseNetwork.periodic_cubic_cut` combines that
+certificate and the cell endpoint balances to give the derivative of the
+integrated physical density on every cut. `PhaseNetwork.cubic_cut_integral`
+recovers the cut transfer from the common cubic rate at positive duration.
+`PhaseNetwork.periodic_endpoint_cut` identifies that signed crossing total
+with the finish-minus-start change in physical stock.
+
+`PhaseNetwork.seam_balance_iff` gives two-panel additivity on every cut
+exactly when the seam stocks agree cell by cell, assuming correct balances
+on both panels. The controls separate the checks needed for admission.
+`PhaseNetwork.wet_stock_leak` gives a stock deficit of `3t²(1-t)²` on every
+strict prefix for two clocks with equal total transfers, while both cells
+stay wet. The rates agree at both endpoints and the midpoint.
+`PhaseNetwork.parallel_faces_same_cuts` shows why every cut balance still
+requires face identity to be checked separately. In
+`PhaseNetwork.aggregate_seam_hides_jump` the total stock stays at three and
+each cell has zero derivative away from the seam, yet both cells jump.
+
+== Endpoint support on a guard segment
+
+`Guard.leastCharge_segment` computes the support of the closed guard
+segment from the two endpoint dot products. This includes a singleton.
+`Guard.segment_charge_le_iff` reduces a proposed upper charge to the two
+endpoint inequalities. With contact membership,
+`Guard.leastCharge_segment_eq_iff` checks whether the contact score
+attains the support. `Guard.leastCharge_hull_pair` identifies the real
+charge with the existing rational vertex support.
+
+`Guard.certified_segment_price` expresses the dual value of certified slab
+costates as the sum of the primal slab prices minus the guard support gap.
+At an admitted contact that gap is nonnegative. It vanishes exactly when
+the contact maximizes the guard score. The phase admissibility, supporting
+pairs, and costate conditions are still supplied as premises.
+
+`Guard.AnisotropicCorner.exact_iff` proves exactness at price `20/3` for
+the nonnegative trace shifts through `32/3`. Larger shifts give feasible
+lower prices with a positive gap. The zero shift is exact with a
+nonperpendicular jump. In this family the least-norm and perpendicular
+shifts are `8/3` and `32/3`, respectively
+(`exact_nonperpendicular`, `selection_formulas`).
+
+== Affine lifts of graph competitors
+
+`Join.GraphAdmissible.affineLift` constructs a timed competitor from an
+admitted graph. A positive affine progress map must carry the time
+endpoints to the graph endpoints. The graph window must map into the
+physical state set under `graphState`. Under the slab ellipticity premise,
+the lift preserves the graph endpoints in physical coordinates and its
+metric length equals the graph action.
+
+`Join.graphMinimal_of_timed_affineLift` supplies every timed competitor in
+the timed-to-graph comparison. The timed minimizer must still match the
+chosen graph's endpoints and length.
+
+`Join.unmatched_window_counterexample` has a graph of length two whose
+endpoints match a timed minimizer on the diagonal. Every admissible timed
+competitor with those endpoints has length `√2`. The full graph window
+admits the length-two route because it leaves the diagonal.

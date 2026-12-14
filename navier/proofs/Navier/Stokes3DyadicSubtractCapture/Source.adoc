@@ -1,0 +1,63 @@
+= Exact source interval subtraction
+
+The selected private forwarding root calls the actual
+`Enclosure::subtract` on the exact dyadic.rs bytes from Navier
+`5ccc1ef00eb247f8f573fa62ecba559c2a40bc27`. The frozen original file is
+byte-identical to live and the prior addition capture, SHA-256
+`ca2dfd208b868228ef9e5b3d629e9067d3c6bd3f6658f497dbf414da8ee66f0f`.
+`capture-root.patch` adds only the forwarder. The actual method and
+both callees are transparent. Charon rejects a direct nested impl selector,
+a limitation retained in `capture02`. `capture01` was refused by Cargo
+manifest validation before compilation, so `capture03` uses the full
+original Git archive and the single wrapper patch.
+
+`capture03` passed Charon (26.054 s, 1,129,024 KiB sampled maximum RSS) and
+Aeneas `-checks` (0.800 s). The receipt preserves raw emitted Lean, LLBC,
+pinned commands and manifest. `node capture.mjs captureNN plan` verifies
+the pinned setup; `node capture.mjs captureNN run` requires an available
+local target slot and at least 6 GiB free. The actual run used locked
+offline dependencies and one Cargo job. All three disposable Cargo
+homes and targets were removed after settlement.
+
+`compare-emission.mjs` verifies all 15 reachable helper/constant
+declarations against the original raw addition and shift emissions, the
+same external template after namespace replacement, and all translated
+type declaration bodies. It also verifies those helper declarations
+against the existing live providers, using only the same three-token
+`lift` binder alpha repair for `Dyadic::round` recorded in the addition
+packet. `build-overlay.mjs` copies the two new complete emitted
+declarations, reuses the already qualified sum and type origins, and
+fully qualifies the same exact negation from the shift capture. Neither
+raw declarations nor provider objects were modified. The overlay defines
+new constants in the existing dyadic product namespace so the checked
+types and the relevant sum theorem are shared.
+
+`subtract_enclosure_returns` proves the exact lower-then-upper endpoint
+words for normalized inputs, or Capacity at the first failed directed
+endpoint. `subtract_enclosure_outward` proves the actual successful
+subtraction preserves normalization and encloses every signed rational
+difference. `subtract_root_outward` transfers that result to the actual
+emitted forwarding root. The three axiom guards show only `propext`,
+`Classical.choice`, and `Quot.sound`. Inputs have the existing canonical
+zero/mantissa invariants, and the enclosure proof consumes membership in
+both input intervals. This is one leaf of the signed observation fold.
+
+Run `shasum -a 256 -c CAPTURE.sha256`, then
+`/bin/sh replay-proof.sh proofNN` with a fresh label and the recorded
+Lean and pinned third-party package objects available. The script checks
+the correspondence of the emitted suffix and pins the local
+providers, uses explicit import maps with an empty fallback and rebuilds
+both overlay/proof units under warnings as errors. `proof01` is the
+frozen accepted replay. `PROOF.sha256` pins its evidence.
+
+The retained packet is
+an archived capture outside Git.
+Its proof manifest SHA-256 is
+`b51f78932e7d2d290f9296ffc1aa08f1abe1f7a07a6f940a431c3b9af334fedd`.
+The live Lean sources match the two retained source files.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3DyadicSubtractCapture.Subtract
+----

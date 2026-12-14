@@ -1,0 +1,38 @@
+= Checked signed pressure step
+
+`Pressure.pressure_step_encloses` proves the emitted Rust accumulator
+step encloses one signed pressure contribution in the real and
+imaginary Q48 row coordinates. Both the zero-wave and exact-zero sinc
+branches leave the accumulator unchanged. The admitted endpoint caps
+are `2^56` on coefficient words, `2^48` on sinc words, `2^20` on the
+integer frequency and `2^111` on the incoming accumulator.
+
+`AnalyticLink.pressure_step_encloses_normalized_term` connects that
+return to the normalized Fourier row, given the matching frequency,
+sinc and shifted coefficient enclosures. The
+link:../Stokes3PressureFoldCapture/README.adoc[ordered support fold]
+connects the step to the pressure row sum. The viscous seed and the
+producers of the input enclosures remain separate obligations.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3PressureStepCapture.AnalyticLink
+----
+
+The selected Charon/Aeneas root is
+`cartesian::stokes3::certificate::observation::row::kernel::pressure_step`.
+The live implementation uses the captured patch over the mixed
+and projected row kernel. Types and Funs preserve the raw emission.
+There are no external models. The pinned signed widening is an Aeneas
+builtin. The proof guards permit `propext`, `Classical.choice` and
+`Quot.sound`.
+
+The frozen capture is under
+`$SCRATCH_ROOT/verif/navier-stokes3-pressure-step-capture-20261114-01`.
+Its `frozen.json` SHA-256 is
+`7f5bce8849243038819122ee18a55be6eb82a5da53ad94711a70ab2b769112fa`.
+The pressure-step Rust patch SHA-256 is
+`6aa054b48d91a1e6d2f311a4e6cdf091dfd3d7e163039ab3ccc85b206417d0eb`.
+The independent Rust replay compared 84,535 exact old and new
+accumulators and checked 96,000 rational corner inequalities.

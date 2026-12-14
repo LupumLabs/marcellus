@@ -1,0 +1,313 @@
+= Hanging-face flux word arithmetic
+
+The two readouts use five pressure averages in the order coarse, fine lower,
+fine upper, next lower and next upper. Both subfaces are oriented from coarse
+to fine along positive x. For a shared positive pressure divisor `D`, their
+integer numerator weights are `(4, 3, -5, -5, 3)` and `(4, -5, 3, 3, -5)`.
+The normalized denominator is `8 * D`. Multiplication by `κ / h` converts
+the stencil readout to flux units. For a pressure of degree at most two,
+the readout from the true cell means then equals the physical subface mean.
+Other pressure fields require an independent comparison bound.
+link:../../../src/cartesian/hanging_face.rs[Public Rust readout]
+
+The retained extraction starts from both endpoint functions and the sign
+function in the exact Rust leaf. The lower function calls the upper function
+with the two fine labels and the two next-layer labels exchanged. For each
+linear row, each positive coefficient uses the corresponding lower endpoint
+for the minimum and the upper endpoint for the maximum. A negative coefficient
+exchanges those choices. Widening i64 words before arithmetic gives the bound
+`20 * 2^63` on the magnitude of a numerator or partial sum. The endpoint
+and sign functions both use exact i128 arithmetic.
+A nonsingleton interval touching zero leaves the strict sign unresolved.
+link:../../../src/cartesian/hanging_face/leaf.rs[Captured Rust leaf] ·
+link:Generated.lean[Generated Lean] · link:Kernel.lean[Word arithmetic proofs]
+
+Each decoded interval must enclose its named cell mean with the same pressure
+divisor. The physical interval and sign theorems assume positive `D`, `h`,
+and constant `κ`, the stated static geometry, and pressure of degree at
+most two. With those premises the link connects the generated endpoints and
+sign procedure to the actual oriented face average of the negative normal
+derivative. The separate analytic counterexamples give harmonic cubics with
+the same five cell means and opposite physical face signs. A separate
+comparison theorem uses supplied bounds on the Taylor remainder in the cell
+means and the target face average. The finite condensation results use their
+own declared discrete operator and affine output row.
+link:Link.lean[Decoded and physical proofs] ·
+link:../HangingFaceFlux/Counterexamples.lean[Analytic counterexamples] ·
+link:../HangingFaceFlux/Comparison.lean[Conditional Taylor comparison] ·
+link:../HangingFaceCondensation.lean[Finite condensation]
+
+For the sharp upper subface, the decoded row also composes with a signed
+physical defect enclosure for an integrable normal flux along the segment.
+The concrete midpoint link derives the volume representation from the true
+square means and the physical flux. Polar integration and Fubini give the
+radial average from the disk weight. When pressure is harmonic in a
+neighborhood of the swept closed disks, the harmonic mean-value theorem
+identifies the radial average of the flux with its closed segment average.
+Horizontal integration by parts pairs the five-mean row with its compact
+primitive, whose squared `L²` norm is `1/2`. The disk weight minus the
+primitive divided by the fine cell width gives the weight in the real `L²`
+space of planar fluxes.
+The midpoint bound still uses weak orthogonality and outward bounds for the
+constitutive mismatch and weight norms. The fixed cubic verifies the
+corrected intervals in both normal orientations.
+link:SharpSubface.lean[Signed defect link] ·
+link:../HangingFaceFlux/Volume.lean[Concrete volume pairing] ·
+link:VolumeRegression.lean[Cubic regression] ·
+link:../HangingFaceFlux/SharpSubface.lean[Mean-value and midpoint proofs]
+
+For a finite rectangular tensor grid, the solver witness checks the prescribed
+potential trace on the exterior, agreement of potential and same-oriented
+normal flux across each shared face, and the prescribed divergence inside each
+cell. The exact pressure satisfies the same load and boundary data and is
+`C²` on an open neighborhood of the closed grid. Cellwise integration by parts
+cancels the interior face terms, and the common Dirichlet trace kills the
+exterior terms. This supplies midpoint orthogonality in the real `L²` space.
+The unweighted squared mismatch sums the cell integrals of the squared
+constitutive residual. The source link divides the norm by `sqrt κ`.
+At radius `h / 2` a conservative defect weight norm bound is `3 / h`.
+The source link still needs the collar geometry and
+harmonicity, a true-mean box, and an outward mismatch bound.
+link:../HangingFaceFlux/MeshOrthogonality.lean[Checked mesh witnesses] ·
+link:../HangingFaceFlux/DefectNorm.lean[Weight bound] ·
+link:MeshMidpoint.lean[Checked mesh link]
+
+The mesh cubic fixture assembles a two-mode flux solve from its supplied
+Dirichlet boundary data and keeps eight exact rational Jacobi iterations.
+Its reconstructed midpoint and strictly positive constitutive mismatch
+give a positive interval of width `1/5` on the upper subface.
+A second witness adds a continuous piecewise bilinear potential perturbation
+with zero exterior trace. Both flux errors are nonzero. The two outward
+contributions on a shared edge are nonzero and cancel. The sharp enclosure
+still has a positive lower endpoint.
+link:CubicReconstruction.lean[Boundary assembly and Jacobi solve] ·
+link:VolumeRegression.lean[Mesh cubic regression]
+
+The locality control at `h = 1/8` and `κ = 1` uses smooth pressures with
+fixed zero exterior trace, zero load on `(-1, 1)²` and five zero actual
+means. Opposite sharp signs persist with the exact third Fourier coefficient
+on every circle of radius up to `1/2` about the displaced ancestor or the
+subface origin. For the constructed polynomial family the signed quartic
+supplies the missing correction. The remote load can vary, and the
+information class has no quantitative energy bound.
+link:../HangingFaceFlux/LocalEvidence.lean[Local information counterexamples]
+
+== Midpoint enclosure checker
+
+The native checker takes the symmetry profile of the uniform one-element
+rectangle `(-3, 3) × (-2, 2)`, at unit conductivity and zero load. With
+`D = 2^32`, the potential is the cubic boundary lift plus
+`(a / D) x (9 - x²)(4 - y²)`. The equilibrated flux is the curl of
+`(b y + c x²y + d y³) / D`. This representation fixes the boundary trace
+and divergence. The constant streamfunction gauge drops out of the curl.
+link:../../../src/cartesian/hanging_face/midpoint_pairing.rs[Native witness and interval] ·
+link:MidpointPairing/Model.lean[Decoded mesh witness]
+
+For the upper segment, the width is `h = 2^-level` with level from 1
+through 6, and the disk radius is `h / 2`. The horizontal midpoint has
+four modes `1, x², y², x²y²`. Their integrals against the defect weight
+are `0, -61 h²/96, h²/32, -2431 h⁴/11520`. In particular the linear
+streamfunction word `b` drops out of this pairing. Setting `s = 2^level`
+gives the equality
+
+[source,text]
+----
+N = (23040 D + 1080 d - 7320 c - 84600 a) s² + 7293 a
+pairing = N / (11520 * 2 D * s⁴)
+----
+
+Outward endpoint words have denominator `2^45`. The leaf compares them
+to the exact signed numerator after cancellation of the common dyadic
+factors. It widens all inputs to `i128` before multiplication and addition.
+Reversal negates the numerator and uses the same physical segment. The
+mathematical link identifies acceptance with inclusion of the actual real
+`L²` midpoint pairing. The sharp interval also uses a verified true-mean
+box and a constitutive mismatch bound.
+link:../HangingFaceFlux/PairingMoments.lean[Exact moments] ·
+link:../../../src/cartesian/hanging_face/midpoint_pairing/leaf.rs[Captured leaf] ·
+link:MidpointPairing/Link.lean[Volume and sharp interval links]
+
+The solver fixture transcribes the nodes from the pinned
+`uniform1_b24.json` packet snapshot. The replay script checks the JSON
+hash and compares every decoded node word with the Lean transcription.
+Lean checks the decoded potential and streamfunction against the exact
+tensor interpolants of those nodes. It computes a strictly positive
+squared mismatch of `32187/3152519739159347200`, bounded in norm by
+`434 / 2^32`. The outward midpoint words are checked at all six widths
+in both orientations. The fixture's exact cubic mean boxes and the
+mismatch bound give opposite certified sharp signs and interval widths
+at most `h² / 2` at all six widths. The Rust tests exercise wrong endpoints,
+an inclusive zero enclosure, and extreme coefficient words.
+link:MidpointPairing/Regression.lean[Solver replay]
+
+== Five-cell RT₀ repair verifier
+
+The verifier takes a broken target and a submitted candidate on the unit
+square `[0, 1]²` and the four half-size squares to its east. Signed face and
+source words use denominator `2^16`. All face values refer to positive
+coordinate normals. Admission checks five cell divergences, nine exterior
+normals, and six interface matches, including both restrictions of the
+coarse east trace. The exact squared physical mismatch uses denominator
+`12 * (2^16)^2`. The coarse cell contributes four times the area of a fine
+cell. A successful certificate retains the complete checked request and the
+mismatch numerator.
+link:../../../src/cartesian/rt0_repair.rs[Native verifier] ·
+link:RT0Repair/Model.lean[Decoded physical fields and scales]
+
+Absolute budgets compare the exact mismatch with an inclusive squared cap.
+Relative budgets use a factor over `2^8` and a signed amplitude over
+`2^16`. The unit witness is a global gradient with horizontal component
+`x`, `1`, and `4 − 2x` on the three successive columns. The verifier
+computes its dual score from the actual target minus the admitted candidate.
+The physical proof compares the accepted mismatch against every weak field
+with the prescribed source and exterior work. The single witness can yield
+insufficient evidence for a relative budget the candidate meets.
+link:RT0Repair/Kernel.lean[Totality and exact decisions] ·
+link:RT0Repair/Link.lean[Physical acceptance theorem]
+
+Witnessed budgets take the same factor and a submitted grid of `7 × 5`
+nodal words over `2^16`. The words are the values of a continuous scalar,
+biquadratic on the rectangles with columns `[0, 1]`, `[1, 3/2]`,
+`[3/2, 2]` and rows `[0, 1/2]`, `[1/2, 1]`. Write `M`, `f` and `S` for three
+raw integers: the squared mismatch numerator, the factor word, and the
+signed score numerator `5L − E` of the gradient against the actual target
+minus the admitted candidate. An admitted candidate is accepted exactly
+when `M * 15 * 256^2 <= f^2 * max(0, S)` and is otherwise refused with
+`InsufficientRelativeEvidence`. The decoded values are
+`M / RT0_SQUARED_MISMATCH_DENOMINATOR`, `f / RT0_FACTOR_SCALE` and
+`S / RT0_WITNESS_SCORE_DENOMINATOR`, with
+`RT0_WITNESS_SCORE_DENOMINATOR = 15 * 12 * (2^16)^2`. In decoded values the
+squared mismatch is at most the squared factor times the completed-square
+score `2(ξ, ∇v) − ‖∇v‖^2` clipped at zero. Every grid gives a
+test orthogonal to the weak kernel, so acceptance proves the relative bound
+against every weak field. On the field of cell centres the frozen witness
+needs factor `725/256` and the rounded optimal grid `260/256`. The new
+variant of `Rt0RepairBudget` is a source break: exhaustive matches on the
+budget must add an arm.
+link:RT0Repair/Arithmetic.lean[Score arithmetic and range] ·
+link:../HangingFaceFlux/RepairContract/RectangularSweep/RT0WeakWitness.lean[Physical witness] ·
+link:RT0Repair/Replay.lean[Witnessed source replay]
+
+== Pinned replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run with
+`nightly-2026-06-01` on aarch64-apple-darwin. The replay stages the pinned
+leaf, extraction tools, rustc, driver and artifacts. Its one module declaration
+preserves the visibility of the Rust leaf. The installed toolchain's rustlib
+and the host runtime supply the standard libraries. The two tool commands
+use an explicit environment and invoke rustc directly. Fresh emitted Lean
+must match byte for byte. Fresh LLBC must match the pinned archive after a
+byte-exact JSON round trip and sorting only `translated.short_names`.
+
+[source,sh]
+----
+HANGING_FACE_TOOL_DIR=/path/to/pinned/toolchain/bin \
+  sh proofs/Navier/HangingFaceFluxSource/replay.sh
+----
+
+The midpoint pairing leaf uses the same `nightly-2026-06-01` Rust toolchain and
+pinned Charon binaries (`01fcfbd1...` / `e67ae131...`), paired with the
+`aeneas daa85d7e` build pinned in `MidpointPairing/replay.sh` (`7aeaec51...`).
+Supply a separate directory via `MIDPOINT_PAIRING_TOOL_DIR` when its `aeneas`
+binary differs from the parent replay's pin.
+
+[source,sh]
+----
+MIDPOINT_PAIRING_TOOL_DIR=/path/to/midpoint-pairing/toolchain/bin \
+  sh proofs/Navier/HangingFaceFluxSource/MidpointPairing/replay.sh
+----
+
+The RT₀ replay captures the public verifier and its exported scales with the
+same toolchain. The repair, episode and mesh captures replay through the
+shared helper `replay_capture.py`, which a thin `replay.sh` in each capture
+directory execs with the capture's crate, namespace, modules and Charon roots.
+The helper guarantees one thing: under the pinned tools, the Rust in the
+working tree regenerates the `Generated.lean` in the working tree byte for
+byte after extent stripping, compiled as the synthetic crate on the pinned
+target. On a clean checkout of a commit that nothing modifies during the run,
+that file is the committed Lean. The helper also refuses a declared module
+that contains a word beginning with `cfg` or one of `module_path`, `file`,
+`type_name`, `type_name_of_val` and `Location`, comments and strings included,
+which can only refuse too much, and, by the source closure below, a synthetic
+build that reads another source file or an environment variable. `#[test]`
+items and `debug_assert!` pass these checks. A Cargo build of the declared
+modules compiles the same source text as the replay; a pass covers the
+synthetic crate on the pinned target with rustc's default flags; other
+targets, flags, test-only items and the surrounding crate can still change
+what that text means. The helper only compares and exits with a status; it
+writes nothing but its retained scratch directory, which belongs outside the
+checkout. To update a capture, copy the cleaned Lean that the failure message
+names onto `Generated.lean`.
+
+The helper holds the SHA-256 digests of the tools at the revisions above. It
+stages Charon, its driver, Aeneas, rustc and the compiler driver by those
+digests into a retained scratch directory and runs them under `env -i` with a
+fixed search path, `LC_ALL=C` and one thread, each in a process group of its
+own with a deadline, so that a tool blocked on an input it should not read,
+such as a FIFO, is stopped and the replay refused. The Rust modules, the
+shared capture and the capture's `Generated.lean` are read without a digest
+through bounded regular-file reads. Before each extraction the pinned rustc,
+with the target and arguments that Charon passes to its driver, lists the
+source files and environment variables that the crate root reads at compile
+time, and the replay refuses any file besides the root and its declared
+modules, such as one read through an absolute `include!` or `#[path]`, and any
+environment read. After each extraction every source file of the crate that
+the LLBC records must be a declared one with the staged contents. The
+installed `rustlib` of the toolchain, which the pinned tools link against, the
+`python3` that runs the helper and the `rustup` that locates the toolchain are
+not pinned; the helper forbids `rustup` to install a missing toolchain.
+
+The helper removes the line and column extent from the `Source:` line of each
+declaration comment, refusing a comment without exactly one recognised
+`Source:` line, and compares the cleaned Lean byte for byte with
+`Generated.lean` in the working tree. A capture with a shared capture imports
+it instead of redefining its declarations. Blocks are keyed by the declaration
+path in their header brackets, so a constant and a function of one name share
+a key, while loop and loop body blocks keep their suffix. A keyed block equal
+to the shared block is dropped; one with other contents aborts the replay and
+names the declaration. The shared capture must have the fresh capture's
+preamble and suffix, neither capture may repeat a key, and the two must have
+at least one key in common. With `--shared-complete` every shared block must
+also occur in the fresh capture. The shared capture must also equal its own
+standalone capture, regenerated from the staged shared modules with the root
+set that the helper defines once for every caller of that capture, byte for
+byte. A comparison succeeds only if the live inputs and that `Generated.lean`
+still equal the staged copies after the match. The source and shared capture
+overrides serve the replay controls; a comparison with an override lists the
+inputs it replayed, and its pass concerns those inputs rather than the working
+tree. No RT₀ capture keeps an LLBC archive (link:RT0Repair/Source.adoc[RT₀
+repair capture] · link:replay_capture.py[Replay helper]).
+
+The checkout must stay unchanged while a replay runs. The helper does not
+defend against a hostile local user, who can change the scratch directory, the
+unpinned `rustlib` or the tools' environment during a run, nor against a
+checkout edited during the run in a way that the final recheck of the staged
+inputs does not see. It does not confine what the compiler reads: a source
+that includes an undeclared file is refused only after the compiler has read
+it. No member of a tool's process group keeps running after the helper's run
+of that tool, however the run ends: with any exit status, at its deadline, on
+an exception, or on a hangup, interrupt or termination, which the helper
+records and acts on once the group is gone. The helper kills the group, waits
+until no member runs, and, however the run ended, refuses the replay without
+waiting longer if one outlives the kill for ten seconds. The helper unblocks
+those signals and restores the default SIGCHLD before it starts any tool, even
+if its launcher blocked or ignored them, so a tool starts with them unblocked
+and every exit status reaches the helper. A signal that the helper does not
+handle, such as SIGKILL, skips this cleanup.
+
+[source,sh]
+----
+RT0_REPAIR_TOOL_DIR=/path/to/pinned/toolchain/bin \
+  sh proofs/Navier/HangingFaceFluxSource/RT0Repair/replay.sh
+----
+
+The Lean project builds the link and audits its declarations and the finite
+condensation, analytic controls, frozen-repair bounds, physical trace recovery,
+and conditional sweep comparison for unexpected axioms.
+
+[source,sh]
+----
+cd proofs
+lake --no-cache --rehash build +Navier.HangingFaceFluxSource.Audit
+----

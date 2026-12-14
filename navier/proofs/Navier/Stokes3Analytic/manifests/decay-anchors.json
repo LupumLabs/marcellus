@@ -1,0 +1,1204 @@
+{
+ "what": "Historical native executions for the decay anchors of the support-32 reference: gatesOkFast, sectorOkFast .cosine and .sine of each anchor Schur record (AnchorRecord<j>.lean) and centreOk of DecayCentre.lean against the Bernstein record, by the compiled Lean executable schurcheck, and checkAnchors of DefectAnchors.lean by defectfast. At the pinned snapshot, they supplied h_decay : decayVerdicts R = true and h_anchors : checkAnchors F (decayAnchors.map Prod.fst) = true of coercive_curve (DecayAnchors.lean) by recorded execution, not by the kernel: the coercivity-witness case of the extension accepted on 8 November 2026; the trusted base of those two hypotheses adds the pinned Lean compiler, the C compiler and the runtime.",
+ "parent_commit": "7483b92fb820cb1587bdce2f07fcba624495d408",
+ "source_commit": "b44bc60037fbdb33f862878cdd68b2777184acfd",
+ "receipt_scope": "historical",
+ "note": "The source_commit snapshot matches every sources_sha256 entry. Build it with `lake build schurcheck defectfast` in proofs/. The binary, input and output digests below belong to that historical execution. Any integrated replay uses its own receipt. delta = transfer + 10^-18: the Lean bound exceeds the exact Rust transfer by about 1e-21 relative (piHi against the Rust pi); every Lean floor level - delta/2 is at least 1/4 (decay_scalars).",
+ "toolchain": "leanprover/lean4:v4.31.0",
+ "lean": "Lean (version 4.31.0, arm64-apple-darwin24.6.0, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)",
+ "build": {
+  "lake_build_type": "release (Lake default; no buildType in lakefile.toml)",
+  "c_compiler": "clang version 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20)",
+  "c_flags": "-fstack-clash-protection -fdata-sections -ffunction-sections -fvisibility=hidden -O3 -DNDEBUG -DLEAN_EXPORTING, --sysroot and -nostdinc on the toolchain",
+  "linker": "LLD 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20) (clang -fuse-ld=lld)",
+  "link_libraries": "-lleancpp -lInit -lStd -lLean -lleanrt -lc++ -lLake -lgmp -luv, -Wl,-dead_strip, all from the toolchain",
+  "allocator": "mimalloc (LEAN_MIMALLOC in the toolchain include/lean/config.h)",
+  "gmp": "6.3.0, static libgmp.a of the toolchain, sha256 a41cc2b25b6b7d261aa43b80f9d0674ccfd90a583d74d79fd28bcfa596a816cd"
+ },
+ "machine": {
+  "cpu": "Apple M3 Max",
+  "cores": 16,
+  "performance_cores": 12,
+  "memory_bytes": 137438953472,
+  "os": "macOS 26.7.2 (25G332)",
+  "kernel": "Darwin 25.6.0",
+  "arch": "arm64"
+ },
+ "sources_sha256": {
+  "proofs/Navier/Stokes3Analytic/SchurSparseDef.lean": "af396f4bc6ea706f25ca189983ed39da8702f492cdb63e38c996d0914217d571",
+  "proofs/Navier/Stokes3Analytic/DecayCentre.lean": "20ecd6163114e8f10bf37b79bc5c65c75c972eb960fe4dada8f23899429bc246",
+  "proofs/Navier/Stokes3Analytic/DefectRecord.lean": "7d0b8ddde1a2a8a80e29d65115e8f0b3a7fce3c9a92b7ef65748af1ad4e89f87",
+  "proofs/Navier/Stokes3Analytic/DefectRef.lean": "23a854620ab1c5508fa14e12c8231cdac732ebcd61ea5fa5cb4f42c014373f9f",
+  "proofs/Navier/Stokes3Analytic/DefectAnchors.lean": "f04021235f60be3db71e834fe3e57cf75aca19a3ee086bba740e283a6de288a6",
+  "proofs/Navier/Stokes3Analytic/DefectBounds.lean": "2065c2e8702eb58f82f17d302f4bd4fb22309e419016983e04419b4e5d7a6dc6",
+  "proofs/SchurCheck.lean": "fe0aef514a7fc2115815685ff3b386cc12e2cb9086b2cc84069f984027f1e25b",
+  "proofs/DefectFastCheck.lean": "496f0f19dfee8f9dbccaaf390a97e240a1b1652937945f2fb033f9d914b9abfd",
+  "proofs/lakefile.toml": "0b0ace1d43bf46f39369a18f2723bad0c06734e889ac23e99b28c6b7f50d1153",
+  "proofs/lean-toolchain": "efac0b94923b2d8b6840cd35be9177ad0fc5ab2332f4f4311c98712cee92fdee",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord0.lean": "fbf5a94de103f68142c1e8fe9e78519526b1513a1c77da418355465fb2ef547e",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord13.lean": "bebc2676cd16f6bd770b104d04bd07c3355d86b50a3b4d7bfdc122cfb6fbd514",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord26.lean": "d36549b43bbf3c1495e78c476f3aaa44b858223634609c0d459d34ac86e6bd8f",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord41.lean": "d864a91a3f11d9d948c34e6dfa80642d364464bcf3b367581bcbcf6536e5e6a2",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord61.lean": "fa38e1c70024b3c030270716ab4f4db6c017385972da657e904daa20af222f23",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord94.lean": "250d352985504e5639f094b36ef0a87b18cf3cea3354f9f3b9bc511e3786ff46",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord146.lean": "9309aec8e2c2c979ea611c9f61a9f06ec8fa8ac363d35d09839f5f272a278a6e",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord243.lean": "18d94a60c9a45a1cb58cdd7fc4457246292bd263c9f07ed26e9ceef71f8a0081",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord800.lean": "17418ead8035ffb86a01c562244c8d86686ea2208f028d0f7e6fdaf440ca6740"
+ },
+ "binaries": {
+  "schurcheck": {
+   "path": "proofs/.lake/build/bin/schurcheck",
+   "sha256": "cc541a4e428c16c8d992dddcb906253133399a24afff839452bc4fa2b2d24a1e",
+   "bytes": 148921280
+  },
+  "defectfast": {
+   "path": "proofs/.lake/build/bin/defectfast",
+   "sha256": "8e4b3e864adca98ba37d0b0fc583563628ec4dd2fda3be819eb99152bcee608d",
+   "bytes": 2656432
+  }
+ },
+ "record": {
+  "bytes": 136746568,
+  "sha256": "2c194b3bf26cd33b4340956c3a13455bed53c5b2aec9dfb808f29584389429ab",
+  "sha256_without_trailer": "830076cd81852b3505d3b746d5139fbeab2e5672b073abedcee758ba8bee141d",
+  "trailer_hex": "830076cd81852b3505d3b746d5139fbeab2e5672b073abedcee758ba8bee141d",
+  "trailer_equals_sha256_without_trailer": true,
+  "producer_digest": "830076cd81852b3505d3b746d5139fbeab2e5672b073abedcee758ba8bee141d",
+  "trailer_equals_producer_digest": true,
+  "path": "/private/tmp/claude-501/-Users-alp--claude-spares-spare-tIf6A6/5abe75d5-8969-4b71-91a5-631fbd3034ec/scratchpad/route-b/support32.bin",
+  "producer": "tests/stokes3/terminal_bernstein/produce.rs, produce_the_support_32 (target/bernstein/support32.bin of the energy worktree, copied); digest pinned in docs/periodic-terminal-bernstein.adoc, section Production run",
+  "digest_commands": [
+   "shasum -a 256 support32.bin",
+   "head -c 136746536 support32.bin | shasum -a 256",
+   "tail -c 32 support32.bin | xxd -p -c 32"
+  ]
+ },
+ "producer_manifest": {
+  "schema": "navier.stokes3.decay-anchors.v1",
+  "sha256": "6b3bb197341863deb0f46c660cf5b44246b45b3679fdb86a33b1d1e7ccbe35d9",
+  "least_floor": "332322207566798624621924159762677716823/1329227995784915872903807060280344576000",
+  "rate": "1/4",
+  "cutoff": "12",
+  "norm": "Centre: H*_a is the centre's outward H_0 upper rounded up to 2^-32"
+ },
+ "anchors_file": {
+  "content": "# decay anchors of the support-32 reference: boundary first stop delta, delta = transfer of decay.rs + 1/10^18\n0 0 7 29550518313229982275506674151971328843093760047/158456325028528675187087900672000000000000000000\n13 7 20 3426074373580001835500360343359382097683823551641/20282409603651670423947251286016000000000000000000\n26 20 34 829731081983725888675939246306753677001217118379/5070602400912917605986812821504000000000000000000\n41 34 51 1623741329768786560006561176684667094450432283633/10141204801825835211973625643008000000000000000000\n61 51 77 435466599890980238245474674845724347884763832627/2535301200456458802993406410752000000000000000000\n94 77 120 3529173394262294654459761193955770357571518864141/20282409603651670423947251286016000000000000000000\n146 120 189 3742839465450060075036585579295010920010483707891/20282409603651670423947251286016000000000000000000\n243 189 584 3974888152049319452307577365336307741604721989141/20282409603651670423947251286016000000000000000000\n800 584 800 4899295983199664925120745930636992739438261855637/649037107316853453566312041152512000000000000000000\n",
+  "sha256": "03d83c572d0e0dff69c821c4b9defddded363e21efbfc735d68d06bbf1cc93a8"
+ },
+ "anchors": [
+  {
+   "boundary": 0,
+   "cells": [
+    0,
+    7
+   ],
+   "rows": 3,
+   "level": "69/200",
+   "transfer": "7746491072703360432092046720615751/41538374868278621028243970633760768",
+   "delta": "29550518313229982275506674151971328843093760047/158456325028528675187087900672000000000000000000",
+   "floor_lean": "79784345956454803603583977311708671156906239953/316912650057057350374175801344000000000000000000",
+   "floor_rust": "522874689660222201934907325416979473/2076918743413931051412198531688038400",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord0.lean",
+   "block_sha256": "b92e47c015abf79aa537914f94b225f5d2ffb49a4cf6e59923381af5eb69cb3e",
+   "producer_file_sha256": "3905a97c4829de4bba7aa22323432eb25466d147f0b54b9d8f3ca0902f0dd383",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    9.7,
+    9.7
+   ]
+  },
+  {
+   "boundary": 13,
+   "cells": [
+    7,
+    20
+   ],
+   "rows": 607,
+   "level": "341/1000",
+   "transfer": "898124840587755995848494478709938369/5316911983139663491615228241121378304",
+   "delta": "3426074373580001835500360343359382097683823551641/20282409603651670423947251286016000000000000000000",
+   "floor_lean": "10406528976110437393631665033703529902316176448359/40564819207303340847894502572032000000000000000000",
+   "floor_rust": "341001141489186813179136397716855204291/1329227995784915872903807060280344576000",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord13.lean",
+   "block_sha256": "46a985923c30d8faeaa025d381ab50dbe0a6bf2a4e27bbef5e32fc8a1cded29d",
+   "producer_file_sha256": "46b46aa554224b9e598c5f90e967d9fdef56d074712a96c0425fff55bf137f76",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    17.56,
+    17.43
+   ]
+  },
+  {
+   "boundary": 26,
+   "cells": [
+    20,
+    34
+   ],
+   "rows": 758,
+   "level": "169/500",
+   "transfer": "217509024755541838031837421998921763/1329227995784915872903807060280344576",
+   "delta": "829731081983725888675939246306753677001217118379/5070602400912917605986812821504000000000000000000",
+   "floor_lean": "2597996141033406412971146221029950322998782881621/10141204801825835211973625643008000000000000000000",
+   "floor_rust": "85131137549382661506392018843823896297/332306998946228968225951765070086144000",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord26.lean",
+   "block_sha256": "07f85dbe2cdf616750cf524eaa13869d827094a6636a126908f497c9406de560",
+   "producer_file_sha256": "99350a0dba1dd933866348ea3e0a5a0ef8c21c74c6fd5e7812f7929b6fe4d566",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    17.75,
+    16.95
+   ]
+  },
+  {
+   "boundary": 41,
+   "cells": [
+    34,
+    51
+   ],
+   "rows": 869,
+   "level": "337/1000",
+   "transfer": "425654047150908781327903981530993625/2658455991569831745807614120560689152",
+   "delta": "1623741329768786560006561176684667094450432283633/10141204801825835211973625643008000000000000000000",
+   "floor_lean": "5211430706661826372863662506702724905549567716367/20282409603651670423947251286016000000000000000000",
+   "floor_rust": "170768161395894726918303491965863857931/664613997892457936451903530140172288000",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord41.lean",
+   "block_sha256": "30ee8b87c7aa6bfd1c7e2b8e6f1817e7eb15d8106633968f430f38c8e920782b",
+   "producer_file_sha256": "d76370375614b6518b553f6d71dfe577ace74099fa7c5762f8273519159b3874",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    15.35,
+    15.18
+   ]
+  },
+  {
+   "boundary": 61,
+   "cells": [
+    51,
+    77
+   ],
+   "rows": 949,
+   "level": "169/500",
+   "transfer": "114154956361821122910007715270299627/664613997892457936451903530140172288",
+   "delta": "435466599890980238245474674845724347884763832627/2535301200456458802993406410752000000000000000000",
+   "floor_lean": "1278397011617585912578068058822627652115236167373/5070602400912917605986812821504000000000000000000",
+   "floor_rust": "41890513276685055266434883888057104961/166153499473114484112975882535043072000",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord61.lean",
+   "block_sha256": "53e74f2e9b71ad69a8e009a906ac97c03ffa157e401a5557eba599c4dbbaf43b",
+   "producer_file_sha256": "b33bbb18df935634306db7bbebf1c97e89cafd062ec8bb7157a6629b8a2407b7",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    18.54,
+    19.25
+   ]
+  },
+  {
+   "boundary": 94,
+   "cells": [
+    77,
+    120
+   ],
+   "rows": 1006,
+   "level": "17/50",
+   "transfer": "925151630265494964581787655288677973/5316911983139663491615228241121378304",
+   "delta": "3529173394262294654459761193955770357571518864141/20282409603651670423947251286016000000000000000000",
+   "floor_lean": "10262865136220841233824369680535109642428481135859/40564819207303340847894502572032000000000000000000",
+   "floor_rust": "67258712956736905242914188716846481843/265845599156983174580761412056068915200",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord94.lean",
+   "block_sha256": "e1106035efe541d40954cf1d8986d1cc10a9b9934b2df1c19e69f442b14b6642",
+   "producer_file_sha256": "6726e50f9277b23921276db0b80ea4cee84ced5bbf7da77f236fa918985b056f",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    20.47,
+    21.28
+   ]
+  },
+  {
+   "boundary": 146,
+   "cells": [
+    120,
+    189
+   ],
+   "rows": 1057,
+   "level": "43/125",
+   "transfer": "981162908830940542993478706959047851/5316911983139663491615228241121378304",
+   "delta": "3742839465450060075036585579295010920010483707891/20282409603651670423947251286016000000000000000000",
+   "floor_lean": "10211458341862289176639123305483997079989516292109/40564819207303340847894502572032000000000000000000",
+   "floor_rust": "334609066946143492404724790366557552769/1329227995784915872903807060280344576000",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord146.lean",
+   "block_sha256": "72e92efef9f90a934ca9d86840cd98106f126922d9c3deb0e18fcb389de6aae6",
+   "producer_file_sha256": "756a42237313d48310aa5a1a54510bde2210c59044c70bcbe6bc45934e95c249",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    28.35,
+    29.35
+   ]
+  },
+  {
+   "boundary": 243,
+   "cells": [
+    189,
+    584
+   ],
+   "rows": 1087,
+   "level": "87/250",
+   "transfer": "1041993079730816793188805577719057565/5316911983139663491615228241121378304",
+   "delta": "3974888152049319452307577365336307741604721989141/20282409603651670423947251286016000000000000000000",
+   "floor_lean": "10141668932092243162759709529730828258395278010859/40564819207303340847894502572032000000000000000000",
+   "floor_rust": "332322207566798624621924159762677716823/1329227995784915872903807060280344576000",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord243.lean",
+   "block_sha256": "7cfdf9835e01819cb439ec6a326b3e4c0a5a58426c8efd3a398eda8b1e387bb8",
+   "producer_file_sha256": "964ab87e4d5c5c30c4fafb2e79b75867b863e13f79b76086258d5eaf3979fb20",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    30.2,
+    29.94
+   ]
+  },
+  {
+   "boundary": 800,
+   "cells": [
+    584,
+    800
+   ],
+   "rows": 1110,
+   "level": "349/1000",
+   "transfer": "1284321046219892791989669360771672093/170141183460469231731687303715884105728",
+   "delta": "4899295983199664925120745930636992739438261855637/649037107316853453566312041152512000000000000000000",
+   "floor_lean": "448128604923964045664165058793816383260561738144363/1298074214633706907132624082305024000000000000000000",
+   "floor_rust": "14684278126148453869591008579114429213143/42535295865117307932921825928971026432000",
+   "record": "proofs/Navier/Stokes3Analytic/AnchorRecord800.lean",
+   "block_sha256": "8f804173ad2123622c4c915f4fc160eb69755d2d754a2859adc6458ed2c1a219",
+   "producer_file_sha256": "47096ac97813c7569ff50c77c0a07b355b2c4bc2af90567885e73d737fbf6c1f",
+   "verdicts": {
+    "gates": true,
+    "cosine": true,
+    "sine": true,
+    "centre": true
+   },
+   "sector_wall_s": [
+    29.2,
+    29.24
+   ]
+  }
+ ],
+ "runs": [
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor0 gates",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor0 gates true 0 ms",
+   "exit": 0,
+   "real_s": 0.14,
+   "max_rss_bytes": 119226368,
+   "peak_footprint_bytes": 36602432,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor0 cosine",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor0 cosine true 9562 ms",
+   "exit": 0,
+   "real_s": 9.7,
+   "max_rss_bytes": 123846656,
+   "peak_footprint_bytes": 41173592,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor0 sine",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor0 sine true 9568 ms",
+   "exit": 0,
+   "real_s": 9.7,
+   "max_rss_bytes": 123846656,
+   "peak_footprint_bytes": 41157184,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor0 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor0 centre true 0 ms rows 3 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.19,
+   "max_rss_bytes": 256720896,
+   "peak_footprint_bytes": 174260920,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor13 gates",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor13 gates true 920 ms",
+   "exit": 0,
+   "real_s": 1.06,
+   "max_rss_bytes": 120537088,
+   "peak_footprint_bytes": 37929560,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor13 cosine",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor13 cosine true 17359 ms",
+   "exit": 0,
+   "real_s": 17.56,
+   "max_rss_bytes": 228032512,
+   "peak_footprint_bytes": 143065784,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "49.37",
+    "50.65",
+    "46.31"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor13 sine",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor13 sine true 17296 ms",
+   "exit": 0,
+   "real_s": 17.43,
+   "max_rss_bytes": 227999744,
+   "peak_footprint_bytes": 143049400,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "49.37",
+    "50.65",
+    "46.31"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor13 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor13 centre true 24 ms rows 607 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.19,
+   "max_rss_bytes": 256851968,
+   "peak_footprint_bytes": 174408400,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor26 gates",
+   "date_utc": "2026-11-08T21:37:04Z",
+   "stdout": "anchor26 gates true 1376 ms",
+   "exit": 0,
+   "real_s": 1.52,
+   "max_rss_bytes": 120930304,
+   "peak_footprint_bytes": 38306368,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor26 cosine",
+   "date_utc": "2026-11-08T21:37:04Z",
+   "stdout": "anchor26 cosine true 17602 ms",
+   "exit": 0,
+   "real_s": 17.75,
+   "max_rss_bytes": 253853696,
+   "peak_footprint_bytes": 169280160,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor26 sine",
+   "date_utc": "2026-11-08T21:37:05Z",
+   "stdout": "anchor26 sine true 16794 ms",
+   "exit": 0,
+   "real_s": 16.95,
+   "max_rss_bytes": 253820928,
+   "peak_footprint_bytes": 169231032,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor26 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:03Z",
+   "stdout": "anchor26 centre true 37 ms rows 758 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.23,
+   "max_rss_bytes": 256901120,
+   "peak_footprint_bytes": 174457552,
+   "load_before": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ],
+   "load_after": [
+    "53.61",
+    "51.42",
+    "46.50"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor41 gates",
+   "date_utc": "2026-11-08T21:37:13Z",
+   "stdout": "anchor41 gates true 752 ms",
+   "exit": 0,
+   "real_s": 0.88,
+   "max_rss_bytes": 121159680,
+   "peak_footprint_bytes": 38552152,
+   "load_before": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ],
+   "load_after": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor41 cosine",
+   "date_utc": "2026-11-08T21:37:13Z",
+   "stdout": "anchor41 cosine true 15221 ms",
+   "exit": 0,
+   "real_s": 15.35,
+   "max_rss_bytes": 273432576,
+   "peak_footprint_bytes": 188957392,
+   "load_before": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ],
+   "load_after": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor41 sine",
+   "date_utc": "2026-11-08T21:37:14Z",
+   "stdout": "anchor41 sine true 15047 ms",
+   "exit": 0,
+   "real_s": 15.18,
+   "max_rss_bytes": 273465344,
+   "peak_footprint_bytes": 189006568,
+   "load_before": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ],
+   "load_after": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor41 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:13Z",
+   "stdout": "anchor41 centre true 43 ms rows 869 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.2,
+   "max_rss_bytes": 256868352,
+   "peak_footprint_bytes": 174408376,
+   "load_before": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ],
+   "load_after": [
+    "52.02",
+    "51.18",
+    "46.48"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor61 gates",
+   "date_utc": "2026-11-08T21:37:21Z",
+   "stdout": "anchor61 gates true 856 ms",
+   "exit": 0,
+   "real_s": 0.99,
+   "max_rss_bytes": 121339904,
+   "peak_footprint_bytes": 38715968,
+   "load_before": [
+    "49.37",
+    "50.65",
+    "46.31"
+   ],
+   "load_after": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor61 cosine",
+   "date_utc": "2026-11-08T21:37:21Z",
+   "stdout": "anchor61 cosine true 18399 ms",
+   "exit": 0,
+   "real_s": 18.54,
+   "max_rss_bytes": 287801344,
+   "peak_footprint_bytes": 203408080,
+   "load_before": [
+    "49.37",
+    "50.65",
+    "46.31"
+   ],
+   "load_after": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor61 sine",
+   "date_utc": "2026-11-08T21:37:22Z",
+   "stdout": "anchor61 sine true 19115 ms",
+   "exit": 0,
+   "real_s": 19.25,
+   "max_rss_bytes": 287850496,
+   "peak_footprint_bytes": 203440872,
+   "load_before": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ],
+   "load_after": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor61 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:21Z",
+   "stdout": "anchor61 centre true 55 ms rows 949 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.21,
+   "max_rss_bytes": 256966656,
+   "peak_footprint_bytes": 174523088,
+   "load_before": [
+    "49.37",
+    "50.65",
+    "46.31"
+   ],
+   "load_after": [
+    "49.37",
+    "50.65",
+    "46.31"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor94 gates",
+   "date_utc": "2026-11-08T21:37:22Z",
+   "stdout": "anchor94 gates true 959 ms",
+   "exit": 0,
+   "real_s": 1.08,
+   "max_rss_bytes": 121454592,
+   "peak_footprint_bytes": 38847064,
+   "load_before": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ],
+   "load_after": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor94 cosine",
+   "date_utc": "2026-11-08T21:37:22Z",
+   "stdout": "anchor94 cosine true 20344 ms",
+   "exit": 0,
+   "real_s": 20.47,
+   "max_rss_bytes": 298598400,
+   "peak_footprint_bytes": 214581968,
+   "load_before": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ],
+   "load_after": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor94 sine",
+   "date_utc": "2026-11-08T21:37:23Z",
+   "stdout": "anchor94 sine true 21142 ms",
+   "exit": 0,
+   "real_s": 21.28,
+   "max_rss_bytes": 299008000,
+   "peak_footprint_bytes": 214581968,
+   "load_before": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ],
+   "load_after": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor94 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:22Z",
+   "stdout": "anchor94 centre true 55 ms rows 1006 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.2,
+   "max_rss_bytes": 256950272,
+   "peak_footprint_bytes": 174506704,
+   "load_before": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ],
+   "load_after": [
+    "46.62",
+    "50.06",
+    "46.13"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor146 gates",
+   "date_utc": "2026-11-08T21:37:29Z",
+   "stdout": "anchor146 gates true 991 ms",
+   "exit": 0,
+   "real_s": 1.11,
+   "max_rss_bytes": 121552896,
+   "peak_footprint_bytes": 38961776,
+   "load_before": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ],
+   "load_after": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor146 cosine",
+   "date_utc": "2026-11-08T21:37:29Z",
+   "stdout": "anchor146 cosine true 28220 ms",
+   "exit": 0,
+   "real_s": 28.35,
+   "max_rss_bytes": 307527680,
+   "peak_footprint_bytes": 223544064,
+   "load_before": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ],
+   "load_after": [
+    "53.41",
+    "51.08",
+    "46.64"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor146 sine",
+   "date_utc": "2026-11-08T21:37:30Z",
+   "stdout": "anchor146 sine true 29211 ms",
+   "exit": 0,
+   "real_s": 29.35,
+   "max_rss_bytes": 307871744,
+   "peak_footprint_bytes": 223478504,
+   "load_before": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ],
+   "load_after": [
+    "53.41",
+    "51.08",
+    "46.64"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor146 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:28Z",
+   "stdout": "anchor146 centre true 60 ms rows 1057 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.21,
+   "max_rss_bytes": 257015808,
+   "peak_footprint_bytes": 174555832,
+   "load_before": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ],
+   "load_after": [
+    "43.77",
+    "49.41",
+    "45.92"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor243 gates",
+   "date_utc": "2026-11-08T21:37:40Z",
+   "stdout": "anchor243 gates true 1826 ms",
+   "exit": 0,
+   "real_s": 1.96,
+   "max_rss_bytes": 121667584,
+   "peak_footprint_bytes": 39076464,
+   "load_before": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ],
+   "load_after": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor243 cosine",
+   "date_utc": "2026-11-08T21:37:41Z",
+   "stdout": "anchor243 cosine true 30064 ms",
+   "exit": 0,
+   "real_s": 30.2,
+   "max_rss_bytes": 313180160,
+   "peak_footprint_bytes": 229229288,
+   "load_before": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ],
+   "load_after": [
+    "53.95",
+    "51.27",
+    "46.76"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor243 sine",
+   "date_utc": "2026-11-08T21:37:42Z",
+   "stdout": "anchor243 sine true 29783 ms",
+   "exit": 0,
+   "real_s": 29.94,
+   "max_rss_bytes": 313589760,
+   "peak_footprint_bytes": 229163752,
+   "load_before": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ],
+   "load_after": [
+    "53.95",
+    "51.27",
+    "46.76"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor243 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:40Z",
+   "stdout": "anchor243 centre true 68 ms rows 1087 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.25,
+   "max_rss_bytes": 256983040,
+   "peak_footprint_bytes": 174539472,
+   "load_before": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ],
+   "load_after": [
+    "44.40",
+    "49.32",
+    "45.93"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor800 gates",
+   "date_utc": "2026-11-08T21:37:43Z",
+   "stdout": "anchor800 gates true 1912 ms",
+   "exit": 0,
+   "real_s": 2.05,
+   "max_rss_bytes": 121700352,
+   "peak_footprint_bytes": 39109232,
+   "load_before": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ],
+   "load_after": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor800 cosine",
+   "date_utc": "2026-11-08T21:37:44Z",
+   "stdout": "anchor800 cosine true 29054 ms",
+   "exit": 0,
+   "real_s": 29.2,
+   "max_rss_bytes": 316866560,
+   "peak_footprint_bytes": 232915688,
+   "load_before": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ],
+   "load_after": [
+    "55.80",
+    "51.70",
+    "46.94"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor800 sine",
+   "date_utc": "2026-11-08T21:37:45Z",
+   "stdout": "anchor800 sine true 29101 ms",
+   "exit": 0,
+   "real_s": 29.24,
+   "max_rss_bytes": 317243392,
+   "peak_footprint_bytes": 232882944,
+   "load_before": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ],
+   "load_after": [
+    "55.80",
+    "51.70",
+    "46.94"
+   ]
+  },
+  {
+   "command": "proofs/.lake/build/bin/schurcheck anchor800 centre <support32.bin>",
+   "date_utc": "2026-11-08T21:37:43Z",
+   "stdout": "anchor800 centre true 75 ms rows 1110 bytes 136746568",
+   "exit": 0,
+   "real_s": 0.24,
+   "max_rss_bytes": 257064960,
+   "peak_footprint_bytes": 174604984,
+   "load_before": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ],
+   "load_after": [
+    "46.69",
+    "49.71",
+    "46.09"
+   ]
+  }
+ ],
+ "anchors_run": {
+  "command": "proofs/.lake/build/bin/defectfast <support32.bin> anchors <anchors_file> 8",
+  "date_utc": "2026-11-08T21:50:30Z",
+  "exit": 0,
+  "stdout_sha256": "8e227e0fbb6fa68916ff7fa057764826c399ebcf5e558e8c34028cb33addfb35",
+  "stdout_lines": 811,
+  "real_s": 9.78,
+  "max_rss_bytes": 236093440,
+  "load_before": [
+   "24.97",
+   "27.21",
+   "35.06"
+  ],
+  "load_after": [
+   "24.99",
+   "27.15",
+   "34.95"
+  ],
+  "header": {
+   "lean": "4.31.0",
+   "lean_commit": "68218e876d2a38b1985b8590fff244a83c321783",
+   "record": "/private/tmp/claude-501/-Users-alp--claude-spares-spare-tIf6A6/5abe75d5-8969-4b71-91a5-631fbd3034ec/scratchpad/route-b/support32.bin",
+   "bytes": 136746568,
+   "trailer": "830076cd81852b3505d3b746d5139fbeab2e5672b073abedcee758ba8bee141d",
+   "R": 1186,
+   "cells": 800,
+   "outputs": 8926,
+   "pairs": 2809460,
+   "W": 8,
+   "frame_ns": 2003575000
+  },
+  "per_anchor": [
+   {
+    "anchor": 0,
+    "boundary": 0,
+    "first": 0,
+    "stop": 7,
+    "shape": true,
+    "delta": "1.86490e-1",
+    "delta_num": "29550518313229982275506674151971328843093760047",
+    "delta_den": "158456325028528675187087900672000000000000000000",
+    "max_gap": "1.86490e-1",
+    "max_gap_num": "9819844057975035494988582136319634189643568755589302063171203959",
+    "max_gap_den": "52656145834278593348959013841835216159447547700274555627155488768",
+    "max_cell": 6,
+    "near": true,
+    "sum_ns": 192638542
+   },
+   {
+    "anchor": 1,
+    "boundary": 13,
+    "first": 7,
+    "stop": 20,
+    "shape": true,
+    "delta": "1.68919e-1",
+    "delta_num": "3426074373580001835500360343359382097683823551641",
+    "delta_den": "20282409603651670423947251286016000000000000000000",
+    "max_gap": "1.68919e-1",
+    "max_gap_num": "44472988017615302172988584499473298548120894786926381571634844661",
+    "max_gap_den": "263280729171392966744795069209176080797237738501372778135777443840",
+    "max_cell": 19,
+    "near": true,
+    "sum_ns": 656294083
+   },
+   {
+    "anchor": 2,
+    "boundary": 26,
+    "first": 20,
+    "stop": 34,
+    "shape": true,
+    "delta": "1.63636e-1",
+    "delta_num": "829731081983725888675939246306753677001217118379",
+    "delta_den": "5070602400912917605986812821504000000000000000000",
+    "max_gap": "1.63636e-1",
+    "max_gap_num": "53852626130160042743450471314288993388964412690025557780503721347",
+    "max_gap_den": "329100911464241208430993836511470100996547173126715972669721804800",
+    "max_cell": 33,
+    "near": true,
+    "sum_ns": 956228626
+   },
+   {
+    "anchor": 3,
+    "boundary": 41,
+    "first": 34,
+    "stop": 51,
+    "shape": true,
+    "delta": "1.60114e-1",
+    "delta_num": "1623741329768786560006561176684667094450432283633",
+    "delta_den": "10141204801825835211973625643008000000000000000000",
+    "max_gap": "1.60114e-1",
+    "max_gap_num": "52693418785197712463077921883799474225468683832831855981010306667",
+    "max_gap_den": "329100911464241208430993836511470100996547173126715972669721804800",
+    "max_cell": 50,
+    "near": true,
+    "sum_ns": 1452156124
+   },
+   {
+    "anchor": 4,
+    "boundary": 61,
+    "first": 51,
+    "stop": 77,
+    "shape": true,
+    "delta": "1.71762e-1",
+    "delta_num": "435466599890980238245474674845724347884763832627",
+    "delta_den": "2535301200456458802993406410752000000000000000000",
+    "max_gap": "1.71762e-1",
+    "max_gap_num": "56526796465269484733596104647789010726056541828474965254172585371",
+    "max_gap_den": "329100911464241208430993836511470100996547173126715972669721804800",
+    "max_cell": 76,
+    "near": true,
+    "sum_ns": 2281360292
+   },
+   {
+    "anchor": 5,
+    "boundary": 94,
+    "first": 77,
+    "stop": 120,
+    "shape": true,
+    "delta": "1.74002e-1",
+    "delta_num": "3529173394262294654459761193955770357571518864141",
+    "delta_den": "20282409603651670423947251286016000000000000000000",
+    "max_gap": "1.74002e-1",
+    "max_gap_num": "57264112275790022168906063689521128407357190271109853859554198229",
+    "max_gap_den": "329100911464241208430993836511470100996547173126715972669721804800",
+    "max_cell": 119,
+    "near": true,
+    "sum_ns": 3281673291
+   },
+   {
+    "anchor": 6,
+    "boundary": 146,
+    "first": 120,
+    "stop": 189,
+    "shape": true,
+    "delta": "1.84537e-1",
+    "delta_num": "3742839465450060075036585579295010920010483707891",
+    "delta_den": "20282409603651670423947251286016000000000000000000",
+    "max_gap": "1.84537e-1",
+    "max_gap_num": "242924169980706504168792443773092582475870796842179315253437477583",
+    "max_gap_den": "1316403645856964833723975346045880403986188692506863890678887219200",
+    "max_cell": 188,
+    "near": true,
+    "sum_ns": 5475557668
+   },
+   {
+    "anchor": 7,
+    "boundary": 243,
+    "first": 189,
+    "stop": 584,
+    "shape": true,
+    "delta": "1.95978e-1",
+    "delta_num": "3974888152049319452307577365336307741604721989141",
+    "delta_den": "20282409603651670423947251286016000000000000000000",
+    "max_gap": "1.95978e-1",
+    "max_gap_num": "5159699816228246887998751529748434111093908096240532771680762525",
+    "max_gap_den": "26328072917139296674479506920917608079723773850137277813577744384",
+    "max_cell": 583,
+    "near": true,
+    "sum_ns": 28374769540
+   },
+   {
+    "anchor": 8,
+    "boundary": 800,
+    "first": 584,
+    "stop": 800,
+    "shape": true,
+    "delta": "7.54857e-3",
+    "delta_num": "4899295983199664925120745930636992739438261855637",
+    "delta_den": "649037107316853453566312041152512000000000000000000",
+    "max_gap": "7.54857e-3",
+    "max_gap_num": "4968476395039046183507547583008741142835665099025498633018187299",
+    "max_gap_den": "658201822928482416861987673022940201993094346253431945339443609600",
+    "max_cell": 584,
+    "near": true,
+    "sum_ns": 14949253007
+   }
+  ],
+  "footer": {
+   "anchors": true,
+   "tiles": true,
+   "shapes": true,
+   "complete": true,
+   "near": true,
+   "count": 9,
+   "jobs": 800,
+   "weights_ns": 71959083,
+   "wall_ns": 7445794792,
+   "sum_ns": 57619931173
+  }
+ },
+ "verdict": {
+  "decayVerdicts": true,
+  "checkAnchors": true
+ }
+}

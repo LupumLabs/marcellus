@@ -1,0 +1,111 @@
+= Exact RT0 coarsening and signed observations
+
+== Four physical normal equations
+
+Divide `[0,2]²` into four unit parents. The bottom mesh refines the bottom
+pair and the right mesh refines the right pair. Both live on the same
+half-unit overlay. Shared edge normals encode conformity there. The retained
+data are each overlay divergence and the complete signed exterior normal on
+each half-unit segment. In this trial all retained data are zero. Coarse
+parents have zero divergence as well. The hanging constraint is an interior
+mesh condition outside the retained data.
+
+The source is the nodal curl of the stream hat at `(1,1/2)` on the bottom
+mesh. The stream gauge sets the entire outer boundary to zero. The right mesh
+has four independent stream coordinates in the zero-data fiber. The physical
+L² pairing gives their four normal equations, and stationarity uniquely
+determines the least-change field. At the midpoint of `[1,2] × {1}`, the
+stream value minus the endpoint average is `-45/239` after the right
+projection. It is zero on every field admitted by the bottom mesh with the
+same data. The two orders therefore give different fields.
+
+The strong diagonal mesh supplies a positive control. Its east and south
+ring edits share a kept square and have amplitudes `-1` and `-1/4`. Their
+local projectors commute and their joint increment is the sum of the two
+individual increments.
+link:../ExactDataCoarsening/RT0/HangingEdge.lean[Exact witness and control]
+
+== Which history budgets preserve a sign
+
+In one fixed physical norm, the sum of step lengths bounds the endpoint
+displacement. A step-count bound also makes the sum of squared step
+lengths usable. For nested affine repairs of one fixed target, the squared
+lengths add exactly to the squared endpoint displacement. A signed row
+retains its initial sign when its strict margin exceeds the corresponding
+endpoint bound times its operator norm.
+
+A rotating sequence of line projections returns to the starting line
+with signed observation below `-1/2` from a unit start, at arbitrarily
+small cumulative squared loss. The exact-data variant fixes a nonzero
+datum `4/5` and a common feasible field while the observation goes from
+`3/5` to below `-3/10`. These examples use finite-dimensional real inner
+product spaces. The analogous result for global projections on admissible
+dyadic RT0 meshes of unbounded starting depth remains open.
+
+A finite catalog of old spaces in one finite-dimensional physical inner
+product supplies a length-independent displacement constant when the
+data map is common and one exact field belongs to every visited old space.
+The theorem uses a linear regularity bound for the catalog. A concrete
+checker would need a verified value or an enclosure for that constant.
+For the rotating `n`-step family, any squared displacement factor satisfies
+`C²π² ≥ 9n/4` when `n ≥ π²`.
+The existing whole-side RT0 ring theorem also gives a one-step signed
+margin control and preserves each kept neighbor.
+link:ProjectionBudgets/ExactData.lean[Exact-data margin theorem]
+link:ProjectionBudgets/RotatingData.lean[Nonzero-datum counterexample]
+
+== Ancestor and local-edit certificates
+
+For an initial space equipped with a finite family of ancestor residuals,
+zero residuals on the tested leaves characterize membership in each target.
+The least positive residual bounds the first change of a fixed starting
+field. For global projections, a simultaneous bound on distance to the
+common kernel gives squared endpoint displacement at most `C_r² S`.
+Here `r` counts strict decreases in this kernel and `C_(j+1)=2L(C_j+1)`
+with `C_0=0`. Finite dimension of the initial space supplies a common
+constant `L`. Applying the record to physical meshes requires exact
+restriction and trace gluing. Computing a numerical `L` also needs a
+verified residual certificate.
+At a common grid depth the leaf classifier places each target in a
+starting cell or in the finite list of strict ancestors up to and including
+its fixed root. This supplies the geometric list for the residual test.
+link:ProjectionBudgets/Ancestors.lean[Ancestor history] ·
+link:ProjectionBudgets/DyadicContainment.lean[Dyadic leaf classifier]
+
+An accepted parent-only history installs a polynomial on the coarsened
+parent, preserves earlier polynomial restrictions, and has a correction
+orthogonal to all fields polynomial on that parent. Those premises imply
+that cumulative squared loss equals squared endpoint displacement and
+the self-pairing equals the terminal squared norm. The result applies
+before mesh closure and with nonnested target layouts.
+The dyadic adapter obtains persistence from restriction, frozen disjoint
+regions and identity when the old field already fits the parent.
+link:ProjectionBudgets/ParentOnly.lean[Parent-only history]
+
+A pre-edit face-ring certificate needs a fixed hierarchy, an exact
+deletion mask for each step, and the physical Gram data for the five
+possible erased hats. Given the same-level and cross-level Gram row
+bounds, the synthesis bound is less than 44. The finite five-hat
+calculation supplies the sharp local lower constant `(7−√5)/3`.
+Together these give squared endpoint displacement at most `28 S`.
+The physical bridge must prove the mask for each legal edit, identify
+the actual Gram entries of its distinct erased slots with the matching
+five-hat entries, and verify the levelwise row bounds.
+link:ProjectionBudgets/RingBessel.lean[Conditional ring certificate]
+
+For a fixed physical row the scalar replay subtracts the old coefficient
+times its pairing for each cleared slot. A supplied slot list must
+enumerate the edit mask without duplicates. The rational starting scalar
+and the coefficients and pairings of those slots must agree with the
+physical field and row. The rational fold then replays the physical signed
+observation exactly.
+link:ProjectionBudgets/RingReadout.lean[Selected-row replay]
+
+On the 16-square physical overlay the two-edit ring reversal has unit
+start, self-pairing `−1/278` and loss `144/139`. A separate ring history
+increases the squared norm from `71/3` to `24`, so the global contraction
+premise is unavailable for that operator. A closed parent-only history
+reverses a distinct unit probe from `1/√10` to `−1/√10` at cost `4/5`.
+Each coarsening has a singleton feasible target under its own freeze.
+Refinement selects the same field with zero cost.
+link:../ExactDataCoarsening/RT0/LocalControls.lean[Exact local histories]

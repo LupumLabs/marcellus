@@ -1,0 +1,62 @@
+= Native X-patch reduction
+
+`push_cell_successful` connects the emitted cell update to the
+same borrowed X-normal reduction. It takes the admitted layout and the
+sample and table lengths. The cell decode identifies the original
+X sample and the three slot-zero weights. A successful update exposes
+the X debit, the emitted term call and the emitted interval addition.
+Each returned X endpoint equals its previous endpoint plus the
+corresponding term endpoint as an exact signed integer.
+
+`evaluate_loop_trace` recovers the consecutive successful cell calls,
+their returned budgets and the exact cursor increment. An ordinary
+refusal retains the prior sums and its own returned budget. The emitted
+scan then exits at the cell count. `evaluate_loop_sums` expresses both
+X endpoints as the corresponding initial endpoint plus the signed term
+sum in native cell order.
+
+`evaluate_x_signed` connects the emitted initializer, scan, gauge and
+orientation to the exact X interval and the call that rounds its returned
+centre and radius. `evaluate_encloses_fold` then bounds the signed X fold
+around that centre. It reads the patch request from the prepared value
+and takes its pressure sweep and outward table bounds as explicit
+premises. `evaluate_scan_refused` preserves the first error and returned
+budget before the gauge or component finishes.
+
+The concrete budget model uses one recorded observation per charge when
+a cancellation handle is present. It calls the emitted `work::debit`
+and threads its returned allowance through X, Y and Z. A missing
+observation produces a replay failure. The native starting allowance
+and actual observations still require source contact.
+
+The raw emission and Rust patch are retained under
+`$SCRATCH_ROOT/verif/navier-xpatch-native-reduction-20261114-01`.
+The proof replay and body correspondence are under
+`$SCRATCH_ROOT/verif/navier-xpatch-reduction-push-20261114-01`.
+`PUSH-RECEIPTS.sha256` has digest
+`2c5eb74795d2f175a33fc215e1c43c65254a630ddee5eeaafbd6b916f781af93`.
+`SOURCE-DURABLE.sha256` checks the matching raw inputs in the retained
+native packet. The selection preserves the emitted bodies under the
+`XPatchReductionSource` namespace and reuses the checked arithmetic
+and Grid3 providers after body and type comparison.
+
+The loop replay is retained under
+`$SCRATCH_ROOT/verif/navier-xpatch-reduction-loop-20261114-01`.
+`LOOP-RECEIPTS.sha256` has digest
+`6d3b0ad762afe7fd5ac000380319713f7013bf4c1fde4317056cb8f85c2c`.
+
+The rounded evaluation replay is under
+`$SCRATCH_ROOT/verif/navier-xpatch-reduction-evaluate-20261114-01`.
+`RECEIPTS.sha256` has digest
+`8e7a14d125a92c774c57b32e007aac6a4366c6a82142a8a9f940ebe92f3deae8`.
+This replay exposes the prior interval-add lemma for the gauge update.
+The borrowed frame assembly, original pressure scan, table and
+normal-sample production and actual budget observations still need
+native source contact.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.XPatchReductionSource.RoundedEvaluation
+lake env lean -DwarningAsError=true Navier/XPatchReductionSource/RoundedEvaluation.lean
+----

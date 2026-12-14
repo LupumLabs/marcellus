@@ -1,0 +1,269 @@
+= Finite-wave scalar budget source record
+
+The Rust +navier::cartesian::check_finite_wave+ entry checks the scalar
+operands of the finite-response certificate for one realization of the
+generator +G+. In the physical +L²+ splitting +P ⊕ Q+, +P+ is the transverse
+mean and +Q+ is its complement. The embedding +j: D -> Q+ maps the strong
+complement domain into the physical space. On +P ⊕ D+ the generator is
+
+[source,text]
+----
+G(p,u) = (D0 p + C j u, B p + H u)
+D0: P -> P, C: Q -> P, B: P -> Q, H: D -> Q.
+----
+
+Choose one fixed strong-domain response +Y: P -> D+ and comparison
++T: P -> P+ for these blocks. The same +Y+ supplies the response norm and
+both defects. The same +T+ supplies its dissipativity, norm, and the mean
+comparison error. The bounds use the physical +L²+ norms on +P+ and +Q+.
+
+[source,text]
+----
+Re <j u, H u> <= -c ||j u||²,   Re <p, T p> <= -mu ||p||²
+t >= ||T||,   CR >= ||C||,   y >= ||jY||
+r >= ||B + HY||,   a >= ||D0 + CjY - T||.
+----
+
+For each complex +z+ with +Re(z) >= -sigma+, the complement pencil
++z j - H+ must have a continuous two-sided inverse +E(z): Q -> D+.
+The physical inverse +R(z) = j E(z)+ must have norm at most +1/(c-sigma)+
+throughout that region. With +F = B + HY+ and +Delta = D0 + CjY - T+,
+the exact Schur pencil is
+
+[source,text]
+----
+S(z) = z I_P - D0 - C R(z) B
+     = (z I_P - T) + z C R(z) jY - C R(z) F - Delta.
+----
+
+The scalar growing-mode witness has +j = 1+, +D0 = 4+, +C = -6+,
++B = 1+, +H = -1+, and +T = -2+. Its +Y = 1+ gives zero defects and
+requires +y >= 1+. Taking those zero defects with +y = 0+ from +Y = 0+
+would give a zero budget even though +S(1) = 0+. See
+link:../Stokes3Analytic/FiniteWaveResponse/Counterexamples.lean[Counterexamples.lean].
+
+Each +u64+ word represents its exact value divided by +d = 10^12+. Callers
+supply lower bounds for +c+ and +mu+ and upper bounds for +t+, +CR+, +y+,
++r+, and +a+. The response bound +y+ is dimensionless. The shift and the
+other six bounds use inverse physical seconds. The checker requires
++sigma < min(c, mu)+. In integer words the strict budget comparison is
+
+[source,text]
+----
+CR*y*(mu-sigma+t) + d*a*(c-sigma) + d*CR*r < d*(c-sigma)*(mu-sigma).
+----
+
+The pairwise word products and the response-factor sum fit by widening to
++u128+. All potentially overflowing products and sums are checked. The
+three refusals distinguish a nonpositive shifted pole, an intermediate
+outside the represented width, and a budget at or above one. Applying the
+scalar result to spectral exclusion requires the operator bounds and
+independent complement inverse above.
+
+link:Soundness.lean[Soundness.lean] proves +check_finite_wave_sound+ from a
+successful call to the generated Rust function. It identifies the exact
+integer cross products using the Aeneas scalar specifications and clears
+the positive denominators in the real budget. In the report's notation the
+conclusion is
+
+[source,text]
+----
+sigma < min(c, mu)
+CR*y/(c-sigma) * (1+t/(mu-sigma)) + (a+CR*r/(c-sigma))/(mu-sigma) < 1.
+----
+
+link:Checks.lean[Checks.lean] exercises both reported principal shifts in the
+generated function. The words for +(c, mu, t, CR, y, r, a)+ are
++(110000000000, 60000000, 301000000, 11700000000, 916000000000, 60567200, 10072)+.
+The word for +a+ rounds the report's +0.00000001007195+ upward. The exact
+budgets with this rounding are +57233167/82500000+ at shift zero and
++55893515741/68743750000+ at shift +1/100000+.
+
+== Capture and verification
+
+Charon 0.1.232 starts at +crate::check_finite_wave+ in a byte-checked copy of
+the self-contained Rust module. The source path is relative and preserved.
+The two local functions and the constant initializer have transparent bodies.
+The three checked scalar operations use the pinned Aeneas library's concrete
+models. Aeneas reports zero unknown externals and emits
+link:Generated.lean[Generated.lean] verbatim. The capture uses the packaged
+Aeneas commit +673e3f68a0c73b1347f62c0ac4c209d37b37573b+ and
++nightly-2026-06-01+ on +aarch64-apple-darwin+. The Lean Aeneas library is
+pinned separately at +daa85d7e89400fa978be83fedbc7e475a83f0889+.
+
+[source,sh]
+----
+sh proofs/Navier/FiniteWaveBudgetSource/capture.sh verify
+sh proofs/Navier/FiniteWaveBudgetSource/capture.sh replay
+node --test proofs/Navier/FiniteWaveBudgetSource/capture.test.mjs \
+  proofs/Navier/FiniteWaveBudgetSource/replay-process-group.test.mjs
+----
+
++verify+ checks the Rust source and generated Lean file against
+link:source.sha256[source.sha256]. The manifest must contain exactly one
+record for each of those two repository-relative paths. Each record uses a
+lowercase SHA-256 digest, two spaces before the path, and a terminating
+newline. Each invocation reads the manifest once and retains both digests.
+The manifest has a 4 KiB cap, and the Rust and Lean inputs have a 64 KiB cap
+per file.
+
++replay+ resolves +TMPDIR+ physically from the invocation directory and
+checks the canonical path from the filesystem root in a read-only admission
+worker. Admission refuses +:+ in the canonical path because the recipe puts
+scratch subdirectories in the colon-delimited +PATH+, +DYLD_LIBRARY_PATH+,
+and +DYLD_FALLBACK_LIBRARY_PATH+. The supervisor allows up to 30 seconds for
+admission and checks for cancellation before creating scratch and before
+starting the recipe.
+Each directory must be owned by root or the replay account. Group or other
+write permission requires the sticky bit. Replay rejects ACL grants along
+the canonical path. At the scratch base, it also rejects inheritable denies
+and active denies for +add_subdirectory+ or +delete_child+. A non-inheritable
+deny of +delete+ on the base itself is allowed. Replay rejects append-only
+flags on the base because they prevent scratch removal.
+Replay uses the macOS startup filesystem or a local APFS or HFS+ volume
+whose mount and enabled ownership it can verify. System Ruby
+reads the Darwin ACLs, and +diskutil+ and +plutil+ inspect additional volumes.
+Each metadata helper has a five-second deadline and a 64 KiB limit per output
+stream.
+
+The supervisor chooses the scratch path before authorizing an allocation
+process. That process checks the admitted base's device and inode, creates
+mode-0700 scratch exclusively, and verifies its ownership. It reports the
+scratch identity before creating the recipe's private +TMPDIR+. A separate
+process rechecks both directory identities before removal. Replay
+authorizes removal after allocation and any started recipe group have
+settled. Each operation has a five-second deadline. Removal can run within
+that deadline after an earlier cancellation. Replay reports the path when
+creation or removal cannot be confirmed. A removal failure preserves a
+nonzero recipe status and changes a successful status to 1. Wrapper
+cancellation takes precedence, including during removal. Its exit status
+is 128 plus the signal number.
+
+Replay copies Charon, its sibling driver, Aeneas, +rustc+, and the pinned
++librustc_driver+ dylib into scratch,
+following installation symlinks. For each input it opens one descriptor
+without waiting for a FIFO peer, checks that it is a regular file of the
+pinned size, and copies at most that many bytes from that descriptor.
+Bounded reads check for truncation or growth with at most one extra read byte.
+Replay checks the SHA-256 digest of each private copy before running the
+tools. Charon uses +--sysroot default+ with the
+private layout, which links to the installed nightly standard library under
++lib/rustlib+. +FINITE_WAVE_TOOL_DIR+ can point to a relocated copy of the
+packaged binaries.
+
+Replay trusts the checkout, the macOS runtime and mount configuration, the
+installed standard library, and the Homebrew +zstd+ and +gmp+ libraries.
+The recipe uses the physical checkout path for its helper and Lean reference.
+The supervisor passes its absolute Node executable to the recipe. The
+recipe resolves Perl before changing directories and uses its physical
+executable path for every helper call.
+The caller supplies a trusted environment, including +PATH+ and the host helpers
+it resolves, Node options, and dynamic loader settings. The replay account
+and system administrators must keep the admitted path and host dependencies
+stable. The caller controls whole-run resource limits.
+
+Replay checks the private Rust source against the retained digest just
+before running Charon. It checks the fresh LLBC identity within a 4 MiB cap.
+It hashes the regenerated Lean file against the retained digest and compares
+those bytes with a bounded read of the checked-in Lean file.
+
+Each admission, scratch operation, or recipe group starts with a detached
+anchor. The supervisor arms the five-second startup deadline before asking
+the launch thread to create the anchor. Each native launch has its own
+thread, so pending creation does not delay a request for scratch removal or
+diagnostic publication. Once the anchor confirms its group, an atomic grant
+lets it prepare a payload. A withdrawn or expired request leaves the launch
+thread responsible for stopping and reaping a late anchor.
+A worker thread in the anchor creates the gated child and runs the process
+census. The supervisor authorizes execution after the child joins the
+group and reports readiness on a private descriptor. Until then, the
+system Ruby child waits for the grant or EOF. On authorization, the child
+closes that descriptor on exec and runs the payload under the same PID.
+The payload retains its original descriptors, including inherited recipe
+output and IPC for an admission or allocation result. A child created
+during shutdown grace receives no grant and exits without running the
+payload.
+The supervisor handles +SIGTERM+, +SIGINT+, and +SIGHUP+. On cancellation or
+timeout after preparation begins, the anchor signals its own group. A system
++ps+ census with a 500-millisecond timeout and a 64 KiB output limit checks
+for members that outlive the payload. After a normal payload exit, the
+supervisor gives the anchor up to 750 milliseconds to report that it has
+released the group or begun shutdown.
+Once the anchor signals remaining members, the supervisor allows 250
+milliseconds for shutdown and requests +SIGKILL+ through the anchor if needed.
+After the anchor exits, the supervisor checks for group disappearance without
+sending another signal. It allows two more seconds to confirm settlement
+and reports the retained scratch path if it cannot. The kernel can delay
+reaping a process stuck in uninterruptible I/O. A process in that state can
+keep inherited output open past the shutdown deadline. Cancellation during
+admission leaves no scratch and starts no recipe. Admission reports up to
+64 KiB of captured diagnostics on failure. A separate writer publishes
+captured diagnostics and supervisor errors to the caller's stderr.
+Publication has a 250-millisecond deadline that starts before the request
+to create the writer. Cancellation can interrupt publication. The launch
+thread closes an expired writer's input and allows up to 250 milliseconds
+to reap it. When native creation is still in flight, the supervisor can
+finish the request while the launch thread retains responsibility for the
+late child. These deadlines govern requests after the supervisor starts.
+Runtime startup and joining a thread blocked in the kernel can take longer.
+
+Charon serializes its +short_names+ map in hash-table order. The replay uses
+Node's built-in JSON and SHA-256 support. It checks an exact byte round trip
+before sorting only those map entries for the LLBC hash. Aeneas receives the
+original LLBC.
+
+In verification, reversing the serialized map order preserved the identity.
+Changing a function declaration name or a map value triggered an LLBC
+identity failure. A missing Rust source and an edited generated Lean file
+both failed the input hash check.
+
+The capture regression tests cover missing, malformed, duplicate, and extra
+records. Scratch tests check acceptance of protected relative and sticky
+bases, refusal of group- and world-writable non-sticky entries and ACL
+grants, and the private +TMPDIR+ passed to the recipe. They check refusal
+before scratch allocation for a separator in the canonical path, an
+inheritable deny on the base, denies of subdirectory creation or child
+deletion, and an append-only base. They accept a separator in an alias, a
+non-inheritable deny of +delete+ on the base, and an inheritable deny above
+an existing base.
+Native replay tests interrupt physical path resolution, metadata inspection,
+scratch allocation, and scratch removal. They check that replay reports
+uncertain paths and keeps directories whose identity has changed.
+Launch tests delay child creation through cancellation and verify that the
+late child runs no payload. They also check that replay can remove scratch
+or report a retained path while native recipe anchor creation is pending.
+Snapshot tests check refusal of FIFO and oversized inputs and exercise
+replacement, growth, and shrinkage after opening an input descriptor.
+With the pinned tools installed, tests check cleanup on success and failure
+with a relative +TMPDIR+. They send +SIGTERM+ or +SIGHUP+ only to the wrapper
+while a resistant grandchild holds its output open. With relative and
+absolute +TMPDIR+, tests check that scratch is present during cancellation
+and that output closes, the tool processes exit, and scratch is removed
+within the cancellation deadline. A readiness-timeout
+regression closes the output reader and exercises teardown before the tool
+publishes a PID. Teardown sends +SIGTERM+ to the wrapper and waits for output
+to close and scratch to be removed. It keeps the fixture and reports its
+path if cleanup cannot be confirmed.
+
+A replacement test swaps all five original tool paths after the checks and
+reproduces the Lean output from the admitted copies. A subsequent replay
+rejects the replacement Charon at its hash check. Replacing the Rust source
+and manifest at the copy failed the scratch hash. Replacing the checked-in
+Lean file and manifest at the same point failed the final byte comparison.
+Replacing both Lean files and the manifest before the fresh Lean hash failed
+that hash even though the two files matched.
+
+[source,sh]
+----
+PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=1.98.0 cargo test --locked --lib finite_wave
+PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=1.98.0 cargo clippy --locked --lib -- -D warnings
+cd proofs
+lake build Navier.FiniteWaveBudgetSource.Checks \
+  Navier.Stokes3Analytic.FiniteWaveResponse.Principal \
+  Navier.Stokes3Analytic.FiniteWaveResponse.Counterexamples
+----
+
+A strict Lean 4.31.0 build with the project's warning and elaboration settings
+checked the three modules. The axiom scans for the soundness theorem, both
+principal acceptances, and the mean-error rounding theorem reported only
++propext+, +Classical.choice+, and +Quot.sound+. The checks guard that census.

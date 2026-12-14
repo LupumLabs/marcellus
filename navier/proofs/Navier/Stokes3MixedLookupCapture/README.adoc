@@ -1,0 +1,31 @@
+= Checked signed mixed-row lookup
+
+`Lookup.lookup_ok_iff` proves that the emitted lookup returns the
+original product word and bin for the exact signed key in a strictly
+sorted catalogue. `Lookup.lookup_refuses_iff` proves that an absent
+or unfilled entry returns `ReferenceMismatch`.
+
+`Catalog.seal_of_sort_dedup` gives the catalogue invariant from
+the pre-sort key list, the sorted permutation, the retained unique
+keys and the assigned words. Proving those effects for the native
+sort, deduplication and fill remains a separate source obligation.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3MixedLookupCapture.Catalog
+----
+
+Types and Funs preserve the pinned Charon/Aeneas emission for
+`mixed::lookup_output`. The checked external search models the
+pinned Rust slice recurrence. Its proof checks exact insertion on a
+miss and the original index on a hit. The Option and Result
+bindings alias the shared qualified models. The extraction export
+lists one descriptor each for the search and both shared bindings.
+
+The frozen package is under
+an archived capture outside Git.
+Its `MANIFEST.sha256` SHA-256 is
+`f1df71b0091999a7fa3ce888a0d5f4d7be4f46e492b0238f6af953c43f211831`.
+The strict Lean replay SHA-256 is
+`35de2dc1dacb208062a44b208876c23450ee0f81cc474597aa60da0d20cfb690`.

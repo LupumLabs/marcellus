@@ -1,0 +1,35 @@
+[package]
+name = "navier-node"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Node-API bindings for Navier simulation and exact certificate kernels"
+license = "AGPL-3.0-only"
+repository = "https://github.com/LupumLabs/marcellus"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+navier = { path = "..", version = "0.3.0" }
+navier-action = { path = "../crates/navier-action", version = "0.2.0" }
+navier-arith = { path = "../crates/navier-arith", version = "0.1.0" }
+navier-core = { path = "../crates/navier-core", version = "0.1.0" }
+neon = "1.1.1"
+num-bigint = "0.4"
+num-rational = "0.4"
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
+
+[profile.release]
+# Match checked arithmetic in the workspace and the Lean captures.
+overflow-checks = true
+panic = "unwind"
+
+[workspace]
+resolver = "3"

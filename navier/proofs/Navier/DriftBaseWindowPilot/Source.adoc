@@ -1,0 +1,43 @@
+= Affine base-stress evaluator capture
+
+`Funs.lean` contains the pinned Aeneas emission for the Rust
+`drift::moment::affine::evaluate_affine_moment` root and its callees. The
+raw source snapshot starts at commit `bc25cd76a462050eb8dc55a150ee819996931a94`
+and applies `base-window.patch`. The two production moment files differ
+from the capture in documentation. Current native tests add the subnormal
+stress and signed-zero endpoint controls.
+
+The custody root is
+an external replay archive outside Git.
+Its `navier-sha256.txt` is the 3383-file patched input inventory.
+The Charon and Aeneas commands and input pins are in
+`attempts/charon-02/invocation.json` and `attempts/aeneas-01/invocation.json`.
+
+[cols="2,3",options="header"]
+|===
+|Retained artifact |SHA-256
+
+|Affine Rust patch
+|`58a2b03827b0c35d8de362c51d12b92f08c06dcddbc7f8077f5b5727f5c55568`
+|Rust source inventory
+|`a39d95139da5c3ddbdaa76dc1206bf26f498c8bf565a6073ec1060cf146cdfa0`
+|Captured `moment.rs`
+|`e1b12ca244b1ed373fd0c90c374876e78a6f88614d084ec84601493f94522a65`
+|Captured `moment/affine.rs`
+|`5bf0679eb46bed7ad25fac564293def055724a92c24f5edf49a9e05d7d2c46e2`
+|Charon LLBC
+|`e4d61d8f32c907ca05a91414ce4981cd1d9dbc7afd9c718c8f8c3e1542fe6db2`
+|Emitted `Funs.lean`
+|`78203c49c1364ac4bf4f60324a60417a2cb69d1f39d20f99cdbe27b7ddb6703f`
+|===
+
+The reversible Types overlay reuses matching charge, register, port and
+moment layouts. The external file aliases the checked `Ordering.eq`,
+`Option.ok_or` and `Result.map_err` models. Their registration belongs to
+the shared charge module.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.DriftBaseWindowPilot.Funs
+----

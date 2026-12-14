@@ -1,0 +1,29 @@
+= Stokes3 native stored rational encoding
+
+The unchanged `Encoder::rational` emitted from the full `identity.rs`.
+The private extraction retains the reached original `CertificateRational`
+and register definitions and methods at their native paths and spans.
+Unused lines in `arithmetic.rs` and `reference.rs` were blanked for the
+small typed selection. The capture retains both borrowed field calls,
+the original sign read and conversion, and the register views.
+
+The Lean aliases share the existing 160-limb type and encoder. The raw
+function file is unchanged, including the previously checked magnitude
+loops. `rational_calls` connects the native result to the successive
+writes on the same returned encoder. The stored sign maps to byte zero
+or one, followed by the numerator and denominator with their own
+big-endian counts. `rational_success` identifies the resulting bytes
+in the established `RationalCode` format and bounds the logical length.
+
+`rational_refused` retains the whole starting encoder if the sign cannot
+fit. Later refusal retains all successful earlier fields and the exact
+completed count or magnitude prefix in the field being written. A
+160-limb magnitude's count fits in `u16` even if every byte is used.
+
+The proof concerns the original stored sign and limbs. Establishing the
+canonical reduced representation, positive denominator and normalized
+zero from construction remains a separate source obligation. So does
+the enclosing problem encoding traversal.
+
+The captured source, exact module projection and direct proof replay
+are under an archived verification run outside Git.

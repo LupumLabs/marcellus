@@ -1,0 +1,24 @@
+[package]
+name = "stokes"
+description = "Periodic incompressible Stokes flow in Fourier space"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+# The monorepo that holds the AGPL-3.0 crates, this one included.
+repository = "https://github.com/LupumLabs/marcellus"
+readme = "README.md"
+keywords = ["stokes", "fourier", "fluid-dynamics"]
+categories = ["mathematics", "no-std", "science"]
+# The licence test reads the root licence, which lies outside the package.
+exclude = ["/tests/licence.rs"]
+
+[dependencies]
+navier-rounding = { path = "../navier-rounding", version = "0.1.0" }
+num-bigint = { version = "0.4.8", default-features = false }
+num-complex = { version = "0.4.6", default-features = false }
+num-traits = { version = "0.2.19", default-features = false }
+thiserror = { version = "2.0.12", default-features = false }
+
+[dev-dependencies]
+num-rational = { version = "0.4.2", default-features = false, features = ["num-bigint"] }

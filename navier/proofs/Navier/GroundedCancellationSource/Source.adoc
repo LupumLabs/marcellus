@@ -1,0 +1,48 @@
+= Grounded cancellation sign checker
+
+`certify_grounded_face_sign` validates currents for the primal and adjoint
+residuals on every original row. With word denominator `D > 0`, the corrected
+response is `C/D²` and each current Gram entry is its word `Lij` divided by
+`2D²`. The centre is `(4C + L01)/(4D²)` and the squared radius is
+`L00 L11/(16D⁴)`.
+link:../../../crates/navier-tunnel/src/residual_sign.rs[Native certificate]
+
+The retained capture translates the exact `checked_sign` function that
+consumes those four words. It checks the two diagonal signs and computes
+`N = 4C + L01` with checked signed arithmetic. A zero diagonal gives a
+singleton interval, so the function reads its sign directly from `N`,
+including the exact-zero tag. When both diagonals are positive it also
+checks the two products and compares `N²` strictly against `L00 L11`.
+An interval touching zero remains unresolved. A failed word operation or
+negative diagonal returns `None`.
+link:../../../crates/navier-tunnel/src/residual_sign/decision.rs[Captured comparison] ·
+link:Generated.lean[Generated Lean]
+
+`checked_sign_refines` states the admission and verdict for the translated
+function. It distinguishes the centre operations required on both paths
+from the square products required for positive diagonals. The original-row
+corollary takes the exact current-balance equations for both columns,
+the conductances on the original graph, an exact solution of the original
+forced equations, and the correspondence between the four native words and
+their mathematical contractions. The original-row error bound certifies
+the strict signs and the singleton-zero result.
+link:Link.lean[Translated comparison and decoded-row theorem] ·
+link:../GroundedCancellation/Words.lean[Original-row bound]
+
+== Pinned replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run with
+`nightly-2026-06-01` on `aarch64-apple-darwin`. The replay copies and
+checks the Rust source, retained artifacts, extraction binaries, compiler
+and compiler driver before use. The staged compiler uses the installed
+toolchain's `rustlib` libraries. Generated Lean compares byte for byte.
+The raw archive digest is pinned. Fresh LLBC compares after a byte-exact
+JSON round trip and sorting only `translated.short_names`.
+
+[source,sh]
+----
+GROUNDED_CANCELLATION_TOOL_DIR=$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/bin \
+  GROUNDED_CANCELLATION_SCRATCH_ROOT=$SCRATCH_ROOT/scratch \
+  sh proofs/Navier/GroundedCancellationSource/replay.sh
+----

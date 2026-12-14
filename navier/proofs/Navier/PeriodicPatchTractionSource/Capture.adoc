@@ -1,0 +1,72 @@
+= Periodic patch arithmetic capture
+
+The patch observer accumulates signed interval endpoints before rounding.
+`SharedArithmetic` relates emitted register, decoding and encoding calls
+to the canonical checked arithmetic models. `Natural104` identifies the
+104-limb representation of a two-word unsigned value. `Register104`
+checks the emitted magnitude comparison, negation and absolute value.
+`Library` proves standalone model lemmas for the ordered slice scan and
+Euclidean division, including zero-divisor refusal. The selection retains
+the encoding scan predicate. Its `Integer.encode` caller and the
+`div_euclid` call sites belong to the historical full emission. The Rust
+library correspondence of the models is a translation premise.
+
+The canonical `Grid3Source` axis and arithmetic carriers are shared with
+the existing MAC layout and word proofs. The 104-limb sign and magnitude
+use an integer denotation, with either stored sign denoting zero at zero
+magnitude. These lemmas provide the arithmetic used by the pressure
+gauge and cell fold. The observer's frame reads and returned interval
+require their own source correspondence.
+
+The immutable full Charon and Aeneas packet is
+`$SCRATCH_ROOT/verif/navier-patch-traction-leaves-raw-20261105.Wxn5h0`.
+The raw function module there has SHA-256
+`f527cf6c2964e0fe522df8cbe56858495591371c06251229a82ea45617fb0c6a`.
+The retained function module uses complete declaration blocks from that
+emission in their original order. The canonical type aliases and concrete
+external models are maintained separately from the emitted function bodies.
+
+The historical selection packet is
+`$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v1`.
+Its `MANIFEST.sha256` has digest
+`e6461cf34e0c539ed54107e8fea453ba95193c2f318e4633710b8a37f65cd52e`.
+`replay-bytes.sh` reproduces the arithmetic, term and rounding declaration
+sets from the pinned raw bytes. The directed gauge, term and rounding
+proofs build on this arithmetic foundation.
+
+The current arithmetic replay is
+`$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v2`.
+Its `MANIFEST.sha256` has digest
+`5faeeec7a057429a98e86a49767482845206ae4fae4774f1125c8d9593c604b7`.
+The retained declarations have no `Ord::max` call. The current external
+model set therefore omits the old adapter, whose tie behavior differed
+from the pinned Rust implementation. `stage1/provider-closure.tsv`
+records the seven arithmetic modules and the Git HEAD proofs used in
+their isolated strict replay.
+
+Run from a checkout of this foundation. The seven source hashes describe
+the arithmetic modules before the signed fold and rounding extend them.
+
+[source,sh]
+----
+sh -eu <<'SH'
+check_packet() (
+  cd "$1"
+  printf '%s  MANIFEST.sha256\n' "$2" | shasum -a 256 -c -
+  shasum -a 256 -c MANIFEST.sha256
+)
+
+selection=$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v1
+foundation=$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v2
+check_packet "$selection" e6461cf34e0c539ed54107e8fea453ba95193c2f318e4633710b8a37f65cd52e
+check_packet "$foundation" 5faeeec7a057429a98e86a49767482845206ae4fae4774f1125c8d9593c604b7
+(cd "$selection" && ./replay-bytes.sh)
+
+source_checks=$(awk -F '\t' '$1 == "stage1" { print $3 "  " $4; count++ }
+  END { if (count != 7) exit 1 }' "$foundation/stage1/provider-closure.tsv")
+printf '%s\n' "$source_checks" | shasum -a 256 -c -
+cd proofs
+lake build Navier.PeriodicPatchTractionSource.Register104
+lake env lean -DwarningAsError=true Navier/PeriodicPatchTractionSource/Register104.lean
+SH
+----

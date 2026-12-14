@@ -1,0 +1,440 @@
+= Quadtree composition laws for rational RT₀ chart models
+
+These modules state how exact rational models of the single-patch RT₀ results
+compose on a 2:1 balanced quadtree of the unit square. They are not statements
+about the fixed-point verifier: a rational chart repair need not be encodable
+in its words, so applying a law to an accepted certificate needs an exact
+encoding of the fields and the verifier's own acceptance argument. A cell `(l,i,j)` is the square `[i,i+1]×[j,j+1]`
+scaled by `2^-l`; at resolution `D` it has integral width `2^(D-l)`. A field
+carries one rational positive coordinate normal per cell side, in the
+orientation convention of `Rt0Faces` and without its word encoding; the
+physical mismatch is `Faces.meanSq` times area. Every witness is an
+explicit cell list and an explicit rational table. Finite facts are closed by
+`decide +kernel`; the weak-repair and chartwise-optimality witnesses also apply
+the general minimization theorems, and geometric coverage on the witness meshes
+is derived from decided facts by `covers_geometric_of_separated`. The changes
+of `coarsenField` on the two ring witnesses follow from their decided ledgers
+by `jointChange_eq_energy`, as do those of the H8′ witnesses, and
+`changeSq_le_sharp` is closed by `norm_num` over the reals. Three controls (`fiveChartCells`, `repeatedMesh`, `stackedCells`)
+are deliberately not valid meshes.
+Each statement below carries exactly the hypotheses of the named theorems.
+The witnesses of H1′ to H8* match the exact Python checks of the hypothesis
+scout; the survival control `reciprocal_rings_control` is checked in Lean only.
+The H7′ target and the H8′ square checkerboard match the exact scripts of the
+quadtree excess review, and the H8′ single-parent ratios an exact script written from
+the Lean definitions.
+
+`Mesh` holds geometry, adjacency, balance and tiling. `Flux` holds fields,
+mismatch and admissibility, with `toFaces` bridging to `Faces.meanSq` and
+`Faces.net`. `Remesh` holds refinement and coarsening as unchecked list edits, with amounts;
+H5 certifies edge balance of the edited list, not that it tiles. `Charts`
+holds charts, their multiplicity, the tiling arithmetic and the frozen repairs.
+`Conservation` holds the pairing law. `IntervalCover` holds the counting
+lemmas for runs of unit segments, geometric side coverage, and its consequences
+for tilings. `RingComposition` holds simultaneous one-ring coarsening: the
+ledger `jointChange`, the coarsened field `coarsenField` and the bridge between
+them, with links to `NeighborPair.project` and `FreshRing.changeSq_le`.
+`RingCounterexamples` holds its witnesses and control. `ParentLoss` holds the
+parent-loss form `m4`, the joint ring form `h4` and weak coarsening, and
+`ParentLossCounterexamples` and `SquareCheckerboard` their witnesses.
+`WeakCharts` holds the weak chart witness of H7′. `Counterexamples` holds the
+other witnesses. `DualScale` holds integral zero-gap duals at word optima
+(D4) and `DualScaleControls` its controls.
+
+== Ledger
+
+[cols="1,4,1,3,3",options="header"]
+|===
+|Id |Statement |Verdict |Lean |Witness
+
+|H1
+|For any incidence whose adjacency and overlaps are symmetric under exchanging
+the two sides, and any field with `FluxTied` and `LevelTied` on a finite cell
+set, the cell outward fluxes sum to the outflow through the sides meeting no
+cell; the sum is zero when every side meets a cell. Both hypotheses are
+equations of fluxes; the zero field satisfies `FluxTied` for every incidence.
+A field equal across every adjacency satisfies both hypotheses on a set with
+`Incidence.Covers`, the identity that the overlap lengths of every interior
+side sum to its length. That identity is not a covering: overlaps may repeat.
+Under `Separated`, distinct overlaps on one side are disjoint. For
+`squareIncidence D` on `L.toFinset`, under `Separated D L` and every level at
+most `D`, `Covers` is equivalent to `CoversGeometric`: on every side of a leaf
+that meets a leaf, every unit segment of length `2^-D` lies in the run of a
+leaf meeting that side. `Tiles D L` implies `Separated D L` and
+`CoversGeometric`, hence `Covers`. So for `Tiles D L` and a field with
+`Strong D L u`, the leaf outward fluxes sum to the outflow through the sides
+meeting no leaf.
+|proved for any symmetric incidence; coverage and the length identity proved
+for every tiling
+|`amount_rates_sum_eq_boundary`, `torus_amount_rates_sum_zero`,
+`fluxTied_of_strong`, `side_overlaps_disjoint_of_separated`,
+`covers_geometric_of_separated`, `covers_of_geometric_of_separated`,
+`covers_iff_geometric_of_separated`, `separated_of_tiles`,
+`coversGeometric_of_tiles`, `covers_of_tiles`,
+`amount_rates_sum_eq_boundary_of_tiles`, `squareIncidence_covers_witnesses`,
+`squareIncidence_coversGeometric_witnesses`, `covers_is_length_sum_not_union`,
+`stacked_not_coversGeometric`
+|`squareIncidence D` is the mesh adjacency with overlap lengths, physical when
+every cell has level at most `D`. On the seven witness meshes of
+`squareIncidence_covers_witnesses`, which are tilings, `Incidence.Covers` and
+`Separated` hold by `decide +kernel`, and `CoversGeometric` follows from them
+and the level bound of the proved tilings by `covers_geometric_of_separated`. Control: at
+resolution 3 the overlapping cells `(1,0,0)`, `(2,2,0)`, `(3,4,0)`, `(3,4,1)`
+satisfy `Covers`, are not `Separated`, fail `CoversGeometric`, and the east
+overlaps of `(1,0,0)` sum to `1/2` while their union has length `1/4`.
+
+|H1′
+|Shortcut: the unweighted cell divergences sum to zero.
+|refuted
+|`unweighted_source_sum_ne_zero`
+|Seven leaves, south-east quarter refined; the tiling is balanced, the field is
+strongly tied with zero normals on every side meeting no leaf, and satisfies
+`FluxTied` and `LevelTied`. Sources `2,-2,-2,-2,-2`: unweighted sum `-6`,
+outward fluxes sum `0`.
+
+|H2
+|Shortcut: every hanging face of a balanced quadtree has a five-cell chart.
+|refuted
+|`exists_uncharted_hanging_face`
+|Ten leaves `(1,0,0),(1,0,1),(1,1,0),(2,2,2),(2,2,3),(2,3,2)` and the children
+of `(2,3,3)`. Faces `(1,0,1)E` and `(1,1,0)N` hang with no chart; only two
+charts exist.
+
+|H2 fix
+|For `Tiles D L` and `Balanced D L`, if the side `s` of a leaf `K` meets a
+strictly finer leaf, the square across exists, both of its children facing `K`
+are leaves, and a five-cell chart exists iff both far siblings are leaves.
+|proved
+|`near_mem`, `chart_exists_iff`
+|General. `near_mem` needs `Tiles`, `Balanced`, `K ∈ L`, `K.across s = some B`,
+`K.l < D` and one leaf child of `B`.
+
+|H3
+|Shortcut: the global mismatch is the sum of the chart mismatches. `charts`
+lists every chart once. The multiplicity and mismatch bounds do not depend on
+its order; the witnesses assert the current enumeration order.
+|refuted
+|`chart_mismatch_sum_ne_global`
+|South-east and north-west refined, unit x-flow against zero: global `1`,
+four charts sum `2`.
+
+|H4
+|For a cell list with every level at most `D` and `Separated D L`, every cell
+lies in at most four five-cell charts, and the sum of the chart mismatches is
+at most four times the mismatch over `L`. Neither balance nor tiling is
+assumed. Shortcut: `Separated` alone suffices.
+|proved; shortcut refuted
+|`chart_multiplicity_le_four`, `chartEnergySum_le_four`,
+`chart_multiplicity_four_attained`, `chart_multiplicity_five_without_level_bound`,
+`repeated_leaf_control`, `tiles_nodup`
+|Attained by the child `(3,2,2)` of the isolated refined square `(2,1,1)`.
+Without the level bound: at `D = 0`, `(1,0,1)`, the children of `(1,1,1)` and
+the children of the four level-two neighbours of `(2,2,2)` are separated and
+`(2,2,2)` lies in five charts. Repeating the south-west leaf of the seven-leaf
+mesh five times keeps `Separated` and the level bound: the raw chart keys repeat
+five times, `charts` keeps two, and `energy` counts the repeats; chart order
+follows the last occurrence of a repeated leaf; `Tiles` excludes repeats.
+
+|H5
+|For a balanced list with `Separated D L` and a leaf `K` with `K.l < D`,
+refining `K` keeps edge 2:1 balance iff no neighbour of `K` is coarser. For a
+balanced list containing all four children of `P` with `P.l < D`, coarsening
+them keeps balance iff no other leaf next to `P` is finer than the children.
+Shortcuts: any leaf can be refined; any complete quadruple can be coarsened.
+|proved
+|`refine_balanced_iff`, `coarsen_balanced_iff`, `refine_breaks_balance`,
+`coarsen_breaks_balance`
+|General. Shortcuts refuted by refining `(2,2,0)` in the seven-leaf mesh and
+coarsening `(1,0,1)` in a thirteen-leaf mesh.
+
+|H6
+|For `K.across s = some B` and a field strongly tied in that chart, every
+strongly tied competitor that changes only the released faces and keeps the
+five chart sources differs by a multiple of the circulation of `B`'s children;
+the coarse cell does not move. If `B.child 0 0 ∈ L`, `chartRepair L q B u`
+minimizes the mismatch over `L` among these competitors. For two charts across
+the same `B` with the field strongly tied in both, this one field is a
+competitor and the optimum of both and a fixed point of the repair.
+|proved
+|`strong_competitor_eq`, `chartRepair_le`, `strong_chart_repairs_commute`
+|General, all four chart orientations.
+
+|H6′
+|Shortcut: frozen weak repairs on two hanging faces of one quadruple commute.
+For `K.across s = some B`, a weakly tied input, and a positive definite
+circulation and split Gram matrix, `weakRepair` is a weakly tied frozen
+competitor with least mismatch among all of them (`WeakMinimizer`).
+|refuted
+|`weak_chart_repairs_do_not_commute`, `weakRepair_isMinimizer`, `competitor_add`,
+`tied_add`, `weakRepair_le`, `weak_competitor_eq`, `weak_chart_repairs_gram`,
+`weak_chart_repairs_tied`
+|North-east refined, zero start, unit target on the north face of `(2,2,2)`.
+All four steps, the last included, are proved `WeakMinimizer`s. The two orders
+give mismatches `19123/1429968` against `9683/714984`.
+
+|H7
+|Shortcut: chartwise optimal implies globally optimal, for any finite factor.
+|refuted
+|`chartwise_optimal_not_global`
+|North-east and south-west refined, a balanced tiling; four charts cover every
+leaf; zero is the minimum over the strongly tied frozen competitors of each
+chart; the integer target is strongly tied with the same sources and boundary
+normals as zero, and has mismatch `0` against `8/3`.
+
+|H7′
+|Shortcut: chartwise optimal implies globally optimal, for weak charts.
+`Weak D L u`: neighbours of equal level share their normal, and on a side of
+a leaf that meets a strictly finer leaf twice its normal is the sum of the
+normals of the leaves meeting that side.
+|refuted
+|`weak_chartwise_optimal_not_global`, `weakTarget_orthogonal`,
+`weakTarget_facts`, `energy_le_add_of_orthogonal`
+|On the mesh of H7: zero has least mismatch among the weakly tied frozen
+competitors of zero in each of the four charts, since by `weak_competitor_eq`
+each differs from zero by a circulation and a split orthogonal to the target.
+The integer target satisfies `Weak` and not `Strong`, has the sources and
+boundary normals of zero, and has mismatch `0` against `869/3`.
+
+|H8
+|Shortcut: the single-ring constant `11/3` bounds simultaneous coarsening.
+|refuted
+|`joint_changeSq_gt_eleven_thirds`, `coarsenField_change_gt_eleven_thirds`,
+`changeSq_le_sharp`
+|Parents `(2,1,1)` with `ringAmp` values `(-1,-1,1,1)` and `(2,2,2)` with west
+and south values `(1/4,-1/4)`, sharing the kept square `(2,1,2)`. The fresh and
+coarsened lists are balanced tilings, the fresh field is strongly tied, every
+ring joins a parent to the square across, and `FreshParents`, `RingSurvives`,
+`RingConsistent` and `RingStructured` hold, with ten kept cells. Parent change
+`203/6144`; the ledger and the change of `coarsenField` are `763/6144`, ratio
+`109/29`. On `sharpRing`, a `FreshRing` with four fine sides,
+`FreshRing.changeSq_le` holds with equality at `11/3`.
+
+|H8*
+|For a field with `RingConsistent u Ps R` and rings with `RingStructured Ps R`
+(distinct parents, at most one ring per kept pair and per parent side, kept
+squares at the parent level), the ledger `jointChange` is at most five times
+the parent changes. If also `FreshParents L Ps` (`L` repeats no cell, the
+parents are distinct, each parent is absent from `L` and its four children are
+in `L`) and `RingSurvives L Ps R` (every kept cell is in `L` and a child of no
+parent), the ledger equals the squared change over `L` from the fresh field to
+`coarsenField`, read on the fresh mesh, so that change is at most five times the
+parent changes. The ledger bound also holds without the conditions of
+`RingConsistent` on the children of a parent, so without a common child source
+(`jointChange_le_five_of_matched`); an external analysis notes a common source
+among the hypotheses of its factor-five bound. The ratio five is attained with
+rings to torus neighbours (`torusAcross`); attainment with rings to geometric
+neighbours (`Cell.across`) on the unit square is not claimed. Without
+`RingSurvives` the ledger can exceed that change.
+|proved on the rational model; five attained with torus rings; survival
+control
+|`jointChange_le_five`, `jointChange_le_five_of_matched`, `jointChange_eq_energy`,
+`coarsenField_change_le_five`, `cell_joint_le`, `kept_ring_le`, `corner_update_le`, `ring_costs_le_parent`,
+`jointDelta_off_ringKept`, `joint_changeSq_five_attained`,
+`coarsenField_change_five_attained`, `reciprocal_rings_control`,
+`five_of_cross_budget`
+|Five attained on the level-two checkerboard with rings to torus neighbours:
+eight parents, thirty-two rings with `ringAmp` values `±1`, thirty-two kept
+cells, each in two kept pairs; parent change `1/4`, ledger `5/4`
+(`joint_changeSq_five_attained`, decided) and change of `coarsenField` `5/4`
+(`coarsenField_change_five_attained`, by `jointChange_eq_energy`). Its fresh
+and coarsened lists are balanced tilings of the unit square, across whose
+boundary the rings of boundary parents wrap.
+Control: the two refined lower quarters of the unit square ring each other. On
+this balanced tiling with a strongly tied field, `FreshParents`,
+`RingConsistent` and `RingStructured` hold and `RingSurvives` fails; the ledger
+is `1/3` and the change of `coarsenField` is `1/6`. `five_of_cross_budget` is
+the arithmetic reduction on `FreshRing` objects.
+
+|H8′
+|With the four internal ties and a common child source (`ParentTied u P`),
+`parentChange u P = side P ^ 2 * (m4 δ + 2/3 * (circCoord u P - circStar δ) ^ 2)`
+for the half defects `δ = halfDefect u P`; `m4 δ` is at least `Σ δ ^ 2 / 8`,
+with equality on `(1,1,-1,-1)`. On the children of `B` the four splits of `B`
+with coefficients `x` have energy `side B ^ 2 * h4 x`, and `h4 x` is at most
+`Σ x ^ 2 / 2`, with equality on `(1,1,1,1)`. Under `FreshParents L Ps`, weak
+coarsening (`coarsenWeak`, parents averaged and no rings) changes the fresh
+field by exactly the sum of the parent changes.
+|proved; ratios attained
+|`parentChange_eq_m4`, `parentChange_ge_m4`, `parentChange_ge_sum_sq`, `m4_ge`,
+`m4_eq_at_sharp`, `energy_splits_eq_h4`, `h4_le`, `h4_eq_at_sharp`, `coarsenWeak_change`,
+`single_one_ratio`, `single_opposite_ratio`, `single_adjacent_ratio`,
+`single_four_ratio`, `square_checker_four`, `square_checker_four_change`
+|The parent `(2,1,1)` with rings on one side, two opposite sides, two adjacent
+sides and four sides, with `ParentTied` and circulation coordinate `circStar`:
+ledger ratios `63/31`, `31/15`, `27/11` and `11/3`, each on a balanced tiling
+with a balanced coarsened tiling and a strongly tied fresh field. Square
+checkerboard with rings to geometric neighbours: the diagonal interior parents
+`(2,1,1)` and `(2,2,2)` of the uniform level-three grid, eight rings into six kept squares, ratio `4`
+for the ledger and for the change of `coarsenField`. Without `ParentTied`,
+`parentChange_ge_sum_sq` still gives `side P ^ 2 * Σ δ ^ 2 / 8 ≤ parentChange u P`.
+
+|H9
+|Two ring projections whose kept pairs `(side, square)` differ commute, and
+their composite is the simultaneous projection.
+|proved
+|`ring_projections_commute`, `ringProject_eq_project`
+|General; on an east ring the projection is `NeighborPair.project` on the kept
+pair.
+
+|H10
+|At the parent, after an equal split and one fine transport step, coarsening
+gives one coarse transport step, provided the four child outflows sum to the
+parent outflow. At the four children and for a nonzero step, the equal split
+commutes with one transport step iff every child carries a quarter of the
+parent outflow; at step zero both orders always agree.
+|proved; shortcut refuted
+|`coarsen_transport_commute`, `refine_transport_iff`,
+`refine_transport_not_commute`
+|Strongly tied fine field with child divergences `2,-6,-2,-2`, step `1/4`:
+children `63/32,67/32,65/32,65/32` against `65/32` each; the coarsened amount
+still agrees.
+
+|D1
+|Dual gap identity. A `Dual` is a potential per cell and a trace per cell side.
+Its slot value is `sgn s * (side K * potential K - traceFlux)`, where
+`traceFlux` is `side K` times the cell's own trace on a side meeting no cell of
+`L` and otherwise the overlap-weighted trace carried by each subface. The
+residual is `M_K (u_K - q_K)` plus the slot value, the leaf gap is its
+`M_K⁻¹`-form and is nonnegative, and `gap` sums the leaf gaps over `L`. With no
+hypotheses, `energy - gap` is `-2 * pairing (u - q)` minus the `M⁻¹`-form of
+the slot values, so moving from `u` to `v` changes it by `-2 * pairing (v - u)`.
+|proved
+|`energy_sub_gap_eq`, `energy_sub_gap_sub`, `leafGap_eq_massInv`,
+`bil_massInv`, `bil_eq_sum_slot`, `leafGap_nonneg`, `gap_nonneg`
+|General. `DualGap` and `DualGapPairing`; exact rational fields only.
+
+|D2
+|Strong class. On a list without repeated cells, for a strong dual (`LevelTied`
+traces) and strongly tied `u`, `v` with `SameData D L u v`:
+`energy u - gap u = energy v - gap v`, so `energy u - gap u ≤ energy v`, the
+excess of `u` over `v` is at most the gap, and gap `0` gives
+`energy u ≤ energy v`. No balance, separation, level bound or length identity
+is assumed; `Tiles D L` gives the list hypothesis. Dropping it without a
+replacement makes the bound fail.
+|proved; dual admissibility and list controls
+|`lower_eq_of_strong`, `energy_sub_gap_le_of_strong`,
+`excess_le_gap_of_strong`, `energy_le_of_gap_eq_zero_strong`,
+`energy_sub_gap_le_of_tiles_strong`, `trace_pairing_eq_zero_of_levelTied`,
+`quarter_zero_optimal`, `diagonal_gap_sees_excess`,
+`diagonal_shifted_optimal`, `jump_control`, `nodup_control`
+|Four quarters, target `unitFlow`: the values of `θ = -x` at centres and side
+midpoints give gap `0` at zero, mismatch `1`. `diagonalMesh`, target
+`centreTarget`: zero has least mismatch among the strongly tied frozen
+competitors of every chart, and every strong dual has gap at least `8/3` at
+zero; the zero dual attains it. Target plus `unitFlow`: `θ = -x` has gap `0`
+at `centreTarget` (mismatch `1`) and `8/3` at zero (mismatch `11/3`).
+Control: traces jumping across equal-level sides give gap `0` at the
+circulation of the four quarters, mismatch `2/3` against `0` for zero.
+Control: the four quarters with the south-west quarter repeated, the
+circulation, the zero field as competitor and target, and trace `1/16` on both
+slots of one interface satisfy every hypothesis but the list one in both
+classes, with `energy - gap = 5/6 - 157/192 = 1/64` against `0`.
+
+|D3
+|Hanging-sum class. The same for hanging-sum fields (`FluxTied` and
+`LevelTied` of `squareIncidence D`) and a hanging-sum dual (`Strong` traces),
+when the overlap lengths also satisfy `Incidence.Covers`. Under `Covers` a
+strongly tied field is a hanging-sum field (`fluxTied_of_strong`), so a
+hanging-sum dual bounds the excess over strongly tied competitors; a
+hanging-sum dual is a strong dual. Dropping `L.Nodup` or `Covers` without a
+replacement makes the bound fail. `HangingSum` is not the `Weak` of H7′: both
+share the equal-level tie, but `HangingSum` ties integrated fluxes with
+overlap lengths on every side meeting a cell, while `Weak` sums the normals with
+the factor two on every side meeting a strictly finer leaf. Both hold for the
+H7′ target and for the D3 split, on balanced tilings; on a tiling with a level
+jump of two, which is not balanced, a field satisfies `Weak` and not
+`HangingSum`.
+|proved; dual admissibility, list and length controls
+|`lower_eq_of_hangingSum`, `energy_sub_gap_le_of_hangingSum`,
+`excess_le_gap_of_hangingSum`, `energy_le_of_gap_eq_zero_hangingSum`,
+`energy_sub_gap_le_of_tiles_hangingSum`, `hangingSum_of_strong`,
+`strongDual_of_hangingSumDual`, `energy_sub_gap_le_strong_of_hangingSum`,
+`trace_pairing_eq_zero_of_tied`, `seven_optima_differ`,
+`seven_strong_dual_control`, `nodup_control`, `covers_control`,
+`weak_hangingSum_witnesses`, `weak_ne_hangingSum_of_level_jump`
+|`sevenMesh`, target the split of the east face of `(1,0,0)` plus minus the
+centre gradient of `(x-1/2)(y-1/2)`: strong least mismatch `1303/6144`,
+hanging-sum least mismatch `17/128` at the split, each with a dual of its class
+with gap `0`; every hanging-sum dual has gap at least `487/6144` at the strong
+optimum. Control: the strong dual, not a hanging-sum dual, has gap `0` there,
+and the split has the same data and a smaller mismatch. Control: the cells
+`(1,0,0)`, `(2,2,1)`, `(2,2,2)`, `(2,1,2)`, a loop flow with normals `1/2` on
+the coarse and `1` on the fine slots, the zero field as competitor and target,
+and trace `-1/40` on both slots of one interface satisfy every hypothesis but
+`Covers`, with `energy - gap = 1/6 - 157/960 = 1/320` against `0`. Level jump:
+normal `1` on a coarse side and `1/2` on the four cells of a quarter of its
+side length facing it is `Weak` and not `HangingSum`.
+
+|D4
+|Integral duals at a word optimum. Let `Tiles D L` hold. For (a) to (c) let
+also `u - q` lie in `S⁻¹ ℤ` on every slot of a leaf, for a natural `S`.
+(a) Strong class: if `Balanced D L` holds and a strong dual has gap `0` at `u`
+and `q`, then a common shift of its potentials and traces, with the traces on
+the slots failing `ReadOwn` set to `0`, is a strong dual with gap `0` at `u`
+and `q` whose potentials and traces on the leaves lie in `(6 * 2 ^ (D + 1) * S)⁻¹ ℤ`.
+(b) Hanging-sum class: if a hanging-sum dual has gap `0` at `u` and `q`, then a
+common shift of it is a hanging-sum dual with gap `0` there whose potentials
+and traces on the leaves lie in `(6 * 2 ^ D * S)⁻¹ ℤ`; balance is not assumed.
+(c) Under the hypotheses of (a) or (b), a prime dividing the denominator of a
+potential or trace of that dual on a leaf is `2`, `3` or a divisor of `S`. Gap
+`0` pins every residual of a leaf to `0`, which reads (R):
+`traceFlux - side K * potential K = sgn s * side K ^ 2 * (2 (u - q)_s +
+(u - q)_s̄) / 6`. Each hypothesis of (a) and (b) has a control; `S` needs none.
+(d) If `Balanced D L` holds, every leaf meeting a side of a leaf `K` that meets
+a strictly finer leaf has level `K.l + 1` and overlap `side K / 2`, and
+`Weak D L u` and `HangingSum D L u` agree for every field `u`.
+|proved; a control per hypothesis of (a) and (b)
+|`strong_dual_scale`, `hangingSum_dual_scale`, `strong_dual_primes`,
+`hangingSum_dual_primes`, `residual_eq_zero`, `slot_identity`,
+`tiles_connected`, `side_neighbours_related`, `equal_level_step`,
+`hanging_step`, `hanging_side`, `weak_iff_hangingSum_of_tiles`; controls
+`balanced_needed`, `tiles_needed`, `words_needed`, `strongDual_needed`,
+`gap_needed`, `hangingSumDual_needed`
+|`chainMesh` (depth `3`, the south-east quarter refined and then its child at
+the centre; not balanced), integral target `chainTarget`: zero has a strong
+dual with gap `0`, and every such dual has
+`potential (2,2,0) - potential (1,0,0) = 7/192`, outside `96⁻¹ ℤ`. One cell
+of level `2` at depth `0` (not a tiling of depth `0`): every dual with gap `0`
+has east trace minus potential `1/24`. The root with mismatch `1/7`: `1/42`.
+The circulation of the four quarters: a dual that is not strong has gap `0`
+and no strong dual does. `diagonalMesh` at zero: every strong or hanging-sum
+dual has gap at least `8/3`. `sevenMesh` at the strong optimum: the strong
+dual has gap `0` and no hanging-sum dual does. For strong duals the scale
+`6 * 2 ^ D * S` does not suffice: `DualGapScale.scale_planar`.
+|===
+
+== Open
+
+Identifying `parentChange` with the `FreshRing` norm of `RingBound` is open;
+under `ParentTied` it has the closed form of `parentChange_eq_m4`, and
+`changeSq_le_sharp` and `five_of_cross_budget` are stated on `FreshRing`
+objects. That `coarsenField` keeps the sources and the strong ties of the
+coarsened mesh is not proved, nor that `coarsenWeak` satisfies `Weak` there.
+That the H8′ single-parent ratios are the largest for their ring sets is not
+proved. On square checkerboards with rings to geometric neighbours only the
+four-column case is decided; the eight-column case (ratio `124/27`) is checked
+by external numerical scripts only, and a general bound below five on the square
+is not proved.
+
+`amount_rates_sum_eq_boundary_of_tiles` sums the outflow over the sides meeting
+no leaf (`Boundary`); that on a tiling these are the sides on the boundary of
+the unit square is not proved. For fields that are not strongly tied, `FluxTied`
+and `LevelTied` remain hypotheses of `amount_rates_sum_eq_boundary`.
+
+That every optimum of either class has a dual of its class with gap `0` is not
+proved; D4 assumes such a dual. Dropping `L.Nodup` or `Incidence.Covers` from D2 or D3 without a
+replacement makes the bounds fail (`nodup_control`, `covers_control`); whether
+weaker hypotheses suffice is open.
+
+== API consequences
+
+* Chart extraction must be partial. A balanced mesh can have hanging faces
+  with no five-cell chart, so validating a field by running the patch verifier
+  on every chart misses their ties.
+* A mismatch ledger must sum per leaf, not per chart, over a duplicate-free leaf
+  list. In a separated mesh within its resolution, chart sums count a leaf up to
+  four times.
+* A simultaneous-coarsening budget under the H8* hypotheses needs the factor
+  `5`; the single-ring `11/3` fails (H8).
+* Rings need a survival check: with rings to removed children the ledger
+  exceeds the change of the coarsened field (`reciprocal_rings_control`).

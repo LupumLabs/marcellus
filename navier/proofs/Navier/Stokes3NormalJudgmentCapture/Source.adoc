@@ -1,0 +1,54 @@
+= Signed terminal word comparison
+
+The pinned Charon and Aeneas capture selects the actual
+`reference_normal::compare_normal_word` called by the private fixture
+comparison after matching problem, surface, time and gauge. The capture
+overlay enables the existing test-only module and its prerequisites.
+The selected Rust arithmetic and short-circuit branches are unchanged.
+
+`NavierStokes3NormalJudgmentCapture.Meaning.compare_normal_word_spec`
+classifies the emitted return under `ProviderLaws`. For a finite input
+word it gives `Capacity` or the exact error interval
+`[word - upper, word - lower]` with the original word and `Conditional`
+evidence. Containment in the closed tolerance interval gives success.
+Strict separation gives lower failure. The remaining case is wide.
+The nonfinite theorem gives the axis-specific refusal before arithmetic.
+`Observation.lean` proves the three-way interval semantics.
+`NavierStokes3NormalJudgmentCapture.Meaning.compare_normal_word_real_spec`
+connects the actual successful return to success or lower failure for
+any real target enclosed by the rational endpoints.
+
+`FunsExternal` reuses the registered `Ordering.eq` and `Option.ok_or`
+models. Four explicit providers stand for the native register-backed
+rational decoder, negation, subtraction and comparison. Provider laws
+use the existing little-endian register interpretation. `ValidRational`
+requires a positive denominator and a nonnegative zero. Native comparison
+orders unlike signs before looking at magnitudes, so the canonical zero
+invariant must hold for every operand. The provider laws preserve it.
+Provider source correspondence and capacity freedom remain open.
+
+The retained packet is
+an archived capture outside Git.
+It contains the exact Rust overlay, Charon LLBC, raw Lean files and the
+reversible generated type and function patches. The type aliases reuse
+the shared axis, refusal and register layouts. Function changes thread
+the provider dictionary through the emitted definitions.
+The retained `FINAL.sha256` digest is
+`57da753347de9b4a6c88cbbbfb091f87f36b4c33145cdb614e630338c38ad153`.
+
+[cols="2,3",options="header"]
+|===
+|Raw artifact |SHA-256
+|Charon LLBC
+|`f74bb08ab74783780aa8a61f6e563a18e779cce34a971bb6ca076689d935e546`
+|Aeneas functions
+|`c4365b7908cfcf6e249564a0630964af951d274a3d0cf9c8f811e29a00917042`
+|Aeneas types
+|`5025f56a076f258272c0159d2358094e42c063f41c4b50ae4be354b9478e3215`
+|===
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3NormalJudgmentCapture.Observation
+----

@@ -1,0 +1,744 @@
+# Declarative verification suites for Mhd.
+#
+# Run via the external trusted `merci` verifier binary built from `~/merci`:
+#   merci verify list --repo-root <checkout>
+#   MERCI_AENEAS_ROOT=<toolroot> merci verify run default --repo-root <checkout>
+#   MERCI_AENEAS_ROOT=<toolroot> merci verify run --all --repo-root <checkout>
+
+capture_manifest = "proofs/capture.toml"
+
+[hygiene]
+forbid_unsafe = true
+forbid_build_scripts = true
+forbid_manifest_redirections = true
+scan_doctests = true
+forbid_path_attrs = true
+forbid_scripts = true
+forbid_rq_refs = true
+allowed_script_prefixes = ["py"]
+
+[suite.hygiene]
+hygiene = true
+
+[suite.default]
+hygiene = true
+cargo_fmt = true
+cargo_clippy = true
+cargo_doc = true
+cargo_test = true
+captures = [
+    "transverse-slots",
+    "periodic-stein-kyp-tw2",
+    "finite-band-kyp-stokes-box",
+    "critical-endpoint-kyp-stein",
+    "gyroscopic-kyp-peano-spline",
+    "rank-one-grid-witness",
+    "rank-one-wide-witness",
+    "rank-one-local-exclusion",
+    "rank-one-terminal-cover",
+    "rank-one-rotation",
+    "rank-one-trace-support",
+    "rank-one-moment-cover",
+    "rank-one-moment-layout",
+    "hall-contrast",
+    "hall-residual",
+    "hall-ct-energy-balance",
+    "hall-square",
+    "hall-slab",
+    "hall-correction",
+    "hall-layer",
+    "hall-binding",
+    "hall-resistance",
+    "hall-pencil",
+    "hall-resonance",
+    "hall-reversal",
+    "hall-omission",
+    "hall-primitive",
+    "hall-refine",
+    "hall-rounding",
+    "hall-walk",
+    "hall-copies",
+    "stokes-fortin-spline",
+    "signed-current-replay",
+    "midpoint-replay",
+]
+
+[suite.default.lean]
+dir = "proofs"
+stage_copy = ["lean-toolchain", "lakefile.toml", "lake-manifest.json", "Mhd.lean", "Mhd"]
+cache_get = [
+    "Mathlib.Algebra.BigOperators.Field",
+    "Mathlib.Algebra.BigOperators.Fin",
+    "Mathlib.Algebra.BigOperators.Group.Finset.Basic",
+    "Mathlib.Algebra.BigOperators.Intervals",
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.Algebra.Order.BigOperators.Group.Finset",
+    "Mathlib.Algebra.Order.BigOperators.Ring.Finset",
+    "Mathlib.Algebra.Order.Chebyshev",
+    "Mathlib.Algebra.Order.Star.Real",
+    "Mathlib.Algebra.Polynomial.Eval.Degree",
+    "Mathlib.Algebra.Polynomial.Taylor",
+    "Mathlib.Algebra.QuadraticDiscriminant",
+    "Mathlib.Algebra.Ring.Periodic",
+    "Mathlib.Analysis.Calculus.BumpFunction.FiniteDimension",
+    "Mathlib.Analysis.Calculus.Deriv.Add",
+    "Mathlib.Analysis.Calculus.Deriv.MeanValue",
+    "Mathlib.Analysis.Calculus.Deriv.Mul",
+    "Mathlib.Analysis.Calculus.Deriv.Pow",
+    "Mathlib.Analysis.Calculus.Deriv.Prod",
+    "Mathlib.Analysis.Calculus.Deriv.Slope",
+    "Mathlib.Analysis.Calculus.FDeriv.CompCLM",
+    "Mathlib.Analysis.Calculus.FDeriv.Mul",
+    "Mathlib.Analysis.Calculus.InverseFunctionTheorem.FDeriv",
+    "Mathlib.Analysis.Calculus.LocalExtr.Basic",
+    "Mathlib.Analysis.Calculus.MeanValue",
+    "Mathlib.Analysis.Complex.ExponentialBounds",
+    "Mathlib.Analysis.Complex.Norm",
+    "Mathlib.Analysis.Convex.Deriv",
+    "Mathlib.Analysis.Convex.Function",
+    "Mathlib.Analysis.Convex.Topology",
+    "Mathlib.Analysis.InnerProductSpace.Basic",
+    "Mathlib.Analysis.InnerProductSpace.Calculus",
+    "Mathlib.Analysis.InnerProductSpace.GramMatrix",
+    "Mathlib.Analysis.InnerProductSpace.LinearMap",
+    "Mathlib.Analysis.InnerProductSpace.LinearPMap",
+    "Mathlib.Analysis.InnerProductSpace.Orthonormal",
+    "Mathlib.Analysis.InnerProductSpace.PiL2",
+    "Mathlib.Analysis.InnerProductSpace.Positive",
+    "Mathlib.Analysis.InnerProductSpace.Projection.Submodule",
+    "Mathlib.Analysis.InnerProductSpace.Symmetric",
+    "Mathlib.Analysis.InnerProductSpace.l2Space",
+    "Mathlib.Analysis.LocallyConvex.Separation",
+    "Mathlib.Analysis.Matrix.Normed",
+    "Mathlib.Analysis.Matrix.Order",
+    "Mathlib.Analysis.Matrix.PosDef",
+    "Mathlib.Analysis.Normed.Module.FiniteDimension",
+    "Mathlib.Analysis.Normed.Operator.Banach",
+    "Mathlib.Analysis.ODE.ExistUnique",
+    "Mathlib.Analysis.Real.Pi.Bounds",
+    "Mathlib.Analysis.Real.Sqrt",
+    "Mathlib.Analysis.Seminorm",
+    "Mathlib.Analysis.SpecialFunctions.Arsinh",
+    "Mathlib.Analysis.SpecialFunctions.Complex.CircleAddChar",
+    "Mathlib.Analysis.SpecialFunctions.Complex.LogBounds",
+    "Mathlib.Analysis.SpecialFunctions.ExpDeriv",
+    "Mathlib.Analysis.SpecialFunctions.Exponential",
+    "Mathlib.Analysis.SpecialFunctions.Integrals.Basic",
+    "Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics",
+    "Mathlib.Analysis.SpecialFunctions.Pow.Deriv",
+    "Mathlib.Analysis.SpecialFunctions.SmoothTransition",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Chebyshev.Extremal",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Sinc",
+    "Mathlib.Data.Fin.VecNotation",
+    "Mathlib.Data.Nat.ChineseRemainder",
+    "Mathlib.Data.Nat.Sqrt",
+    "Mathlib.Data.Rat.Cast.Order",
+    "Mathlib.Data.Rat.Lemmas",
+    "Mathlib.Data.Real.Basic",
+    "Mathlib.Data.ZMod.Basic",
+    "Mathlib.FieldTheory.AlgebraicClosure",
+    "Mathlib.LinearAlgebra.Dimension.Finrank",
+    "Mathlib.LinearAlgebra.Dual.Lemmas",
+    "Mathlib.LinearAlgebra.FiniteDimensional.Basic",
+    "Mathlib.LinearAlgebra.FiniteDimensional.Lemmas",
+    "Mathlib.LinearAlgebra.FreeModule.Basic",
+    "Mathlib.LinearAlgebra.Lagrange",
+    "Mathlib.LinearAlgebra.Matrix.Notation",
+    "Mathlib.LinearAlgebra.Matrix.PosDef",
+    "Mathlib.LinearAlgebra.Matrix.Rank",
+    "Mathlib.LinearAlgebra.StdBasis",
+    "Mathlib.Logic.Equiv.Fin.Rotate",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.Periodic",
+    "Mathlib.Tactic.Abel",
+    "Mathlib.Tactic.Eval",
+    "Mathlib.Tactic.FieldSimp",
+    "Mathlib.Tactic.FinCases",
+    "Mathlib.Tactic.IntervalCases",
+    "Mathlib.Tactic.Linarith",
+    "Mathlib.Tactic.LinearCombination",
+    "Mathlib.Tactic.Module",
+    "Mathlib.Tactic.NormNum",
+    "Mathlib.Tactic.Positivity",
+    "Mathlib.Tactic.Ring",
+    "Mathlib.Topology.Algebra.Module.FiniteDimensionBilinear",
+    "Mathlib.Topology.Algebra.Polynomial",
+    "Mathlib.Topology.Instances.Matrix",
+    "Mathlib.Topology.Instances.Real.Lemmas",
+    "Mathlib.Topology.MetricSpace.Contracting",
+]
+
+[suite.kyp]
+cargo_test_filter = "kyp_stein"
+captures = [
+    "rank-one-grid-witness",
+    "rank-one-wide-witness",
+    "rank-one-local-exclusion",
+    "rank-one-terminal-cover",
+    "rank-one-rotation",
+    "rank-one-trace-support",
+    "rank-one-moment-cover",
+    "rank-one-moment-layout",
+    "hall-contrast",
+    "hall-residual",
+]
+
+[suite.kyp.lean]
+dir = "proofs"
+targets = ["Mhd.HallContrast", "Mhd.RankOneKyp", "Mhd.Bridges.RankOneKypExclusionBridge", "Mhd.Bridges.RankOneKypCoverBridge"]
+
+# Focused roots share the prepared main Lake project, like kyp.
+[suite.hall-extraction]
+cargo_test_filter = "hall_contrast"
+captures = ["hall-contrast"]
+
+[suite.hall-extraction.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.Extraction"]
+
+[suite.hall-residual]
+cargo_test_filter = "hall_residual"
+captures = ["hall-residual"]
+
+[suite.hall-residual.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.Residual"]
+
+[suite.hall-directional]
+cargo_test_filter = "hall_ct::"
+captures = ["hall-square"]
+
+[suite.hall-directional.lean]
+dir = "proofs"
+targets = ["Mhd.Bridges.HallDirectional", "Mhd.Hall.HallDirectionalAmbiguity"]
+
+[suite.hall-temporal]
+cargo_test_filter = "hall_ct::"
+captures = ["hall-square"]
+
+[suite.hall-temporal.lean]
+dir = "proofs"
+targets = ["Mhd.Bridges.HallTemporal", "Mhd.Hall.HallTemporalWhistler"]
+
+[suite.hall-interface]
+cargo_test_filter = "slab"
+captures = ["hall-slab", "hall-square"]
+
+[suite.hall-interface.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.InterfaceAudit"]
+
+[suite.hall-correction]
+cargo_test_filter = "correction"
+captures = ["hall-correction", "hall-square"]
+
+[suite.hall-correction.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.CorrectionAudit"]
+
+[suite.hall-omission]
+cargo_test_filter = "certs::hall::omission"
+captures = ["hall-omission"]
+
+[suite.hall-omission.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.Reversal.OmissionAudit"]
+
+[suite.hall-reversal]
+cargo_test_filter = "certs::hall::reversal"
+captures = ["hall-reversal"]
+
+[suite.hall-reversal.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.Reversal.Audit"]
+
+[suite.hall-layer]
+cargo_test_filter = "layer"
+captures = ["hall-layer", "hall-binding", "hall-resistance", "hall-pencil", "hall-resonance", "hall-primitive", "hall-walk", "hall-copies", "hall-refine", "hall-rounding", "hall-ct-energy-balance"]
+
+[suite.hall-layer.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.Layer.Audit"]
+
+[suite.hall-layer-math.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.Layer.Audit.Math"]
+
+[suite.hall-layer-evolution]
+cargo_test_filter = "layer_tests"
+captures = ["hall-layer", "hall-resistance", "hall-pencil", "hall-resonance"]
+
+[suite.hall-layer-evolution.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.Layer.Audit.Evolution"]
+
+[suite.hall-layer-profiles]
+cargo_test_filter = "layer::material"
+captures = ["hall-layer", "hall-binding", "hall-primitive", "hall-walk", "hall-copies", "hall-refine", "hall-rounding", "hall-ct-energy-balance"]
+
+[suite.hall-layer-profiles.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.Layer.Audit.Profiles"]
+
+[suite.hall-layer-endpoint]
+cargo_test_filter = "hall::layer::"
+captures = ["hall-layer", "hall-binding", "hall-ct-energy-balance"]
+
+[suite.hall-layer-endpoint.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.Layer.Audit.Endpoint"]
+
+[suite.hall-contact.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.Contact"]
+
+[suite.hall-continuation.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.Continuation"]
+
+[suite.hall-rates.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.Rates"]
+
+[suite.hall-cycle-rates.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.CycleRates"]
+
+[suite.hall-sampling.lean]
+dir = "proofs"
+targets = [
+    "Mhd.Kyp.Hall.Audit.Sampling",
+    "Mhd.Kyp.Hall.Locality.SampledConcentration",
+    "Mhd.Kyp.Hall.Locality.SampledTrim",
+]
+
+[suite.hall-locality.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.Locality"]
+
+[suite.hall-obstructions.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.Hall.Audit.Obstructions"]
+
+[suite.rank-one-storage.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.RankOne.Storage.Audit"]
+
+[suite.rank-one-moments]
+cargo_test_filter = "moment_cover"
+captures = ["rank-one-moment-cover", "rank-one-moment-layout"]
+
+[suite.rank-one-moments.lean]
+dir = "proofs"
+targets = ["Mhd.Kyp.RankOne.Moments.Audit"]
+
+[suite.polynomial-sampling.lean]
+dir = "proofs"
+targets = ["Mhd.Certificates.Polynomial.Audit"]
+
+[suite.certificates.lean]
+dir = "proofs"
+targets = [
+    "Mhd.Bridges.Arithmetic.Word",
+    "Mhd.Certificates.Arithmetic.IntervalTests",
+    "Mhd.Certificates.Arithmetic.NonnegBounds",
+    "Mhd.Certificates.Bernstein",
+    "Mhd.Certificates.CongruenceTests",
+    "Mhd.Certificates.FFT.Audit",
+    "Mhd.Certificates.FractionFreeTests",
+    "Mhd.Certificates.PositiveDefiniteTests",
+    "Mhd.Certificates.RankOneBudgetTests",
+    "Mhd.Certificates.Polynomial.ExteriorEnvelope",
+]
+
+[suite.replay]
+cargo_test_filter = "signed_current_replay"
+captures = [
+    "signed-current-replay",
+    "dyadic-obstruction-replay",
+    "hall-replay",
+    "native-ct-replay",
+    "midpoint-replay",
+]
+
+[suite.replay.lean]
+dir = "proofs/replay-check"
+toolchain = "leanprover/lean4:v4.31.0"
+cache_get = [
+    "Mathlib.Algebra.Order.Floor.Ring",
+    "Mathlib.Algebra.Order.BigOperators.Group.Finset",
+    "Mathlib.Data.Fin.VecNotation",
+    "Mathlib.Data.Real.Basic",
+    "Mathlib.LinearAlgebra.Matrix.Adjugate",
+    "Mathlib.Logic.Equiv.Fin.Rotate",
+    "Mathlib.Tactic.FieldSimp",
+    "Mathlib.Algebra.Algebra.ZMod",
+    "Mathlib.Algebra.BigOperators.Fin",
+    "Mathlib.Algebra.BigOperators.Group.Finset.Basic",
+    "Mathlib.Algebra.Group.Basic",
+    "Mathlib.Algebra.Order.Ring.Canonical",
+    "Mathlib.Algebra.Order.Sub.Basic",
+    "Mathlib.Algebra.Order.Sub.Defs",
+    "Mathlib.Analysis.InnerProductSpace.Adjoint",
+    "Mathlib.Analysis.InnerProductSpace.PiL2",
+    "Mathlib.Analysis.Real.Sqrt",
+    "Mathlib.Control.Monad.Cont",
+    "Mathlib.Data.BitVec",
+    "Mathlib.Data.Fin.Basic",
+    "Mathlib.Data.Int.Cast.Basic",
+    "Mathlib.Data.Int.Init",
+    "Mathlib.Data.List.GetD",
+    "Mathlib.Data.Matrix.Mul",
+    "Mathlib.Data.Nat.Basic",
+    "Mathlib.Data.Nat.Bitwise",
+    "Mathlib.Data.Nat.Cast.Basic",
+    "Mathlib.Data.Nat.Log",
+    "Mathlib.Data.ZMod.Basic",
+    "Mathlib.Order.Basic",
+    "Mathlib.RingTheory.Int.Basic",
+    "Mathlib.Tactic.Abel",
+    "Mathlib.Tactic.Attr.Register",
+    "Mathlib.Tactic.Basic",
+    "Mathlib.Tactic.Core",
+    "Mathlib.Tactic.DefEqTransformations",
+    "Mathlib.Tactic.FinCases",
+    "Mathlib.Tactic.Linarith",
+    "Mathlib.Tactic.NormNum",
+    "Mathlib.Tactic.OfNat",
+    "Mathlib.Tactic.Ring",
+    "Mathlib.Tactic.Ring.RingNF",
+    "Mathlib.Tactic.Simproc.ExistsAndEq",
+    "Mathlib.Tactic.Tauto",
+]
+
+[suite.helicity-replay]
+captures = [
+    "hall-replay",
+    "helicity-ledger",
+    "battery",
+    "hall-exchange",
+    "hall-terminal",
+    "hall-producer",
+    "flux-transport",
+    "native-ct-replay",
+]
+
+[suite.helicity-replay.lean]
+dir = "proofs/helicity-replay-check"
+toolchain = "leanprover/lean4:v4.31.0"
+cache_get = [
+    "Mathlib.Data.Fintype.Option",
+    "Mathlib.Data.Matrix.Block",
+    "Mathlib.LinearAlgebra.Matrix.Determinant.Basic",
+    "Mathlib.Algebra.Algebra.ZMod",
+    "Mathlib.Algebra.BigOperators.Fin",
+    "Mathlib.Algebra.BigOperators.Group.Finset.Basic",
+    "Mathlib.Algebra.Group.Basic",
+    "Mathlib.Algebra.Order.BigOperators.Group.Finset",
+    "Mathlib.Algebra.Order.BigOperators.Ring.Finset",
+    "Mathlib.Algebra.Order.Floor.Ring",
+    "Mathlib.Algebra.Order.Ring.Canonical",
+    "Mathlib.Algebra.Order.Sub.Basic",
+    "Mathlib.Algebra.Order.Sub.Defs",
+    "Mathlib.Analysis.Calculus.Deriv.Mul",
+    "Mathlib.Analysis.Calculus.Deriv.Prod",
+    "Mathlib.Analysis.Calculus.Taylor",
+    "Mathlib.Analysis.InnerProductSpace.Basic",
+    "Mathlib.Analysis.Real.Sqrt",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Series",
+    "Mathlib.Control.Monad.Cont",
+    "Mathlib.Data.BitVec",
+    "Mathlib.Data.Fin.Basic",
+    "Mathlib.Data.Fin.VecNotation",
+    "Mathlib.Data.Int.Cast.Basic",
+    "Mathlib.Data.Int.Init",
+    "Mathlib.Data.List.GetD",
+    "Mathlib.Data.Nat.Basic",
+    "Mathlib.Data.Nat.Bitwise",
+    "Mathlib.Data.Nat.Cast.Basic",
+    "Mathlib.Data.Nat.Log",
+    "Mathlib.Data.Real.Basic",
+    "Mathlib.Data.ZMod.Basic",
+    "Mathlib.LinearAlgebra.BilinearForm.Properties",
+    "Mathlib.Logic.Equiv.Fin.Rotate",
+    "Mathlib.Order.Basic",
+    "Mathlib.RingTheory.Int.Basic",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus",
+    "Mathlib.Order.Interval.Set.Infinite",
+    "Mathlib.Tactic.Abel",
+    "Mathlib.Tactic.Attr.Register",
+    "Mathlib.Tactic.Basic",
+    "Mathlib.Tactic.Core",
+    "Mathlib.Tactic.DefEqTransformations",
+    "Mathlib.Tactic.FieldSimp",
+    "Mathlib.Tactic.FinCases",
+    "Mathlib.Tactic.Linarith",
+    "Mathlib.Tactic.LinearCombination",
+    "Mathlib.Tactic.Module",
+    "Mathlib.Tactic.NormNum",
+    "Mathlib.Tactic.OfNat",
+    "Mathlib.Tactic.Positivity",
+    "Mathlib.Tactic.Ring",
+    "Mathlib.Tactic.Ring.RingNF",
+    "Mathlib.Tactic.Simproc.ExistsAndEq",
+    "Mathlib.Tactic.Tauto",
+]
+
+[suite.restart-replay]
+captures = ["restart-observation-replay"]
+
+[suite.restart-replay.lean]
+dir = "proofs/restart-replay-check"
+toolchain = "leanprover/lean4:v4.31.0"
+cache_get = [
+    "Mathlib.Algebra.Algebra.ZMod",
+    "Mathlib.Algebra.BigOperators.Fin",
+    "Mathlib.Algebra.BigOperators.Group.Finset.Basic",
+    "Mathlib.Algebra.Group.Basic",
+    "Mathlib.Algebra.Order.BigOperators.Group.Finset",
+    "Mathlib.Algebra.Order.BigOperators.Ring.Finset",
+    "Mathlib.Algebra.Order.Floor.Ring",
+    "Mathlib.Algebra.Order.Ring.Canonical",
+    "Mathlib.Algebra.Order.Sub.Basic",
+    "Mathlib.Algebra.Order.Sub.Defs",
+    "Mathlib.Algebra.Order.Star.Real",
+    "Mathlib.Analysis.SpecialFunctions.Integrals.Basic",
+    "Mathlib.Analysis.InnerProductSpace.Basic",
+    "Mathlib.Analysis.Real.Sqrt",
+    "Mathlib.Control.Monad.Cont",
+    "Mathlib.Data.BitVec",
+    "Mathlib.Data.Fin.Basic",
+    "Mathlib.Data.Fin.VecNotation",
+    "Mathlib.Data.Int.Cast.Basic",
+    "Mathlib.Data.Int.Init",
+    "Mathlib.Data.List.GetD",
+    "Mathlib.Data.Nat.Basic",
+    "Mathlib.Data.Nat.Bitwise",
+    "Mathlib.Data.Nat.Cast.Basic",
+    "Mathlib.Data.Nat.Log",
+    "Mathlib.Data.Real.Basic",
+    "Mathlib.Data.ZMod.Basic",
+    "Mathlib.LinearAlgebra.BilinearForm.Properties",
+    "Mathlib.LinearAlgebra.Matrix.Notation",
+    "Mathlib.LinearAlgebra.Matrix.PosDef",
+    "Mathlib.Logic.Equiv.Fin.Rotate",
+    "Mathlib.Order.Basic",
+    "Mathlib.RingTheory.Int.Basic",
+    "Mathlib.Tactic.Abel",
+    "Mathlib.Tactic.Attr.Register",
+    "Mathlib.Tactic.Basic",
+    "Mathlib.Tactic.Core",
+    "Mathlib.Tactic.DefEqTransformations",
+    "Mathlib.Tactic.FieldSimp",
+    "Mathlib.Tactic.FinCases",
+    "Mathlib.Tactic.Linarith",
+    "Mathlib.Tactic.LinearCombination",
+    "Mathlib.Tactic.Module",
+    "Mathlib.Tactic.NormNum",
+    "Mathlib.Tactic.OfNat",
+    "Mathlib.Tactic.Positivity",
+    "Mathlib.Tactic.Ring",
+    "Mathlib.Tactic.Ring.RingNF",
+    "Mathlib.Tactic.Simproc.ExistsAndEq",
+    "Mathlib.Tactic.Tauto",
+]
+
+# Source-only hygiene verification without building Mathlib.
+
+[suite.pressure.lean]
+dir = "proofs/pressure-check"
+cache_get = [
+    "Mathlib.Algebra.BigOperators.Field",
+    "Mathlib.Algebra.BigOperators.Fin",
+    "Mathlib.Algebra.BigOperators.Group.Finset.Piecewise",
+    "Mathlib.Algebra.BigOperators.Pi",
+    "Mathlib.Algebra.Group.Fin.Basic",
+    "Mathlib.Algebra.Module.LinearMap.Basic",
+    "Mathlib.Algebra.Order.Archimedean.Real.Basic",
+    "Mathlib.Algebra.Order.BigOperators.Group.Finset",
+    "Mathlib.Algebra.Order.BigOperators.Ring.Finset",
+    "Mathlib.Algebra.Order.Chebyshev",
+    "Mathlib.Algebra.Order.Field.Rat",
+    "Mathlib.Algebra.Order.Floor.Ring",
+    "Mathlib.Algebra.Order.Star.Real",
+    "Mathlib.Algebra.QuadraticDiscriminant",
+    "Mathlib.Analysis.Calculus.Deriv.Comp",
+    "Mathlib.Analysis.Calculus.Deriv.Inv",
+    "Mathlib.Analysis.Calculus.Deriv.MeanValue",
+    "Mathlib.Analysis.Calculus.Deriv.Pow",
+    "Mathlib.Analysis.Calculus.Deriv.Prod",
+    "Mathlib.Analysis.Calculus.Deriv.Star",
+    "Mathlib.Analysis.Calculus.MeanValue",
+    "Mathlib.Analysis.InnerProductSpace.Adjoint",
+    "Mathlib.Analysis.InnerProductSpace.Basic",
+    "Mathlib.Analysis.InnerProductSpace.Calculus",
+    "Mathlib.Analysis.InnerProductSpace.GramMatrix",
+    "Mathlib.Analysis.InnerProductSpace.PiL2",
+    "Mathlib.Analysis.InnerProductSpace.Positive",
+    "Mathlib.Analysis.Matrix.Order",
+    "Mathlib.Analysis.Normed.Algebra.MatrixExponential",
+    "Mathlib.Analysis.Normed.Group.Constructions",
+    "Mathlib.Analysis.Normed.Group.Real",
+    "Mathlib.Analysis.Normed.Module.Basic",
+    "Mathlib.Analysis.Normed.Module.FiniteDimension",
+    "Mathlib.Analysis.Normed.Operator.ContinuousLinearMap",
+    "Mathlib.Analysis.ODE.ExistUnique",
+    "Mathlib.Analysis.Real.Pi.Bounds",
+    "Mathlib.Analysis.Real.Sqrt",
+    "Mathlib.Analysis.Seminorm",
+    "Mathlib.Analysis.SpecialFunctions.ExpDeriv",
+    "Mathlib.Analysis.SpecialFunctions.Integrals.Basic",
+    "Mathlib.Analysis.SpecialFunctions.Log.Basic",
+    "Mathlib.Analysis.SpecialFunctions.Pow.Continuity",
+    "Mathlib.Analysis.SpecialFunctions.Pow.Deriv",
+    "Mathlib.Analysis.SpecialFunctions.Pow.Real",
+    "Mathlib.Analysis.SpecialFunctions.SmoothTransition",
+    "Mathlib.Analysis.SpecialFunctions.Sqrt",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.ArctanDeriv",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Series",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Sinc",
+    "Mathlib.Data.Complex.Basic",
+    "Mathlib.Data.Fin.Embedding",
+    "Mathlib.Data.Fin.Rev",
+    "Mathlib.Data.Fin.VecNotation",
+    "Mathlib.Data.Finset.Max",
+    "Mathlib.Data.Fintype.Sum",
+    "Mathlib.Data.Matrix.ColumnRowPartitioned",
+    "Mathlib.Data.Matrix.Mul",
+    "Mathlib.Data.Nat.Prime.Basic",
+    "Mathlib.Data.Rat.BigOperators",
+    "Mathlib.Data.Rat.Defs",
+    "Mathlib.Data.Real.Basic",
+    "Mathlib.Data.ZMod.Basic",
+    "Mathlib.LinearAlgebra.BilinearForm.Properties",
+    "Mathlib.LinearAlgebra.CrossProduct",
+    "Mathlib.LinearAlgebra.Eigenspace.Matrix",
+    "Mathlib.LinearAlgebra.FiniteDimensional.Basic",
+    "Mathlib.LinearAlgebra.Matrix.Adjugate",
+    "Mathlib.LinearAlgebra.Matrix.Determinant.Basic",
+    "Mathlib.LinearAlgebra.Matrix.DotProduct",
+    "Mathlib.LinearAlgebra.Matrix.NonsingularInverse",
+    "Mathlib.LinearAlgebra.Matrix.Notation",
+    "Mathlib.LinearAlgebra.Matrix.PosDef",
+    "Mathlib.LinearAlgebra.Matrix.Rank",
+    "Mathlib.LinearAlgebra.Matrix.SchurComplement",
+    "Mathlib.LinearAlgebra.Matrix.Trace",
+    "Mathlib.LinearAlgebra.Prod",
+    "Mathlib.LinearAlgebra.QuadraticForm.Signature",
+    "Mathlib.LinearAlgebra.Span.Basic",
+    "Mathlib.LinearAlgebra.StdBasis",
+    "Mathlib.LinearAlgebra.Vandermonde",
+    "Mathlib.Logic.Equiv.Fin.Rotate",
+    "Mathlib.Logic.Function.Iterate",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.AbsolutelyContinuousFun",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus",
+    "Mathlib.Order.Interval.Set.Basic",
+    "Mathlib.Order.Interval.Set.Infinite",
+    "Mathlib.Tactic.Abel",
+    "Mathlib.Tactic.DeriveFintype",
+    "Mathlib.Tactic.Eval",
+    "Mathlib.Tactic.FieldSimp",
+    "Mathlib.Tactic.FinCases",
+    "Mathlib.Tactic.FunProp",
+    "Mathlib.Tactic.Linarith",
+    "Mathlib.Tactic.LinearCombination",
+    "Mathlib.Tactic.Module",
+    "Mathlib.Tactic.NormNum",
+    "Mathlib.Tactic.Positivity",
+    "Mathlib.Tactic.Ring",
+    "Mathlib.Topology.Instances.Matrix",
+    "Mathlib.Topology.MetricSpace.Contracting",
+    "Mathlib.Topology.Order.IntermediateValue",
+]
+
+# Independently elaborated modules. A shared import would combine unrelated environments.
+[suite.frontiers.lean]
+dir = "proofs"
+targets = [
+    "Mhd.Core.ShiftedDilationAndGlobalProjector",
+    "Mhd.Core.SparseInverseAndBlindSpace",
+    "Mhd.Core.UnsquaredInverseAndFluxThermal",
+    "Mhd.Frontiers.BeltramiHallJordanKypSteinFrontiers",
+    "Mhd.Frontiers.BoundedWallTractionAndBraginskii",
+    "Mhd.Frontiers.ConductingWallYeeAndShockCert",
+    "Mhd.Frontiers.FactoredInertiaAndSkewDriftKyp",
+    "Mhd.Frontiers.GraphOrderAndNonlocalCut",
+    "Mhd.Frontiers.KuhnBridgeApproximationAndDeflation",
+    "Mhd.Frontiers.NativeMaxwellTraction",
+    "Mhd.Frontiers.NonintertwinedKypImbalanceAndIrreducibleSteinFrontiers",
+    "Mhd.Frontiers.RadiiPolynomialAndSolenoidalNulls",
+    "Mhd.Frontiers.StokesBubbleSplineInfimumFrontiers",
+    "Mhd.Frontiers.TwoTempBiermannAndDyadicLog",
+    "Mhd.Frontiers.WallCompatibilityAndBiermannAdjoint",
+    "Mhd.Hall.BoundedHallStressObstruction",
+    "Mhd.Hall.CompressibleHallCtObstruction",
+    "Mhd.Hall.PeriodicBlindProjectorOrthogonality",
+    "Mhd.Hall.PeriodicHallH2AndShadowing",
+    "Mhd.Hall.PositiveKHallObstructions",
+    "Mhd.Hall.ResistiveHallCoercivity3D",
+    "Mhd.Hall.SharpH2AndWallCounterexamples",
+    "Mhd.Hall.SpaceTimeHallAndWallRigidity",
+    "Mhd.Helicity.AccretiveRepairWoodbury",
+    "Mhd.Helicity.CartanHodgeAndIntegrators",
+    "Mhd.Helicity.HodgeRepairAndSmoothCtObstruction",
+    "Mhd.Helicity.SimplicialHelicityAndExtrusion",
+]
+cache_get = [
+    "Mathlib.Algebra.BigOperators.Field",
+    "Mathlib.Algebra.BigOperators.Fin",
+    "Mathlib.Algebra.BigOperators.Group.Finset.Basic",
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.Algebra.Order.BigOperators.Group.Finset",
+    "Mathlib.Analysis.Calculus.Deriv.Add",
+    "Mathlib.Analysis.Calculus.Deriv.Mul",
+    "Mathlib.Analysis.Calculus.Deriv.Pow",
+    "Mathlib.Analysis.Calculus.MeanValue",
+    "Mathlib.Analysis.Convex.Function",
+    "Mathlib.Analysis.Normed.Operator.Basic",
+    "Mathlib.Analysis.Real.Sqrt",
+    "Mathlib.Analysis.SpecialFunctions.Log.Basic",
+    "Mathlib.Analysis.SpecialFunctions.Log.Deriv",
+    "Mathlib.Analysis.SpecialFunctions.Pow.Real",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic",
+    "Mathlib.Data.Fin.Basic",
+    "Mathlib.Data.Fin.VecNotation",
+    "Mathlib.Data.Finset.Basic",
+    "Mathlib.Data.Fintype.BigOperators",
+    "Mathlib.Data.Fintype.Prod",
+    "Mathlib.Data.Int.Basic",
+    "Mathlib.Data.Matrix.Basic",
+    "Mathlib.Data.Matrix.Block",
+    "Mathlib.Data.Matrix.Mul",
+    "Mathlib.Data.Rat.Defs",
+    "Mathlib.Data.Rat.Lemmas",
+    "Mathlib.Data.Real.Basic",
+    "Mathlib.Data.ZMod.Basic",
+    "Mathlib.LinearAlgebra.Dimension.Finrank",
+    "Mathlib.LinearAlgebra.FiniteDimensional.Lemmas",
+    "Mathlib.LinearAlgebra.Lagrange",
+    "Mathlib.LinearAlgebra.Matrix.Determinant.Basic",
+    "Mathlib.LinearAlgebra.Matrix.ToLin",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic",
+    "Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus",
+    "Mathlib.Tactic",
+    "Mathlib.Tactic.Abel",
+    "Mathlib.Tactic.FieldSimp",
+    "Mathlib.Tactic.FinCases",
+    "Mathlib.Tactic.IntervalCases",
+    "Mathlib.Tactic.Linarith",
+    "Mathlib.Tactic.NormNum",
+    "Mathlib.Tactic.Positivity",
+    "Mathlib.Tactic.Push",
+    "Mathlib.Tactic.Ring",
+    "Mathlib.Topology.MetricSpace.Contracting",
+]

@@ -1,0 +1,68 @@
+= Frozen wet-volume form descriptors
+
+The ramp's wet B4 assembly calls the two integer functions in
+link:../../../examples/ramped_wind_stress/reciprocal_graph/wet_descriptor.rs[the executed descriptor].
+The checked successor gives the exponent and divisor of the depth primitive
+for each sum of input polynomial degrees. The strain weight is two on the
+diagonal and one on each off-diagonal pair. Diagonal slots contain the
+undoubled derivatives. Off-diagonal slots contain the sum of the two
+Cartesian derivatives.
+
+link:WetDescriptor.lean[WetDescriptor.lean] is the unmodified Aeneas emission.
+link:Meaning.lean[Meaning.lean] proves the exponent and divisor of each
+successful result, success below the largest input word, and the
+overflow result at that word. It also proves the returned strain weight
+for any two axis words.
+
+link:../FreeSurfaceResponseCurl/WetVolume/Assembly.lean[Assembly.lean]
+proves that the native phase-moment table evaluates the exact column mean.
+The sparse mean contracts pairs of opposite signed waves, including the
+constant wave. Each moment contributes the power of the frozen chart divided
+by the extracted successor. The physical depth Jacobian is included once when
+accumulating products of the Cartesian profiles.
+link:../FreeSurfaceResponseCurl/WetVolume/Matrix.lean[Matrix.lean] identifies
+the resulting density and strain matrices with bilinear forms on the entire
+finite velocity space. The graph and ambient Cartesian profiles enter through
+synthesis matches. The sparse map and its common-denominator arithmetic
+enter through the exact coefficient representation.
+
+link:../FreeSurfaceResponseCurl/WetVolume/Radau.lean[Radau.lean] gives the
+physical energy account and endpoint error bound for a fixed graph. The
+matrix factor used in the energy norm must match the positive mass matrix.
+The same trace acts with opposite work in pressure and kinematics. The
+account includes the prescribed weak load, wet viscous dissipation and
+the nonnegative Radau temporal loss.
+
+link:../FreeSurfaceResponseCurl/WetVolume/Corrugation.lean[Corrugation.lean]
+proves the flat and wet cross-mass values for two no-slip transverse shears
+and computes the wet-minus-slab kinetic energy of their signed combinations.
+link:../FreeSurfaceResponseCurl/WetVolume/Readout.lean[Readout.lean] turns the
+two endpoint radii and a matched Cartesian Fourier curl readout into a bound
+on the mid-depth RMS curl difference.
+
+== Reproduce
+
+Run from the repository root with the pinned Charon and Aeneas binaries used
+by the link:../ReciprocalGraphDecisionSource/Source.adoc[reciprocal graph decision].
+The SHA-256 of the Rust descriptor is
+`d2f045e07a121fab01c565a0a21cdc350b80360c241950aa7a79275c129d85bd`.
+The SHA-256 of the unmodified emission is
+`100651e69d66e4e94bf697a1838619ad2806492b6d28711b981928955edba4f6`.
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$CHARON" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/wet_descriptor.llbc" -- \
+  --crate-type lib --crate-name wet_descriptor --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/reciprocal_graph/wet_descriptor.rs
+"$AENEAS" -backend lean -sequential -no-progress-bar -warnings-as-errors \
+  -namespace NavierWetVolumeSource -subdir Navier/WetVolumeSource \
+  -dest "$out/raw" "$out/wet_descriptor.llbc"
+cmp "$out/raw/Navier/WetVolumeSource/WetDescriptor.lean" \
+  proofs/Navier/WetVolumeSource/WetDescriptor.lean
+cd proofs
+lake build Navier.FreeSurfaceResponseCurl.Audit
+----

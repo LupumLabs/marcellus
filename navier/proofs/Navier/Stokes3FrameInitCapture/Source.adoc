@@ -1,0 +1,556 @@
+= Frame initializer capture
+:date: 2026-11-17
+
+link:Frame.lean[Frame.successful] proves the actual successful frame's
+common frequency scale and viscosity enclosure. For the three stored lengths
+n_i/d_i, it requires n_i>0 and d_i>0, viscosity denominator nu_d>0,
+viscosity numerator nu_n>=0, and the actual source call returning
+ok(Ok(out)). It concludes, using that same returned frame:
+
+[source,text]
+----
+P = out.period > 0
+c_i = out.scale[i] > 0,   c_i*n_i = P*d_i   (i = 0,1,2)
+out.viscous[0] <= 2^48*(nu_n/nu_d)*(2*Real.pi/P) <= out.viscous[1]
+----
+
+The result does not assume the target scale or enclosure. Capacity and
+narrowing refusals remain possible. Other frame fields are outside this theorem.
+
+This capsule extends the accepted exact-rational viscosity producer in its
+existing Lean namespace. It retains the complete frame-initializer emission and
+imports the accepted producer definitions instead of redeclaring them.
+The selected source is the private current-base candidate described in
+`profile.json`, not the whole live worktree.
+
+== Source and extraction
+
+The candidate starts at commit
+`98643e4aa03d115b78c4fb8a63ec593c3a0660dc`.
+Its row source is
+`c922e08be7d15b9099736cbc75ff35b4da20bc450d56af0cebc124965916ccad`;
+its kernel source is
+`6a4a509400883ef11fefc8bb1d0fc330d09151d9eed31c05b28f50093719c847`.
+FramePhase3 stores the actual PeriodicPatch3 and input phases. The existing
+phase helper APIs and bodies, including midpoint_word(patch, frequency), remain
+intact. The separately merged foreign live overlay is outside this capture.
+
+The capture target is
+`crate::cartesian::stokes3::certificate::observation::row::frame`.
+The pinned June 1 Rust extraction profile, Charon/Aeneas commands, tool hashes
+and source inventory are identified in the profile's capture receipt.
+Native Rust 1.98 fmt, strict all-target Clippy and the recorded frame/phase
+controls concern the same private candidate. They do not prove translation.
+
+The Types/Funs `raw/*.lean.txt` files retain readable unmodified emission.
+Only the two external templates use lossless `*.lean.json` storage, one JSON
+string plus one physical final LF. Stored encoding and decoded original bytes
+have separate pins. The loader validates encoding, UTF-8, both hashes and exact
+round-trip bytes before parsing. Decoded emitter bytes, including final LFs,
+remain unmodified. The templates contain placeholders and are never imported.
+All identities are pinned in `profile.json`.
+No development capture is an input to regeneration.
+
+== Concrete boundary
+
+The external function template has 28 bindings: 15 already qualified producer
+bindings, seven scalar bindings and six collection bindings. The accepted
+concrete module also supplies its existing Ord.max trait default, so all
+16 accepted concrete definitions remain unchanged. Its reversed comparison and
+tie behavior are inherited intact.
+
+`Scalar.lean` models the reached integer widenings, checked negation,
+unsigned absolute values, checked absolute value and Euclidean remainder.
+Zero divisors, MIN/-1 and failed checked results retain their actual outcomes.
+There is no binary64 reinterpretation of stored exact rational data.
+
+`TypesExternal.lean` and `Collections.lean` provide the reached forward
+IntoIter interface, state-threaded Array.map, lazy Option.ok_or_else, Slice.last
+and immutable Arc dereference. Array dimensions and callback order are explicit.
+An inner Rust Result returned by a callback is data; outer Aeneas failure or
+divergence still short-circuits. IntoIter retains its array and a bounded forward
+position. Exhaustion leaves the iterator unchanged.
+
+These are value models for the reached interfaces. Allocation, deallocation,
+drop/ownership, allocator state, Arc reference counts, aliasing and mutation are
+not proved by the immutable Arc projection or array model. No project function
+is replaced by an opaque law. The final template inventory contains no Minerva
+or opaque Navier operation.
+
+== Fourier phase words
+
+link:PhaseWord.lean[PhaseWord.word_returns] binds the actual `row.word` call
+to its signed exact-rational target theta=k*n/d. For every I128 coefficient,
+U64 numerator and positive U64 denominator, the call returns a U64 word w with
+`w.val = floor(2^64*fract(theta))`. Its lift retains an integer winding and
+directional error in `[0,1/2^64)`. Neither a reduced fraction nor a restricted
+coefficient magnitude is a premise.
+
+link:PhaseFrequency.lean[PhaseFrequency.successful] binds the actual successful
+`frame_frequency` call to the three integer matrix-row dot products. The source
+checks each product and each partial sum in order. A final dot product fitting
+I64 alone does not assert source success; intermediate Capacity refusals remain.
+
+link:PhaseTurn.lean[PhaseTurn.frame_turn_returns] accounts for the three input
+phase words and the five midpoint words: plane, two starts and two half-spans.
+It requires positive stored denominators for those inputs. U32 widening and
+half-span denominator doubling are discharged at their actual widths. The
+wrapping sums retain their integer carries, with the following bound for the
+actual returned word:
+
+[source,text]
+----
+theta = sum_i m_i*input_turn_i
+      + l_axis*plane + sum_t l_tangent(t)*(start_t + span_t/2)
+exists z : Int, 0 <= theta-z-w.val/2^64 < 8/2^64
+----
+
+link:PhaseGeometry.lean[PhaseGeometry.physical_mode_successful] interprets this
+same word on a successful `frame_mode` path. With positive stored lengths
+L_i=n_i/d_i and `CommonScale` giving c_i*L_i=P, it uses
+`kappa_i=(2*Real.pi/P)*c_i*l_i=2*Real.pi*l_i/L_i` and
+`x_mid_i=L_i*midpoint_turn_i`. Thus the physical angle differs from the word's
+angle by an integer multiple of 2*Real.pi and a directional error below
+`16*Real.pi/2^64`. All three normal axes use the actual cyclic tangent order.
+Normal orientation does not enter this phase calculation.
+
+The mode contact retains the actual returned frequency, the actual `frame_turn`
+word and the same word passed to `phase_of`. It does not establish the
+catalogue's origin or lattice coverage, or the sine/cosine accuracy of
+`phase_of`. These additive proofs do not change the source, raw emission,
+concrete models or reuse qualification below.
+
+== Physical phase enclosures
+
+link:PhaseEvaluationContact.lean[PhaseEvaluationContact.phase_of_inputs]
+transports the tracked evaluator proof to the current nominal types and actual
+operations. For every U64 word, the canonical mode `[1,0]` and coordinates
+`[word,0]` return one pair enclosing sqrt(2)*cos(wordAngle) and
+sqrt(2)*sin(wordAngle), where `wordAngle=2*Real.pi*word.val/2^64`.
+The same pair supplies the actual cosine-then-sine calls to `row.normalized`.
+This scalar evaluator contact is independent of the angle's three-dimensional
+origin; it adopts no free-surface evolution or untracked pilot premise.
+
+link:PhaseNormalization.lean[PhaseNormalization.normalized_returns] proves
+unconditional execution and exact endpoints for every raw two-I64 interval,
+including reversed endpoints. With S=2^48 and R=398065729532860, the actual
+signed floor/ceil arithmetic, root choice, pad and clamp give:
+
+[source,text]
+----
+D(n,upper) = R if ((n>=0)=upper), otherwise R+1
+out[0] = max(floor(lower*S/D(lower,false))-1, -S)
+out[1] = min(ceil(upper*S/D(upper,true))+1, S)
+----
+
+link:PhaseNormalization.lean[PhaseNormalization.normalized_encloses]
+separately proves real containment and endpoint magnitude at most S under:
+
+[source,text]
+----
+raw.lower/S <= sqrt(2)*base <= raw.upper/S
+abs(target) <= 1,   abs(target-base) <= 1/S
+----
+
+There is no base-range or additional raw-order premise. The common enclosed
+base supplies order. Arbitrary raw totality alone supplies no Contains or
+Bounded contract. Directed root rounding is already outward; the single
+one-quantum source pad covers the closed target displacement once.
+
+link:PhaseTrig.lean[PhaseTrig.physical_mode_successful] composes these results
+with the physical phase-word theorem. Under its explicit positive stored
+lengths, CommonScale and phase/patch denominator premises, a successful actual
+`frame_mode` call retains the same returned lattice frequency and word passed
+to `phase_of`. The two rows returned by that `phase_of` call enclose cos(theta)
+and sin(theta) at the original physical angle, with every endpoint in [-S,S].
+Integer periodicity and the sine/cosine Lipschitz bounds put the existing angular debt below
+`16*Real.pi/2^64 < 1/S`. The proof uses the same evaluator pair and the existing
+pad; it appends no second pad or raw enclosure premise at the moved target.
+It does not interpret amplitude/value arrays, establish catalogue origin, or
+admit a numerical/runtime certificate.
+
+== Fourier value arrays
+
+link:FixedEnclosure.lean[FixedEnclosure.to_rational_successful] gives arbitrary
+stored dyadics their exact value `mantissa*2^exponent`. Actual successful
+conversion establishes Valid and that rationalValue, including signed MIN and
+noncanonical representations. No constructor or canonicality premise is used.
+A small final value alone does not imply source success: even zero with a
+sufficiently negative exponent can refuse at the denominator-shift cap before
+reduction. link:FixedEnclosure.lean[FixedEnclosure.fixed_enclosure_encloses]
+then transports an actual fixed conversion and a real raw member to the
+returned Q48 interval. It does not assert conversion succeeds for every raw
+record or that reversed raw endpoints have a real member.
+
+link:FrameValues.lean[FrameValues.frame_values_successful] requires actual
+source success, `Members` for all three real amplitudes beta_i, and the phase
+rows' Contains/Bounded contract. Raw membership first establishes the fixed
+endpoint order. Only then do the source's one-sided checks
+`lower>=-2^56` and `upper<=2^56` imply absolute bounds on both endpoints.
+There is no arbitrary reversed-amplitude execution claim.
+
+link:FrameValuesArithmetic.lean[FrameValuesArithmetic.product_rounded_narrow]
+uses these amplitude bounds and phase endpoint bounds 2^48 to discharge all
+four actual I128 products, each of magnitude at most 2^104, and the source
+least/greatest trees. Products carry scale S^2 for S=2^48. The actual signed
+right shift and ceil_shift divide outward by S, followed by value-preserving
+I64 narrowing. The bounds exclude MIN during ceil_shift and subsequent safe
+I64 negation. Execution bounds and real interval containment are separate
+lemmas, joined through the actual calls.
+
+link:ProductRange.lean[ProductRange] characterizes the two generated calls
+before narrowing. Write L and H for the least and greatest corner products
+over the integers. Every product must fit I128, and H must exceed I128.MIN
+because the ceiling shift negates H. On success the words are the floor of
+L/2^48 and the ceiling of H/2^48.
+
+link:ProductRangeBox.lean[ProductRangeBox.check_eq_true_iff] checks two
+ordered operand boxes once for all their ordered subintervals. Here L must
+strictly exceed I128.MIN. Singleton subintervals can make any corner the
+upper endpoint. link:ProductRangeRegressions.lean[Boundary cases] exercise
+the generated calls at both signed limits and at exact and inexact Q48 quotients.
+
+For all three returned components, the source convention is:
+
+[source,text]
+----
+v.re contains beta_i*sin(theta),   v.im contains -beta_i*cos(theta)
+c.re contains beta_i*sin(theta),   c.im contains  beta_i*cos(theta)
+v.re.lower = c.re.lower,           v.re.upper = c.re.upper
+v.im.lower = -c.im.upper,          v.im.upper = -c.im.lower
+----
+
+Endpoint containment interprets the stored I64 values divided by S; the last
+two lines are exact endpoint identities. The finite slice/count invariant
+covers indices 0, 1 and 2, preserves processed rows, and checks exhaustion.
+It retains fixed-conversion and source-cap refusals in their actual order.
+
+link:ModeTrace.lean[ModeTrace.successful] retains the same actual returned l,
+word, phase rows and `frame_values` call.
+link:FrameValues.lean[FrameValues.physical_frame_mode_successful] composes that
+trace with the physical phase theorem and raw amplitude membership. The old
+`PhaseGeometry.mode_calls` public signature is unchanged and now projects the
+stronger trace. Its changed proof and the reached unchanged-source PhaseTrig
+are freshly checked in this scope rather than assigned old artifacts blindly.
+
+The constructive `returns_of_fixed_calls` supplier requires `Members`,
+`PhaseTrig.Bounds`, actual successful fixed conversions for all three inputs
+and the source endpoint caps, then proves completion of the actual loop.
+It does not assume a `frame_values`
+return. True terminal-coefficient amplitude membership, catalogue origin,
+sinc/area permissions and runtime admission remain separate obligations.
+The source cap, native Rust and runtime reserve are unchanged.
+
+== Stored catalogue provenance
+
+link:CatalogueFrame.lean[CatalogueFrame.successful] binds the actual successful
+frame's `out.support` and `out.values` to the complete stored catalogue trace.
+link:FrameTrace.lean[FrameTrace.calls_successful] retains the actual catalogue
+call alongside the existing frequency and viscosity calls. The old
+`FrameTrace.successful` signature projects that stronger result;
+`Frame.successful` keeps its existing statement and source.
+`CatalogueFrame.physical_successful` conjoins provenance with that same-frame
+frequency/viscosity theorem under its existing positive-domain premises.
+
+The same `FramePhase3.new(surfaceInput, p)` supplies `surfaceInput.patch` and
+the three sine phases in `p.modes` order. The matrix is the actual
+`supportInput.matrix`, without a curve/support coherence premise.
+link:CatalogueSource.lean[CatalogueSource.successful] unfolds the actual getter:
+the modes come from `curve.modes`, and the terminal slice is the immutable
+`Arc.value` of the last stored node. Successful lookup establishes that node's
+presence. Empty node storage gives outer Aeneas panic even for a tangent;
+terminal lookup occurs before the row routine can skip its entries.
+
+link:CatalogueRows.lean[CatalogueRows.successful] reaches
+`N = min(modes.length, terminal.length)` and supplies `PairedPrefix` through
+every original index below N. A tangent skips each index. A normal
+index skips exactly when all six stored endpoint mantissas are zero,
+independently of their exponents. Every other normal index retains its actual
+`frame_mode` result and the actual state-threaded negative-label map. The proof
+extracts the source's first support push, first value push, map, second support
+push and second value push in order. The resulting lists append
+`[lattice, negative]` and `[value, conjugate]` at that original index.
+
+The complete prefix records skipped indices as well as emissions.
+`PairedPrefix.pairs` projects ordered emitted entries with strictly increasing
+original indices; `PairedPrefix.indexed` identifies their exact slots `2*j`
+and `2*j+1`. `PairedPrefix.alignment` gives both list lengths as `2*n`, with
+`n <= N`. The constructor's `stored_pairs` and `paired_index` transport these
+projections to the actual stored frame fields. Duplicate and zero labels remain
+in the lists, and unmatched input suffixes remain outside the traversal.
+
+`raw_zero_members` proves beta=0 only with the separate raw `Members` premise.
+An uncertain enclosure containing zero need not satisfy the raw skip test.
+Each retained mode call can instantiate the existing `ModeTrace` and
+`FrameValues` contracts with its same stored enclosure, matrix and phase;
+this provenance supplies no true-solution amplitude membership premise.
+
+link:CatalogueRowsRegressions.lean[CatalogueRowsRegressions.nonempty_pair]
+constructs actual `frame_mode` and complete nonempty row returns from the checked
+amplitudes (1,-1,2), with no mode or catalogue success premise. Zero raw mode,
+matrix and labels are deliberately allowed. `interleaved_pairs` runs two such
+emissions around a skipped raw zero and retains the complete prefix.
+`unequal_lengths`, `noncanonical_zero_skips`, `zero_membership_is_not_skip`,
+`tangent_empty` and `paired_index_contact` cover truncation, extreme unequal
+zero exponents, uncertain intervals, tangent processing and exact stored slots.
+`early_capacity_refusal` has an exact final dot product of zero but refuses on
+the first checked product, for arbitrary phase, before pushes or the next index.
+link:CatalogueSourceRegressions.lean[CatalogueSourceRegressions.tangent_still_looks_up]
+separately checks the outer empty-node panic, and the getter controls distinguish
+the last stored node from the first.
+
+The pinned `Vec.push` model is list append with an element-count size failure.
+Successful-call provenance needs no added room premise. The finite constructive
+controls discharge their own room bounds; neither result proves native byte
+capacity, allocator success or runtime cost. Early source failures remain in
+their actual order.
+
+== Validated extension
+
+`extract.mjs` accepts this generator's concrete command grammar. It rejects
+duplicate or unclassified commands and context drift. It partitions every raw
+byte, preserves headers/options/attributes/comments, and restores the complete
+raw emission exactly from the retained commands and emitted additions.
+
+There are 110 shared declarations: 15 types and 95 functions. Only generated
+documentation coordinates are normalized for their comparison. Two named
+commands have one additional inter-command separator LF, individually allowed
+in the profile. Other whitespace and source-path changes are rejected.
+The extension adds 39 type and 150 function declarations in the same namespace.
+
+Full canonical and elided graphs are elaborated separately using concrete
+bindings. The admitted graph is the elided graph. The recorded proof-backed reuse qualification passed.
+Exact kernel AST identity is not claimed: Lean may share generated proofs and matchers
+differently and may change hygienic binder names.
+
+The proof-backed criterion uses exact shared-type data and relevant initialized
+attributes, source-copy reflexivity contacts for all 245 actual raw functions,
+and complete generated-support/dependency accounting. A contact preserves
+every original command body byte and changes only its declaration-head name.
+Missing or differently shared generated support is not called identical.
+Its actual types, values and consumers are retained and checked. Arbitrary
+proof-name erasure is not a qualification method.
+
+== Reproduction and trust
+
+From the repository root:
+
+[source,shell]
+----
+node proofs/Navier/Stokes3FrameInitCapture/extract.mjs
+node proofs/Navier/Stokes3FrameInitCapture/extract.mjs --emit-full /tmp/frame-qa/full/src
+node proofs/Navier/Stokes3FrameInitCapture/extract.mjs --emit-contacts /tmp/frame-qa/contacts --all-contacts
+----
+
+Build the canonical graph in an isolated output root in this order:
+TypesExternal, canonical Types, accepted FunsExternal, Scalar, Collections,
+new FunsExternal, canonical Funs. Build the elided graph separately.
+The replay search path must contain only that graph's outputs and the pinned
+external libraries. Do not put another Navier cache or live worktree output
+directory behind it.
+
+The strict checks use Lean 4.31.0 with:
+
+[source,shell]
+----
+-j1 -M8192 -DElab.async=false -DmaxSynthPendingDepth=16
+-DwarningAsError=true -DmaxHeartbeats=4000000 -DmaxRecDepth=8192
+----
+
+Each command is bounded by 120 CPU seconds and 180 wall seconds.
+`ReuseCheck.lean` exports one environment per process. Kernel data is exported
+without extension initialization; initialized attributes are exported in
+separate processes. Target selection closes all Navier-owned dependencies,
+including private and model helpers, and includes additional elided support.
+Two environment versions are not initialized in one process.
+
+The accepted producer's 38 source/artifact pairs are hash-revalidated and
+reused, not reproved here. Its clean pinned Aeneas revision is
+`daa85d7e89400fa978be83fedbc7e475a83f0889`, with the recorded 238 sources and
+719 cached artifacts. The external library and cached Mathlib remain explicit
+trusted dependencies. Source extraction/model correspondence and the executable
+comparison adapter are additional trust boundaries, not new Lean axioms.
+
+== Checked evidence
+
+The bounded verification receipt is
+an archived verification summary outside Git,
+SHA256 `6a97bcc61fa432d1f0c9d0329b1c6e3b343d4ebd86026682cd9e7328ec377833`.
+It records the fresh strict component/full-graph checks, 245 source-copy
+contacts and their separate standard-three/subset axiom audit, 97 typed
+proposition conversions, exact initialized attributes and complete 744/1521/1543
+baseline/full/elided support accounting. All principal shared types match.
+Additional elided support is retained and classified. No Navier dependency or
+computational consumer is omitted. The focused closure control rejects a
+requested-only graph missing ROW_WORK's actual elided proof dependency.
+The kernel rejects both distinct propositions and a changed data literal.
+
+Eight generated type helpers have strict structural alpha coverage; four
+discriminants have actual kernel-checked formulas in both graphs. Generated
+matchers are discharged through complete contacted consumers. Where needed,
+the two identified exported matcher bodies are checked at their own types and
+used with correct universes. Their namesakes are not assumed identical.
+Generated theorem values are reified and checked with their actual proposition
+types, never erased by a name pattern.
+
+Private depth-3 option replay passes for ReuseCheck. Actual focused normal Lake
+checks for the frequency and frame theorem modules are recorded separately by
+their owners: frequency receipt `c6568c9f4e367905947f5d934aa5a253e1d5495009df464c13f34f8202be32a8`;
+frame receipt `1320629da7ee9c19865c7f45011799c835b938865966867482ceb97a3e142e8c`.
+These are not a claim that the old 38-module library was freshly rebuilt.
+
+The profile pins the capture and model receipts. Historical exact-AST failures,
+the superseded target-only export and intermediate failed conversions remain
+diagnostic history. They are not relabeled as successful identity checks.
+The current criterion is the proof-backed interpretation described above.
+
+The additive phase-word component has a separate owner receipt at
+an archived verification summary outside Git,
+SHA256 `b59b7c65dccc3954c4ec332d63dd48711dde86b2007dcf6cf5cfb566b3edb905`.
+It records fresh strict Word/WordRegressions checks, 15 source guards, a separate
+15-target standard-three axiom audit and the actual focused normal Lake check.
+The four consumer modules have a separate owner receipt at
+an archived verification summary outside Git,
+SHA256 `12142100b980893a212ddcdc96da6f00d768ad977b4e0266e079cef05ed684b0`.
+It records fresh strict and private normal-option checks, 28 source guards,
+63 public/internal/edge axiom checks and the actual focused four-target normal
+Lake pass. Of those 63 checks, 62 use the standard three axioms;
+Internal.doubled_value uses only propext and Quot.sound.
+
+The independent integration receipt is
+an archived verification summary outside Git,
+SHA256 `52a944b1c616b2e29267f2a997fbc5fcd5a7b6102aac28c7a4da4c140c1117b8`.
+It closes all six new roots over 20 Navier modules: 14 accepted HEAD modules
+and six frozen owner outputs, all source/artifact identities revalidated and
+reused. A fresh isolated import and 43-target principal/edge axiom audit passes
+with the standard three axioms. Complete-body independent review found no
+P1/P2. The actual normal Lake receipts cover the two Word targets and four
+consumer targets under unchanged project options, including depth 3:
+`33cf5a169c4c0f7bb238ccf3f4611d3dacf2eeda6a0f531ff56e8dc24229fa0d`
+and `4c4d7ad0e094bb682539c9b28c7c72bb5c9ed83618b3a3a300467c5c6feea3fe`.
+Their exact source/configuration/output identities were checked and their
+successful evidence reused. No old graph, extraction, model or native check
+was rerun for these additive proofs.
+
+The evaluator contact has owner receipt
+an archived verification summary outside Git,
+SHA256 `5829ca76ed617a2af23adeb542a7037e1b37b78e3d2e610554c06da727124e21`.
+Its 20-module closure reuses nine accepted identities and freshly checks ten
+tracked phase/Taylor/rounding/geometry/enclosure foundations plus the contact.
+Two source guards, four separate standard-three axiom checks and the actual
+depth-3 normal Lake contact build pass. Independent source review and pin
+validation found no P1/P2 without rerunning those builds.
+
+The normalization, trigonometric composition and regression owner receipt is
+an archived verification summary outside Git,
+SHA256 `8facfd9b4b573df3b8a64b75ec268ef044004e3b2fbc43fdcb7ec9f910e37162`.
+It records three fresh guarded strict and private normal-option checks,
+29 source guards, a separate 29-target axiom audit and the actual focused
+depth-3 normal Lake pass for all three modules. The audit has 26 standard-three
+sets, two propext/Quot.sound sets and one propext-only set.
+
+The final independent integration receipt is
+an archived verification summary outside Git,
+SHA256 `901469f86b8c840a63c1db4da79840bd11a7c6145f0705be2973c7f7d23cd896`.
+It closes the four new roots over 32 Navier modules, revalidating and reusing
+18 previously accepted artifacts, the ten tracked foundations freshly checked
+by the contact owner, and four frozen new owner artifacts. The integrator
+freshly compiles only a central import/axiom audit: all 31 new principal,
+internal and edge targets pass with the owners' exact standard-three/subset
+sets. Complete-body independent review found no P1/P2. The recorded actual
+normal Lake contact and consumer builds cover all four new targets under
+unchanged project options; their exact source/configuration/output identities
+were revalidated and their successful evidence reused. Existing extraction,
+concrete models and full-versus-elided qualification remain unchanged and
+reused. The proof owners and integrator ran no recapture or native tests.
+
+The final fixed-contact fixture receipt is
+an archived verification summary outside Git,
+SHA256 `4a2d10e09b7587a000e22606f229e56f5b6a7fb47bf0b1d3d4b8997351a885ec`.
+It retains the unchanged core and checks the extended regression leaf,
+including actual bounded singleton returns for 1, -1 and 2. Its 18 source
+guards and separate 18-target audit use exactly the standard three axioms.
+The superseded pre-fixture regression receipt remains historical evidence.
+
+The final value-array consumer receipt is
+an archived verification summary outside Git,
+SHA256 `a3fbf9a6830912ddea1b39b5ca59c73e0383095cffb226f31276d79eea853127`.
+It records guarded strict/private depth-3 checks, 49 source guards and separate
+49-target standard-three audit, the actual five-core/context normal Lake pass,
+and the finalized regression's actual normal Lake pass. The constructive
+heterogeneous fixture has no success premise: it obtains actual `phase_of`
+and complete `frame_values` returns for amplitudes (1,-1,2) at 5*Real.pi/4.
+It proves all three component observations and exact conjugacy, with selected
+component endpoint sign witnesses. It does not assert that every bound excludes
+zero or construct a `frame_mode` return or Navier--Stokes trajectory.
+
+The final independent integration receipt is
+an archived verification summary outside Git,
+SHA256 `b51982b5f3d6f782646b4e34acd5391bcd0f4d3e2723fe2016c06f87eb459c6f`.
+The complete 63-module Navier closure has six new sources, the changed Geometry
+proof, the unchanged-source causal Trig recheck, and 55 other accepted artifact
+reuses. All 41 fixed-supplier source/artifact pairs match. The integrator
+revalidates and reuses exact artifacts, freshly compiling only one isolated
+67-target central import/axiom audit; every target uses the standard three.
+Complete-body independent review found no P1/P2. Recorded actual normal-build
+source/configuration/output identities were revalidated and their successful
+evidence reused. The integrator rebuilt no source module and reran no old
+qualification. The proof owners and integrator ran no recapture or native tests
+for this additive work. Native checks performed by a repository gate are separate.
+
+The catalogue constructor owner receipt is
+an archived verification summary outside Git,
+SHA256 `57241f7827d82edb5b0e552dac1bf2bf71f5d0a11a91472424406ca2ff51c9cd`.
+It records fresh strict and private-normal checks of five modules, including
+changed FrameTrace and the unchanged-source causal Frame rebuild, 25 source
+guards and a separate 25-target standard-three audit. Its 70-module closure reuses 64
+accepted HEAD pairs and the sibling's exact final Rows artifact.
+The paired-row owner receipt is
+an archived verification summary outside Git,
+SHA256 `fcf692e1ca52a96dc60ea207ff5f47611dfbd9640349078ef06da8e3e0452fc9`.
+It records fresh strict and private-normal checks of two modules, 29 source
+guards and a separate 29-target standard-three audit over its exact 64-module closure;
+62 source/artifact pairs are accepted reuses.
+
+The single actual focused project Lake build covers both owners' three roots
+and freshly produces all seven changed/new/causal outputs. Its receipt is
+an archived verification summary outside Git,
+SHA256 `ca6aa85164790209ff4ca6eebd3caa58878271e97074c40a5d3e187e0bd4a61f`.
+The unchanged project options retain synthesis depth 3. Touched FrameTrace
+and all new files have no local depth override; unchanged Frame retains its
+pre-existing declared local depth 16. The project log replays pre-existing
+pinned Aeneas warnings; no audited target depends on sorryAx.
+
+The independent catalogue integration receipt is
+an archived verification summary outside Git,
+SHA256 `400c441d7451c4c6fd9da8866c2b4ee7873286f633b1a9a6084c727046042727`.
+Its exact 72-module Navier closure revalidates and reuses 65 accepted pairs
+and seven owner-fresh pairs: five new sources, changed FrameTrace and the
+unchanged-source causal Frame rebuild. The integrator freshly compiles only
+one isolated 54-target public/internal/edge import and axiom audit; all targets
+use exactly the standard three axioms. Complete-body independent review found
+no P1/P2. The actual normal-build source, configuration and seven fresh output
+identities were revalidated and their successful evidence reused. No Navier
+source module was rebuilt by the integrator. Existing extraction, concrete
+models and qualification remain unchanged and reused; the proof owners and
+integrator ran no recapture or native tests for this additive work.
+
+== Limits
+
+Frequency and same-frame theorem files state their positive stored-domain,
+successful-return and actual-call hypotheses explicitly. The same returned
+frame supplies its period to the viscosity call; the result concerns exact
+rational viscosity and physical Real.pi. Capacity, checked integer and narrowing
+refusals remain possible.
+
+Catalogue provenance concerns the last stored reference table, without assuming
+constructor validity, equal input lengths, unique/nonzero labels or source
+totality. It proves neither true terminal Fourier coefficient membership nor
+physical terminal time, curve/support matrix coherence or complete lattice
+coverage. Physical value containment still needs its explicit raw membership
+and domain premises.
+
+This source/model slice does not certify every frame field, the native sinc
+table, lattice/carrier coverage, the 2^56 kernel cap, physical area or pressure
+permissions, numerical admission, or the runtime reserve. It is not a new
+Navier–Stokes trajectory or existence certificate.

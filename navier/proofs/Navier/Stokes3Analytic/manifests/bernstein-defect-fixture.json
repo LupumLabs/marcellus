@@ -1,0 +1,220 @@
+{
+  "what": "Historical native execution of checkCellFast over every cell of the 20-cell Bernstein fixture by the compiled Lean executable defectfast (DefectFastCheck.lean), W = 4 dedicated tasks, the negative control `perturb 0` (eps_0 halved in the decoded record, refused), and `bounds 11/10 176/5` of checkBounds (DefectBounds.lean). A diagnostic of the executable: it discharges no hypothesis, since the fixture is not the production record.",
+  "parent_commit": "8189e39ff0435cba137344a67365d90f7d3e7019",
+  "source_commit": "84d16ca31bfe3f7e2f2ad263345f8649f24367cd",
+  "receipt_scope": "historical",
+  "note": "The source_commit snapshot matches every sources_sha256 entry. Build it with `lake build defectfast` in proofs/. The binary, input and output digests below belong to that historical execution. Any integrated replay uses its own receipt.",
+  "toolchain": "leanprover/lean4:v4.31.0",
+  "lean": "Lean (version 4.31.0, arm64-apple-darwin24.6.0, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)",
+  "build": {
+    "lake_build_type": "release (Lake default; no buildType in lakefile.toml)",
+    "c_compiler": "clang version 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20)",
+    "c_flags": "-fstack-clash-protection -fdata-sections -ffunction-sections -fvisibility=hidden -O3 -DNDEBUG -DLEAN_EXPORTING, --sysroot and -nostdinc on the toolchain",
+    "linker": "LLD 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20) (clang -fuse-ld=lld)",
+    "link_libraries": "-lleancpp -lInit -lStd -lLean -lleanrt -lc++ -lLake -lgmp -luv, -Wl,-dead_strip, all from the toolchain",
+    "allocator": "mimalloc (LEAN_MIMALLOC in the toolchain include/lean/config.h)",
+    "gmp": "6.3.0, static libgmp.a of the toolchain, sha256 a41cc2b25b6b7d261aa43b80f9d0674ccfd90a583d74d79fd28bcfa596a816cd"
+  },
+  "machine": {
+    "cpu": "Apple M3 Max",
+    "cores": 16,
+    "performance_cores": 12,
+    "memory_bytes": 137438953472,
+    "os": "macOS 26.7.2 (25G332)",
+    "kernel": "Darwin 25.6.0",
+    "arch": "arm64"
+  },
+  "sources_sha256": {
+    "proofs/Navier/Stokes3Analytic/SchurSparseDef.lean": "af396f4bc6ea706f25ca189983ed39da8702f492cdb63e38c996d0914217d571",
+    "proofs/Navier/Stokes3Analytic/DefectRecord.lean": "7d0b8ddde1a2a8a80e29d65115e8f0b3a7fce3c9a92b7ef65748af1ad4e89f87",
+    "proofs/Navier/Stokes3Analytic/DefectRef.lean": "23a854620ab1c5508fa14e12c8231cdac732ebcd61ea5fa5cb4f42c014373f9f",
+    "proofs/Navier/Stokes3Analytic/DefectLimb.lean": "3447bec157678ee6fcd81035cab7d573c23ad50ea7086dbfd924971979527249",
+    "proofs/Navier/Stokes3Analytic/DefectFast.lean": "0acba706740cd304698d6a9cab36e88e5e2eb360454adedb8cad6096813bd4c7",
+    "proofs/Navier/Stokes3Analytic/DefectAll.lean": "8aac69e917f8f94ca242bcab92d1ea2ae3c9ddd36702aedcb9fca6850a36987e",
+    "proofs/Navier/Stokes3Analytic/DefectBounds.lean": "2065c2e8702eb58f82f17d302f4bd4fb22309e419016983e04419b4e5d7a6dc6",
+    "proofs/DefectFastCheck.lean": "c453ac57df67df617560b04bb6cbf436300cd3fe57e562aa432ea73dfb46cb1f",
+    "proofs/lakefile.toml": "0b0ace1d43bf46f39369a18f2723bad0c06734e889ac23e99b28c6b7f50d1153",
+    "proofs/lean-toolchain": "efac0b94923b2d8b6840cd35be9177ad0fc5ab2332f4f4311c98712cee92fdee"
+  },
+  "binary": {
+    "path": "proofs/.lake/build/bin/defectfast",
+    "sha256": "94e004e488f24b238f21d6b3055b94e7bd5f6fb26b563dca65889e1b646f880e",
+    "bytes": 2598224
+  },
+  "record": {
+    "path": "tests/stokes3/fixtures/bernstein_support12_C20.bin",
+    "bytes": 180511,
+    "sha256": "63ca487eadaeceffda7d249a2a78ddda8f1af469431b0f8d43705d8c22f1ca9c",
+    "sha256_without_trailer": "1e3b76d944f38989ff6d36b4efd8e7d4ffe9c508418f2d3c7bb74473aa56f1a5",
+    "trailer_hex": "1e3b76d944f38989ff6d36b4efd8e7d4ffe9c508418f2d3c7bb74473aa56f1a5",
+    "trailer_equals_sha256_without_trailer": true
+  },
+  "runs": [
+    {
+      "cwd": "proofs",
+      "command": ".lake/build/bin/defectfast ../tests/stokes3/fixtures/bernstein_support12_C20.bin all 4",
+      "date_utc": "2026-11-08T20:26:57Z",
+      "exit": 0,
+      "stdout_sha256": "c5dddd181c5284ed18374fa6f9a8fbf049d1bdd5efa2c4ee240c2b2bb43609ba",
+      "stdout_lines": 22,
+      "load_before": [81.31, 100.39, 88.66],
+      "load_after": [81.31, 100.39, 88.66],
+      "real_s": 0.99,
+      "user_s": 3.34,
+      "sys_s": 0.02,
+      "max_rss_bytes": 9502720,
+      "peak_footprint_bytes": 7701176,
+      "involuntary_context_switches": 3709,
+      "header": {
+        "lean": "4.31.0",
+        "lean_commit": "68218e876d2a38b1985b8590fff244a83c321783",
+        "record": "../tests/stokes3/fixtures/bernstein_support12_C20.bin",
+        "bytes": 180511,
+        "trailer": "1e3b76d944f38989ff6d36b4efd8e7d4ffe9c508418f2d3c7bb74473aa56f1a5",
+        "R": 61,
+        "cells": 20,
+        "outputs": 372,
+        "pairs": 7284,
+        "W": 4,
+        "frame_ns": 3964666
+      },
+      "threads": {
+        "workers": 4,
+        "kind": "IO.asTask (prio := .dedicated), one per worker, plus the main thread"
+      },
+      "cells": [
+        {"cell": 0, "verdict": true, "j": 12, "bound2_num": 32251154883837361583551329040568087682687991696257, "bound2_den": 2993155353253689176481146537402947624255349848014848000, "eps_up": "3.28253e-3", "eps": "4.92379e-3", "eps_num": 1419185004908395, "eps_den": 288230376151711744, "ns": 122048166, "worker": 0},
+        {"cell": 1, "verdict": true, "j": 12, "bound2_num": 124257081017288904542253220275478341430670143008291, "bound2_den": 2993155353253689176481146537402947624255349848014848000, "eps_up": "6.44312e-3", "eps": "9.66468e-3", "eps_num": 348206572980877, "eps_den": 36028797018963968, "ns": 160911000, "worker": 1},
+        {"cell": 2, "verdict": true, "j": 12, "bound2_num": 16838735422626566942543029836106678369753066632453, "bound2_den": 187072209578355573530071658587684226515959365500928000, "eps_up": "9.48747e-3", "eps": "1.42312e-2", "eps_num": 2050931288134375, "eps_den": 144115188075855872, "ns": 173455166, "worker": 2},
+        {"cell": 3, "verdict": true, "j": 12, "bound2_num": 461780206380225673642459212225253934556314132327979, "bound2_den": 2993155353253689176481146537402947624255349848014848000, "eps_up": "1.24209e-2", "eps": "1.86314e-2", "eps_num": 5370120550878809, "eps_den": 288230376151711744, "ns": 170421667, "worker": 3},
+        {"cell": 4, "verdict": true, "j": 12, "bound2_num": 173987964671035166085575789884282032903840788051223, "bound2_den": 748288838313422294120286634350736906063837462003712000, "eps_up": "1.52485e-2", "eps": "2.28727e-2", "eps_num": 824073580099255, "eps_den": 36028797018963968, "ns": 159492375, "worker": 0},
+        {"cell": 5, "verdict": true, "j": 12, "bound2_num": 241765382849765898277994519813632847833831872177201, "bound2_den": 748288838313422294120286634350736906063837462003712000, "eps_up": "1.79748e-2", "eps": "2.69621e-2", "eps_num": 3885647831583343, "eps_den": 144115188075855872, "ns": 160906167, "worker": 1},
+        {"cell": 6, "verdict": true, "j": 12, "bound2_num": 254139368449406853091029485856223274611630329616263, "bound2_den": 598631070650737835296229307480589524851069969602969600, "eps_up": "2.06043e-2", "eps": "3.09064e-2", "eps_num": 8908146560954133, "eps_den": 288230376151711744, "ns": 177022167, "worker": 2},
+        {"cell": 7, "verdict": true, "j": 12, "bound2_num": 320571900851207573416410241867006278503707863595311, "bound2_den": 598631070650737835296229307480589524851069969602969600, "eps_up": "2.31411e-2", "eps": "3.47116e-2", "eps_num": 5002465601733757, "eps_den": 144115188075855872, "ns": 184519375, "worker": 3},
+        {"cell": 8, "verdict": true, "j": 12, "bound2_num": 489980942145145503221022530686427342765261764147941, "bound2_den": 748288838313422294120286634350736906063837462003712000, "eps_up": "2.55891e-2", "eps": "3.83837e-2", "eps_num": 1382916572690103, "eps_den": 36028797018963968, "ns": 162492000, "worker": 0},
+        {"cell": 9, "verdict": true, "j": 12, "bound2_num": 2338599434183565629516623918495255472281116485163501, "bound2_den": 2993155353253689176481146537402947624255349848014848000, "eps_up": "2.79521e-2", "eps": "4.19281e-2", "eps_num": 6042467215836491, "eps_den": 144115188075855872, "ns": 170817959, "worker": 1},
+        {"cell": 10, "verdict": true, "j": 12, "bound2_num": 170993681337051051768833509354748834286958703048673, "bound2_den": 187072209578355573530071658587684226515959365500928000, "eps_up": "3.02333e-2", "eps": "4.53500e-2", "eps_num": 3267807080800039, "eps_den": 72057594037927936, "ns": 176496458, "worker": 2},
+        {"cell": 11, "verdict": true, "j": 12, "bound2_num": 1574553903128022416960710274995844467374704078939199, "bound2_den": 1496577676626844588240573268701473812127674924007424000, "eps_up": "3.24362e-2", "eps": "4.86543e-2", "eps_num": 3505905060004037, "eps_den": 72057594037927936, "ns": 191969208, "worker": 3},
+        {"cell": 12, "verdict": true, "j": 12, "bound2_num": 3575758825864104690215564047265849747728726952047293, "bound2_den": 2993155353253689176481146537402947624255349848014848000, "eps_up": "3.45637e-2", "eps": "5.18455e-2", "eps_num": 7471718344324785, "eps_den": 144115188075855872, "ns": 159276125, "worker": 0},
+        {"cell": 13, "verdict": true, "j": 12, "bound2_num": 80272165840361128497524275773745886215368310374699, "bound2_den": 59863107065073783529622930748058952485106996960296960, "eps_up": "3.66187e-2", "eps": "5.49281e-2", "eps_num": 1978991295266513, "eps_den": 36028797018963968, "ns": 168717875, "worker": 1},
+        {"cell": 14, "verdict": true, "j": 12, "bound2_num": 2230307646208571779182378143230807754955225307870827, "bound2_den": 1496577676626844588240573268701473812127674924007424000, "eps_up": "3.86041e-2", "eps": "5.79061e-2", "eps_num": 4172571347068691, "eps_den": 72057594037927936, "ns": 198654166, "worker": 2},
+        {"cell": 15, "verdict": true, "j": 12, "bound2_num": 2457461487841577318453103671560859526059463401442507, "bound2_den": 1496577676626844588240573268701473812127674924007424000, "eps_up": "4.05223e-2", "eps": "6.07834e-2", "eps_num": 2189952773703381, "eps_den": 36028797018963968, "ns": 205102958, "worker": 3},
+        {"cell": 16, "verdict": true, "j": 12, "bound2_num": 1343710452336719597830222357874133046468858047608583, "bound2_den": 748288838313422294120286634350736906063837462003712000, "eps_up": "4.23759e-2", "eps": "6.35638e-2", "eps_num": 2290125247625951, "eps_den": 36028797018963968, "ns": 181801916, "worker": 0},
+        {"cell": 17, "verdict": true, "j": 12, "bound2_num": 5838834569068485745116268275748297416522858205299669, "bound2_den": 2993155353253689176481146537402947624255349848014848000, "eps_up": "4.41671e-2", "eps": "6.62506e-2", "eps_num": 2386928866160609, "eps_den": 36028797018963968, "ns": 158844417, "worker": 1},
+        {"cell": 18, "verdict": true, "j": 12, "bound2_num": 3152751431537812412380064456661390416299910397596313, "bound2_den": 1496577676626844588240573268701473812127674924007424000, "eps_up": "4.58982e-2", "eps": "6.88473e-2", "eps_num": 1240241499918881, "eps_den": 18014398509481984, "ns": 165764542, "worker": 2},
+        {"cell": 19, "verdict": true, "j": 12, "bound2_num": 3386787509334318086934707065404240389644579011563007, "bound2_den": 1496577676626844588240573268701473812127674924007424000, "eps_up": "4.75713e-2", "eps": "7.13569e-2", "eps_num": 2570901062985635, "eps_den": 36028797018963968, "ns": 166053250, "worker": 3}
+      ],
+      "footer": {
+        "all": true,
+        "complete": true,
+        "accepted": 20,
+        "sum_ns": 3414766957,
+        "wall_ns": 928426416,
+        "worker_ns": [785110582, 820197418, 891392499, 918066458]
+      }
+    },
+    {
+      "cwd": "proofs",
+      "command": ".lake/build/bin/defectfast ../tests/stokes3/fixtures/bernstein_support12_C20.bin perturb 0",
+      "date_utc": "2026-11-08T20:26:58Z",
+      "exit": 0,
+      "stdout_sha256": "796fe62e55dbffdee1d8095112f7e3f9932067a12e223a1de85ad7ded324256b",
+      "stdout_lines": 2,
+      "load_before": [81.31, 100.39, 88.66],
+      "load_after": [81.31, 100.39, 88.66],
+      "real_s": 0.1,
+      "user_s": 0.09,
+      "sys_s": 0.0,
+      "max_rss_bytes": 4866048,
+      "peak_footprint_bytes": 2916808,
+      "involuntary_context_switches": 41,
+      "header": {
+        "lean": "4.31.0",
+        "lean_commit": "68218e876d2a38b1985b8590fff244a83c321783",
+        "record": "../tests/stokes3/fixtures/bernstein_support12_C20.bin",
+        "bytes": 180511,
+        "trailer": "1e3b76d944f38989ff6d36b4efd8e7d4ffe9c508418f2d3c7bb74473aa56f1a5",
+        "R": 61,
+        "cells": 20,
+        "outputs": 372,
+        "pairs": 7284,
+        "W": 1,
+        "frame_ns": 4938250
+      },
+      "threads": {
+        "workers": 0,
+        "kind": "the main thread only"
+      },
+      "cells": [
+        {"cell": 0, "verdict": false, "j": 12, "bound2_num": 32251154883837361583551329040568087682687991696257, "bound2_den": 2993155353253689176481146537402947624255349848014848000, "eps_up": "3.28253e-3", "eps": "2.46190e-3", "eps_num": 1419185004908395, "eps_den": 576460752303423488, "ns": 89612083, "worker": 0, "perturb": "eps/2^1"}
+      ]
+    }
+  ],
+  "bounds": {
+    "note": "checkBounds at sigma = 1/50 with the production design bounds S = 11/10, Hb = 176/5.",
+    "runs": [
+      {
+        "cwd": "proofs",
+        "command": ".lake/build/bin/defectfast ../tests/stokes3/fixtures/bernstein_support12_C20.bin bounds 11/10 176/5",
+        "date_utc": "2026-11-08T20:09:50Z",
+        "exit": 0,
+        "stdout_sha256": "4ceffab8088d9fd35d05729a36d574b1cd81326db4442fc39e170cc7eed363d1",
+        "stdout_lines": 22,
+        "load_before": [58.77, 58.7, 54.71],
+        "load_after": [58.77, 58.7, 54.71],
+        "real_s": 0.05,
+        "user_s": 0.05,
+        "sys_s": 0.0,
+        "max_rss_bytes": 4866048,
+        "peak_footprint_bytes": 2965984,
+        "involuntary_context_switches": 12,
+        "header": {
+          "lean": "4.31.0",
+          "lean_commit": "68218e876d2a38b1985b8590fff244a83c321783",
+          "record": "../tests/stokes3/fixtures/bernstein_support12_C20.bin",
+          "bytes": 180511,
+          "trailer": "1e3b76d944f38989ff6d36b4efd8e7d4ffe9c508418f2d3c7bb74473aa56f1a5",
+          "R": 61,
+          "cells": 20,
+          "outputs": 372,
+          "pairs": 7284,
+          "W": 1,
+          "frame_ns": 4038334
+        },
+        "threads": {
+          "workers": 0,
+          "kind": "the main thread only"
+        },
+        "cells_summary": {
+          "count": 20,
+          "all_ok": true,
+          "velocity_by_cell": ["8.69278e-1", "8.73791e-1", "8.78231e-1", "8.82598e-1", "8.86892e-1", "8.91115e-1", "8.95267e-1", "8.99349e-1", "9.03362e-1", "9.07306e-1", "9.11182e-1", "9.14992e-1", "9.18735e-1", "9.22413e-1", "9.26026e-1", "9.29575e-1", "9.33061e-1", "9.36485e-1", "9.39847e-1", "9.43148e-1"],
+          "derivative_by_cell": ["4.02126e0", "4.05174e0", "4.08174e0", "4.11126e0", "4.14030e0", "4.16886e0", "4.19696e0", "4.22459e0", "4.25175e0", "4.27846e0", "4.30471e0", "4.33051e0", "4.35587e0", "4.38078e0", "4.40526e0", "4.42930e0", "4.45292e0", "4.47611e0", "4.49888e0", "4.52124e0"],
+          "ns_by_cell": [925917, 1331792, 1413334, 1523500, 1486083, 1499041, 1516750, 1514000, 1533500, 1596750, 1698583, 1740166, 1750750, 1796500, 1822250, 1814167, 1688125, 1701750, 1741708, 1754583],
+          "max_velocity": "9.43148e-1",
+          "max_velocity_cell": 19,
+          "max_velocity_exact": "36134220074747663701424349071128065288194697516044196129/38312388521647221458958675678757729590468478054590054400",
+          "max_derivative": "4.52124e0",
+          "max_derivative_cell": 19,
+          "max_derivative_exact": "1385754192260946875033383173589926450881840846628188769543/306499108173177771671669405430061836723747824436720435200",
+          "max_ns": 1822250,
+          "min_ns": 925917
+        },
+        "footer": {
+          "bounds": true,
+          "rows_ok": true,
+          "cells_ok": true,
+          "S": "11/10",
+          "Hb": "176/5",
+          "max_velocity": "9.43148e-1",
+          "max_velocity_cell": 19,
+          "max_derivative": "4.52124e0",
+          "max_derivative_cell": 19,
+          "rows_ns": 7377708,
+          "cells_ns": 40234208
+        },
+        "verdict": true
+      }
+    ]
+  }
+}

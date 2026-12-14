@@ -1,0 +1,81 @@
+name = "navier"
+version = "0.2.0"
+defaultTargets = ["Navier", "HomPolyLedger"]
+
+[leanOptions]
+pp.unicode.fun = true
+relaxedAutoImplicit = false
+maxSynthPendingDepth = 3
+warningAsError = true
+
+[[require]]
+name = "Minerva"
+path = "../../minerva-2dc23bc282902d39d17b546b6ade786cc97f5647/proofs"
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas.git"
+rev = "daa85d7e89400fa978be83fedbc7e475a83f0889"
+subDir = "backends/lean"
+
+[[require]]
+name = "replay_io"
+path = "replay_io"
+
+[[lean_lib]]
+name = "Navier"
+globs = ["Navier.*"]
+moreLinkObjs = ["@replay_io/defectRecordIO"]
+
+[[lean_lib]]
+name = "RoutedPotentialFixture"
+globs = ["RoutedPotentialFixture"]
+needs = ["@/groundedPotentialData"]
+
+[[input_file]]
+name = "groundedPotentialData"
+path = "../crates/navier-tunnel/tests/data/routed-grounded-potential.txt"
+text = true
+
+[[lean_exe]]
+name = "schurcheck"
+root = "SchurCheck"
+
+[[lean_exe]]
+name = "defectref"
+root = "DefectRefCheck"
+
+[[lean_exe]]
+name = "defectfast"
+root = "DefectFastCheck"
+
+[[lean_exe]]
+name = "tubecheck"
+root = "TubeCheck"
+
+[[lean_exe]]
+name = "centrecheck"
+root = "CentreCheck"
+
+[[lean_lib]]
+name = "DefectAudit"
+roots = ["DefectAudit", "DefectFastCheck"]
+
+[[lean_lib]]
+name = "TubeAudit"
+roots = ["TubeAudit", "TubeCheck"]
+
+[[lean_lib]]
+name = "CentreAudit"
+roots = ["CentreAudit", "CentreCheck"]
+
+[[lean_lib]]
+name = "HomPolyLedger"
+roots = ["HomPolyLedger"]
+needs = ["@/captureManifest"]
+
+# The ledger's checker rows come from this manifest, so it is a build input.
+[[input_file]]
+name = "captureManifest"
+path = "capture.toml"
+text = true

@@ -1,0 +1,20 @@
+[package]
+name = "navier-core"
+description = "Core ownership, resource-budget, verdict, and canonical framing primitives for Navier"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+repository = "https://github.com/LupumLabs/marcellus"
+readme = "README.md"
+keywords = ["verification", "ownership", "no-std", "simulation"]
+categories = ["mathematics", "no-std", "science"]
+# The licence test reads the root licence, which lies outside the package.
+exclude = ["/tests/licence.rs"]
+
+[features]
+default = ["alloc"]
+alloc = []
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }

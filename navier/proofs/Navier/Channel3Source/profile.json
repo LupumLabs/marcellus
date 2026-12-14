@@ -1,0 +1,361 @@
+{
+  "version": 1,
+  "description": "Combined periodic/channel integer source boundary including typed centered dual selectors; separate from native numerical profiles.",
+  "namespace": "NavierGrid3Source",
+  "subdir": "Navier/Grid3Source",
+  "toolchain": "nightly-2026-06-01",
+  "limits": {
+    "wallMilliseconds": 300000,
+    "descendantRssKiB": 4194304,
+    "outputBytes": 4194304,
+    "terminationGraceMilliseconds": 250,
+    "settlementMilliseconds": 1000,
+    "inventoryMilliseconds": 500,
+    "inventoryIntervalMilliseconds": 1000,
+    "inventoryOutputBytes": 1048576
+  },
+  "tools": [
+    {
+      "name": "aeneas",
+      "sha256": "7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f"
+    },
+    {
+      "name": "charon",
+      "sha256": "01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803"
+    },
+    {
+      "name": "charon-driver",
+      "sha256": "e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c"
+    }
+  ],
+  "sourceFiles": [
+    {
+      "file": "src/cartesian/channel3/layout.rs",
+      "sha256": "95187e528651fa421bd1f9f2bf91d48a45dd017be36508d8ba30f0e71752882d"
+    },
+    {
+      "file": "src/cartesian/grid3/layout.rs",
+      "sha256": "1b8057d736d4f974e7d9bc27a312749f8e59ab9703db9a8876032a1ab578d3f9"
+    },
+    {
+      "file": "src/cartesian/grid3/stencil.rs",
+      "sha256": "b32236b78410aa3457d42bd8e76458daef485bc8fde506ef0e019f7105058da1"
+    },
+    {
+      "file": "src/cartesian/grid3.rs",
+      "sha256": "787c917bfc8662fa109552deb4ebe029320ad4ebf60ef01b4a5a766b29dfcb2b"
+    },
+    {
+      "file": "src/cartesian/channel3/advection_layout.rs",
+      "sha256": "1f1469e931619908c3c7dd7dca98af084958e166a536b55e88604e17d352c17c"
+    }
+  ],
+  "roots": [
+    "crate::cartesian::channel3::layout::_::new",
+    "crate::cartesian::channel3::layout::_::shape",
+    "crate::cartesian::channel3::layout::_::cells",
+    "crate::cartesian::channel3::layout::_::normal_faces",
+    "crate::cartesian::channel3::layout::_::face_count",
+    "crate::cartesian::channel3::layout::_::cell_index",
+    "crate::cartesian::channel3::layout::_::coordinates",
+    "crate::cartesian::channel3::layout::_::face_index",
+    "crate::cartesian::channel3::layout::_::face",
+    "crate::cartesian::channel3::layout::_::component_neighbor",
+    "crate::cartesian::channel3::layout::_::wall",
+    "crate::cartesian::channel3::layout::_::axis",
+    "crate::cartesian::channel3::layout::_::tail",
+    "crate::cartesian::channel3::layout::_::head",
+    "crate::cartesian::grid3::layout::_::new",
+    "crate::cartesian::grid3::layout::_::cells",
+    "crate::cartesian::grid3::layout::_::face_count",
+    "crate::cartesian::grid3::layout::_::cell_index",
+    "crate::cartesian::grid3::layout::_::coordinates",
+    "crate::cartesian::grid3::layout::_::neighbor",
+    "crate::cartesian::grid3::layout::_::face_index",
+    "crate::cartesian::grid3::stencil::_::new",
+    "crate::cartesian::grid3::stencil::_::face",
+    "crate::cartesian::grid3::stencil::_::component",
+    "crate::cartesian::grid3::stencil::_::tail",
+    "crate::cartesian::grid3::stencil::_::head",
+    "crate::cartesian::grid3::stencil::_::ahead",
+    "crate::cartesian::grid3::stencil::_::back",
+    "crate::cartesian::channel3::_::_::centered_boundary"
+  ],
+  "generatedFiles": [
+    {
+      "file": "Types.lean",
+      "sha256": "e1ff3bc6bbfeb360ead0bd8c53b3c202c607cd7be5d0bdf76dbf07ed8b041e80",
+      "declarations": {
+        "cartesian.channel3.advection_layout.ChannelSide3": "035aa4f4db36a38ce1a66c4f81bbe7bcbb37de153b4b8add315ad85f6356a391",
+        "cartesian.channel3.advection_layout.CenteredBoundary3": "3cbcde1b612a10a66389142d8c7c5792463471863136080f4981a8e4fb626a01",
+        "cartesian.grid3.Axis3": "2634a15fce4b0cd1828cb8066494a77b32319092b8be425a23f8347d2efa4c34",
+        "cartesian.channel3.layout.ChannelLayout3": "b0acf1b3f3f427c45611551540e5628eab961dd74db897e677856a1f8adcaa7c",
+        "cartesian.channel3.layout.ChannelFace3": "0bc3b8481a3c5a4a30f7e38cf427683045c31cdac8799999a906bc99f1c89e64",
+        "cartesian.channel3.layout.WallCoefficient3": "52c25aa102aa92dc528aaa38e6a0b060f6eef0dccd71b36bf11d245e8470b8c2",
+        "cartesian.grid3.layout.Layout3": "f6d85a0f5afea75878bcb601526d73753a8e5501e793a0177697ef70b3ddf843",
+        "cartesian.grid3.stencil.MomentumStencil3": "771c72fb95aad3ac04f11dc22b868173b43d0b3cd4f6717a55f571ad10de0ad7"
+      }
+    },
+    {
+      "file": "Funs.lean",
+      "sha256": "3666bdab9231cd2d270b02842a6d4dd8b919f65392718da9027065d2f7beaeee",
+      "declarations": {
+        "cartesian.grid3.Axis3.Insts.CoreCmpPartialEqAxis3.eq": "21fb8e04a5c5c6ee81a41ef055c278d472249765ffcb4f4e5ba76cff1452fd3c",
+        "cartesian.grid3.Axis3.Insts.CoreCmpPartialEqAxis3": "ca0af5c1865287dee96218d168140aae77f7a06b4c48e5ed3fc72bc394dabbb5",
+        "cartesian.grid3.Axis3.index": "baf95cbeee07e17872aff9633b9da3140da2664297d634ac3767eb872749a3f2",
+        "cartesian.channel3.layout.ChannelLayout3.coordinates": "1fc787c13e34374f16e96e1c1f7f4ffb61ced2586941727cdba96068bfdf8222",
+        "cartesian.channel3.layout.ChannelLayout3.cell_index": "bf3f50b2daa2a9fe1770ee8db6e312a4fdce2b0e8f42f5e731b6a5bf1912b20c",
+        "cartesian.channel3.layout.ChannelLayout3.face": "5fb3f89c235178a3842cbc5213c80942ace4255f07ce63043e8d29308ac13329",
+        "cartesian.channel3.layout.ChannelLayout3.face_index": "ef47ea52d1480712338b20bc0f34cd99e1088d1b639684aea04c02039dcff90c",
+        "cartesian.channel3.layout.ChannelLayout3.component_neighbor": "271af80851c0a2b415ea23573350e33ea2be85463218bc4d67ad66995d76f9d1",
+        "cartesian.channel3.layout.ChannelLayout3.impl.shape": "2e1b80833242e7a276949ccabac0fd38442b526e606c680cb5a573803a2ce59d",
+        "cartesian.channel3.layout.ChannelFace3.impl.head": "5dd14c4aa5a8c7a4a06255ed207a56d566f5bd7789c69dbdbbc4e73a4d2f4a12",
+        "cartesian.channel3.layout.ChannelFace3.impl.tail": "da5501597403fc76491e8c38b9043c2d791fee9f919699203a76a46c0f32d455",
+        "cartesian.channel3.layout.ChannelFace3.impl.axis": "ebe0accc1086260ed5adaa1a4dfeaea3653dcaf0c6b1dffdead1586ecb8ee9ab",
+        "cartesian.channel3.advection_layout.ChannelLayout3.centered_boundary": "0024e9d7400a3da7e8a74a7ac2448f835965194ca719a27e2d366b6e3bd2670f",
+        "cartesian.channel3.layout.ChannelLayout3.new.MAX_EXACT_AXIS_COUNT": "1dc44f21aa7c6a717db311f962ff272d499a832a3ad258787b30703af6bab140",
+        "cartesian.channel3.layout.ChannelLayout3.new": "0cb6e51c13c97e62a41c545ca01de361c5fb01ccaa9b946adca0d97ad714760a",
+        "cartesian.channel3.layout.ChannelLayout3.impl.cells": "86053f792fb462f45b9bf526728faf28ae3ad5488cbaf86b2c151995ad6e9c24",
+        "cartesian.channel3.layout.ChannelLayout3.impl.normal_faces": "ca52506be68b90ccb0e55149ce0178567c0a5b692176fbf06df03127e8025b4f",
+        "cartesian.channel3.layout.ChannelLayout3.face_count": "0280e4616e6051c5e5f2e0b05c7166463187ca84ec50c5f4c082122178c95e2f",
+        "cartesian.channel3.layout.ChannelLayout3.wall": "d4babfaca9d480a1a55913982dde93a9de927c059e37a4e0def1749e0aaebf2b",
+        "cartesian.grid3.layout.Layout3.new.MAX_EXACT_AXIS_COUNT": "d86225b2a8765d8b740aea06537ab76cb1d858bbba1828d11cd3155263e7db02",
+        "cartesian.grid3.layout.Layout3.new": "cda39a439bfe82f8addf709ebe733b43d956d9415e4c9ccd495f744bbaf30224",
+        "cartesian.grid3.layout.Layout3.impl.cells": "cd5cc37b55a9f33c132a0525f1b625ff9514f4382e6d478e3200e79eac3e99fa",
+        "cartesian.grid3.layout.Layout3.face_count": "8afbad088176cf6c53831f6643d0d9be498d8a46223b8c6ef17464ca6a49afd3",
+        "cartesian.grid3.layout.Layout3.cell_index": "0e93f885203fcbb3af90680f104a64398994a2fbf4d43a55f269b3f2eae6d698",
+        "cartesian.grid3.layout.Layout3.coordinates": "ab360ad0c05feed94f1597811b9aa15a882b6795b37cc7260595c3309910f038",
+        "cartesian.grid3.layout.Layout3.neighbor": "4e6018ca4a580f5db73f35f0a576b347f1f76ee774c308f1f9baaf52aa0ab813",
+        "cartesian.grid3.layout.Layout3.face_index": "776a7aec27c838219772ce909299f08629066c2aff991dd8f0edc44b2eff3c40",
+        "cartesian.grid3.stencil.MomentumStencil3.new": "69efb7519b6852b0f2ebe1a1769fe64e90e19945c56b0dd1e001a12b4d1b1a54",
+        "cartesian.grid3.stencil.MomentumStencil3.impl.face": "6d9ec2e0216dd2c86466eecd32e0ddcf3cc613b6fe3d614a17b64609db391cc1",
+        "cartesian.grid3.stencil.MomentumStencil3.impl.component": "0259429b7a9910b55752f51a56189b87ca252e93eabf8a17c37d41b05c19c706",
+        "cartesian.grid3.stencil.MomentumStencil3.impl.tail": "73dd1427482d94232d03aaf335156df59a12ee84308e2dca1d2c9842ec58e67c",
+        "cartesian.grid3.stencil.MomentumStencil3.impl.head": "1b122eb76d2bfd2fc3bf26e65f60c4faa9243618b545ef64902d566ad3455ef7",
+        "cartesian.grid3.stencil.MomentumStencil3.impl.ahead": "73281601aae69f513b10dc8d4b8937c64ac11a252be0b6578f857406ecd3b4bc",
+        "cartesian.grid3.stencil.MomentumStencil3.impl.back": "a8cb0966215ce26e11ba3451dcaf46ec1a9a2dd603ddd8c781f01378a14b03e3"
+      }
+    }
+  ],
+  "preservedDeclarations": [
+    {
+      "file": "Types.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3",
+      "sha256": "b0acf1b3f3f427c45611551540e5628eab961dd74db897e677856a1f8adcaa7c"
+    },
+    {
+      "file": "Types.lean",
+      "name": "cartesian.grid3.Axis3",
+      "sha256": "2634a15fce4b0cd1828cb8066494a77b32319092b8be425a23f8347d2efa4c34"
+    },
+    {
+      "file": "Types.lean",
+      "name": "cartesian.channel3.layout.ChannelFace3",
+      "sha256": "0bc3b8481a3c5a4a30f7e38cf427683045c31cdac8799999a906bc99f1c89e64"
+    },
+    {
+      "file": "Types.lean",
+      "name": "cartesian.channel3.layout.WallCoefficient3",
+      "sha256": "52c25aa102aa92dc528aaa38e6a0b060f6eef0dccd71b36bf11d245e8470b8c2"
+    },
+    {
+      "file": "Types.lean",
+      "name": "cartesian.grid3.layout.Layout3",
+      "sha256": "f6d85a0f5afea75878bcb601526d73753a8e5501e793a0177697ef70b3ddf843"
+    },
+    {
+      "file": "Types.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3",
+      "sha256": "771c72fb95aad3ac04f11dc22b868173b43d0b3cd4f6717a55f571ad10de0ad7"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelFace3.impl.axis",
+      "sha256": "ebe0accc1086260ed5adaa1a4dfeaea3653dcaf0c6b1dffdead1586ecb8ee9ab"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelFace3.impl.tail",
+      "sha256": "da5501597403fc76491e8c38b9043c2d791fee9f919699203a76a46c0f32d455"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelFace3.impl.head",
+      "sha256": "5dd14c4aa5a8c7a4a06255ed207a56d566f5bd7789c69dbdbbc4e73a4d2f4a12"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.new.MAX_EXACT_AXIS_COUNT",
+      "sha256": "1dc44f21aa7c6a717db311f962ff272d499a832a3ad258787b30703af6bab140"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.new",
+      "sha256": "0cb6e51c13c97e62a41c545ca01de361c5fb01ccaa9b946adca0d97ad714760a"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.impl.shape",
+      "sha256": "2e1b80833242e7a276949ccabac0fd38442b526e606c680cb5a573803a2ce59d"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.impl.cells",
+      "sha256": "86053f792fb462f45b9bf526728faf28ae3ad5488cbaf86b2c151995ad6e9c24"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.impl.normal_faces",
+      "sha256": "ca52506be68b90ccb0e55149ce0178567c0a5b692176fbf06df03127e8025b4f"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.face_count",
+      "sha256": "0280e4616e6051c5e5f2e0b05c7166463187ca84ec50c5f4c082122178c95e2f"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.cell_index",
+      "sha256": "bf3f50b2daa2a9fe1770ee8db6e312a4fdce2b0e8f42f5e731b6a5bf1912b20c"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.coordinates",
+      "sha256": "1fc787c13e34374f16e96e1c1f7f4ffb61ced2586941727cdba96068bfdf8222"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.face_index",
+      "sha256": "ef47ea52d1480712338b20bc0f34cd99e1088d1b639684aea04c02039dcff90c"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.face",
+      "sha256": "5fb3f89c235178a3842cbc5213c80942ace4255f07ce63043e8d29308ac13329"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.Axis3.index",
+      "sha256": "baf95cbeee07e17872aff9633b9da3140da2664297d634ac3767eb872749a3f2"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.Axis3.Insts.CoreCmpPartialEqAxis3.eq",
+      "sha256": "21fb8e04a5c5c6ee81a41ef055c278d472249765ffcb4f4e5ba76cff1452fd3c"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.component_neighbor",
+      "sha256": "271af80851c0a2b415ea23573350e33ea2be85463218bc4d67ad66995d76f9d1"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.channel3.layout.ChannelLayout3.wall",
+      "sha256": "d4babfaca9d480a1a55913982dde93a9de927c059e37a4e0def1749e0aaebf2b"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.new.MAX_EXACT_AXIS_COUNT",
+      "sha256": "d86225b2a8765d8b740aea06537ab76cb1d858bbba1828d11cd3155263e7db02"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.new",
+      "sha256": "cda39a439bfe82f8addf709ebe733b43d956d9415e4c9ccd495f744bbaf30224"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.impl.cells",
+      "sha256": "cd5cc37b55a9f33c132a0525f1b625ff9514f4382e6d478e3200e79eac3e99fa"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.face_count",
+      "sha256": "8afbad088176cf6c53831f6643d0d9be498d8a46223b8c6ef17464ca6a49afd3"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.cell_index",
+      "sha256": "0e93f885203fcbb3af90680f104a64398994a2fbf4d43a55f269b3f2eae6d698"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.coordinates",
+      "sha256": "ab360ad0c05feed94f1597811b9aa15a882b6795b37cc7260595c3309910f038"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.neighbor",
+      "sha256": "4e6018ca4a580f5db73f35f0a576b347f1f76ee774c308f1f9baaf52aa0ab813"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.layout.Layout3.face_index",
+      "sha256": "776a7aec27c838219772ce909299f08629066c2aff991dd8f0edc44b2eff3c40"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3.new",
+      "sha256": "69efb7519b6852b0f2ebe1a1769fe64e90e19945c56b0dd1e001a12b4d1b1a54"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3.impl.face",
+      "sha256": "6d9ec2e0216dd2c86466eecd32e0ddcf3cc613b6fe3d614a17b64609db391cc1"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3.impl.component",
+      "sha256": "0259429b7a9910b55752f51a56189b87ca252e93eabf8a17c37d41b05c19c706"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3.impl.tail",
+      "sha256": "73dd1427482d94232d03aaf335156df59a12ee84308e2dca1d2c9842ec58e67c"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3.impl.head",
+      "sha256": "1b122eb76d2bfd2fc3bf26e65f60c4faa9243618b545ef64902d566ad3455ef7"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3.impl.ahead",
+      "sha256": "73281601aae69f513b10dc8d4b8937c64ac11a252be0b6578f857406ecd3b4bc"
+    },
+    {
+      "file": "Funs.lean",
+      "name": "cartesian.grid3.stencil.MomentumStencil3.impl.back",
+      "sha256": "a8cb0966215ce26e11ba3451dcaf46ec1a9a2dd603ddd8c781f01378a14b03e3"
+    }
+  ],
+  "llbc": {
+    "types": 12,
+    "functions": 37,
+    "structured": 33,
+    "opaque": [
+      "core::num::_::checked_mul",
+      "core::num::_::checked_add",
+      "core::cmp::PartialEq::ne"
+    ],
+    "intrinsic": [
+      "core::intrinsics::discriminant_value"
+    ]
+  },
+  "target": {
+    "triple": "aarch64-apple-darwin",
+    "pointerBytes": 8,
+    "littleEndian": true
+  },
+  "rustcCommit": "14210df0e27ccd7d9e6a05b8085cbd438e4bbc65",
+  "toolchainExecutables": [
+    {
+      "file": "rustc",
+      "sha256": "04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677"
+    },
+    {
+      "file": "cargo",
+      "sha256": "b51c3b0805269cc03d02e8631ff88f8f5beb0ac1a9c57548471247eacf842e1c"
+    }
+  ]
+}

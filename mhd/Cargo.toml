@@ -1,0 +1,37 @@
+[package]
+name = "mhd"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Periodic quasi-static magnetohydrodynamics for staggered Stokes flow and steady currents"
+license = "AGPL-3.0-only"
+repository = "https://github.com/LupumLabs/marcellus"
+documentation = "https://docs.rs/mhd"
+readme = "README.md"
+keywords = ["mhd", "stokes", "electromagnetics"]
+categories = ["science", "simulation"]
+include = ["/src/**", "/examples/hall_whistler.rs", "/examples/hall_stiff.rs", "/examples/hall_refinement.rs", "/examples/hall_inclusion.rs", "/examples/hall_temporal.rs", "/examples/rank_one_terminal_cover.rs", "/tests/**/*.rs", "/tests/fixtures/*.txt", "/README.md", "/LICENSE", "/Cargo.toml"]
+
+[dependencies]
+max = { path = "../max", version = "0.1.0" }
+navier = { path = "../navier", version = "0.3.0", default-features = false, features = ["simulation"] }
+num-bigint = "0.4"
+rustfft = "6.4"
+thiserror = "2.0"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[[example]]
+name = "hall_whistler"
+path = "examples/hall_whistler.rs"
+test = true
+
+[[example]]
+name = "rank_one_terminal_cover"
+path = "examples/rank_one_terminal_cover.rs"
+test = true

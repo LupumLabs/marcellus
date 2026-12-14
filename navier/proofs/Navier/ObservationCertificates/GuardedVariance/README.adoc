@@ -1,0 +1,69 @@
+= Integer zero-guard variance
+
+Each supplied letter is a whole table. The old joint state and the zero bit
+of the actual integer payoff select the gap and signed weight before the
+arrival. The arrival determines the realized payment and route. A zero
+payment can still change the joint state. The path semantics keep the payoff
+even when several values share a verified guard class.
+
+== Reduction
+
+Two independent validators read a common word of machine instructions. Each
+checks its own counter updates and the finite program location. Joint
+acceptance is equivalent to a trace of the autonomous two-counter program
+to halt. A rejecting validator keeps its counter, and a truncated valid
+trace cannot pass the first marker.
+
+Four equally weighted payoff branches use the two counter signs for each
+validator. At the first marker an accepting validator shifts both of its
+mirrors, and subsequent letters preserve the payoffs. The two cuts differ
+only in the second validator's terminal polarity. The second moments agree
+and the difference of variances is the negative product of the two acceptance
+indicators.
+
+link:Reduction.lean[Reduction] uses the actual observation constructor with
+one hidden state, gap one, readout one and weights in `{-1, 0, 1}`. It proves
+that a distinguishing word exists exactly when the autonomous program halts.
+The computability transfer takes noncomputability of the corresponding source
+halting family as a premise on the same input indices. An undecidability
+result for a serialized checker also needs the computable encoding of that
+family into admitted inputs.
+
+link:ReductionControl.lean[Exact controls] use two test labels with the
+same source and destination. The valid decrement distinguishes variances
+`4` and `5`. A false zero claim leaves both variances at `27/4`.
+
+== Exact certificates
+
+link:RoutedQuotient.lean[Guard quotient] checks the old zero bit and successor
+class on an admitted domain for every supported outcome. Materialized replay
+preserves the mass, first moment and second moment of each class. A normalized
+nonnegative cut and stochastic tables give the true terminal variance.
+link:CompactCertificate.lean[Compact tests] use the same admitted quotient
+for both cuts. A closed word certificate characterizes equality by its
+declared words. Any difference has a witness shorter than the dimension of
+the compact word-test span.
+
+link:Potential.lean[One-sided tails] constructs such a quotient from integer
+thresholds and a floor. The floor must cover both supplied cuts and the zero
+exits. Check the supported nonzero rows against the destination thresholds,
+in the chosen tail direction. A quotient for a restricted word language
+needs the corresponding admitted public states and live branch support.
+
+link:Horizon.lean[Finite horizons] preserves the literal guard and each
+destination moment with exact slots between `-h*M` and `h*M` and two signed
+tails. Here `h` is the remaining number of letters and `M` bounds the
+absolute gain on supported branches. link:HorizonReplay.lean[Layered replay]
+agrees with the exact integer path semantics for the supplied word. It
+materializes each next layer using the ordinary routed update on the disjoint
+union of the adjacent layers, with `|I| * (2*h*M + 3)` states at layer `h`.
+Each source and destination pair scans its outcomes. Two paths in the
+checked zero-crossing example finish in one tail with variance `1/4`.
+
+link:Reflection.lean[Reflection] proves equality for every supplied word
+when a closed state and outcome symmetry reverses the payoff, preserving
+outcome weights. A fair-sign control has variance `5/2` on both reflected
+cuts after the accumulation, probe and accumulation word.
+
+Native source binding, reachable cut admission and checked word legality
+need their own evidence. link:Audit.lean[Declaration and axiom audit]

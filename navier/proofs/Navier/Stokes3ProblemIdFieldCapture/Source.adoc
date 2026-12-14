@@ -1,0 +1,30 @@
+= Stokes3 native fixed and length-prefixed fields
+
+The unchanged `Encoder::integer`, `Encoder::natural32`, `Encoder::wide`,
+and `Encoder::prefixed` emitted from the full `identity.rs`. The same
+selection emitted the pinned Rust standard `TryFrom<usize> for u16`
+and `Result::map_err` bodies. The field and library function definitions
+in `Funs.lean` are the exact output. The repeated slice traversal and byte
+append agree with the previous emitted definitions.
+
+The Lean type bindings retain the canonical `Encoder` and `Capacity`.
+The emitted range error uses the sole field of `TryFromIntError`.
+The signed endian bindings preserve each bit of the installed library's
+signed byte arrays in the `u8` result type of the selected Rust
+signatures. `Endian.lean` proves the link between the library bit-vector
+operations and the existing fixed-width `fixedBytes` layout. In
+particular the signed inputs retain their full two's-complement words.
+
+The three fixed-field specs give the exact ordered write, capacity
+decision and retained suffix. `prefixed_success` gives the big-endian
+two-byte count, payload order and final bound. `prefixed_refused`
+distinguishes length-conversion refusal before writes, an incomplete
+header, and interruption after the complete header while writing the
+payload. Both incomplete cases retain the bytes already written.
+`one_header_byte_then_capacity` and `negative_frequency_control`
+exercise these boundaries directly in Lean.
+
+The source, captures and strict proof replay are under
+an archived verification run outside Git.
+`Encoder::natural`, `Encoder::rational` and the full native problem
+traversal retain their own source obligations.

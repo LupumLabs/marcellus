@@ -1,0 +1,60 @@
+= Checked surviving-momentum bound for the rising slab ramp
+
+`Navier.DriftRisingMomentPilot.evaluate_rising_moment_successful` interprets the actual
+link:Source.adoc[emitted Rust evaluator]. On success the evaluator keeps
+the original ramp and both bound words. It verifies positive finite
+duration, density, depth and dynamic viscosity, a signed-zero initial
+stress, a nonnegative finite final stress and two canonical dyadics.
+The exact comparisons are `τ_last h² ≤ μ I_hi` and `I_hi² ≤ 2 M_b`.
+
+`Navier.DriftRisingMomentPilot.nativeMoment_le_of_evaluate_rising_moment`
+uses the comparisons on the same constant-viscosity profile with matching
+depth, density and dynamic viscosity. The surviving momentum per density
+is the depth integral of the ramp speed. The normalized moment bound holds
+throughout the original stress window. The contained-cell corollary
+restricts this bound to port cells.
+
+`Navier.Semantics.DriftRisingRamp.nativeMoment_le_of_endpoint_mass`
+also accepts a bound on the actual surviving mass at the right endpoint
+of a contained cell. The ramp speed increases with time at each depth,
+so that bound holds throughout the cell. The native evaluator uses the
+whole-window analytic bound on surviving mass.
+
+`Navier.DriftRisingMomentPilot.momentCell_of_evaluate_rising_moment`
+supplies the existing `MomentCellPremise` when the speed agrees on the cell.
+The speed–shear law and jet, lift and surface bounds are separate premises.
+
+`Navier.DriftRisingMomentPilot.portFamily_of_evaluate_rising_moment`
+uses one successful assessment for all contained cells. It scales the
+physical moment word by `k0^4` and supplies the existing `PortFamily`
+with the matched speed, coefficient scaling, model bounds and checked
+history rows as premises.
+
+The sealed native assessment supplies evidence for the original
+arithmetic. The Lean port uses it on a matched from-rest ramp. This
+requires the admitted cell time and medium and the actual profile
+identity.
+
+== Affine moment comparison
+
+`Navier.Semantics.DriftAffineKernelBound.nativeMoment_le_of_ramp_words`
+uses the same surviving-mass row with a different moment comparison.
+For `Q = τ_last T / (2 ρ)`, it takes
+`(c Q + d I_hi)^2 ≤ M_b`, with the exact rational coefficients
+`c = 115817705300 / 10^12` and `d = 462522886962 / 10^12`.
+The four-mode polynomial certificate and Gaussian images bound the
+same finite-depth impulse, which integrates to the original ramp. The
+physical drift-moment comparison holds throughout the original ramp
+window. The `unit_ramp_moment` regression checks `T = 71 / 32`,
+`I_hi = 1` and `M_b = 23 / 64` for unit depth, density, viscosity and
+terminal stress. The additive `evaluate_rising_affine_moment` entry uses
+the affine comparison and returns its own sealed assessment. The original
+`evaluate_rising_moment` entry uses the half-bound comparison.
+The link:../DriftRisingAffineBoundCapture/Source.adoc[affine capture]
+interprets the actual success and supplies the existing scaled port.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.DriftRisingMomentPilot.PortFamily Navier.DriftRisingAffineBoundCapture.PortFamily
+----

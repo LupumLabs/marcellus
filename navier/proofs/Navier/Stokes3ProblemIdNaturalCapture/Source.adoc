@@ -1,0 +1,34 @@
+= Stokes3 native magnitude encoding
+
+The unchanged `Encoder::natural` in `identity.rs` emitted both its
+high-zero scan and its descending byte writer. A private typed caller
+was appended after the full production file, leaving every selected
+production byte and source location intact. `Funs.lean` is the exact
+emitted output. The type bindings reuse the existing encoder, capacity
+and conversion error representations.
+
+`trim_loop_spec` identifies the retained source count and stops at the
+first nonzero high byte or zero. `write_loop_spec` proves that the
+actual indexed shifts and byte casts consume that retained sequence in
+order. The byte arithmetic relates each selected position to the
+stored little-endian `u64` limbs and the existing `minimalBytes` layout.
+The cross-limb control retains interior zeros after the first nonzero
+byte while stripping the original high zero limb.
+
+`natural_as_prefixed` equates the whole returned result and encoder
+state to the checked native prefixed writer on those exact trimmed bytes.
+Success uses the original big-endian `u16` count. A zero magnitude has
+only the two zero count bytes. A capacity refusal retains the completed
+part of the count or of the magnitude, in the original order. An
+unrepresentable count refuses before the first write. The theorem
+requires the source `usize` multiplication to fit. The certificate's
+160 source limbs satisfy that premise and bound the count by 1,280.
+
+The proof uses the exact retained limb slice. The rational encoder's
+sign and two retained register reads remain their own source obligations.
+`Stokes3NarrowDotFixedPilot` already emits the matching 160-limb
+representation and register views. Rational reduction and full problem
+construction have separate correspondence obligations.
+
+The native inputs, exact captures and strict proof replay are under
+an archived verification run outside Git.

@@ -1,0 +1,50 @@
+= Captured periodic grid construction
+
+The captured Grid3::new admits the integer layout, the cell limit and the
+face limit in that order. It then calls the emitted grid3_geometry body on
+the original shape and length words. Each axis checks finite positive length
+before computing its spacing. The checks run in X, Y, Z order and keep the
+first refusal. The volume calculation uses the three stored spacing words
+with left-associated scaled multiplication.
+
+The publication theorem requires Grid3::new with nativeGeometry. That
+interpretation uses the emitted Scaled::new, Scaled::div, Scaled::mul and
+Scaled::round bodies, including their fast two-sum, renormalization and
+normal/subnormal packing. The count call uses the original usize-to-binary64
+cast. The model fixes all seven numerical calls at publication.
+native_geometry_successful retains the exact operand and result contact.
+
+The primitive interpretation uses standard binary64 stored-word operations,
+the decoded rational value and integer nearest-even lattice selection.
+It models each add, subtraction, multiplication, division and fused
+multiply-add as its own rounded primitive. It also models the integer cast,
+floor, signs, comparisons and saturating unsigned conversion. The Rust
+platform's representation and IEEE primitive correspondence remain the
+translation boundary. NaN payloads of invalid IEEE operations use a canonical
+word in the model. The Scaled chain keeps its separate rounded intermediates
+and its original final packing.
+
+Pinned Charon captured the unchanged Scaled code. Aeneas refused its
+floating constant in the debug test. In the private extraction copy,
+ordinary f64 operators and the usize and u64 conversions are moved into
+individual primitive leaves, with the same operands and operation order.
+All emitted Scaled control flow and integer processing are retained.
+The staged runtime source remains byte-for-byte the source before this
+capture-only preparation.
+
+The strict unit case returns [1.0; 3] and volume 1.0 for [3; 3] and
+[3.0; 3], and excludes a fabricated NaN tuple at that input. The strict
+subnormal case preserves the minimum subnormal word in spacing and volume.
+The mixed failure test gives X spacing priority over invalid Y length in
+both the emitted model and the native Rust tests.
+
+The earlier integer and geometry capture is archived at
+$SCRATCH_ROOT/verif/navier-grid3-constructor-20261114-01 and
+$SCRATCH_ROOT/verif/navier-grid3-geometry-review-20261115-01.
+The expanded Scaled LLBC has SHA-256
+03d0d73cbc359bf4437ca95306ad1bf7c51c40822ec4cfba426718576fc3b752.
+The capture, primitive adaptation, strict replay and eleven
+native controls are retained at
+`$SCRATCH_ROOT/verif/navier-grid3-scaled-review-20261115-01/receipt`.
+Its `MANIFEST.sha256` has digest
+`1f908159b70b5f45e961a25a8b032afb40cb12a12d160be56ab2e35a64eb6996`.

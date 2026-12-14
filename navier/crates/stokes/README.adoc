@@ -1,0 +1,122 @@
+= Stokes
+
+`stokes` solves one Fourier mode of incompressible Stokes flow on a periodic
+domain in `no_std` Rust. Both solvers return the mode's velocity and pressure
+coefficients.
+
+Other Cargo projects can depend on the crate by path. Use `crates/stokes`
+in a Navier checkout or the root directory of an unpacked Stokes Cargo package.
+
+[source,toml]
+----
+[dependencies]
+stokes = { path = "../navier/crates/stokes" }
+----
+
+== Steady flow
+
+`solve_mode` takes a continuum wave vector, complex force coefficient,
+viscosity and prescribed mean velocity.
+
+[source,rust]
+----
+use stokes::{Complex64, StokesError, solve_mode};
+
+fn main() -> Result<(), StokesError> {
+    let force = [0.0, 1.0, 0.0].map(|real| Complex64::new(real, 0.0));
+    let mode = solve_mode([1.0, 0.0, 0.0], force, 2.0, [0.0; 3])?;
+    assert_eq!(mode.velocity[1], Complex64::new(0.5, 0.0));
+    Ok(())
+}
+----
+
+== Staggered backward-Euler step
+
+`solve_backward_euler_mode` takes the Fourier coefficient of the assembled
+momentum right-hand side `u_old + dt * acceleration` and the physical timestep
+`dt`. For a nonmean mode it also takes the discrete gradient symbol and the
+viscous decay rate. The discrete divergence is the negative conjugate transpose
+of the gradient. Use `StaggeredMode::Mean` for the constant mode, where the
+assembled right-hand side gives the new velocity and the pressure coefficient
+is zero.
+
+Ordinary modes use the periodic solver's binary64 operation order. When the
+pressure dot product or velocity projection nearly cancels, or arithmetic
+approaches a range limit, fixed-size exact dyadic arithmetic computes pressure
+and projected velocity independently. The ordinary projection checks the
+absolute pressure uncertainty against each velocity residual, including the
+contributions from both complex components. The exact path decides the final word
+when an ordinary pressure or velocity quotient lands in the lowest or highest
+normal binade. Neither path allocates on the heap. The pressure and velocity
+denominators must round to positive finite binary64 values.
+
+The exact path uses a compact accumulator when each nonzero input has a
+binary exponent from −64 through 32. Both accumulator widths use the same
+exact rounding rule. The wider accumulator covers the full binary64 range.
+For well-resolved compact projections, the leading words of the exact norm,
+dot product, and denominator can certify the rounded velocity. The full
+projected numerator resolves any remaining uncertainty.
+
+Callers that account for numerical workspace can use
+`solve_backward_euler_mode_with_admission`. The callback receives the
+selected accumulator's scratch size in binary64-sized words. The public
+`BACKWARD_EULER_EXACT_WORKSPACE_VALUES` constant gives the full-range bound.
+A refusal stops the solve before the selected accumulator comes into use.
+
+[source,rust]
+----
+use stokes::{BackwardEulerError, Complex64, StaggeredMode, solve_backward_euler_mode};
+
+fn main() -> Result<(), BackwardEulerError> {
+    let zero = Complex64::new(0.0, 0.0);
+    let mode = StaggeredMode::NonMean {
+        gradient: [Complex64::new(-1.0, 1.0), zero, zero],
+        viscous_rate: 4.0,
+    };
+    let rhs = [Complex64::new(-0.5, 0.5), Complex64::new(3.0, 0.0), zero];
+    let solved = solve_backward_euler_mode(mode, rhs, 0.25)?;
+    assert_eq!(solved.pressure, Complex64::new(2.0, 0.0));
+    assert_eq!(solved.velocity[1], Complex64::new(1.5, 0.0));
+    Ok(())
+}
+----
+
+== Verification
+
+Run these commands from the root of an unpacked Stokes Cargo package using its
+bundled lockfile. In a Navier checkout, run them from `crates/stokes` once the
+workspace's pinned Minerva path is set up.
+
+[source,sh]
+----
+cargo test --locked
+cargo doc --locked --no-deps
+----
+
+The dense transverse fixture covers all nonmean modes of a 32 × 32 × 32
+grid. A release test reports the compact evaluations and the exact rounding
+work counts, including the velocity coefficients certified by their leading
+bounds. The fixture used the compact accumulator on all 31,713 exact modes
+and certified 189,441 velocity components. The test compares 280 sampled
+exact modes word for word with the wide evaluator.
+
+[source,sh]
+----
+cargo test --release --locked dense_transverse_modes_use_verified_quotients_without_binary_division -- --nocapture
+----
+
+The end-to-end measurement uses the inverse transform of the fixture's
+Hermitian velocity coefficients as a real initial field, a box of lengths
+3, 5, and 7, viscosity 1/32, and an unforced timestep of 1/8. On arm64 macOS
+with Rust 1.98, the median complete `StokesState3::prepare` time was
+19.3 ms with the former binary64 formula, 236.4 ms with the wide accumulator
+and bitwise division, 34.8 ms with compact velocity certification, and
+30.9 ms after accumulating the compact norm and dot products in five-limb
+two's-complement form and reusing the exact pressure denominator product.
+Each figure is the median of five rotated runs of five measured steps after
+a warmup. The exact builds agreed on the field checksum and work budget.
+
+The steady solver and its regression tests came from `crates/flow` in Git tree
+`d75c7d58a1698d0442b867b1b1abbf4f91e6ec2f` of the Stokes buoy repository.
+The backward-Euler solver came from Navier's periodic staggered-grid solver.
+Licensed under AGPL-3.0-only.

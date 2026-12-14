@@ -1,0 +1,42 @@
+= RT₀ repair capture
+
+== Replay
+
+`replay.sh` passes the crate `navier_rt0_repair`, the module `leaf` at
+`src/cartesian/rt0_repair.rs`, and the public verifier and its three exported scales as Charon roots
+to the shared helper `../replay_capture.py`. The helper regenerates Lean from that module as it
+stands in the working tree, with the pinned rustc toolchain and driver, Charon and Aeneas of the
+parent source record. It removes the line and column extent from the `Source:` line of each
+declaration comment and compares the result byte for byte with `Generated.lean` as it stands in the
+working tree. Only the tools are pinned; neither input is pinned or tied to a commit. The replay
+writes only its retained scratch directory, never the capture: to update the capture, copy the
+cleaned Lean that a failed replay names onto `Generated.lean`.
+
+A pass without the source override establishes that the Lean file in the tree is the output of the
+pinned tools on the Rust file in the tree, up to those extents. A pass with it concerns the Rust
+file it names, which the success output lists. It establishes this for a commit only when the
+replay runs without the override on a clean checkout of that commit that nothing modifies during
+the run. The replay also refuses a declared module that contains a word beginning with `cfg` or one
+of `module_path`, `file`, `type_name`, `type_name_of_val` and `Location`, and a synthetic build
+that reads another source file or an environment variable. `#[test]` items and `debug_assert!` pass
+these checks. A Cargo build of the declared modules compiles the same source text as the replay; a
+pass covers the synthetic crate on the pinned target with rustc's default flags; other targets,
+flags, test-only items and the surrounding crate can still change what that text means. It does not
+establish that the tools translate Rust faithfully. An edit whose only effect on the emitted Lean
+is to move source coordinates, such as a changed comment or a blank line between items, leaves the
+committed Lean unchanged; one that adds a refused word, even in a comment, is refused. An edit that
+reorders two items that do not depend on each other can change the declaration order of the output;
+it then fails until the capture is regenerated, although the definitions are unchanged.
+
+The normalized LLBC archive `source.llbc.gz` and the script pins of the Rust source and of the
+committed Lean were removed in the commit that introduced this comparison; they remain in git
+history.
+
+link:Generated.lean[Generated Lean] · link:replay.sh[Replay script] ·
+link:../replay_capture.py[Replay helper] · link:../Source.adoc[Pinned tools and host]
+
+[source,sh]
+----
+RT0_REPAIR_TOOL_DIR=/path/to/pinned/toolchain/bin \
+  sh proofs/Navier/HangingFaceFluxSource/RT0Repair/replay.sh
+----

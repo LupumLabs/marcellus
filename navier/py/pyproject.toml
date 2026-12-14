@@ -1,0 +1,47 @@
+[build-system]
+# The source archive exclusion below relies on this release's path matching.
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "navier"
+dynamic = ["version"]
+description = "Conservative periodic transport, 2D Cartesian diffusion and Hodge projection, and exact certificate verification kernels"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.txt"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/LupumLabs/marcellus"
+
+[tool.maturin]
+module-name = "navier._native"
+python-source = "python"
+compatibility = "pypi"
+locked = true
+# Omit the copied parent workspace manifest, whose extra members are outside the archive.
+exclude = [{ path = "/navier-*/Cargo.toml", format = "sdist" }]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "README.md" },
+    { file = "LICENSE" },
+    { file = "THIRD-PARTY-NOTICES.txt" },
+    { file = "src/**/*.rs" },
+    { file = "python/**/*" },
+    { file = "../Cargo.toml" },
+    { file = "../../Cargo.lock" },
+    { file = "../src/**/*.rs" },
+    { file = "../crates/*/Cargo.toml" },
+    { file = "../crates/*/src/**/*.rs" },
+]

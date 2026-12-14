@@ -1,0 +1,899 @@
+# Declarative Charon / Aeneas extraction registry for Max direct kernels.
+#
+# Run via the external trusted `merci` verifier binary built from `~/merci`:
+#   merci capture list --repo-root <checkout>
+#   merci hygiene --repo-root <checkout> --zero-deps
+#   MERCI_AENEAS_ROOT=<toolroot> merci capture verify-pins --repo-root <checkout>
+#   MERCI_AENEAS_ROOT=<toolroot> merci capture check --all --repo-root <checkout>
+
+[toolchain]
+# Pinned aarch64-apple-darwin Charon/Aeneas + nightly Rust compiler/driver bundle.
+charon_version = "0.1.232"
+rust_toolchain = "nightly-2026-06-01"
+aeneas_version = "aeneas daa85d7e"
+charon_sha256 = "01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803"
+charon_driver_sha256 = "e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c"
+aeneas_sha256 = "7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f"
+aeneas_zstd_sha256 = "e2847c4613b386683c234913ae3b7b04299254096caf7616e3b3cd9bb97a39ab"
+aeneas_gmp_sha256 = "1bb9184824b82f40bd50279634290d6cbdf9c1a371c045c7b10815e7955cd696"
+rustc_sha256 = "04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677"
+rustc_driver_file = "librustc_driver-cddc585b497d1e17.dylib"
+rustc_driver_sha256 = "8c1a33c3195c77d750bcf74b8fa674db876eb0628527b69c88c65a13db704b83"
+rust_sysroot_rlibs_sha256 = "c534c560b1046a0a15b61a71f8949916034f7af27996c65ee98d6b014c8a7413"
+
+[capture.max-arith-direct]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = [
+    "max_arith::rational::_::new",
+    "max_arith::rational::_::checked_add",
+    "max_arith::rational::_::checked_sub",
+    "max_arith::rational::_::checked_mul",
+    "max_arith::rational::_::checked_div",
+    "max_arith::rational::_::checked_cmp",
+    "max_arith::quadratic::checked_dot_i64",
+    "max_arith::quadratic::checked_dot_rational",
+    "max_arith::quadratic::is_psd_2x2",
+    "max_arith::quadratic::is_pd_2x2",
+    "max_arith::quadratic::gain_slack_nonneg",
+    "max_arith::orbit_box::verify_orbit_box",
+    "max_arith::modular_residue::residue_distance",
+    "max_arith::modular_residue::verify_modular_gap",
+    "max_arith::modular_residue::verify_cleared_square_bound",
+    "max_arith::coupled_cone::verify_symmetric_triangle",
+    "max_arith::coupled_cone::verify_binary_offset_sectors",
+    "max_arith::quotient_lmi::_::new",
+    "max_arith::quotient_lmi::quotient_add",
+    "max_arith::quotient_lmi::quotient_sub",
+    "max_arith::quotient_lmi::quotient_mul",
+    "max_arith::quotient_lmi::eval_cleared_modulus",
+    "max_arith::quotient_lmi::verify_ordered_root_bracket",
+    "max_arith::quotient_lmi::verify_sign_change_root_bracket",
+    "max_arith::quotient_lmi::verify_common_factor_zero",
+    "max_arith::quotient_lmi::psd2_i128",
+    "max_arith::quotient_lmi::det3_i128",
+    "max_arith::quotient_lmi::verify_compression_4x4",
+    "max_arith::quotient_lmi::verify_ldl_psd_4x4",
+    "max_arith::quotient_lmi::verify_trace_pairing_4x4",
+    "max_arith::quotient_lmi::verify_bareiss_tight_clearing",
+    "max_arith::quotient_lmi::eval_horner_interval_pos",
+    "max_arith::quotient_lmi::verify_domain_ldl_psd_4x4",
+    "max_arith::quotient_lmi::verify_modular_bareiss_ldl_4x4",
+    "max_arith::quotient_lmi::verify_facial_reduction_step_4x4",
+    "max_arith::diophantine_reduce::verify_inhom_dp",
+    "max_arith::diophantine_reduce::verify_hom_bezout",
+    "max_arith::diophantine_reduce::adjugate_3x3",
+    "max_arith::diophantine_reduce::verify_adjugate_lattice_3x3",
+    "max_arith::diophantine_reduce::verify_modular_right_inverse_3x3",
+    "max_arith::diophantine_reduce::min_ramified_log_tail",
+    "max_arith::diophantine_reduce::verify_modular_lattice_box_3x3",
+    "max_arith::diophantine_reduce::verify_e_power_bound",
+    "max_arith::diophantine_reduce::verify_principal_unit_group_ratio_u256",
+    "max_arith::diophantine_reduce::verify_principal_unit_box_cutoff_3x3_u256",
+    "max_arith::diophantine_reduce::verify_modular_lattice_box_3x3_u256",
+    "max_arith::diophantine_reduce::verify_principal_unit_group_ratio_u384",
+    "max_arith::diophantine_reduce::verify_principal_unit_box_cutoff_3x3_u384",
+    "max_arith::diophantine_reduce::verify_modular_lattice_box_3x3_u384",
+    "max_arith::diophantine_reduce::verify_five_prime_r4_closure_budget",
+    "max_arith::diophantine_reduce::verify_short_relation_height_transfer",
+    "max_arith::four_log::verify_four_log_descent",
+    "max_arith::four_log::verify_four_log_identity",
+    "max_arith::four_log::verify_four_log_plane",
+    "max_arith::four_log::verify_four_log_reduction",
+    "max_arith::four_log_span::verify_four_log_span",
+    "max_arith::dyadic::binary_dot",
+    "max_arith::dyadic::dyadic_block_entry",
+    "max_arith::dyadic::verify_binary_inverse",
+    "max_arith::dyadic::verify_dyadic_projection",
+    "max_arith::dyadic::verify_dyadic_row",
+    "max_arith::dyadic::verify_dyadic_row_parity",
+    "max_arith::dyadic::verify_dyadic_threshold",
+    "max_arith::dyadic::_::determinant_depth",
+    "max_arith::terminal::verify_terminal_denominator",
+    "max_arith::terminal::_::dyadic_precision",
+    "max_arith::diophantine_reduce::verify_f_power_bound_6prime",
+    "max_arith::amgm_sonc::verify_amgm_atom",
+    "max_arith::amgm_sonc::verify_handelman_unit_interval",
+    "max_arith::amgm_sonc::verify_repeated_sonc_univar",
+    "max_arith::amgm_sonc::verify_log_convex_separator",
+    "max_arith::eisenstein_pell::verify_eisenstein_spec",
+    "max_arith::eisenstein_pell::pell_pair_mul",
+    "max_arith::eisenstein_pell::verify_pell_norm_plus_one",
+    "max_arith::eisenstein_pell::verify_pell_fundamental_plus_one",
+    "max_arith::eisenstein_pell::verify_h1c_relation_reduction",
+    "max_arith::eisenstein_pell::exact_ramified_log_cutoff",
+    "max_arith::eisenstein_pell::extended_log_lower_envelope",
+    "max_arith::eisenstein_pell::verify_s_smooth_u128",
+    "max_arith::eisenstein_pell::verify_pell_cf_fundamental_u128",
+    "max_arith::eisenstein_pell::verify_pell_orbit_u256",
+    "max_arith::wide_uint::_::checked_add",
+    "max_arith::wide_uint::_::checked_sub",
+    "max_arith::wide_uint::_::checked_mul",
+    "max_arith::wide_uint::_::add_mod",
+    "max_arith::wide_uint::_::reduce_mod",
+    "max_arith::wide_uint::_::mul_mod",
+    "max_arith::wide_uint::_::checked_pow_u64",
+    "max_arith::wide_uint::_::mod_small_u64",
+    "max_arith::root_oracle::_::new",
+    "max_arith::root_oracle::eval_cleared_poly",
+    "max_arith::root_oracle::compute_bernstein_coeffs",
+    "max_arith::root_oracle::verify_bernstein_open_pos",
+    "max_arith::root_oracle::verify_bernstein_closed_pos",
+    "max_arith::root_oracle::verify_bernstein_open_neg",
+    "max_arith::root_oracle::verify_bernstein_closed_neg",
+    "max_arith::root_oracle::verify_prs_tarski_query",
+    "max_arith::root_oracle::verify_isolated_root_prs",
+    "max_arith::root_oracle::verify_prs_root_sign",
+    "max_arith::root_oracle::verify_bernstein_root_sign",
+    "max_arith::root_oracle::hermite_matrix_4x4",
+    "max_arith::root_oracle::verify_hermite_congruence_4x4",
+    "max_arith::root_oracle::verify_hermite_localized_sign_4x4",
+    "max_arith::root_oracle::combine_tarski_root_counts",
+    "max_arith::root_oracle::verify_hermite_open_tarski_4x4",
+    "max_arith::root_oracle::verify_hermite_open_root_counts_4x4",
+]
+namespace = "MaxArithDirect"
+subdir = "Max/ArithDirect"
+split_files = true
+check_only = true
+
+[capture.max-arith-closure]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = [
+    "max_arith::diophantine_reduce::verify_five_prime_r4_closure_budget",
+    "max_arith::diophantine_reduce::verify_short_relation_height_transfer",
+    "max_arith::four_log::verify_four_log_descent",
+    "max_arith::four_log::verify_four_log_identity",
+    "max_arith::four_log::verify_four_log_plane",
+    "max_arith::four_log::verify_four_log_reduction",
+    "max_arith::four_log_span::verify_four_log_span",
+    "max_arith::dyadic::binary_dot",
+    "max_arith::dyadic::dyadic_block_entry",
+    "max_arith::dyadic::verify_binary_inverse",
+    "max_arith::dyadic::verify_dyadic_projection",
+    "max_arith::dyadic::verify_dyadic_row",
+    "max_arith::dyadic::verify_dyadic_row_parity",
+    "max_arith::dyadic::verify_dyadic_threshold",
+    "max_arith::dyadic::_::determinant_depth",
+    "max_arith::terminal::verify_terminal_denominator",
+    "max_arith::terminal::_::dyadic_precision",
+]
+namespace = "MaxArithClosureSource"
+subdir = "Max/Generated"
+lean_file = "MaxArithClosureSource.lean"
+strip_trailing_blanks = true
+
+[capture.dyadic-jet]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::dyadic::dyadic_jet_onset"]
+namespace = "MaxDyadicJetSource"
+subdir = "Max/Generated"
+lean_file = "DyadicJetSource.lean"
+strip_trailing_blanks = true
+
+[capture.dyadic-minor]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = [
+    "max_arith::dyadic_minor::_::merge",
+    "max_arith::dyadic_minor::_::loss",
+    "max_arith::dyadic_minor::_::direct_sum",
+]
+namespace = "MaxDyadicMinorSource"
+subdir = "Max/Generated"
+lean_file = "DyadicMinorSource.lean"
+strip_trailing_blanks = true
+
+[capture.axial]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::axial::_::verify"]
+namespace = "MaxAxialSource"
+subdir = "Max/Generated"
+lean_file = "AxialSource.lean"
+strip_trailing_blanks = true
+
+[capture.mirror]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::mirror::verify_mirror_arc"]
+namespace = "MaxMirrorSource"
+subdir = "Max/Generated"
+lean_file = "MirrorSource.lean"
+strip_trailing_blanks = true
+
+[capture.quartet]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::quartet::verify_quartet"]
+namespace = "MaxQuartetSource"
+subdir = "Max/Generated"
+lean_file = "QuartetSource.lean"
+strip_trailing_blanks = true
+
+[capture.pair-block]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::quadratic::is_pd_2x2_i64"]
+namespace = "MaxPairBlockSource"
+subdir = "Max/Generated"
+lean_file = "PairBlockSource.lean"
+strip_trailing_blanks = true
+
+[capture.facet]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::facet::_::clears"]
+namespace = "MaxFacetSource"
+subdir = "Max/Generated"
+lean_file = "FacetSource.lean"
+strip_trailing_blanks = true
+
+[capture.axial-residual]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::axial_residual::_::test"]
+namespace = "MaxAxialResidualSource"
+subdir = "Max/Generated"
+lean_file = "AxialResidualSource.lean"
+strip_trailing_blanks = true
+
+[capture.strip]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = [
+    "max_arith::strip::quartic_sextic_strip",
+    "max_arith::strip::three_layer_strip",
+]
+namespace = "MaxStripSource"
+subdir = "Max/Generated"
+lean_file = "StripSource.lean"
+strip_trailing_blanks = true
+
+[capture.motzkin]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::motzkin::_::test"]
+namespace = "MaxMotzkinSource"
+subdir = "Max/Generated"
+lean_file = "MotzkinSource.lean"
+strip_trailing_blanks = true
+
+[capture.octahedral]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::octahedral::verify_octahedral"]
+namespace = "MaxOctahedralSource"
+subdir = "Max/Generated"
+lean_file = "OctahedralSource.lean"
+strip_trailing_blanks = true
+
+[capture.prefix]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = [
+    "max_arith::prefix::_::uniform",
+    "max_arith::prefix::_::join",
+    "max_arith::prefix::_::height",
+    "max_arith::prefix::_::slots",
+    "max_arith::prefix::_::probes",
+]
+namespace = "MaxPrefixSource"
+subdir = "Max/Generated"
+lean_file = "PrefixSource.lean"
+strip_trailing_blanks = true
+
+[capture.prefix-split]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = [
+    "max_arith::prefix_split::_::verify_pair",
+]
+namespace = "MaxPrefixSplitSource"
+subdir = "Max/Generated"
+lean_file = "PrefixSplitSource.lean"
+strip_trailing_blanks = true
+
+[capture.fragment]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::fragment::plan_fragment"]
+namespace = "MaxFragmentSource"
+subdir = "Max/Generated"
+lean_file = "FragmentSource.lean"
+strip_trailing_blanks = true
+
+[capture.rolling]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = ["max_arith::rolling::verify_rolling_schedule"]
+namespace = "MaxRollingSource"
+subdir = "Max/Generated"
+lean_file = "RollingSource.lean"
+strip_trailing_blanks = true
+
+[capture.backtrack]
+source = "crates/max-arith/src/lib.rs"
+crate_name = "max_arith"
+edition = "2024"
+start_from = [
+    "max_arith::backtrack::plan_backtrack",
+    "max_arith::backtrack::plan_backtrack_root",
+]
+namespace = "MaxBacktrackSource"
+subdir = "Max/Generated"
+lean_file = "BacktrackSource.lean"
+strip_trailing_blanks = true
+
+[capture.compact]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::sum::compact::exceeds"]
+namespace = "MaxCompactSource"
+subdir = "Max/Generated"
+lean_file = "CompactSource.lean"
+
+[capture.wide]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::sum::wide_exceeds"]
+namespace = "MaxWideMagnitudeSource"
+subdir = "Max/Generated"
+lean_file = "WideMagnitudeSource.lean"
+
+[capture.round]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::sum::round_bits"]
+namespace = "MaxWideRoundSource"
+subdir = "Max/Generated"
+lean_file = "WideRoundSource.lean"
+
+[capture.signed]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::sum::replay_promotion_bits"]
+namespace = "MaxSignedUpdateSource"
+subdir = "Max/Generated"
+lean_file = "SignedUpdateSource.lean"
+
+[capture.tetrahedral]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::tetrahedral::kernel::_::new",
+    "crate::tetrahedral::kernel::_::moments24",
+    "crate::tetrahedral::kernel::_::facet_orientation",
+    "crate::tetrahedral::kernel::pair_component",
+    "crate::tetrahedral::kernel::scale_moments",
+]
+namespace = "MaxTetrahedralSource"
+subdir = "Max/Generated"
+lean_file = "TetrahedralSource.lean"
+
+[capture.work-curl]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::work_curl::kernel::primal_failure",
+    "crate::work_curl::kernel::dual_failure",
+]
+namespace = "MaxWorkCurlSource"
+subdir = "Max/Generated"
+lean_file = "WorkCurlSource.lean"
+strip_trailing_blanks = true
+
+[capture.frozen-work]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::frozen_work::kernel::first_mismatch",
+    "crate::frozen_work::kernel::evaluate",
+]
+namespace = "MaxFrozenWorkSource"
+subdir = "Max/Generated"
+lean_file = "FrozenWorkSource.lean"
+strip_trailing_blanks = true
+
+[capture.tetrahedral-motion]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::tetrahedral::motion::replay"]
+namespace = "MaxTetrahedronMotionSource"
+subdir = "Max/Generated"
+lean_file = "TetrahedronMotionSource.lean"
+
+[capture.curl-budget]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::curl_budget::kernel::primal_failure",
+    "crate::curl_budget::kernel::adjoint_failure",
+]
+namespace = "MaxCurlBudgetSource"
+subdir = "Max/Generated"
+lean_file = "CurlBudgetSource.lean"
+strip_trailing_blanks = true
+
+[capture.receipt-curl]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::curl_budget::receipt::kernel::clear_rhs"]
+namespace = "MaxReceiptCurlRhsSource"
+subdir = "Max/Generated"
+lean_file = "ReceiptCurlRhsSource.lean"
+strip_trailing_blanks = true
+
+[capture.whitney-tree]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::patch_curl::tree::kernel::first_late_parent",
+    "crate::patch_curl::tree::kernel::tops_at_most_one",
+]
+namespace = "MaxWhitneyTreeSource"
+subdir = "Max/Generated"
+lean_file = "WhitneyTreeSource.lean"
+
+[capture.whitney-graph]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::patch_curl::graph::kernel::first_bad_seam",
+    "crate::patch_curl::graph::kernel::earlier_neighbors",
+]
+namespace = "MaxWhitneyGraphSource"
+subdir = "Max/Generated"
+lean_file = "WhitneyGraphSource.lean"
+
+[capture.reciprocal-gradient]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::reciprocal_gradient::kernel::verify"]
+namespace = "MaxReciprocalGradientSource"
+subdir = "Max/Generated"
+lean_file = "ReciprocalGradientSource.lean"
+strip_trailing_blanks = true
+
+[capture.certificate-replay]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::certificate_replay::check_inverse_defect",
+    "crate::certificate_replay::check_feedback_target",
+]
+namespace = "MaxCertificateReplaySource"
+subdir = "Max/Generated"
+lean_file = "CertificateReplaySource.lean"
+strip_trailing_blanks = true
+
+[capture.collective-fracture]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::collective_fracture::verify",
+    "crate::fracture_load_interval::verify",
+    "crate::fracture_load_interval::_::verify_at",
+]
+namespace = "MaxCollectiveFractureSource"
+subdir = "Max/Generated"
+lean_file = "CollectiveFractureSource.lean"
+strip_trailing_blanks = true
+
+[capture.exterior-cancellation]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::exterior_cancellation::_::new",
+    "crate::exterior_cancellation::_::verify_cancellation",
+    "crate::exterior_cancellation::positive_path::_::new",
+    "crate::exterior_cancellation::positive_path::_::verify_prefix",
+    "crate::exterior_cancellation::positive_path::_::evaluate",
+    "crate::exterior_cancellation::positive_path::_::tail_squared_gain",
+    "crate::exterior_cancellation::positive_path::_::evaluation_squared_gain",
+    "crate::exterior_cancellation::positive_path::_::factor_denominator",
+]
+namespace = "MaxExteriorCancellationSource"
+subdir = "Max/Generated"
+lean_file = "ExteriorCancellationSource.lean"
+strip_trailing_blanks = true
+
+[capture.rotation-polygon]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::rotation_polygon::_::register",
+    "crate::rotation_polygon::_::verify",
+    "crate::rotation_polygon::compiler::compile_on_hull",
+    "crate::rotation_polygon::compiler::encode_grid",
+    "crate::rotation_polygon::compiler::_::witness",
+]
+namespace = "MaxRotationPolygonSource"
+subdir = "Max/Generated"
+lean_file = "RotationPolygonSource.lean"
+strip_trailing_blanks = true
+
+[capture.independent-slab]
+source = "verification/independent_slab.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::emit_row",
+    "crate::emit_height_dependent_row",
+]
+namespace = "MaxIndependentSlabSource"
+subdir = "Max/Generated"
+lean_file = "IndependentSlabSource.lean"
+
+[capture.near-tangent-slab]
+source = "verification/near_tangent_slab.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::emit_row",
+    "crate::emit_midpoint_row",
+    "crate::emit_height_dependent_midpoint_row",
+    "crate::emit_quadratic_height_midpoint_row",
+    "crate::replay_quadratic_height",
+]
+namespace = "MaxNearTangentSlabSource"
+subdir = "Max/Generated"
+lean_file = "NearTangentSlabSource.lean"
+
+[capture.coalescing-ownership]
+source = "verification/coalescing_ownership.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::classify_shear",
+    "crate::classify_fold",
+]
+namespace = "MaxCoalescingOwnershipSource"
+subdir = "Max/Generated"
+lean_file = "CoalescingOwnershipSource.lean"
+
+[capture.product]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::heat::enclosure::product::brackets_square_root"]
+namespace = "MaxProductOrderSource"
+subdir = "Max/Generated"
+lean_file = "ProductOrderSource.lean"
+
+[capture.heat-cutoff]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::heat::branch_probe::cutoff::check_cutoff"]
+namespace = "MaxBranchHeatCutoffSource"
+subdir = "Max/Generated"
+lean_file = "BranchHeatCutoffSource.lean"
+strip_trailing_blanks = true
+
+[capture.contact-heat]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::contact_heat::kernel::equation_matches",
+    "crate::contact_heat::kernel::accumulate_heat",
+    "crate::contact_heat::kernel::heat_fraction",
+]
+namespace = "MaxContactHeatSource"
+subdir = "Max/Generated"
+lean_file = "ContactHeatSource.lean"
+strip_trailing_blanks = true
+
+[capture.two-bath-covariance]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::two_bath_covariance::kernel::pair_matches",
+    "crate::two_bath_covariance::kernel::emission_invertible",
+    "crate::two_bath_covariance::kernel::check_projector",
+    "crate::two_bath_covariance::kernel::check_square",
+    "crate::two_bath_covariance::kernel::read_entry",
+    "crate::two_bath_covariance::kernel::read_scales",
+]
+namespace = "MaxTwoBathCovarianceSource"
+subdir = "Max/Generated"
+lean_file = "TwoBathCovarianceSource.lean"
+strip_trailing_blanks = true
+
+[capture.guard-face-envelope-replay]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::guard_face_envelope_replay::verify",
+    "crate::guard_face_envelope_replay::_::certificate",
+]
+namespace = "MaxGuardFaceEnvelopeReplaySource"
+subdir = "Max/Generated"
+lean_file = "GuardFaceEnvelopeReplaySource.lean"
+remove_unused_clauses = true
+no_dedup_serialized_ast = true
+strip_trailing_blanks = true
+
+[capture.guard-face-euler-word]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::guard_face_euler_word::verify",
+    "crate::guard_face_euler_word::_::word",
+]
+namespace = "MaxGuardFaceEulerWordSource"
+subdir = "Max/Generated"
+lean_file = "GuardFaceEulerWordSource.lean"
+remove_unused_clauses = true
+no_dedup_serialized_ast = true
+omit_discriminants = 2
+strip_trailing_blanks = true
+
+[capture.euler-word]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::euler_word::verify",
+    "crate::euler_word::_::word",
+    "crate::euler_word::_::terminal",
+]
+namespace = "MaxBackwardEulerWordSource"
+subdir = "Max/Generated"
+lean_file = "BackwardEulerWordSource.lean"
+remove_unused_clauses = true
+no_dedup_serialized_ast = true
+omit_discriminants = 1
+strip_trailing_blanks = true
+
+[capture.euler-window]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::euler_word::window::verify_two_rate",
+    "crate::euler_word::window::verify_grouped",
+    "crate::euler_word::window::verify_anchors",
+    "crate::euler_word::window::_::window",
+    "crate::euler_word::window::_::verdict",
+    "crate::euler_word::window::_::certificate",
+    "crate::euler_word::window::_::word",
+    "crate::euler_word::window::_::step_index",
+    "crate::euler_word::window::_::deadline",
+    "crate::euler_word::window::_::spacing",
+]
+namespace = "MaxBackwardEulerWindowSource"
+subdir = "Max/Generated"
+lean_file = "BackwardEulerWindowSource.lean"
+remove_unused_clauses = true
+no_dedup_serialized_ast = true
+omit_discriminants = 2
+strip_trailing_blanks = true
+
+[capture.rational-envelope-violation]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::rational_envelope_violation::verify",
+    "crate::rational_envelope_violation::_::model",
+    "crate::rational_envelope_violation::_::witness",
+]
+namespace = "MaxRationalEnvelopeViolationSource"
+subdir = "Max/Generated"
+lean_file = "RationalEnvelopeViolationSource.lean"
+remove_unused_clauses = true
+no_dedup_serialized_ast = true
+omit_discriminants = 1
+strip_trailing_blanks = true
+
+[capture.mixed-gram]
+source = "verification/mixed_gram.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::check_entry"]
+namespace = "MaxMixedGramSource"
+subdir = "Max/Generated"
+lean_file = "MixedGramSource.lean"
+expand_discriminant = "Verdict"
+
+[capture.sixth-moment]
+source = "verification/sixth_moment.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = ["crate::check_cube"]
+namespace = "MaxSixthMomentSource"
+subdir = "Max/Generated"
+lean_file = "SixthMomentSource.lean"
+expand_discriminant = "Verdict"
+
+[capture.ellipsoid-curl]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::ellipsoid_curl::kernel::_::from_word",
+    "crate::ellipsoid_curl::kernel::_::add",
+    "crate::ellipsoid_curl::kernel::_::sub",
+    "crate::ellipsoid_curl::kernel::_::mul",
+    "crate::ellipsoid_curl::kernel::_::same",
+    "crate::ellipsoid_curl::kernel::_::at_most",
+    "crate::ellipsoid_curl::kernel::_::upper_matches",
+    "crate::ellipsoid_curl::kernel::_::strict_support",
+    "crate::ellipsoid_curl::kernel::_::strict_point",
+    "crate::patch_curl::geometry::kernel::whitney_component",
+    "crate::patch_curl::geometry::kernel::curl_component",
+    "crate::patch_curl::geometry::kernel::edge_samples",
+    "crate::patch_curl::geometry::kernel::edge_curl",
+    "crate::patch_curl::geometry::kernel::gradients",
+    "crate::patch_curl::geometry::kernel::barycentric",
+    "crate::patch_curl::geometry::kernel::integrated_dot",
+    "crate::patch_curl::chain::kernel::support_is_interval",
+    "crate::patch_curl::chain::kernel::checked_dot",
+    "crate::patch_curl::chain::kernel::energy_from",
+    "crate::patch_curl::chain::kernel::balanced_column",
+]
+namespace = "MaxEllipsoidCurlSource"
+subdir = "Max/Generated"
+lean_file = "EllipsoidCurlSource.lean"
+strip_trailing_blanks = true
+
+[capture.whitney-remesh]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::whitney_remesh::kernel::row_allowed",
+    "crate::whitney_remesh::kernel::apply_row",
+    "crate::whitney_remesh::kernel::slack_psd",
+]
+namespace = "MaxPlanarWhitneyRemeshSource"
+subdir = "Max/Generated"
+lean_file = "PlanarWhitneyRemeshSource.lean"
+strip_trailing_blanks = true
+
+[capture.whitney-remesh.shared_provider]
+lean_file = "proofs/Max/Generated/EllipsoidCurlSource.lean"
+import = "Max.Generated.EllipsoidCurlSource"
+namespace = "MaxEllipsoidCurlSource"
+prefixes = ["ellipsoid_curl.kernel."]
+
+[capture.whitney-observation]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::whitney_remesh::observation::kernel::budget_slack",
+    "crate::whitney_remesh::observation::kernel::residual_pair",
+]
+namespace = "MaxPlanarWhitneyObservationSource"
+subdir = "Max/Generated"
+lean_file = "PlanarWhitneyObservationSource.lean"
+strip_trailing_blanks = true
+
+[capture.whitney-observation.shared_provider]
+lean_file = "proofs/Max/Generated/EllipsoidCurlSource.lean"
+import = "Max.Generated.EllipsoidCurlSource"
+namespace = "MaxEllipsoidCurlSource"
+prefixes = ["ellipsoid_curl.kernel."]
+order = [
+    "whitney_remesh.observation.kernel.budget_slack",
+    "whitney_remesh.observation.kernel.residual_pair",
+]
+
+[capture.whitney-observation-word]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::whitney_remesh::observation::midpoint_word::kernel::advance_row",
+    "crate::whitney_remesh::observation::midpoint_word::kernel::add_outer",
+    "crate::whitney_remesh::observation::midpoint_word::kernel::weighted_slack",
+]
+namespace = "MaxPlanarWhitneyLoopWordSource"
+subdir = "Max/Generated"
+lean_file = "PlanarWhitneyLoopWordSource.lean"
+strip_trailing_blanks = true
+
+[capture.whitney-observation-word.shared_provider]
+lean_file = "proofs/Max/Generated/EllipsoidCurlSource.lean"
+import = "Max.Generated.EllipsoidCurlSource"
+namespace = "MaxEllipsoidCurlSource"
+prefixes = ["ellipsoid_curl.kernel."]
+
+[capture.pec-square-bank]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+start_from = [
+    "crate::planar_pec_bank::kernel::dot_step",
+    "crate::planar_pec_bank::kernel::identity_entry",
+    "crate::planar_pec_bank::kernel::commutes",
+    "crate::planar_pec_bank::kernel::row_has_margin",
+]
+namespace = "MaxPlanarPecSquareBankSource"
+subdir = "Max/Generated"
+lean_file = "PlanarPecSquareBankSource.lean"
+strip_trailing_blanks = true
+
+[capture.pec-square-bank.shared_provider]
+lean_file = "proofs/Max/Generated/EllipsoidCurlSource.lean"
+import = "Max.Generated.EllipsoidCurlSource"
+namespace = "MaxEllipsoidCurlSource"
+prefixes = ["ellipsoid_curl.kernel."]

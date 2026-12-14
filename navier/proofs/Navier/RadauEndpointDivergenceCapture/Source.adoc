@@ -1,0 +1,90 @@
+= Radau endpoint derivative divergence source capture
+
+The Rust query observes one cell of a prepared Radau step. The signed
+numerator represents `4 D u₀ - 9 D y₁ + 5 D y₂` on the `2^-3222`
+lattice, where each `D` uses the stored inverse spacings and the
+periodic front and back faces for that cell. The original timestep
+supplies the positive divisor `2 dt`. A nonnegative limit `B` compares
+the numerator's magnitude with the exact product `2 dt B`.
+
+== Earlier capture and replay
+
+The scalar and merge packet is
+`$SCRATCH_ROOT/verif/navier-radau-endpoint-divergence-20261114-01`.
+Its `MANIFEST.sha256` has digest
+`27b80fdacc3a9b8454387e75616d5af34c9f14770d49de048569f01b30ffa2e2`.
+The archives pin Navier
+`ddab6911c1232bf2c38bf5c794035dc11c3b4e27`, tree
+`1611b8616754d90dbd273452bd5e61c2d902eeb3`, and Minerva
+`2dc23bc282902d39d17b546b6ade786cc97f5647`, tree
+`ccb1950da6e80039e61597525b25bfa30bb87d41`. The packet holds the original
+command records, including argument vectors, environment and process
+limits, the source overlays, unchanged Charon LLBC and raw Aeneas files.
+The original temporary paths are execution records.
+
+[cols="1,2,3",options="header"]
+|===
+|Capture |Source boundary |Charon LLBC SHA-256
+|03 |Two exact nine-term rows and their signed merge
+|`010b7e7f78ca50880adbc6c35b5a24776be64965058daa17dcc544222508ecb4`
+|04 |Selected cell and owner-borrowing row return
+|`77d9eeea495a136e205e46c5bdd5807eb03bddb9ac6d91d5c1f82bb1a5dcaa76`
+|06 |Final exact doubled product and magnitude comparison
+|`357690e1bbb401baa4ee79d41ca681314e7d45f5b5073a72cce2bbe9a35a0e40`
+|07 |Final public scalar limit and original timestep reader
+|`ff3f1dd988e6f86bfbb3bf336d41bf974817b49ca739d2f7654583c0baccfcb8`
+|===
+
+[source,sh]
+----
+bundle=$SCRATCH_ROOT/verif/navier-radau-endpoint-divergence-20261114-01
+(cd "$bundle" && shasum -a 256 -c MANIFEST.sha256 && shasum -a 256 -c REPLAY.sha256)
+----
+
+The recorded fresh replay reconstructed the earlier native sources,
+regenerated the adapted modules and reproduced the three accepted
+Aeneas emissions byte for byte. Strict Lean checked the combined
+imports with Radau pressure correction and periodic patch gauge.
+The replay also reproduced capture 04's refusal at the owner-borrowing
+return through its call-only wrapper.
+
+The packet's `replay.mjs fresh` checks the five Lean files against the
+earlier checkout and reconstructs the earlier Rust reader. The owned
+selector integration changes the reader and makes `LimitTypes.lean`
+share the canonical `Layout3`. The old live-hash replay therefore
+records the earlier snapshot. The integrated selector and its replay
+are described in link:../RadauEndpointTermsCapture/Source.adoc[Prepared Radau owned selected terms].
+
+The recorded replay used no native compile. Its result and relocated
+source-to-Charon plan are described in the packet. The durable result
+is under `attestation/`. The `REPLAY.sha256` digest is
+`3d803812db88f4d0e918b165ae5323e44cea06c2687006e5030a59b2da9108f8`.
+
+== Checked correspondence
+
+`sources/LIVE-FINAL.sha256` pins the eight native files exercised by
+the scalar and merge snapshot. The two merge bodies captured in 03
+match the current native bodies. Capture 06 uses `Nonnegative::TWO`, with scaled integer
+value `2^1075`. Capture 07 adds a call-only wrapper and keeps the
+numeric comparator opaque at extraction. The adapted Lean function
+provider binds that call to capture 06. The correspondence records
+under `provenance/` check the inherited arithmetic declarations
+and the shared Axis3 and Stokes3 error declarations, including
+their constructor order and discriminants. `MANIFEST.sha256` pins
+all five earlier proof modules and the correspondence generators.
+
+link:Exact.lean[Exact] proves the complete signed merge under finite
+word admission, canonical zero, ordered refusal, the second-half
+error index shift, and exact integer threshold comparison.
+link:LimitLink.lean[LimitLink] proves access to the original timestep,
+exact scalar judgment, invalid-limit precedence, and invalid-timestep
+refusal. The eight main theorem guards use only the standard Lean
+axioms. The final native tests retained in `tests/` cover 16 triple
+tests, both actual prepared-cell regressions, the borrow compile-fail
+test, and focused Clippy with warnings denied.
+
+The integrated owned reader supplies the `CapturedFields` witness
+for the exact rational-word fields of the prepared instance under
+the stated geometry and field-length premises. The borrowed public
+wrapper remains a Rust ownership boundary. The physical interpretation
+also requires a positive original timestep.

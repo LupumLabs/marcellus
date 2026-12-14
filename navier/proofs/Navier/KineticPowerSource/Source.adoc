@@ -1,0 +1,87 @@
+= Projected kinetic power decision
+
+The wet-volume example classifies a signed difference in moving-boundary and
+Cartesian convective power per projected horizontal area. The inputs are an
+outward interval of the signed difference and an upper bound on the product
+of the omitted RMS values. The classifier works on signed integer picowatts
+per square metre with a tolerance of 150,000 pW/m², or 1.5 × 10⁻⁷ W/m².
+link:../../../examples/ramped_wind_stress/reciprocal_graph/power_decision.rs[Executed classifier]
+
+link:PowerDecision.lean[PowerDecision.lean] is the unmodified Aeneas emission.
+link:Meaning.lean[Meaning.lean] verifies the comparison on all signed 64-bit
+inputs. A cap at or below tolerance passes first. The signed interval can
+also certify a pass if it lies inside the closed tolerance band. An interval
+strictly separated from tolerance certifies an exceedance. Partial overlap
+with neither passing criterion is inconclusive. The classifier rejects a
+negative cap or tolerance, reversed endpoints, or an interval disjoint from
+the magnitude bound.
+
+The surface calculation contracts opposite signed waves to obtain the full
+period means and sums normalized retained phase products to obtain the
+moving-boundary term and the omitted squares. The exact zero mode of a
+convolution represents its signed physical mean. The omitted signed work
+with the opposite sign equals moving-boundary power minus the positive
+Cartesian advection contraction at the same graph and velocity. The proofs
+identify the native omitted squares with the Parseval squares of the
+physical residual fields and derive the RMS product bound. Signed words use
+directed Q96 rounding followed by directed integer rounding. The cap uses
+the scaled upper Q96 word of the squared product, rounded up to an integer,
+then uses the upward integer square root.
+link:../../../examples/ramped_wind_stress/reciprocal_graph/wet_volume/kinetic_surface.rs[Native surface operands]
+link:../../../examples/ramped_wind_stress/reciprocal_graph/wet_volume/kinetic_power.rs[Native output words]
+link:../FreeSurfaceResponseCurl/ProjectedKineticPower/Native.lean[Physical and integer matches]
+
+The stage theorem takes a matched frozen graph, Cartesian velocity,
+height band and normalized trace. Equality of the synthesized spectra to
+the physical fields, equality of the native signed rows to those spectra,
+and equality of the returned machine words to their wide-integer models
+are explicit premises. The captured source covers the classifier. The
+Rust graph and velocity synthesis, multiword calculations, checked word
+conversions, and report assembly are represented by those operand matches.
+The theorem applies to the selected stored velocity at the frozen graph.
+
+== Reproduce
+
+Run from the repository root with the pinned Charon and Aeneas binaries in
+`CHARON` and `AENEAS`. Keep `charon-driver` beside `CHARON`. The tested macOS
+ARM64 Aeneas revision is `daa85d7e89400fa978be83fedbc7e475a83f0889` and the
+Charon revision is `340b1af4df92608d0911fc2ba26eef3fd3a30ab4`. The Rust
+toolchain is `nightly-2026-06-01`. Lean uses the repository's `v4.31.0` pin.
+
+|===
+|File |SHA-256
+
+|`charon`
+|`01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803`
+
+|`charon-driver`
+|`e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c`
+
+|`aeneas`
+|`7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f`
+
+|`power_decision.rs`
+|`b685694529095641880927a6fdc475b1ffc7fae74ae5f5d19f00f4f8b64f4e58`
+
+|`PowerDecision.lean`
+|`25eab1e6270a5f848efc924b94030974aff77b0b9ec3b9c4100dc17aad370654`
+|===
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$CHARON" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/power_decision.llbc" -- \
+  --crate-type lib --crate-name power_decision --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/reciprocal_graph/power_decision.rs
+"$AENEAS" -backend lean -sequential -no-progress-bar -warnings-as-errors \
+  -namespace NavierKineticPowerSource -subdir Navier/KineticPowerSource \
+  -dest "$out/raw" "$out/power_decision.llbc"
+cmp "$out/raw/Navier/KineticPowerSource/PowerDecision.lean" \
+  proofs/Navier/KineticPowerSource/PowerDecision.lean
+cd proofs
+lake build Navier.FreeSurfaceResponseCurl.ProjectedKineticPower.Audit
+lake build Navier.FreeSurfaceResponseCurl.Audit
+----

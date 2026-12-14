@@ -1,0 +1,22 @@
+name = "mhd_restart_replay_check"
+defaultTargets = ["Mhd"]
+
+[leanOptions]
+relaxedAutoImplicit = false
+warningAsError = true
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas.git"
+rev = "daa85d7e89400fa978be83fedbc7e475a83f0889"
+subDir = "backends/lean"
+
+[[lean_lib]]
+name = "Mhd"
+srcDir = ".."
+globs = [
+  "Mhd.Restart.RestartObservationBounds",
+  "Mhd.Restart.RestartObservationSharedEndpoints",
+  "Mhd.Generated.RestartObservationReplay",
+  "Mhd.Replay.RestartObservationReplay",
+]

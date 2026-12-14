@@ -1,0 +1,59 @@
+= Checked Stokes 3 row projection
+
+`projected_square_encloses` proves that the emitted `projected_square`
+succeeds when all twelve Q48 endpoint magnitudes are at most `2^59` and
+the integer frequency is nonzero with components bounded by `2^20`.
+Its nonnegative return encloses the exact squared Leray norm in raw Q48
+units for every real and imaginary vector in the supplied rectangle. The
+return is below `(2^62 - 1)^2`, so it fits the checked ceiling root.
+`projected_norm_encloses` composes the emitted projection and ceiling
+root and bounds the raw Q48 norm.
+
+`Stokes3RowIntervalCapture.Interval` supplies signed scaling, directed
+division, Q48 rounding and the ceiling root. Its `Division` proof uses
+the earlier signed-division argument directly against this capture's
+emitted functions. `Stokes3RowRootCapture.Root` supplies the restoring
+floor root. The proved projection has no externally modeled calls.
+
+The caller still owes the rectangle for the actual assembled row, the
+endpoint bound and the nonzero frequency with its component bounds.
+The projection proof takes these as hypotheses.
+
+== Build and capture
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3ProjectionBoxCapture.Projection
+----
+
+All `Types.lean` and `Funs.lean` files are unchanged from their pinned
+Aeneas emissions. The projection capture selects the single Rust
+`cartesian::stokes3::certificate::observation::row::kernel::projected_square`
+root. It uses a frozen source snapshot with the private projection leaf
+patch, target `aarch64-apple-darwin` and the pinned compiler and extraction
+tools. The mixed row collector changes code outside the selected body.
+
+[cols="2,3",options="header"]
+|===
+|Retained artifact |SHA-256
+
+|Projection package inventory
+|`773cc50cf117993e0a1d42e2e7ab4a3447a3fcc0efa713ab1477f8ea0fb32d0d`
+|Projection Rust patch
+|`9632ba0b0d67d752a54c3bdad6815da1f0b99803e7ddf7250e374fd78ae7ec5d`
+|Projection strict Lean receipt
+|`9f7a0d3bc5bf4c64762006e499c99058830f1231920bc8f62b781f7d099a5999`
+|Interval strict Lean receipt before local division reuse
+|`941c951f7f1f39c4be508da014700fe96c99981ef54d5f8569db569e326f0725`
+|===
+
+The projection inventory is `frozen.json` in
+`$SCRATCH_ROOT/verif/navier-stokes3-projection-box-capture-20261114-01`.
+It records the exact tool, inputs, outputs, provider objects and native
+differential checks. The original interval and restoring-root captures
+are in the sibling `navier-stokes3-row-interval-capture-20261114-01` and
+`navier-stokes3-row-root-capture-20261114-01` directories. The local Lake
+build checks the proof with the signed division lemma attached to the
+interval emission. The pinned Rust and standard-library translation
+remains a trusted boundary.

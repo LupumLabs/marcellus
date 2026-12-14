@@ -1,0 +1,114 @@
+= Shared primal local velocity source
+
+`Domain::prepare_local_velocity` builds a tree of the active voxel graph
+augmented with an edge from each outlet cell to ground. Each interior edge
+has resistance one and each ground edge has resistance one half. Each
+non-ground vertex has one parent. For a tree edge `e`, let `n_e` count the
+active vertices in the subtree carried by that edge. The prepared tree
+retains the maximum `C2` of the sums of `2 R_e n_e` along all paths from
+active vertices to ground.
+
+`LocalVelocityTree::prepare_primal` recomputes `r = b - A c` from the
+candidate words over `D = 50,331,648`. A tree current towards the parent has
+the sum of the residuals in its subtree, and its divergence is the actual
+residual on active vertices. Cauchy–Schwarz on each subtree, followed by
+summing the contributions of each vertex along its path to ground, gives
+`2 E_tree <= C2 * sum(r_i^2)`. The checked energy word uses denominator
+`2 D^2` and is shared by the signed two-face probes of this candidate.
+The graph and the words are borrowed immutably by the certificate.
+
+Each probe constructs its affine center and a direct feasible current for
+its observation load from the two interpolation faces. The existing exact
+interval kernel checks the product of the primal and row energy bounds.
+A zero residual or zero row load gives an exact interval. A paired probe
+checks exact coordinate equality and subtracts the two enclosed values in
+coarse-minus-fine order. The result is normalized by a common positive inlet
+speed and concerns the two exact discrete solutions.
+
+== Captured arithmetic
+
+The start functions come from
+link:../../../crates/navier-tunnel/src/local_velocity/primal_words.rs[the Rust implementation].
+
+* `extend_path_bound` adds a subtree's doubled-resistance contribution at
+  each parent-first visit. A ground edge contributes the subtree size and
+  an interior edge contributes twice the subtree size.
+* `accumulate_residual_square` squares each exact residual magnitude and
+  adds it to the numerator of the squared norm.
+* `scale_residual_norm` multiplies that numerator by `C2` to form the
+  doubled energy bound word.
+
+The generated Lean covers these checked word operations. The mathematical
+assembly uses the rooted-tree coverage and subtree counts, the actual
+operator and observation rows, and the maximum path sum as its premises.
+Rust constructs the graph, computes the counts and maximum, evaluates the
+residual and row, and checks the probe traces. The product and endpoint
+arithmetic uses the
+link:../LocalVelocitySource/Source.adoc[LocalVelocitySource capture].
+
+The public-path regressions exercise both signed small-block oracle probes,
+coincident and shifted trace coordinates, candidate reuse, overflow, and
+flux through a narrow neck. A two-cell channel gives subtree counts one and
+two for the interior and ground edges and `C2 = 4`. For correction words
+`[-48, -20]`, omitting subtree counts would give `C2 = 3` and allow a
+31-word interval radius that misses the exact outlet probe value. The
+actual checker requires a radius of at least 36 words for that probe.
+
+== Replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run on `aarch64-apple-darwin`
+with `nightly-2026-06-01` Rust at `14210df0e27ccd7d9e6a05b8085cbd438e4bbc65`.
+Replay compares the generated Lean files byte for byte and verifies the
+retained raw LLBC archived with `gzip -n -9`. The fresh LLBC comparison
+sorts only `translated.short_names` after checking a byte-exact JSON
+round trip.
+
+`replay.sh` records this capture's Charon roots, Aeneas namespace and LLBC
+digests. The tunnel source captures use
+link:../replay-tunnel-source.sh[the same extraction and byte-comparison script].
+
+The probe-impedance refresh updated embedded `lib.rs` and `local_velocity.rs` source
+and Charon type indices. The first-gate transfer, edge junction and
+local zero-normal face exports refresh the embedded crate root and Charon
+type indices. Aeneas reproduces the prior generated Lean byte for byte.
+The original `source.llbc.gz` had SHA-256
+`eadf11f3afae27999ef5761aaef652e0f010145fd1927210277ad4a063c6b48c`.
+The probe-impedance refresh had SHA-256
+`ded00ae0c575adf15ec9a1a7e1e63ea9f8de2b914377de3e4f5c918befd6ade7`.
+The first-gate-transfer refresh had SHA-256
+`2435fcc49fc96443e303325fd3fb7446974acf5dce98e910b3fa888f5c4ab69f`.
+The junction refresh had SHA-256
+`0bd5a84d62b207a43e45b8163ccdbed3313d065f90f2f04eaad79329f7ca37ea`.
+The zero-normal-face refresh had SHA-256
+`09fa330b5bf0dd36f92f9d57690575d38245774b461f9b34c7adc6e0a5ad6ba6`.
+
+The grounded-potential refresh updated the crate root for the
+link:../GroundedPotentialSource/Source.adoc[grounded field replay].
+The grounded-potential capture had SHA-256
+`bbad7b715436cf7e2983d593b85e10b9b8656fca82dee637e7a154a6a4623bcc`.
+
+The stationary-face-limits refresh updated the embedded crate root for the
+link:../StationaryFaceLimitsSource/Source.adoc[stationary-face replay].
+
+The current capture embeds the crate root with the integrated first-finish, stationary-face, corridor and grounded residual sign checkers.
+
+[source,sh]
+----
+SHARED_PRIMAL_TOOL_DIR=$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/bin \
+  SHARED_PRIMAL_SCRATCH_ROOT=$SCRATCH_ROOT/scratch \
+  sh proofs/Navier/SharedPrimalSource/replay.sh
+----
+
+[source,text]
+----
+SHA-256 (current capture)
+primal_words.rs        1c4e635352e97efe4a26e209c5a12714a91b794029a1f7027517131ec54b2d91
+lib.rs                 d57e30fb0f6adb0017cb8740d2ffc33e45ee17e26638f1bfeeab4f4d5ca4c0c9
+local_velocity.rs      28a3c1eefa2e1e008832b4701ef561707d0685b692b1a15a6e7af573bc1904ec
+Funs.lean              a15b3b49c4bbe300e08f839c331ba91d0b0aaf2281cf8e775cf19d2c4f0e226b
+Types.lean             30ddd476b0b8fc459f0afd1bff3cbd1e7668ff64019ea3981bbbe80a6db7190d
+source.llbc.gz         ee5a1bd5682d35b5d937a73b3c6399f3ff33058b688039fe6db224d7ac2ca008
+source.llbc            f9b1fcb3f605afa21f9f4260928828cbc0bb1b20c2be3b407f6256b33989a4d8
+source.llbc normalized 4dfee411c7b83afd768006e1701a6c56751f6287e924f3e19ecf21acd0635b83
+----

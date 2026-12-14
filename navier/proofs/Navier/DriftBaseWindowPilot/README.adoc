@@ -1,0 +1,82 @@
+= Checked affine base-stress moment
+
+`Navier.DriftBaseWindowPilot.evaluate_affine_moment_successful` proves that a successful
+emitted call retains the original duration, density, endpoint stress,
+impulse and moment words. It checks finite positive duration and density,
+finite nonnegative stresses, canonical upper words and the inequalities
+`T (tau0 + tau1) / (2 rho) <= Qhi` and `Qhi^2 <= piLo Mb`, with the
+checked Q48 lower bound for pi. Stress is the uniform base traction.
+
+`Navier.DriftBaseWindowPilot.injected_bound_of_evaluate_affine_moment`
+supplies the bound on every impulse prefix of the original window.
+`Navier.DriftBaseWindowPilot.nativeMoment_le_of_evaluate_affine_moment`
+uses this bound for the normalized drift profile. Its input premises
+identify the speed, actual slab moment and accumulated impulse on the
+same window.
+`Navier.DriftBaseWindowPilot.port_injected_of_evaluate_affine_moment`
+supplies the impulse bound for each port cell contained in the original
+window, given smooth stages with the same density and stress trace.
+`Navier.DriftBaseWindowPilot.port_moment_of_evaluate_affine_moment`
+supplies the physical moment word on those cells from the same assessment
+and the matched from-rest profile.
+
+The constant-viscosity slab step has checked boundary traces and a
+checked positive-time heat equation.
+`Navier.Semantics.DriftRisingRamp.matchesStress`
+integrates the step response in age and supplies an actual smooth
+from-rest stage for affine stress rising from zero. The construction
+checks the prescribed stress trace and the cumulative mass balance.
+`Navier.DriftBaseWindowPilot.port_moment_of_evaluate_rising_ramp`
+supplies the moment bound for this profile throughout each contained cell
+when the emitted assessment succeeds with the same density and zero
+first stress.
+
+== Build
+
+[source,sh]
+----
+cd proofs
+lake build Navier.DriftBaseWindowPilot.Port Navier.Semantics.DriftRisingRampStage
+----
+
+This checks both this module and `DriftMomentPilot`. Navier modules
+treat warnings as errors. Global `--wfail` also checks warnings from
+the pinned Aeneas and Minerva dependencies.
+
+== Source capture and external models
+
+The link:Source.adoc[affine capture] records the Rust snapshot, raw
+emission and shared external bindings. The affine proof checks equality
+of the complete emitted moment evaluator before reusing the earlier
+`DriftMomentPilot` proof.
+
+Both `Funs.lean` files preserve the raw emissions. The `Types.lean`
+adaptations reuse the earlier emitted register, charge and port types
+with matching layouts. Their recipes reverse the changes to recover
+the raw emissions. External bindings reuse the checked ChargeSource
+models for `Ordering.eq`, `Option.ok_or` and `Result.map_err` as required.
+The ChargeSource module registers those descriptors. Use
+`Navier.DriftBaseWindowPilot.FunsExternal` or
+`Navier.DriftBaseWindowPilot.Funs` for the extraction model export. The
+retained exporter check found each required descriptor exactly once.
+The pinned Charon and Aeneas translation remains a trusted boundary.
+
+[cols="2,3",options="header"]
+|===
+|Retained artifact |SHA-256
+
+|Affine strict Lean replay with registered-model reuse
+|`9374b51b49c21821028f482e03a0be2bb4cdde9f14870517ddc31be62b180bdb`
+|Extraction model export receipt
+|`ef09f7ebb5d3719bc43d02a6f662a314d314db291ecaa3d59ac80cd710abda77`
+|Moment strict Lean replay
+|`5869d4bae59e6181510d6cd283a465f79847dc27a5e22d848916cae75115af93`
+|===
+
+The historical affine capture and arithmetic proof receipts are under
+the external base-window replay archive.
+Its `review-lean-sha256.txt` records that earlier replay, including the
+prior `Meaning.lean`. The current build targets above also check the
+port adapter and rising-ramp semantics from the current tree. The earlier
+moment capture and replay are under the sibling
+external moment-word archive.

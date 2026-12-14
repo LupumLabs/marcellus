@@ -1,0 +1,19 @@
+= Checked box-bin heat decay
+
+`Fixed.bin_decay_exact` proves the emitted fixed-point recurrence
+returns a Q48 word for every admitted lower lag and bin.
+`Enclosure.bin_decay_encloses` interprets that word as an upper bound
+on `exp(-nu*lag*q^2)`, given the lower lag and radius premises.
+`Frequency` relates the mathematical bin and upper-radius formulas
+to the same directed Q32 floor root.
+
+`Types` and `Funs` preserve the emission. `FunsExternal` models the
+one external lossless `From<u64> for i128` conversion and proves its
+value equation. The checked Rust decay bodies agree with those in
+the working tree. The bin and lag supplied by the full collector and
+the complete terminal weighting still require source proofs.
+
+The retained root capture and strict proof receipts are under
+`$SCRATCH_ROOT/verif/navier-stokes3-normal-heat-decay-capture-20261114-01`.
+The decay replay `lean-runs/check16/result.json` has SHA-256
+`f5a5c41c46afc5a461a248f32355e3afd1123cfef836c20eb13f008096e72d9c`.

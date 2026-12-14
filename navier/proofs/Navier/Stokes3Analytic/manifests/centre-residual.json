@@ -1,0 +1,122 @@
+{
+ "what": "Native execution of residOk of CentreResid.lean on the rows of centreData (CentreRecord.lean) and of the datum anchor0Data (AnchorRecord0.lean) by the compiled Lean executable centrecheck. It is the evidence for h_resid : residOk centreData.rows anchor0Data.rows = true of centre_facts (CentreResidSound.lean), which with residOk_spec gives sqrt E(r_z) <= (1/4000)/sqrt 30 against g0 = nu A (control 0 0). Status: this is a scalar verdict, outside the adopted policy (scalar records stay in the kernel; the 8 November addendum covers coercivity witnesses only). Its native discharge is a proposed extension pending the owner's explicit adoption; until then the hypothesis stays open and this run is evidence, not discharge. The trusted base of the proposal adds the pinned Lean compiler, the C compiler and the runtime; the rows are the pinned record blocks below, compiled into the binary.",
+ "parent_commit": "012db66b8a815b6f3af3a830c1d8313995bfc2e2",
+ "source_commit": "23c2f72919b17b1dc07e122cddd94cc79ec5a18b",
+ "receipt_scope": "historical",
+ "note": "The original source snapshot contains the pinned sources and record blocks. Build with `lake build centrecheck` in that snapshot's proofs/ directory. The kernel does not fit the check: about 10^6 ordered pairs of exact rationals with denominators of about 500 digits. Load averages before and after: 3:13  up 6 days, 23:42, 4 users, load averages: 10.06 9.31 12.45 / 3:13  up 6 days, 23:43, 4 users, load averages: 14.46 10.91 12.88",
+ "toolchain": "leanprover/lean4:v4.31.0",
+ "lean": "Lean (version 4.31.0, arm64-apple-darwin24.6.0, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)",
+ "build": {
+  "lake_build_type": "release (Lake default; no buildType in lakefile.toml)",
+  "c_compiler": "clang version 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20)",
+  "c_flags": "-fstack-clash-protection -fdata-sections -ffunction-sections -fvisibility=hidden -O3 -DNDEBUG -DLEAN_EXPORTING, --sysroot and -nostdinc on the toolchain",
+  "linker": "LLD 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20) (clang -fuse-ld=lld)",
+  "link_libraries": "-lleancpp -lInit -lStd -lLean -lleanrt -lc++ -lLake -lgmp -luv, -Wl,-dead_strip, all from the toolchain",
+  "allocator": "mimalloc (LEAN_MIMALLOC in the toolchain include/lean/config.h)",
+  "gmp": "6.3.0, static libgmp.a of the toolchain, sha256 a41cc2b25b6b7d261aa43b80f9d0674ccfd90a583d74d79fd28bcfa596a816cd"
+ },
+ "machine": {
+  "cpu": "Apple M3 Max",
+  "cores": 16,
+  "performance_cores": 12,
+  "memory_bytes": 137438953472,
+  "os": "macOS 26.7.2 (25G332)",
+  "kernel": "Darwin 25.6.0",
+  "arch": "arm64"
+ },
+ "sources_sha256": {
+  "proofs/Navier/Stokes3Analytic/SchurSparseDef.lean": "af396f4bc6ea706f25ca189983ed39da8702f492cdb63e38c996d0914217d571",
+  "proofs/Navier/Stokes3Analytic/DefectRecord.lean": "7d0b8ddde1a2a8a80e29d65115e8f0b3a7fce3c9a92b7ef65748af1ad4e89f87",
+  "proofs/Navier/Stokes3Analytic/DefectRef.lean": "23a854620ab1c5508fa14e12c8231cdac732ebcd61ea5fa5cb4f42c014373f9f",
+  "proofs/Navier/Stokes3Analytic/DefectLimb.lean": "3447bec157678ee6fcd81035cab7d573c23ad50ea7086dbfd924971979527249",
+  "proofs/Navier/Stokes3Analytic/DefectFast.lean": "0acba706740cd304698d6a9cab36e88e5e2eb360454adedb8cad6096813bd4c7",
+  "proofs/Navier/Stokes3Analytic/DefectBounds.lean": "2065c2e8702eb58f82f17d302f4bd4fb22309e419016983e04419b4e5d7a6dc6",
+  "proofs/Navier/Stokes3Analytic/CentreRecord.lean": "85fe93f44fedf99c9f4d2a336bbc8413f8d89b17bb5847b4f6e5ccefd242789b",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord0.lean": "fbf5a94de103f68142c1e8fe9e78519526b1513a1c77da418355465fb2ef547e",
+  "proofs/Navier/Stokes3Analytic/AnchorRecord800.lean": "17418ead8035ffb86a01c562244c8d86686ea2208f028d0f7e6fdaf440ca6740",
+  "proofs/Navier/Stokes3Analytic/CentreFacts.lean": "09be517bb6d528f9e66ba31768d4987300c029478ed65af19cc31a5881222caf",
+  "proofs/Navier/Stokes3Analytic/CentreResid.lean": "97d110758401d3d221a0b3816943839e9149063a4ff1dc47e618da71cfdf3599",
+  "proofs/CentreCheck.lean": "8f84cb56d7a57069de7034d6755dd5d2a1f498ce2a48fdbc3c662fe0044f32a8",
+  "proofs/lakefile.toml": "b66f8eac5ca6aa7e4504709c8062c54b5c5d4267ecae9d4e2f6bd0cf57640100",
+  "proofs/lean-toolchain": "efac0b94923b2d8b6840cd35be9177ad0fc5ab2332f4f4311c98712cee92fdee"
+ },
+ "record_blocks_sha256": {
+  "centre": "4e595e9eeb122b1531dfd511b1a0dd1774e21b42784b6b1edbe1d194191b1d63",
+  "anchor0": "b92e47c015abf79aa537914f94b225f5d2ffb49a4cf6e59923381af5eb69cb3e"
+ },
+ "record_blocks_command": "sed -n '/^-- BEGIN CENTRE ENERGY RECORD$/,/^-- END CENTRE ENERGY RECORD$/p' proofs/Navier/Stokes3Analytic/CentreRecord.lean | sed '1d;$d' | shasum -a 256 (ANCHOR0 and AnchorRecord0.lean alike); both equal the digests pinned in the files",
+ "binaries": {
+  "centrecheck": {
+   "path": "proofs/.lake/build/bin/centrecheck",
+   "sha256": "5810fafba1de46155b2d7c443fca274c70340ef25cd12c4eeb49e215ebe157a0",
+   "bytes": 38319728
+  }
+ },
+ "run": {
+  "command": ".lake/build/bin/centrecheck residual",
+  "exit": 0,
+  "output": {
+   "lean": "4.31.0",
+   "residual": true,
+   "bound": "1/480000000",
+   "sorted": true,
+   "shifts": true,
+   "outputs": 7393,
+   "sum_over_wD": 427061678948501483670636095176,
+   "energy_upper": "1.25503e-9",
+   "norm_upper": "1.94038e-4",
+   "ns": 14208457625
+  },
+  "wall_s": 14.24,
+  "user_s": 14.19,
+  "max_rss_bytes": 35438592,
+  "peak_footprint_bytes": 13697528
+ },
+ "negative_controls": [
+  {
+   "command": ".lake/build/bin/centrecheck residual-at 1255 1000000000000",
+   "exit": 1,
+   "output": {
+    "lean": "4.31.0",
+    "residual": false,
+    "bound": "1255/1000000000000",
+    "sorted": true,
+    "shifts": true,
+    "outputs": 7393,
+    "sum_over_wD": 427061678948501483670636095176,
+    "energy_upper": "1.25503e-9",
+    "norm_upper": "1.94038e-4",
+    "ns": 14286081417
+   },
+   "wall_s": 14.31,
+   "max_rss_bytes": 35438592,
+   "peak_footprint_bytes": 13713936
+  },
+  {
+   "command": ".lake/build/bin/centrecheck residual-at 1256 1000000000000",
+   "exit": 0,
+   "output": {
+    "lean": "4.31.0",
+    "residual": true,
+    "bound": "1256/1000000000000",
+    "sorted": true,
+    "shifts": true,
+    "outputs": 7393,
+    "sum_over_wD": 427061678948501483670636095176,
+    "energy_upper": "1.25503e-9",
+    "norm_upper": "1.94038e-4",
+    "ns": 14323173333
+   },
+   "wall_s": 14.34,
+   "max_rss_bytes": 35471360,
+   "peak_footprint_bytes": 13730296
+  },
+  {
+   "command": ".lake/build/bin/centrecheck bogus",
+   "exit": 2
+  }
+ ],
+ "audit": "lake build CentreAudit: 1364 constants reachable from residOk, residReport and main, 121 tagged extern, implemented_by or csimp, all in Init; no forbidden word in the 5 files of the slice",
+ "rust_reference": "docs/periodic-terminal-centre.adoc, section Measured: ||r_z||_2 = 1.940377394460e-4 against eps_z = 1/4000, 7,292 signed outputs (Rust skips outputs whose pairs are all parallel)",
+ "verdict": "residual accepted at E <= 1/480000000 (sum U/wD = 1.25503e-9, ||r_z||_2 <= 1.94038e-4); the bound 1255/10^12 refused, 1256/10^12 accepted, a bad argument exit 2"
+}

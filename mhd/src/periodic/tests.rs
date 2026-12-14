@@ -1,0 +1,782 @@
+use super::*;
+use crate::{EnergyCheck, GridLimits};
+
+#[test]
+fn electromagnetic_gate_resolves_residual_beneath_rounded_power_totals() {
+    let grid = Grid3::new(
+        [3; 3],
+        [3.0, 6.0, 102.0 / 33.0],
+        GridLimits {
+            cells: 27,
+            faces: 81,
+        },
+    )
+    .unwrap();
+    let velocity = grid
+        .faces()
+        .map(|face| match face.axis() {
+            Axis3::X => 18.0 / 17.0,
+            Axis3::Y | Axis3::Z => 0.0,
+        })
+        .collect();
+    let model = PeriodicMhd3::new(grid, 1.0, 1.0, &[3.0; 81], [0.0, 80.0 / 57.0, 0.0]).unwrap();
+    let state = model.state(velocity, 0.0, 0.0).unwrap();
+    let endpoint = model
+        .electric(
+            state.velocity(),
+            SolveOptions {
+                tolerance_amperes: 0.0,
+                max_iterations: 0,
+            },
+            &StepBudget::new(0),
+        )
+        .unwrap();
+    let power = endpoint.solution.currents().power();
+    assert_eq!(power.ohmic_heat(), -power.mechanical_power());
+    assert_ne!(power.balance_residual(), 0.0);
+
+    let frame = state.fluid.current();
+    let work = model
+        .stokes
+        .measure_for_energy(
+            frame.velocity(),
+            frame.velocity(),
+            frame.pressure(),
+            &endpoint.acceleration,
+            1.0,
+            1.0,
+            &mut Stokes3Budget::new(1_000),
+        )
+        .unwrap();
+    assert!(matches!(
+        energy::account(
+            model.grid(),
+            &endpoint.solution,
+            &work,
+            0.0,
+            &mut StepBudget::new(27)
+        ),
+        Err(Error::Energy {
+            check: EnergyCheck::Electromagnetic,
+            ..
+        })
+    ));
+}
+#[test]
+fn density_scales_work_before_projecting_a_subnormal_native_force() {
+    let grid = Grid3::new(
+        [4; 3],
+        [4.0; 3],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    let density = 2.0_f64.powi(1023);
+    let speed = 3.0 * 2.0_f64.powi(-540);
+    let model = PeriodicMhd3::new(
+        grid,
+        density,
+        1.0,
+        &[1.0; 192],
+        [0.0, 2.0_f64.powi(511), 0.0],
+    )
+    .unwrap();
+    let uniform = |x: f64| {
+        model
+            .grid()
+            .faces()
+            .map(|f| if f.axis() == Axis3::X { x } else { 0.0 })
+            .collect()
+    };
+    let old = model.stokes.velocity(uniform(1.5 * speed)).unwrap();
+    let u = model.stokes.velocity(uniform(speed)).unwrap();
+    let pressure = model.stokes.pressure(vec![0.0; 64]).unwrap();
+    let endpoint = model
+        .electric(
+            u.as_slice(),
+            SolveOptions {
+                tolerance_amperes: 0.0,
+                max_iterations: 0,
+            },
+            &StepBudget::new(0),
+        )
+        .unwrap();
+    let mut work_budget = StepBudget::new(2_000);
+    let native = model
+        .stokes
+        .measure_for_energy(
+            &old,
+            &u,
+            &pressure,
+            &endpoint.acceleration,
+            1.0,
+            density,
+            &mut work_budget.fluid,
+        )
+        .unwrap();
+    let exact = 9.0 * 2.0_f64.powi(-52);
+    assert_eq!(
+        endpoint.solution.currents().power().mechanical_power(),
+        -exact
+    );
+    let (ledger, heat) = energy::account(
+        model.grid(),
+        &endpoint.solution,
+        &native,
+        2.0_f64.powi(-55),
+        &mut work_budget,
+    )
+    .unwrap();
+    assert_eq!(ledger.native_force_work, -exact);
+    assert_eq!(ledger.lorentz_work, -exact);
+    assert_eq!(ledger.kinetic_before, 2.25 * exact);
+    assert_eq!(ledger.kinetic_after, exact);
+    assert_eq!(ledger.temporal_dissipation, 0.25 * exact);
+    assert_eq!(ledger.ohmic_heat, exact);
+    assert!(heat.iter().all(|q| *q == exact / 64.0));
+    assert_eq!(ledger.viscous_dissipation, 0.0);
+    assert_eq!(ledger.momentum_residual_work, 0.0);
+    assert_eq!(ledger.pressure_work, 0.0);
+    assert_eq!(ledger.balance, 0.0);
+}
+fn uniform_magnetic_model(density: f64, induction: f64) -> PeriodicMhd3 {
+    let grid = Grid3::new(
+        [4; 3],
+        [4.0; 3],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    PeriodicMhd3::new(grid, density, 1.0, &[1.0; 192], [0.0, induction, 0.0]).unwrap()
+}
+
+fn uniform_x(model: &PeriodicMhd3, speed: f64) -> Vec<f64> {
+    model
+        .grid()
+        .faces()
+        .map(|face| if face.axis() == Axis3::X { speed } else { 0.0 })
+        .collect()
+}
+
+#[test]
+fn cancellation_after_reconstruction_skips_the_potential_solve() {
+    let model = uniform_magnetic_model(1.0, 1.0);
+    let token = Stokes3Cancellation::default();
+    let budget = StepBudget::with_cancellation(7, token.clone());
+    let velocity = transfer::reconstruct(
+        model.grid(),
+        model.transverse_transfer(),
+        &uniform_x(&model, 1.0),
+    )
+    .unwrap();
+    assert!(velocity.iter().all(|v| *v == [1.0, 0.0, 0.0]));
+
+    token.cancel();
+    let result = model.solve_and_scatter(&velocity, &budget, |_| {
+        panic!("potential solve started after cancellation")
+    });
+    assert!(matches!(result, Err(Error::Fluid(Stokes3Error::Cancelled))));
+    assert_eq!(budget.remaining(), 7);
+}
+
+#[test]
+fn cancellation_when_the_potential_solve_returns_precedes_force_scatter() {
+    // The circuit solution has a unit transverse force. Scattering it at
+    // the least positive density would overflow the native acceleration.
+    let model = uniform_magnetic_model(f64::from_bits(1), 1.0);
+    let native = uniform_x(&model, 1.0);
+    let options = SolveOptions {
+        tolerance_amperes: 0.0,
+        max_iterations: 0,
+    };
+    assert!(matches!(
+        model.electric(&native, options, &StepBudget::new(7)),
+        Err(Error::Arithmetic(crate::ArithmeticStage::ForceTransfer))
+    ));
+    let velocity =
+        transfer::reconstruct(model.grid(), model.transverse_transfer(), &native).unwrap();
+    let token = Stokes3Cancellation::default();
+    let budget = StepBudget::with_cancellation(7, token.clone());
+    let result = model.solve_and_scatter(&velocity, &budget, |inputs| {
+        let solution = model.circuit.solve_potential(inputs, options)?;
+        assert_eq!(solution.currents().faces()[128].lorentz_force()[0], -1.0);
+        token.cancel();
+        Ok(solution)
+    });
+    assert!(matches!(result, Err(Error::Fluid(Stokes3Error::Cancelled))));
+    assert_eq!(budget.remaining(), 7);
+}
+
+#[test]
+fn cancellation_before_commit_preserves_installed_fields_and_spent_work() {
+    let grid = Grid3::new(
+        [4; 3],
+        [4.0; 3],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    // Longitudinal drag with a nonuniform conductivity changes both
+    // velocity and pressure on each accepted step.
+    let conductivity: Vec<_> = grid
+        .faces()
+        .map(|face| [1.0, 2.0, 3.0, 4.0][grid.coordinates(face.tail()).unwrap()[0]])
+        .collect();
+    let model = PeriodicMhd3::new(grid, 1.0, 1.0, &conductivity, [0.0, 1.0, 0.0]).unwrap();
+    let limits = StepLimits {
+        fluid: Stokes3Limits {
+            workspace_values: 100_000,
+            momentum: 1e-9,
+            divergence: 1e-10,
+            velocity_imaginary: 1e-12,
+            pressure_imaginary: 1e-12,
+            work_balance: 1e-9,
+        },
+        electric: SolveOptions {
+            tolerance_amperes: 1e-12,
+            max_iterations: 200,
+        },
+        coupling_iterations: NonZeroU32::new(64).unwrap(),
+        energy_joules: 1e-9,
+    };
+    let initial = uniform_x(&model, 1.0);
+    let mut control = model.state(initial.clone(), 2.0, 1e-10).unwrap();
+    let mut state = model.state(initial, 2.0, 1e-10).unwrap();
+    let credits = 1_000_000;
+    let dt = 0.0625;
+    for installed in [&mut control, &mut state] {
+        installed
+            .advance(dt, limits, &mut StepBudget::new(credits))
+            .unwrap();
+    }
+    let words = |field: &[f64]| field.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let source_step = state.step();
+    let source_time = state.time().to_bits();
+    let source_velocity = words(state.velocity());
+    let source_pressure = words(state.pressure());
+    assert_eq!(source_step, 1);
+    assert!(state.pressure().iter().any(|&p| p != 0.0));
+
+    let mut completed = StepBudget::with_cancellation(credits, Stokes3Cancellation::default());
+    control.advance(dt, limits, &mut completed).unwrap();
+    assert!(completed.remaining() < credits);
+    assert_ne!(words(control.velocity()), source_velocity);
+    assert_ne!(words(control.pressure()), source_pressure);
+
+    let token = Stokes3Cancellation::default();
+    let mut budget = StepBudget::with_cancellation(credits, token.clone());
+    budget.before_commit = Some(Stokes3Cancellation::cancel);
+    let result = state.advance(dt, limits, &mut budget);
+    assert!(token.is_cancelled());
+    assert!(matches!(result, Err(Error::Fluid(Stokes3Error::Cancelled))));
+    assert_eq!(state.step(), source_step);
+    assert_eq!(state.time().to_bits(), source_time);
+    assert_eq!(words(state.velocity()), source_velocity);
+    assert_eq!(words(state.pressure()), source_pressure);
+    assert_eq!(budget.remaining(), completed.remaining());
+}
+
+#[test]
+fn subnormal_transpose_force_reaches_the_fluid_before_mass_conversion() {
+    let density = f64::from_bits(2);
+    let model = uniform_magnetic_model(density, 2.0_f64.powi(-537));
+    let old = uniform_x(&model, 2.0);
+    let options = SolveOptions {
+        tolerance_amperes: 0.0,
+        max_iterations: 0,
+    };
+    let endpoint = model.electric(&old, options, &StepBudget::new(0)).unwrap();
+    assert!(
+        endpoint.solution.currents().faces()[128..]
+            .iter()
+            .all(|face| face.lorentz_force()[0] == -density)
+    );
+    assert_eq!(endpoint.acceleration.as_slice(), uniform_x(&model, -1.0));
+
+    let mut state = model.state(old.clone(), 0.0, 0.0).unwrap();
+    let limits = StepLimits {
+        fluid: Stokes3Limits {
+            workspace_values: 100_000,
+            momentum: 0.0,
+            divergence: 0.0,
+            velocity_imaginary: 0.0,
+            pressure_imaginary: 0.0,
+            work_balance: 0.0,
+        },
+        electric: options,
+        coupling_iterations: NonZeroU32::new(1).unwrap(),
+        energy_joules: 1e-9,
+    };
+    assert!(
+        matches!(state.advance(1.0, limits, &mut StepBudget::new(1_000_000)), Err(Error::Coupling { iterations: 1, momentum }) if momentum > 0.0)
+    );
+    assert_eq!(state.step(), 0);
+    assert_eq!(state.time(), 0.0);
+    assert_eq!(state.velocity(), old);
+}
+
+#[test]
+fn two_half_subnormal_face_deposits_make_one_cell_quantum() {
+    let model = uniform_magnetic_model(1.0, 1.0);
+    let speed = 2.0_f64.powi(-536);
+    let old = model
+        .stokes
+        .velocity(uniform_x(&model, 1.25 * speed))
+        .unwrap();
+    let u = model.stokes.velocity(uniform_x(&model, speed)).unwrap();
+    let p = model.stokes.pressure(vec![0.0; 64]).unwrap();
+    let options = SolveOptions {
+        tolerance_amperes: 0.0,
+        max_iterations: 0,
+    };
+    let endpoint = model
+        .electric(u.as_slice(), options, &StepBudget::new(0))
+        .unwrap();
+    let dt = 0.25;
+    let mut budget = StepBudget::new(320);
+    let native = model
+        .stokes
+        .measure_for_energy(
+            &old,
+            &u,
+            &p,
+            &endpoint.acceleration,
+            dt,
+            1.0,
+            &mut budget.fluid,
+        )
+        .unwrap();
+    assert_eq!(native.maximum_momentum, 0.0);
+    let (ledger, heat) =
+        energy::account(model.grid(), &endpoint.solution, &native, 0.0, &mut budget).unwrap();
+    assert_eq!(heat, vec![f64::from_bits(1); 64]);
+    assert_eq!(ledger.kinetic_before, f64::from_bits(200));
+    assert_eq!(ledger.kinetic_after, f64::from_bits(128));
+    assert_eq!(ledger.temporal_dissipation, f64::from_bits(8));
+    assert_eq!(ledger.ohmic_heat, f64::from_bits(64));
+    assert_eq!(ledger.circuit_heat, f64::from_bits(64));
+    assert_eq!(ledger.lorentz_work, -f64::from_bits(64));
+    assert_eq!(ledger.balance, 0.0);
+}
+#[test]
+fn force_and_native_work_use_the_same_unrounded_subnormal_mass() {
+    let q = f64::from_bits(1);
+    let grid = Grid3::new(
+        [4; 3],
+        [2.0, 4.0, 4.0],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    assert_eq!(grid.cell_volume(), 0.5);
+    let density = 3.0 * q;
+    assert_eq!(density * grid.cell_volume(), 2.0 * q);
+    let model = PeriodicMhd3::new(
+        grid,
+        density,
+        1.0,
+        &[3.0; 192],
+        [0.0, 2.0_f64.powi(-537), 0.0],
+    )
+    .unwrap();
+    let old = model.stokes.velocity(uniform_x(&model, 4.0)).unwrap();
+    let u = model.stokes.velocity(uniform_x(&model, 2.0)).unwrap();
+    let p = model.stokes.pressure(vec![0.0; 64]).unwrap();
+    let options = SolveOptions {
+        tolerance_amperes: 0.0,
+        max_iterations: 0,
+    };
+    let endpoint = model
+        .electric(u.as_slice(), options, &StepBudget::new(0))
+        .unwrap();
+    assert!(
+        endpoint.solution.currents().faces()[128..]
+            .iter()
+            .all(|f| f.lorentz_force()[0] == -3.0 * q)
+    );
+    assert_eq!(endpoint.acceleration.as_slice(), uniform_x(&model, -2.0));
+    let mut budget = StepBudget::new(320);
+    let native = model
+        .stokes
+        .measure_for_energy(
+            &old,
+            &u,
+            &p,
+            &endpoint.acceleration,
+            1.0,
+            density,
+            &mut budget.fluid,
+        )
+        .unwrap();
+    assert_eq!(native.maximum_momentum, 0.0);
+    let (ledger, heat) =
+        energy::account(model.grid(), &endpoint.solution, &native, 0.0, &mut budget).unwrap();
+    assert_eq!(ledger.native_force_work, -384.0 * q);
+    assert_eq!(ledger.lorentz_work, -384.0 * q);
+    assert_eq!(ledger.circuit_heat, 384.0 * q);
+    assert_eq!(heat, vec![6.0 * q; 64]);
+    assert_eq!(ledger.balance, 0.0);
+}
+
+#[test]
+fn circuit_work_integrates_face_powers_before_rounding_each_channel() {
+    let rates = [1.0, 2.0_f64.powi(-54), 2.0_f64.powi(-55), 2.0_f64.powi(-55)];
+    let grid = Grid3::new(
+        [4; 3],
+        [4.0; 3],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    let conductivity: Vec<_> = grid
+        .faces()
+        .map(|f| rates[grid.coordinates(f.tail()).unwrap()[1]])
+        .collect();
+    let model = PeriodicMhd3::new(grid, 1.0, 1.0, &conductivity, [0.0, 1.0, 0.0]).unwrap();
+    let grid = model.grid();
+    // The four y=1,z=0 source faces jointly supply the exact low-order
+    // kinetic term. All source differences are constant along x.
+    let old = model
+        .stokes
+        .velocity(
+            grid.faces()
+                .map(|f| {
+                    let [_, y, z] = grid.coordinates(f.tail()).unwrap();
+                    match (f.axis(), y, z) {
+                        (Axis3::X, 0, _) => 2.5,
+                        (Axis3::X, 1, 0) => 1.0 + 3.0 * f64::EPSILON,
+                        (Axis3::X, _, _) => 1.0,
+                        _ => 0.0,
+                    }
+                })
+                .collect(),
+        )
+        .unwrap();
+    let u = model.stokes.velocity(uniform_x(&model, 1.0)).unwrap();
+    let p = model.stokes.pressure(vec![0.0; 64]).unwrap();
+    let options = SolveOptions {
+        tolerance_amperes: 0.0,
+        max_iterations: 0,
+    };
+    let endpoint = model
+        .electric(u.as_slice(), options, &StepBudget::new(0))
+        .unwrap();
+    let power = endpoint.solution.currents().power();
+    assert_eq!(power.mechanical_power(), -16.0);
+    assert_eq!(power.ohmic_heat(), 16.0);
+    let dt = 1.5;
+    let mut budget = StepBudget::new(320);
+    let native = model
+        .stokes
+        .measure_for_energy(
+            &old,
+            &u,
+            &p,
+            &endpoint.acceleration,
+            dt,
+            1.0,
+            &mut budget.fluid,
+        )
+        .unwrap();
+    let projected = 24.0_f64.next_up();
+    assert_eq!(native.force_joules, -projected);
+    let (ledger, heat) =
+        energy::account(grid, &endpoint.solution, &native, 0.0, &mut budget).unwrap();
+    assert!(
+        heat.iter()
+            .enumerate()
+            .all(|(c, &q)| q == dt * rates[grid.coordinates(c).unwrap()[1]])
+    );
+    assert_eq!(ledger.lorentz_work, -projected);
+    assert_eq!(ledger.native_force_work, -projected);
+    assert_eq!(ledger.circuit_heat, projected);
+    assert_eq!(ledger.ohmic_heat, projected);
+    assert_eq!(ledger.balance, 0.0);
+}
+#[test]
+fn electric_phases_require_minimum_native_work_before_solving() {
+    let model = uniform_magnetic_model(1.0, 1.0);
+    let grid = model.grid();
+    let cells = grid.cells() as u64;
+    let trial_work = model.stokes.prepare_work_credits().unwrap() + 5 * cells;
+    let limits = StepLimits {
+        fluid: Stokes3Limits {
+            workspace_values: 100_000,
+            momentum: 0.0,
+            divergence: 0.0,
+            velocity_imaginary: 0.0,
+            pressure_imaginary: 0.0,
+            work_balance: 0.0,
+        },
+        electric: SolveOptions {
+            tolerance_amperes: 0.0,
+            max_iterations: 0,
+        },
+        coupling_iterations: NonZeroU32::MIN,
+        energy_joules: 0.0,
+    };
+    let sheared: Vec<_> = grid
+        .faces()
+        .map(|face| {
+            if face.axis() == Axis3::X && grid.coordinates(face.tail()).unwrap()[2] == 0 {
+                1.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let mut state = model.state(sheared.clone(), 0.0, 0.0).unwrap();
+    assert!(matches!(
+        model.electric(&sheared, limits.electric, &StepBudget::new(1)),
+        Err(Error::Potential(_))
+    ));
+    for credits in [1, trial_work - 1] {
+        let mut budget = StepBudget::new(credits);
+        assert!(matches!(
+            state.advance(1.0, limits, &mut budget),
+            Err(Error::Fluid(Stokes3Error::Work))
+        ));
+        assert_eq!(budget.remaining(), credits);
+        assert_eq!(state.velocity(), sheared);
+        assert_eq!(state.time(), 0.0);
+    }
+
+    let still = vec![0.0; grid.face_count()];
+    let mut state = model.state(still, 0.0, 0.0).unwrap();
+    let mut exact = StepBudget::new(trial_work);
+    let receipt = state.advance(1.0, limits, &mut exact).unwrap();
+    assert_eq!(receipt.step, 1);
+    assert_eq!(exact.remaining(), 0);
+
+    let moving = uniform_x(&model, 1.0);
+    let mut state = model.state(moving.clone(), 0.0, 0.0).unwrap();
+    let retry = StepLimits {
+        coupling_iterations: NonZeroU32::new(2).unwrap(),
+        ..limits
+    };
+    let mut budget = StepBudget::new(trial_work + 1);
+    assert!(matches!(
+        state.advance(1.0, retry, &mut budget),
+        Err(Error::Fluid(Stokes3Error::Work))
+    ));
+    // The first trial spent preparation and endpoint measurement. It
+    // refused on momentum, leaving its heat allowance and the extra credit.
+    assert_eq!(budget.remaining(), cells + 1);
+    assert_eq!(state.velocity(), moving);
+    assert_eq!(state.step(), 0);
+    assert_eq!(state.time(), 0.0);
+}
+
+#[test]
+fn heat_phase_requires_credits_for_every_cell_after_endpoint_measurement() {
+    let model = uniform_magnetic_model(1.0, 1.0);
+    let grid = model.grid();
+    let old = model.stokes.velocity(uniform_x(&model, 2.0)).unwrap();
+    let u = model.stokes.velocity(uniform_x(&model, 1.0)).unwrap();
+    let p = model.stokes.pressure(vec![0.0; grid.cells()]).unwrap();
+    let options = SolveOptions {
+        tolerance_amperes: 0.0,
+        max_iterations: 0,
+    };
+    let endpoint = model
+        .electric(u.as_slice(), options, &StepBudget::new(0))
+        .unwrap();
+    let cells = grid.cells() as u64;
+    let rows = grid.face_count() as u64 + cells;
+    for heat_credits in [0, cells - 1, cells, cells + 1] {
+        let mut budget = StepBudget::new(rows + heat_credits);
+        let native = model
+            .stokes
+            .measure_for_energy(
+                &old,
+                &u,
+                &p,
+                &endpoint.acceleration,
+                1.0,
+                1.0,
+                &mut budget.fluid,
+            )
+            .unwrap();
+        assert_eq!(budget.remaining(), heat_credits);
+        let result = energy::account(grid, &endpoint.solution, &native, 0.0, &mut budget);
+        if heat_credits < cells {
+            assert!(matches!(result, Err(Error::Fluid(Stokes3Error::Work))));
+            assert_eq!(budget.remaining(), heat_credits);
+        } else {
+            let (ledger, heat) = result.unwrap();
+            assert_eq!(heat, vec![1.0; grid.cells()]);
+            assert_eq!(ledger.balance, 0.0);
+            assert_eq!(budget.remaining(), heat_credits - cells);
+        }
+    }
+}
+#[test]
+fn endpoint_work_refusal_retries_the_new_lorentz_load() {
+    let grid = Grid3::new(
+        [4; 3],
+        [4.0; 3],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    let conductivity = 0.625 + 2.0_f64.powi(-53);
+    let model = PeriodicMhd3::new(grid, 1.0, 1.0, &[conductivity; 192], [0.0, 1.0, 0.0]).unwrap();
+    let initial = uniform_x(&model, 1.0);
+    let mut state = model.state(initial.clone(), 0.0, 0.0).unwrap();
+    let mut limits = StepLimits {
+        fluid: Stokes3Limits {
+            workspace_values: 100_000,
+            momentum: 0.5,
+            divergence: 0.0,
+            velocity_imaginary: 0.0,
+            pressure_imaginary: 0.0,
+            work_balance: 2.0_f64.powi(-52),
+        },
+        electric: SolveOptions {
+            tolerance_amperes: 0.0,
+            max_iterations: 0,
+        },
+        coupling_iterations: NonZeroU32::MIN,
+        energy_joules: 1e-9,
+    };
+    let mut budget = StepBudget::new(1_000_000);
+    let first_defect = {
+        let frozen = model.electric(&initial, limits.electric, &budget).unwrap();
+        let trial = state
+            .fluid
+            .prepare(frozen.acceleration, 1.0, limits.fluid, &mut budget.fluid)
+            .unwrap();
+        assert!(trial.receipt().diagnostics().work().defect.abs() <= limits.fluid.work_balance);
+        let candidate = trial.candidate();
+        let endpoint = model
+            .electric(candidate.velocity().as_slice(), limits.electric, &budget)
+            .unwrap();
+        model
+            .stokes
+            .measure_for_energy(
+                trial.source().velocity(),
+                candidate.velocity(),
+                candidate.pressure(),
+                &endpoint.acceleration,
+                1.0,
+                1.0,
+                &mut budget.fluid,
+            )
+            .unwrap()
+            .native_work_defect
+            .abs()
+    };
+    assert!(first_defect > limits.fluid.work_balance);
+    let refusal = state.advance(1.0, limits, &mut budget);
+    assert!(
+        matches!(refusal, Err(Error::Fluid(Stokes3Error::Diagnostic {
+        quantity: Stokes3Quantity::WorkBalance, actual, limit
+    })) if actual == first_defect && limit == limits.fluid.work_balance)
+    );
+    assert_eq!(state.step(), 0);
+    assert_eq!(state.velocity(), initial);
+    limits.coupling_iterations = NonZeroU32::new(64).unwrap();
+    let receipt = state.advance(1.0, limits, &mut budget).unwrap();
+    assert!(receipt.coupling_iterations > 1);
+    let old = model.stokes.velocity(initial).unwrap();
+    let current = state.fluid.current();
+    let endpoint = model
+        .electric(state.velocity(), limits.electric, &budget)
+        .unwrap();
+    let measured = model
+        .stokes
+        .measure_for_energy(
+            &old,
+            current.velocity(),
+            current.pressure(),
+            &endpoint.acceleration,
+            1.0,
+            1.0,
+            &mut budget.fluid,
+        )
+        .unwrap();
+    assert!(measured.native_work_defect.abs() <= limits.fluid.work_balance);
+    assert_eq!(measured.maximum_momentum, receipt.max_momentum_residual);
+    assert!(receipt.max_momentum_residual <= limits.fluid.momentum);
+    assert_eq!(receipt.max_divergence, 0.0);
+    assert!(receipt.electric().max_residual_amperes() <= limits.electric.tolerance_amperes);
+    let balance = measured
+        .energy_balance(&receipt.cell_ohmic_heat, &mut budget.fluid)
+        .unwrap();
+    assert_eq!(balance.joules, receipt.energy.balance);
+    assert!(balance.magnitude_ceiling <= limits.energy_joules);
+    assert_eq!(state.step(), 1);
+}
+
+#[test]
+fn dependent_load_secant_restarts_and_a_fresh_secant_recovers_the_root() {
+    let model = uniform_magnetic_model(1.0, 1.0);
+    let mut mixer = CouplingWorkspace::for_model(&model, 2).unwrap();
+    let n = model.grid().face_count();
+    mixer.reset(&vec![1.0; n], 1.0);
+    let budget = StepBudget::new(0);
+    let mut proposal = |trial, measured| {
+        let mut x = vec![0.0; n];
+        let mut t = vec![0.0; n];
+        x[0] = trial;
+        t[0] = measured;
+        mixer.propose(&x, &t, &budget).unwrap().unwrap()[0]
+    };
+    // The first two residuals coincide. The next pair determines r(x) = 4 - 3x.
+    assert_eq!(proposal(0.0, 1.0), 1.0);
+    assert_eq!(proposal(1.0, 2.0), 2.0);
+    assert!((proposal(2.0, 0.0) - 4.0 / 3.0).abs() < 1e-15);
+}
+
+#[test]
+fn nonfinite_load_extrapolation_and_residual_allow_measured_load_fallback() {
+    let model = uniform_magnetic_model(1.0, 1.0);
+    let mut mixer = CouplingWorkspace::for_model(&model, 2).unwrap();
+    let pulse = |value| {
+        let mut v = vec![0.0; model.grid().face_count()];
+        v[0] = value;
+        v
+    };
+    let budget = StepBudget::new(0);
+    mixer.reset(&pulse(1e308), 1.0);
+    let first = mixer
+        .propose(&pulse(0.0), &pulse(1e308), &budget)
+        .unwrap()
+        .unwrap();
+    // A finite pair with a secant root beyond binary64 range.
+    let measured = pulse(1.7e308);
+    assert!(mixer.propose(&first, &measured, &budget).unwrap().is_none());
+    assert_eq!(
+        mixer
+            .propose(&measured, &measured, &budget)
+            .unwrap()
+            .unwrap(),
+        measured
+    );
+    // Even subtraction can overflow. Discard both sides of that difference.
+    assert!(
+        mixer
+            .propose(&measured, &pulse(-1.7e308), &budget)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        mixer
+            .propose(&pulse(0.0), &pulse(1.0), &budget)
+            .unwrap()
+            .unwrap(),
+        pulse(1.0)
+    );
+}

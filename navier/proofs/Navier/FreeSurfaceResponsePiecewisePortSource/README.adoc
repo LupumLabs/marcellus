@@ -1,0 +1,412 @@
+= Piecewise port source lane
+
+Charon/Aeneas extraction of the pure port radius checker. Status: generated
+Lean compiles under the strict flags. A kernel-checked rational contact
+theorem for the emitted checker and the end-to-end cell theorem
+`port_cell_successful` compile on the private overlay. No receipt,
+allocation or qualification exists yet.
+
+== Root
+
+[source]
+----
+crate::free_surface::response::piecewise_flow::charge::radius::kernel::port::evaluate_port_radius
+----
+
+Lean: `free_surface.response.piecewise_flow.charge.radius.kernel.port.evaluate_port_radius`
+in namespace `NavierFreeSurfaceResponsePiecewisePortSource`.
+
+== Files
+
+[cols="1,3"]
+|===
+| `profile.json` | Capture profile: tools, toolchain, limits, source pins, root, opaque census, input closure.
+| `extract.mjs`, `capture.mjs`, `recipes.mjs` | Mixed lane capture recipe; only names, schema and refusal strings changed.
+| `recipe-source.json` | Derivation from the Mixed recipe files, with pins.
+| `adapt.mjs` | Reversible type aliasing of the raw image; `--raw` writes, `--verify` recomputes.
+| `RawTypes.lean`, `RawFuns.lean` | Verbatim Aeneas emission.
+| `Types.lean` | Raw types with 22 byte-identical shared declarations aliased to the base lane.
+| `Funs.lean` | Verbatim raw Funs.
+| `FunsExternal.lean` | Hand-written models of the three emitted externals.
+| `FunsExternal_Template.lean` | Raw template, final newline removed.
+| `CommonCalls.lean` | Generated transport equalities `@Port.f = @Base.f` for the shared calls the contact reaches.
+| `PortCalls.lean` | Meanings of the new emitted functions, the mode loop and `evaluate_port_radius_successful`.
+| `PortAudit.lean` | `#guard_msgs` axiom guards.
+| `PortMeaning.lean` | Real form `SuccessfulPort` of the contact, as far as the producer needs it.
+| `PortProducer.lean` | `port_cell_successful`: cell call, port call and solution premises to the joint error bound.
+| `tools/` | Generator and private compile helpers (see Tools).
+|===
+
+The six new types are `PortCornerV1`, `PortCandidates`, `PortRefusal`,
+`PortAssessment`, `Medium` and `parameter.closure`. Three of the 22 aliases
+(`reference.BitPosition`, `reference.Register`, `residual.arithmetic.Integer`)
+use the base lane's canonical bindings; the rest alias
+`NavierFreeSurfaceResponsePiecewiseChargeSource`.
+
+Of 108 emitted definitions, 91 are textually identical to the base lane's
+emitted bodies (generation check only) and 17 are new: eight `port`
+functions (`evaluate_port_radius`, `rate_checks`, `rate_check`,
+`growth_check`, `parameter`, `medium`, `scaled`, `unit`), `rate_checks_loop`
+and its body, the `From` instances for `RadiusRefusal` and `ChargeRefusal` and
+the `FnOnce` instance of the `map_err` closure (two definitions each), and
+`free_surface.response.MODES`. Reusing base
+meanings needs proved call equalities, as in the Mixed `CommonCalls.lean`.
+
+== Source dialect
+
+Aeneas refused the first image:
+
+[source]
+----
+Early returns inside of loops are not supported yet
+Source: 'src/free_surface/response/piecewise_flow/charge/radius/kernel/port.rs', lines 236:0-292:1
+Compiler source: PrePasses.ml, line 586
+----
+
+The mode loop in `evaluate_port_radius` used `?` and was followed by further
+statements. As in `charge/kernel.rs`, the loop now sits in its own helper
+`rate_checks`, ending in `Ok(())`. Behaviour is unchanged; the six `port::`
+tests pass. That fix is now committed (fb9a982).
+
+The second root `port::allowance::evaluate_port_allowance` passes Charon
+(with the opaque census plus `core::num::_::unsigned_abs`) and is refused by
+Aeneas on the committed source:
+
+[source]
+----
+Early returns inside of loops are not supported yet
+Source: 'src/free_surface/response/piecewise_flow/charge/radius/kernel/port/allowance.rs', lines 368:0-395:1
+Compiler source: PrePasses.ml, line 586
+----
+
+The loop of `sums` carries `?` and a `break`; Aeneas then needs the
+statements after the loop, in the loop's own block, to end in a return. The
+three `?` before the loop put the loop inside a `Continue` arm whose return
+is shared after the match, so that list is empty. Moving the loop into a
+helper with no `?` before it fixes this; it is committed as e809e96 (see
+Allowance root).
+
+== Reproduction
+
+Reproduce the retained capture from a full-history checkout of merged `dev`
+using the pinned macOS arm64 tools and Minerva worktree, with the Cargo
+dependencies available offline. Commit
+`c513488d18df4ce270fcd8163d0d1f6513084375` contains the original capture's
+source and recipe. The commands export it into a private directory, check
+the archived input hashes, and relocate the recipe and Cargo package paths
+in that private copy.
+
+[source,sh]
+----
+(
+  set -eu
+  ARCHIVE=c513488d18df4ce270fcd8163d0d1f6513084375
+  MINERVA_REV=2dc23bc282902d39d17b546b6ade786cc97f5647
+  MINERVA=$SCRATCH_ROOT/worktrees/navier-minerva-$MINERVA_REV
+  NODE=$HOME/.nvm/versions/node/v20.10.0/bin/node
+  export CARGO_HOME=$HOME/.cargo
+  OUT=$(mktemp -d "${TMPDIR:-/tmp}/navier-port.XXXXXXXX")
+  OUT=$(cd "$OUT" && pwd -P)
+  printf 'Port replay outputs: %s\n' "$OUT"
+
+  test "$(git -C "$MINERVA" rev-parse HEAD)" = "$MINERVA_REV"
+  mkdir "$OUT/navier"
+  git archive --format=tar "$ARCHIVE" | tar -xf - -C "$OUT/navier"
+  ln -s "$MINERVA" "$OUT/minerva-$MINERVA_REV"
+  cd "$OUT/navier"
+  LANE=proofs/Navier/FreeSurfaceResponsePiecewisePortSource
+  cp "$LANE/profile.json" "$OUT/archive-profile.json"
+  python3 -I "$LANE/tools/pins.py" --move
+  python3 -I - "$OUT/archive-profile.json" "$LANE/profile.json" \
+    "$OUT/minerva-$MINERVA_REV/Cargo.toml" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+archive, local, minerva = map(Path, sys.argv[1:])
+profile = json.loads(local.read_bytes())
+assert profile["sourceFiles"] == json.loads(archive.read_bytes())["sourceFiles"]
+minerva_root = minerva.parent.resolve(strict=True)
+for row in profile["inputClosure"]["declaredDependencyExclusions"]:
+    root = Path(row["root"]).resolve(strict=True)
+    pin = row["manifest"]
+    manifest = minerva if root == minerva_root else Path(pin["file"])
+    assert manifest.parent.resolve(strict=True) == root, manifest
+    data = manifest.read_bytes()
+    assert (len(data), hashlib.sha256(data).hexdigest()) == (pin["bytes"], pin["sha256"]), manifest
+    row["root"], pin["file"] = str(root), str(manifest)
+local.write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PY
+
+  "$NODE" "$LANE/extract.mjs" --phase charon --output "$OUT/port-charon"
+  CAPTURE="$OUT/port-charon/complete.json"
+  "$NODE" "$LANE/extract.mjs" --phase aeneas --capture "$CAPTURE" \
+    --capture-sha256 "$(shasum -a 256 "$CAPTURE" | cut -d' ' -f1)" --output "$OUT/port-aeneas"
+  "$NODE" "$LANE/adapt.mjs" --verify "$OUT/port-aeneas/raw/Navier/FreeSurfaceResponsePiecewisePortSource"
+  CARGO_TARGET_DIR="$OUT/port-test" rustup run 1.98.0 cargo test --locked --offline --test piecewise_charge port::
+)
+----
+
+The adapter checks the emitted functions, types and external template against
+the archived hashes. The private directory retains the Charon and Aeneas
+receipts. The last command runs the archived Rust port regressions.
+
+The shared lake store has no build of the base lane's modules, so a plain
+`lake env lean` of `Types.lean` fails on its imports. Lean resolves
+`Navier.*` only in the first search-path root that holds a `Navier`
+directory (checked: with an empty private `Navier` directory first on
+`LEAN_PATH`, an import present only in the store fails), so the private root
+must also show the store's modules. `tools/overlay.sh` builds it with real
+directories and one file link per lake-built store olean; `tools/strict.sh`
+compiles into it and refuses any output that is a link or resolves outside
+it (see Tools). Never link store directories into the private root: `lean -o`
+writes through them.
+
+== Pins and limits
+
+Tools, toolchain, bounded runner and limits equal the Mixed profile:
+`$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68` (Charon 0.1.232,
+Aeneas commit `673e3f68`), `nightly-2026-06-01`, 300 s and 4 GiB per stage.
+The archival recipe records the original checkout paths in `profile.json`
+and `recipe-source.json`. In the private copy, `tools/pins.py --move` checks
+the recipe bytes before relocating their paths. The package path adjustment
+checks the manifest hashes and lengths before resolving the current cache
+paths and the Minerva sibling. The opaque census is the one observed for
+this root.
+
+Current capture (2026-11-12, combined `worktree-sea-wind-drift` source with
+the drift lane, the sharp drift rows and the three-term air law, single
+root): `$SCRATCH_ROOT/verif/navier-piecewise-port-20261111/charon-05` and
+`aeneas-04`. Charon took 32 s, Aeneas 24 s (single measurements). The source
+pins equal the two refreshes below. The `pub(super)` change moved two source
+spans in `port.rs`, so the raw `Funs.lean` differs from `aeneas-03` in
+exactly two `Source:` comments (`growth_check` now 226:0-246:1,
+`evaluate_port_radius` 256:0-308:1). `rawHashes` now pins `Funs.lean` at
+`3e372435...`; `adapt.mjs --raw` rewrote `RawFuns.lean` and `Funs.lean`, and
+`--verify` accepts them. The raw types, the external template, the opaque
+census, `compare.py` (108 definitions, 91 identical, 17 new) and a `gen.sh`
+regeneration of `CommonCalls.lean` are unchanged. The Minerva manifest
+exclusion observed from this checkout equals the recorded one. The 20 recipe
+pins now name the `wind-drift` worktree. Earlier outputs in the same
+directory: `charon-01`, `charon-02`, `aeneas-01` (two-root attempt on
+fb9a982: census refusal, LLBC capture, Aeneas refusal), `charon-03`,
+`aeneas-02` (single root on fb9a982) and `charon-04`, `aeneas-03` (combined
+`worktree-sea-wind` source after the calibration commit, raw image
+byte-identical to the earlier captures).
+
+Source refresh (2026-11-11, `pub mod drift;` in `radius/kernel.rs` for the
+drift definiteness row): `tools/pins.py` rehashed the `kernel.rs` pin
+(`e48f88c0...`, 6866 bytes); no other pin changed and no capture was run on
+that source.
+
+Source refresh (2026-11-11, `pub(super)` on `Medium`, `parameter`, `scaled`,
+`unit`, `medium` and `growth_check` in `port.rs`, for reuse by the drift
+sharp rows and their history): `tools/pins.py` rehashed the `port.rs` pin
+(`fca28836...`, 10499 bytes); no other pin changed. The current capture
+above covers both refreshes.
+
+Source refresh (2026-11-12, `pub use step::drift;` in `piecewise_flow.rs`,
+the export of the drift-aware stepper): `tools/pins.py` rehashed the
+`piecewise_flow.rs` pin (`1b44590d...`, 10938 bytes); no other pin changed.
+The current capture above does not cover this source: a re-capture is owed.
+The Charge, Mixed and Mixed `BaselineRefreshV1` profiles pin the same file
+and refresh only through a capture; their rows keep `cc3b933c...` and are
+stale until then.
+
+Source refresh (2026-11-12, `mod tube;` and its re-exports appended to
+`response.rs` for the continuum tube; no item before them moved):
+`tools/pins.py` rehashed the `response.rs` pin (`735e054d...`, 17678 bytes);
+no other pin changed and no capture was run on that source. A re-capture is
+owed.
+
+Source refresh (2026-11-12, `pub mod enclosure;` appended to `response.rs`
+for the enclosure ledger): `tools/pins.py` rehashed the `response.rs` pin
+(`49b314ea...`, 17753 bytes); no other pin changed and no capture was run on
+that source. The re-capture owed above covers it.
+
+Historical source refresh (2026-11-13, at `5e511c4b`, the Cargo features `surface`, `tube` and
+`simulation`: `#[cfg(feature = "tube")]` on `mod tube;` and its re-exports in
+`response.rs`, the feature table of `Cargo.toml`, the `surface` gates of
+`src/lib.rs` and `src/reference.rs`): `tools/pins.py` rehashed the
+`response.rs` pin (`6a386c8f...`, 17803 bytes) and the `Cargo.toml`,
+`src/lib.rs` and `src/reference.rs` pins; no other pin changed and no capture
+was run on that source. The profile retains the input bytes of `5e511c4b`.
+The integrated dependency manifest and source differ from those pins. A
+fresh capture is needed to establish correspondence for the integrated tree.
+
+== Allowance root
+
+The source change the second root needed is committed (e809e96). A
+two-root capture on that source was tried only on a private copy of the
+crate: Charon and Aeneas accepted both roots (Aeneas 124 s) and all 108
+current emitted definitions stayed byte-identical. Admitting the root here
+also pins `piecewise_flow/words.rs` and `port/allowance.rs` and adds
+`core::num::_::unsigned_abs` to the opaque census; it is not done yet.
+The three-term allowance later rewrote `port/allowance.rs`: it now also
+reaches `temporal`, `field`, `primitive` and `top` of `charge/polynomial.rs`
+and two generic helpers, so that trial predates the current source and a
+fresh two-root capture is owed before admission. The port root does not reach
+the allowance; its pins are unchanged.
+
+== Contact
+
+`PortCalls.evaluate_port_radius_successful` takes the emitted call
+`evaluate_port_radius prior parameters durationWord charge corners allowance
+candidates = ok (.Ok output)` to `PortEvaluationMeaning`. Values are the base
+lane's: `radiusValue`, `Canonical`, `OriginalWords.wordRational`,
+`OriginalWords.quotient`. Array access is encoded as follows.
+
+* `parameterValue parameters i = wordRational parameters.val[i]!`; rho, g,
+  gamma, k0 are `i` = 1, 3, 4, 5.
+* `corner corners m = corners.val[m]` for `m : Fin 3`; `Z`, `beta`, `qhat`
+  are `radiusValue` of its `height_response`, `velocity_response`,
+  `wave_number`.
+* `waveCount = ![1, 4, 5]`, derived inside the proof from the emitted `WAVES`
+  table and the I32 arithmetic of `rate_check`.
+
+Fields: the three returned words; canonicity of `prior`, `allowance`, the
+five candidates and every corner word; finiteness and positivity of rho, g,
+gamma, k0 and `D`; nonnegativity of both charges; for every mode
+`k0^2 * waveCount m <= qhat^2` and
+`Z^2 * qhat <= 4 * k * (k * rho + beta * qhat) * (rho * g + gamma * (k0^2 * waveCount m))`;
+`k * D <= 1`; `1 + k * D + (k * D)^2 <= growth`; the two root bounds of
+`targets`; `growth * (combined + kinematic + allowance) <= next`, and `next`
+is zero when that product is zero.
+
+The emitted supply is `(k * (k * rho + beta * qhat) * R) * 4` with
+`R = rho * g + gamma * (k0^2 * waveCount m)`; the field states the same
+rational in the order of the source comment, closed by `ring`. Every other
+field keeps the emitted operand order.
+
+`CommonCalls.lean` holds 90 equalities: 88 of the 91 shared emitted bodies
+(not `Context.new`, `ChargeStatistics` default, the `Ordering` `PartialEq`
+instance) and the external models `ok_or` and `map_err`. It is the closure of
+17 roots used by `PortCalls.lean`, generated by `tools/gen.sh` (see Tools).
+Each equality unfolds both bodies, rewrites by earlier equalities and closes
+by `rfl`; `closed.py` reads a compile log and drops the final `rfl` where the
+rewrite already closed the goal (44 of 90, recorded in `tools/closed.txt`).
+Regeneration reproduces the file byte for byte.
+
+The base lane's proof modules are not in the shared store either; the
+compile order is in Tools. Measured once: the fifteen base modules up to
+`RadiusCalls` 67 s in total, `CommonCalls` 3 s, `PortCalls` 11 s,
+`PortAudit` 3 s.
+
+`PortAudit.lean` guards `evaluate_port_radius_successful`, the meanings of
+`parameter`, `medium`, `rate_check`, `rate_checks`, `growth_check` and the
+`targets` transport at `[propext, Classical.choice, Quot.sound]`. Concrete
+`WAVES` entries and I32 products are closed by `rfl` on literals; there is no
+`sorry`, `native_decide` or new axiom.
+
+== Producer
+
+`PortProducer.port_cell_successful` composes the base cell call
+(`Producer.original_words_successful`), the port call (through
+`PortMeaning.evaluate_port_radius_real`) and
+`WindEnvelope.wind_outward_cell_bound` at `κ`, `X`, `A`, `B`, `Ba`, `g`, `Z`
+the rate, prior, root, allowance, growth and returned words, with
+`C₀ = portTrace c corners m = q / rho`. Encoding:
+
+* `c` is a binder with `c = OriginalWords.cellData packet dual`; `hc : c.Valid`
+  is a binder because the solution premises are typed by `point c hc`;
+  `Producer.original_cell_valid` supplies it.
+* The port charge type is an alias of the base one; `cell` is passed as is.
+* Trace: `normalTrace_norm_sq_le` at the scaled point has constant
+  `k0 * waveNumber / rho`; `waveSquare (frequency m) = waveCount m` and the
+  checked `k0^2 * waveCount <= q^2` give `k0 * waveNumber <= q`.
+* Rate: `windRate_le_of_check` at `C = q / rho`, with `restoring_parameter`
+  for the weight, the checked rate inequality divided by rho, and the
+  velocity corner below `β`. Positivity of `C₀`, `κ` and `β` is derived.
+
+`PortProducer.lean` guards `port_cell_successful` and
+`evaluate_port_radius_real` at `[propext, Classical.choice, Quot.sound]`.
+
+== Tools
+
+`tools/` keeps the lane reproducible without a session scratchpad.
+
+* `overlay.sh <root>` creates or refreshes a private olean root: real
+  directories mirroring the store's `Navier` tree and one link per store
+  olean that has a lake `.trace` (an olean without one is not lake output and
+  is rebuilt privately). It refuses a root that is a link or resolves into
+  the store, and never writes the store. Rerun it after a sibling `lake build`.
+* `strict.sh` compiles modules with the strict flags into `$PORT_OLEAN`.
+  Before each `lean -o` it creates the output directories one by one,
+  refuses a link among them or at the output file (a store module), refuses
+  a physical output path outside the root and a root inside the store.
+  `PORT_DRY=1` checks without compiling; `strict.sh --self-test` runs the
+  refusal cases on a temporary tree (store root, linked root, linked
+  directory, linked olean) and one accepted case, without compiling.
+* `missing.py` prints, in import order, the modules with no olean in
+  `$PORT_OLEAN`. From a fresh root it lists 72 modules for `PortProducer`
+  and `PortAudit`; feed them to `strict.sh`.
+* `gen.sh` writes `CommonCalls.lean` from `common.py`, `roots.sh`,
+  `common-header.txt`, `common-footer.txt` and `closed.txt`; `closed.py`
+  rebuilds `closed.txt` from a compile log of a run with every `rfl` kept
+  (`gen.sh ''`).
+* `compare.py` is the textual generation check against the base and Mixed
+  Funs.
+* `pins.py` rehashes the `profile.json` source pins, sets the roots, adds a
+  pin (`--add`), copies an opaque census (`--opaque`) or moves the absolute
+  recipe pins to the current checkout (`--move`).
+
+From `proofs/`, with a new private root:
+
+[source,sh]
+----
+T=Navier/FreeSurfaceResponsePiecewisePortSource/tools
+L=Navier.FreeSurfaceResponsePiecewisePortSource
+export PORT_OLEAN=<new private olean root>
+sh $T/strict.sh --self-test
+sh $T/overlay.sh $PORT_OLEAN
+sh $T/strict.sh $(python3 -I $T/missing.py $L.PortProducer $L.PortAudit)
+----
+
+Measured once from a fresh root in the `wind` worktree (2026-11-11): 72
+modules in 442 s, of which `PortCalls` 12 s, `PortMeaning` 4 s,
+`PortProducer` 5 s, `PortAudit` 3 s; the store listing was identical before
+and after. An earlier fresh root in `wind-extract` took 791 s. Again from a
+fresh root in the `wind-drift` worktree after the recapture (2026-11-12): 72
+modules in 351 s, of which `PortCalls` 10 s, `PortMeaning` 3 s,
+`PortProducer` 4 s, `PortAudit` 3 s; the store listing (15405 files) was
+identical before and after.
+A listing of the store (path, size, mtime) taken before and after shows only
+complete lake outputs of four sibling modules (`WindEnvelope`,
+`WindAllowance`, `StoredWindEnvelope`, `Semantics.FreeSurfaceModePortAudit`),
+none of them compiled here; a later rerun of `PortMeaning`, `PortProducer`
+and `PortAudit` left the listing identical.
+
+Audit of the earlier link-based root: `lean -o` wrote three files through a
+linked `Navier/FreeSurface` directory into the store, `PiecewiseCharge/`
+`MomentBridge.olean` (219584 bytes, 15:21:27), `ChartMoments.olean` (1152280
+bytes, 15:21:31) and `ChartAlgebra.olean` (6259304 bytes, 15:21:50). They are
+the only store oleans without lake `.trace` files; nothing was overwritten,
+nothing was deleted, and `overlay.sh` does not link them.
+
+== PROGRESS
+
+2026-11-12. The `surface` feature gates `src/lib.rs`, `src/reference.rs` and
+`Cargo.toml`, and the `tube` feature `response.rs`; their source pins are
+rehashed (source refresh of 2026-11-13) and a re-capture is owed.
+
+2026-11-12. Lane moved onto `worktree-sea-wind-drift` (drift lane, sharp
+drift rows, three-term air law). Re-captured from that combined source
+(single root): two source-span comments of the raw image changed, the
+adapter pin was renewed and verified, recipe pins moved to this checkout.
+Private root rebuilt from empty: every lane module compiles, and
+`evaluate_port_radius_successful`, `port_cell_successful` and the axiom
+guards are unchanged. The remaining items of the entry below stand.
+
+2026-11-11. Lane moved onto `worktree-sea-wind` with the stored-envelope and
+calibration commits. Re-captured from that combined source (single root);
+raw image byte-identical, adapter verified, recipe pins moved to this
+checkout. Private root rebuilt from empty with the checked helper: Types,
+FunsExternal, Funs, CommonCalls, PortCalls, PortAudit, PortMeaning,
+PortProducer and their base prerequisites, with unchanged axiom guards.
+Proved: every new emitted function, `evaluate_port_radius_successful`, its
+real form and `port_cell_successful`. Remaining: the allowance root (source
+changed since its trial, see Allowance root); three store oleans from an
+earlier root await the owner's decision; no receipt, allocation,
+qualification or adoption; the response corners, the solution and the normal
+defect stay premises of the caller.

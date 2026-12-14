@@ -1,0 +1,21 @@
+= Shared Cartesian clock discrepancy
+
+The captured clock difference interprets the original timestamp,
+source and duration words as `timestamp - source - dt/d`, for
+`d = 3` at the first Radau stage and `d = 1` at the endpoint.
+The rounded diagnostic word is retained. The actual gate admits
+exact equality and reports a typed clock refusal above the exact
+limit. A failed diagnostic read aborts discrepancy construction.
+
+`Stored` binds both exact comparisons to the returned clock array.
+`RecordedTransport` reuses the checked free-surface evaluator for
+the same original signed terms. The finite guard, divisor cast,
+and limit sign test are explicit primitive laws. The rounding
+algorithm and the solver iteration are outside this arithmetic proof.
+
+The capture commands, original refusals, native checks and strict
+proof replay are in
+`$SCRATCH_ROOT/verif/navier-radau-clock-discrepancy-20261115-01`.
+The core and stored-transport manifest digests are
+`24bc25af16efc226d651db8d7ef2aa31e2fcc963f4e419542a2b9822bad5fd3f`
+and `7cc17123ee2264ec4a55fea13964fecd1b3aa9240cb972b99ce56c0c432bfbbb`.

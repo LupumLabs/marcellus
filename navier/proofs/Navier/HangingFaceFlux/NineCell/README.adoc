@@ -1,0 +1,398 @@
+= The nine-cell hanging face in exact rational RT₀ normals
+
+These modules treat the patch of the unit cube `C0 = [0,1]³` and the eight half cubes of
+`[1,2] × [0,1]²` in the exact rational model of `Patch`: one rational positive coordinate normal
+per face, and a cell mass of `h³` times the sum over the axes of `(f² + f l + l²) / 3`. That mass
+is a definition here; its identity with a Lebesgue integral is not proved. No Rust kernel exists
+for this patch and no statement concerns an extracted function. `Kernel` models the fixed-point
+arithmetic of a three-dimensional relative repair test: `i32` face and amplitude words over
+`65536` and a `u16` factor word over `256` enter a transcription into `RangeKernel.Expr`, whose
+evaluation in `ℤ`
+is checked against machine words by `RangeKernel.run`, and whose decoded values are related to
+the rational model by `normSq_decode` and `score_decode`.
+
+`WeakTie` matches the face flux only (four times the coarse normal is the sum of the four fine
+normals); its planar analogue is `Quadtree.WeakTied.hang`, which permits unequal fine normals.
+`NativeTie` makes every fine normal equal to the coarse one; its planar analogue is the pair of
+half-face equalities `Quadtree.StrongTied.half0` and `Quadtree.StrongTied.half1`.
+`weakKernel_mem_native` concerns the distributional weak kernel of `RectangularSweep.RT0Weak`, a
+different notion.
+
+The ledger keeps two kinds of entry apart. The column "Proved here" names Lean theorems. The
+column "Reported, unproved" records values of an external exact computation, or an argument, not
+part of this repository; they are not proved here, and no verdict rests on them.
+
+`Patch` holds geometry, forms, ties and patterns; `Rows` sparse rows, bridges, rank–nullity and
+the space dimensions; `Dimensions` the kernel dimensions; `Modes` multiplier certificates, gap
+fields, near-layer fields and planar comparisons; `Ring` the one-ring forms and the corner factor;
+`Witness` the extruded witness; `Kernel` the transcription of the integer forms into
+`RangeKernel.Expr`; `Octree` cubes, contacts, balance, tilings and charts; `Cover` face coverage;
+`Composition` a flux model on octree leaves. Finite facts are closed by `decide +kernel`.
+
+The rows `O1` to `O6` lift the planar dual gap of `Quadtree.DualGap` to leaf lists of octrees in
+the flux model of `Composition`. `DualGapPairing` holds the face incidence and the trace
+pairings; `DualGap` the residual, the gap identity and both classes; `DualGapControls` the
+uniform mesh and the controls for dropped hypotheses; `DualGapClasses` the face-sum class and
+the two optima; `DualGapScale` the scale of strong duals, octree and planar; `DualGapWords` the
+transcription of one leaf into `RangeKernel.Expr`; `DualScale` integral zero-gap duals at word
+optima and the area identity of a tiling (O7), and `DualScaleControls` its controls.
+
+`RepairGeometry` identifies the complete set of hanging-face neighbors and counts chart overlap.
+`Excess/Decomposition` and `Excess/Gram` relate weighted patch excess to a stable decomposition
+or checked normal equations for declared subspaces. `Excess/Coarse` counts the minimum dimension
+of a single orthogonal coarse correction. `Excess/Checkerboard` applies the exact rational cell
+mass to a blind mesh and its supported homogeneous patch spaces.
+`Excess/RelativeCurl` checks the radial face lift and the relative child bubble in native cube
+coordinates. `Excess/Hierarchy` binds coarsening to the child mass and composes historical
+decompositions with the detector theorem.
+
+== Three-dimensional content before this slice
+
+None. `SharpSubface`, `Volume`, `RowVolume`, `RadialVolume`, `PairingMoments`,
+`MeshOrthogonality`, `FrozenTrace` and `LocalEvidence` work in `ℂ`; their subfaces are half edges
+of a square. No module under `HangingFaceFlux` had cubes, a third coordinate or octrees.
+
+== Ledger
+
+[cols="1,3,1,4,3",options="header"]
+|===
+|Id |Hypothesis |Verdict |Proved here |Reported, unproved
+
+|N1
+|`finrank ℚ weakKernel = finrank ℚ nativeKernel + 3`.
+|confirmed
+|`finrank_broken` (`54`), `finrank_weakSpace` (`41`), `finrank_nativeSpace` (`38`),
+`finrank_weakKernel` (`8`), `finrank_nativeKernel` (`5`), `finrank_gap`; through
+`weakKernel_eq`, `nativeKernel_eq`, `finrank_ker_rowMap`, `coarse_net_weak`, `coarse_net_native`.
+|Planar values `20, 15, 14, 2, 1`, gap `1`. Closed forms in dimension `d`, checked for
+`d = 1, …, 4`: broken `2d(2^d + 1)`, weak `2d(2^d + 1) − d 2^(d−1) − 1`, native
+`2d(2^d + 1) − d 2^(d−1) − 2^(d−1)`, weak kernel `(d − 1) 2^(d−1)`, native kernel
+`d 2^(d−1) − 2^d + 1`, gap `2^(d−1) − 1`.
+
+|N2
+|Every `v ∈ weakKernel` is a field of `nativeKernel` plus a combination of three fields whose
+`defect` is `pattern 0`, `pattern 1`, `pattern 2` (two dipoles and a quadrupole); the `pattern 0`
+field `gapY` has zero `z` normals and equal layers, and `gapCost 0` is `4` times `31/384`, the
+least `Quadtree.energy` over `t` of the one-parameter family of `two_dim_chart_split_cost`.
+|confirmed
+|`defect_eq_modes`, `gapForm_le_normSq`, `normSq_gap`, `gap_orthogonal`, `inner_gap_native`,
+`normSq_gapField`, `gapY_extruded`, `two_dim_chart_split_cost`.
+|
+
+|N3a
+|For every mode `m`, `gapCost m = 4 * (31 / 384)`, where `31/384` is the least
+`Quadtree.energy` over `t` of the one-parameter family of `two_dim_chart_split_cost` on
+`chartCells ⟨1, 0, 0⟩ .east`.
+|holds for `m = 0, 1`; fails for `m = 2` (`gapCost 2 = 1/4`)
+|`weak_to_native_repair` (for `u ∈ weakSpace`, `gapForm (amplitude u)` is the least `normSq` of
+a correction `k ∈ weakKernel`, which is `Sourceless` and `Closed`, with `u + k ∈ nativeSpace`),
+`two_dim_chart_split_cost`.
+|
+
+|N3b
+|For every mode `m`, `nearCost m` is the planar `Quadtree.energy` of the unit east split of
+`⟨0, 0, 0⟩` on its near pair.
+|holds for `m = 0, 1`; fails for `m = 2`
+|`nearCost_le`, `nearCost_attained`, `nearRepair_spec`, `nearRepair_cert`,
+`dipole_nearCost_eq_two_dim` (equality for `m = 0`, `nearCost 1 = nearCost 0`,
+`nearCost 2 < nearCost 0`).
+|
+
+|N3c
+|`ringCost u ≤ 8/3 * parentChange u` for every `u : Field`, with equality for some `u`.
+|confirmed
+|`ringCost_le`, `ringSlack_eq`, `ringCost_attained`.
+|
+
+|N3d
+|`parentChange u + ringCost u ≤ 11/3 * parentChange u` for every `u : Field`, with equality for
+some `u`.
+|confirmed on this model ledger; the physical `FreshRing` is not lifted
+|`ringLedger_le`, `ringCost_attained`.
+|
+
+|N3e
+|For all amplitudes `x`, the `cellSq` of the sum of the three `cornerPiece k (x k)` is at most
+`3/2` times the sum of their `cellSq`.
+|refuted
+|`corner_attained`; the bound `2` is `corner_le`; the pieces are restrictions of the repairs of
+`sideRepair_spec`; a lower bound for the `normSq` is proved for `sideRepair 0` only, by
+`nearCost_le` under its support, tie and source hypotheses.
+|
+
+|N3f
+|Continuous tensor Q₂ tests on the frozen split of a cube into eight half cubes give a comparison
+constant at most `√2`, as `PhysicalRT0.physical_comparison` does for four half squares.
+|not decided here
+|none
+|Sharp constants of those tests: `F² = 10/7` on four half squares, `F² = 63/32` on eight half
+cubes.
+
+|N4
+|`xWitness` annihilates `weakKernel`, has `normSq` `1`, pairs by integer weights; and some `g`
+annihilating `weakKernel` gives a positive score `2 * inner (gap m - c) g - normSq g` for the target
+`gap m` and some candidate `c ∈ nativeKernel`.
+|first part confirmed; second part refuted
+|`inner_xWitness_weak`, `normSq_xWitness`, `inner_xWitness`, `score_eq`;
+`no_relative_certificate`: for every `m`, every `g` with `inner g k = 0` on `weakKernel` and every
+`c ∈ nativeKernel`, the score is at most `0` and `0 < gapCost m ≤ normSq (gap m - c)`.
+|Against the distributional weak optimum, with gradients of continuous tensor potentials on the
+patch grid: no finite factor for the `x`-only family; `F² ≈ 3.20556` (planar, `34` tests) and
+`F² ≈ 3.37545` (`174` tests) for full Q₂; at least `19` and `49` tests needed.
+
+|N5
+|With `i32` face words and amplitude and a `u16` factor, every intermediate of the transcribed
+relative test fits `i128`.
+|confirmed on the transcription in `ℤ`; fails with an `i32` factor
+|`test_fits`, `relative_test_exact`, `mismatch_fits`, `dual_fits`, `mismatch_hi`, `lower_hi`,
+`testRight_hi`; controls `mismatch_overflows_i64`, `testRight_overflows_wide_factor`; identities
+`normSq_decode`, `score_decode`.
+|
+
+|N6a
+|`Tiles D L` and `Balanced D 2 L` imply `Balanced D 1 L`.
+|refuted
+|`faceOnlyMesh_spec`, `36` leaves at `D = 3`.
+|Minimality of `36` leaves: argued, not checked.
+
+|N6b
+|`Tiles D L` and `Balanced D d L` imply that every `Hanging` face of `L` has a `Chart`.
+|refuted for `d = 2, 1, 0`
+|`unchartedMesh_spec`, `22` leaves at `D = 3`.
+|
+
+|N6c
+|`Tiles D L` and `Balanced D 2 L` imply `multiplicity L A ≤ 4` for every `A ∈ L`.
+|refuted
+|`isolatedMesh_spec`, `43` leaves at `D = 3`.
+The upper bound is six by `chart_multiplicity_le_six`, and
+`interiorRefinement_spec` attains it under ring balance. See also O8.
+|Random tilings reached five.
+
+|N6d
+|`Tiles D L` and `RingBalanced D L` imply that every `Hanging` face of `L` has a `Chart`.
+|confirmed
+|`chart_of_hanging_of_ringBalanced`. Under face balance,
+`hanging_neighbors_eq_nearChildren` and `card_nearChildren` give the exact four-leaf near set.
+`uncharted_near_control` checks that vertex balance can leave this set present and the chart absent.
+|
+
+|N7
+|Pairwise disjoint rectangles whose overlap areas with a face sum to its area cover the face.
+|confirmed, for all natural inputs including zero widths
+|`face_covered`, `sum_area_eq_of_face_covered`, `card_rect_inter`, `card_rect`; controls
+`projections_do_not_cover`, `area_without_disjointness`.
+|
+
+|N8a
+|For `Tiles D L` with every leaf of `L` in the `chartCells` of a chart: if zero minimizes the
+`energy` against `q` over the `Competitor`s of every chart, it minimizes it over the fields with
+`Strong`, `Sourceless` and `BoundaryZero`.
+|refuted, with every leaf of the witness in a chart
+|`chartwise_optimal_not_global`: `36` leaves at `D = 2`, `Balanced 2 0`, twelve charts covering
+every leaf, target `checkerCurl` with `energy` `0` against `4/3`; through `competitor_inside`,
+`cross_eq_zero_of_row`, `energy_eq_cross`.
+|
+
+|N8b
+|The simultaneous one-ring ledger, parent changes plus the energy of the summed near repairs on
+the kept cubes, is at most `5` times the parent changes.
+|not decided here; no three-dimensional ledger is defined in Lean
+|none
+|A rational divergence-free tied field on the `4³` torus checkerboard with ledger ratio
+`4904675/887904`, above `5`; supremum `≈ 5.526877` over Bloch modes; the planar argument with
+`8/3` and corner factor `2`, argued only, bounds the ledger by `19/3`.
+
+|O1
+|Strong class. A `Dual` is a potential per cube and a trace per face. Its slot value is
+`sgn f * (h ^ 2 * potential K - traceFlux)`, where `traceFlux` is the face area times the cube's
+own trace on a face meeting no cube of `L`, and otherwise the sum over the cubes met of the
+overlap weight of `cubeIncidence D` times the carried trace: the facing trace of the neighbour
+when it is strictly finer, and the cube's own trace otherwise (`carried`). Adjacency and weights are
+computed in the integer coordinates of resolution `D`, meant for cubes of level at most `D` as
+`Tiles D L` provides; above `D` they are not the geometric contacts and areas (`ovl_saturates`:
+at `D = 1` two level-two cubes get weight `1/4` for a face of area `1/16`). The residual is
+`M_K (u_K - q_K)` plus the slot value, with `M_K = (h ^ 3 / 6) [[2, 1], [1, 2]]` per axis; the
+leaf gap is `4 * invForm r / h ^ 3`, with `invForm r` the sum over the axes of
+`a ^ 2 - a b + b ^ 2`. For every `D`, on a list without repeated cubes, for a strong dual
+(`LevelTied` traces) and strongly tied `u`, `v` with `SameData D L u v`:
+`energy u - gap u ≤ energy v`.
+|confirmed; no area identity, balance, tiling or level bound is assumed
+|`energy_sub_gap_le_of_strong`, `ovl_saturates`, `ovl_unguarded`, `lower_eq_of_strong`,
+`excess_le_gap_of_strong`, `energy_le_of_gap_eq_zero_strong`,
+`energy_sub_gap_le_of_tiles_strong`, `tiles_nodup`, `energy_sub_gap_eq`, `energy_sub_gap_sub`,
+`leafGap_eq_massInv`, `mass_massInv`, `slot_pairing_self`, `trace_pairing_eq_zero_of_levelTied`,
+`residual_eq_zero_of_gap_eq_zero`, `potential_test`; `uniform_zero_optimal` (`uniform 1`, target
+`unitFlow`: `θ = -x` has gap `0` at zero, mismatch `1`).
+|Exact solves of the optimality system found a strong dual with gap `0` at the strong optimum
+of two random integer targets each on `uniform 1`, `oneRefined`, `checkerMesh`, `faceOnlyMesh` and
+`jumpMesh`.
+
+|O2
+|Hanging-sum and face-sum classes. (a) The bound of O1 holds for hanging-sum fields (`FluxTied`
+and `LevelTied` of `cubeIncidence D`) and a hanging-sum dual (`Strong` traces) on a list without
+repeated cubes whose overlap weights satisfy `Incidence.Covers`. (b) For every leaf list and every
+field, `Weak` (four times the normal of a face meeting a strictly finer leaf is the sum of the
+normals of the leaves meeting it, and neighbours of equal level share their normal) is
+equivalent to `HangingSum`. (c) On a hanging face the strong
+and hanging-sum optima differ.
+|(a) confirmed; (b) confirmed under `Incidence.Covers` and `QuarterFaces`, refuted at a level
+jump across a face; (c) confirmed
+|(a) `energy_sub_gap_le_of_hangingSum`, `lower_eq_of_hangingSum`,
+`excess_le_gap_of_hangingSum`, `energy_le_of_gap_eq_zero_hangingSum`,
+`trace_pairing_eq_zero_of_tied`, `hangingSum_of_strong`, `strongDual_of_hangingSumDual`;
+(b) `weak_iff_hangingSum`, `weak_ne_hangingSum_of_jump` (`jumpMesh`, normals `1`, three `1` and
+four `1/4`); (c) `optima_differ` (`oneRefined`, target the dipole `split`: hanging-sum least `0`
+at `split`; every strongly tied field with its data has mismatch at least `1/128`, and every
+hanging-sum dual has gap at least `1/128` at every such field), `split_strong_dual_control`.
+|Strong least mismatch against `split`: `865/49152`.
+
+|O3
+|Necessity. (a) Dropping `L.Nodup` from either class, or `Incidence.Covers` from the
+hanging-sum class, without a replacement keeps the bound. (b) Some inequality of O1 or O2 needs
+`Balanced D d L` for `d = 2`, `1` or `0`.
+|(a) refuted; (b) refuted: no theorem of O1 or O2 assumes `Balanced`
+|`nodup_control` (`uniform 1` with `(1,0,0,0)` repeated, `circ`, trace `1/24`:
+`5/12 - 13/32 = 1/96 > 0`), `covers_control` (four cubes around the edge `x = y = 1/2`, trace
+`-1/24`: `7/192 - 53/1536 = 1/512 > 0`), `jump_control` (without `StrongDual`).
+`weak_iff_hangingSum` assumes `QuarterFaces`, which `faceOnlyMesh` satisfies with
+`¬ Balanced 3 1` (`quarter_witnesses`); on `jumpMesh`, which satisfies `Incidence.Covers` and
+fails `QuarterFaces` and `Balanced 3 2`, the equivalence fails (`weak_ne_hangingSum_of_jump`).
+|
+
+|O4
+|Hanging edges, on `faceOnlyMesh` (`Balanced 3 2`, not `Balanced 3 1`, leaves `(1,1,1,0)` and
+`(3,3,3,0)` in edge contact, `faceOnlyMesh_spec`). (a) The general bounds of O1 and O2 (a) need
+edge or vertex balance. (b) `Weak 3 faceOnlyMesh u ↔ HangingSum 3 faceOnlyMesh u` fails for some
+field `u`.
+|(a) refuted: no theorem of O1 or O2 assumes `Balanced`; (b) refuted
+|(b) `faceOnly_weak_iff`, through `quarter_witnesses` (`Incidence.Covers` and `QuarterFaces` on
+`faceOnlyMesh`). The octree witnesses of O2 (c) and O5a are on `oneRefined` only.
+|Exact solves on `faceOnlyMesh`: duals with gap `0` at the optima of both classes; the least
+denominator of the potentials of such duals at integral optima is `6 * 2 ^ (D + 2)` (strong)
+and `6 * 2 ^ D` (hanging-sum), as on `oneRefined`.
+
+|O5a
+|Scale: at depth `D`, for a strong optimum `u` and target `q` whose face values are words over
+`S`, some strong dual with gap `0` at `u` and `q` has its potentials on the leaves all in
+`c + ℤ / (6 * 2 ^ D * S)` for some `c`; in the octree and in the plane.
+|refuted for strong duals at `D = 2`, in the octree and in the plane
+|`scale_octree` (`oneRefined`, `D = 2`, `S = 1`: every strong dual with gap `0` at zero and
+`scaleTarget` has a potential difference `1/96`), `Quadtree.DualGapScale.scale_planar`
+(`Quadtree.sevenMesh`, `D = 2`, `S = 1`, target `planarTarget`: `1/48`); through
+`potential_test` and `Quadtree.DualGapScale.planar_potential_test`.
+|Smith invariants of the map from duals to integral optima, on the meshes computed only: strong
+duals need exactly `6 * 2 ^ (D + 2) * S` on the face-balanced octrees `oneRefined`,
+`checkerMesh`, `faceOnlyMesh` and three graded octrees of depth `2`, `3`, `4`; at most
+`6 * 2 ^ (D + 4) * S` on `60` random octrees of depth at most `4`, some with face level jumps;
+`6 * 2 ^ (D + 1) * S` on `sevenMesh` and four graded quadtrees of depth `2` to `5`. Hanging-sum
+duals need at most `6 * 2 ^ D * S` on each of these meshes, and exactly that on the named ones.
+No bound is claimed for other meshes; larger face level jumps can need more. Argument: a
+hanging-sum potential changes across a face by mass terms over `h ^ 2`; a strong coarse
+potential is the area-weighted average of the potentials of the finer leaves across its face,
+plus such terms.
+
+|O5b
+|Words at depth `12`: `i32` face words over `S`, potential and trace words over
+`P = 6 * 2 ^ (12 + c) * S`, `c = 0` or `2`, at a leaf of level `l`, `0 ≤ l ≤ 12`, with
+`k = 2 ^ (14 + c - l)`; no range is claimed for other `c` or `l`.
+(a) If the integrated trace of face `f` is `side K ^ 2 / 4` times four trace values, the
+residual is `rho k f` over `6 * 2 ^ (2 l + 2) * 2 ^ (12 + c) * S`; if that holds on every face,
+the leaf gap is `leafNum k` over `9 * 2 ^ (l + 4) * 2 ^ (24 + 2 c) * S ^ 2`. (b) With `i64`
+potential and trace words every slot and leaf numerator fits `i128`.
+|(a) confirmed; (b) confirmed for slot numerators, refuted for leaf numerators, which fit
+`i128` with `i32` potential and trace words
+|`residual_decode`, `leafGap_decode`, `coeff_spec`, `rho_fits`, `leafNum_overflows` (zero face
+words, potential `-2 ^ 63`, trace words `2 ^ 63 - 1`), `leafNum_fits`, `leafNum_hi` (below
+`2 ^ 103`), `extremeWide_mem`.
+|Over the common denominator `9 * 2 ^ (3 D + 4 + 2 c) * S ^ 2` a leaf of level `l` contributes
+`2 ^ (D - l)` times its numerator; with `i32` words throughout the total over a tiling of depth
+`12` is below `2 ^ 111.2` (`c = 0`) and `2 ^ 114.6` (`c = 2`).
+
+|O6
+|(a) `Tiles D L` and `Balanced D 2 L` imply `multiplicity L A ≤ 6` for every `A ∈ L`. (b) The
+joint one-ring constant of N8b.
+|(a) confirmed without balance (see O8), (b) open.
+|(a) `chart_multiplicity_le_six` and `multiplicity_le_six`.
+Both `interiorRefinement_spec` and `isolatedMesh_spec` attain six.
+|Up to six charts across `3000` random octrees of depth at most four. See N8b for (b).
+
+|O7
+|Integral duals at a word optimum, the lift of the planar `Quadtree.DualScale`. Let `Tiles D L`
+hold. (a) The overlap weights of `cubeIncidence D` satisfy `Incidence.Covers`. For (b) to (d)
+let also `u - q` lie in `S⁻¹ ℤ` on every slot of a cube of `L`, for a natural `S`. (b) Strong
+class: if `Balanced D 2 L` holds and a strong dual has gap `0` at `u` and `q`, then a common
+shift of its potentials and traces, with the traces on the slots failing `ReadOwn` set to `0`, is
+a strong dual with gap `0` at `u` and `q` whose potentials and traces on the cubes lie in
+`(6 * 2 ^ (D + 2) * S)⁻¹ ℤ`. (c) Hanging-sum class: if a hanging-sum dual has gap `0` at `u` and
+`q`, then a common shift of it is a hanging-sum dual with gap `0` there whose potentials and
+traces on the cubes lie in `(6 * 2 ^ D * S)⁻¹ ℤ`; balance is not assumed. (d) Under the
+hypotheses of (b) or (c), a prime dividing the denominator of a potential or trace of that dual
+on a cube is `2`, `3` or a divisor of `S`. Gap `0` reads (R) on every slot of a cube:
+`traceFlux - side K ^ 2 * potential K = sgn f * massSlot u q K f`. (e) With `Balanced D 2 L`,
+`QuarterFaces D L` holds, and `Weak D L u` and `HangingSum D L u` agree for every field `u`.
+|confirmed; a control per hypothesis of (b) and (c)
+|(a) `covers_of_tiles`, through `faceAdj_of_across` and `sum_area_eq_of_face_covered`;
+(e) `hanging_face`, `quarterFaces_of_tiles`, `weak_iff_hangingSum_of_tiles`; (b) to (d)
+`strong_dual_scale`, `hangingSum_dual_scale`, `strong_dual_primes`,
+`hangingSum_dual_primes`, `slot_identity`, `tiles_connected`, `face_neighbours_related`,
+`equal_level_step`, `hanging_step`, `contact_of_faceAdj`; controls `balanced_needed` (`chainMesh`,
+depth `3`, not face-balanced: every strong dual with gap `0` at zero and the integral
+`chainTarget` has `potential (1,0,0,0) - potential (2,2,0,0) = 1/768`, outside `192⁻¹ ℤ`),
+`tiles_needed` (a cube of level `3` at depth `0`: `1/48`), `words_needed` (the root with mismatch
+`1/7`: `1/42`), `circ_needed` (`circ` on `uniform 1`: `jumpDual`, not a strong dual, has gap `0`;
+`zeroDual` has gap `1/3`; no strong or hanging-sum dual has gap `0`), `hangingSumDual_needed`
+(zero on `oneRefined` against `scaleTarget`: `scaleDual` has gap `0` and is not a hanging-sum
+dual; `split` has the data of zero and mismatch `47/96` below `33/64`, so no hanging-sum dual
+has gap `0`). For strong duals `6 * 2 ^ D * S` does not suffice: `scale_octree` (O5a).
+|O5a: the computed least scales meet the bound of (b) on the face-balanced octrees named there
+and the bound of (c) on all octrees named there.
+
+|O8
+|For every cube `A`, `multiplicity L A ≤ 6` when `L.Nodup` and `Unnested L` (no member of `L`
+descends from a strictly coarser member, `Descends`); `Tiles D L` gives both. No balance is
+assumed. This decides O6 (a) for every tiling.
+|confirmed; both list hypotheses needed
+|`multiplicity_le_six_of_unnested`, `multiplicity_le_six`, through `unnested_of_tiles`,
+`contains_corner`, `chart_conflict` and the face map `chartDir`. Controls: `repeatedMesh_spec`
+(`isolatedMesh` listed twice: `Unnested`, not `Nodup`, `(3,2,2,2)` in `12` charts) and
+`nestedMesh_spec` (`64` members, `Nodup`, not `Unnested`, `(2,1,1,1)` in `9` charts). Six is
+attained on tilings: `isolatedMesh_spec` (`Balanced 3 2`) and `isolatedInteriorMesh_spec` (`71`
+leaves, `Tiles 3`, `Balanced 3 0`).
+|Exact counts: at most `6` on `1500` random tilings of depth at most `4`; at most `5` on `1500`
+random sublists of them and at most `4` on `3000` random `Unnested` lists without repeats.
+|===
+
+== Excess localization
+
+`excess_le_of_weighted_stable_decomposition` uses reciprocal patch weights in the decomposition
+cost and the same constant in the excess bound. `gram_form_nonneg_iff_projection_floor` allows
+spanning generators and exact solutions to the per-patch normal equations. It assumes those
+spaces and Gram entries have already been identified. `exists_coarse_projection_iff` gives the
+strict mode count at a threshold at most one for a nonnegative symmetric detector.
+
+`checker_chart_patches_no_excess_bound` gives zero gain for all full chart supports on the
+ring-balanced 36-leaf mesh, with global excess `4/3`. `checker_levelOne_patches_no_excess_bound`
+extends the obstruction to arbitrary weighted families of homogeneous patches contained
+individually in level-one cubes. Every pair of lines in `spanning_lines_do_not_bound_excess`
+spans the plane. Their detected energy on a unit error tends to zero as the angle shrinks,
+so the pairs have no uniform bound.
+
+`RelativeCurl.radialFlux_range` solves the three zero-sum quarter-face modes. `nativeBubble_iff`
+identifies the strong, sourceless and zero-boundary child fields with the curls of the six
+centered edge hats. `Hierarchy.stableRadialLift_energy` proves a `(4/3) * h^3 * ∑ g_i^2`
+bound on the physical curl energy of the minimum-norm cyclic edge flow across two split parents.
+`Hierarchy.three_edge_lift_control` evaluates both lifts on the same quarter data. The three-edge
+lift exceeds the historical budget there. `Hierarchy.native_parent_bounds` evaluates the separate
+squared costs of coarsening and its complement on the native child mass. `Hierarchy.projection_bound` gives
+unit-weight constant `(76/9) * (4^D - 1)` from native coarsening, isometric restriction and
+the supported harmonic detail decomposition at each historical level. Instantiating those
+maps and supports on arbitrary descendant subtrees remains an octree geometry obligation.
+The direct one-level family needs its own support proof and quantitative native potential norm.
+
+== Open
+
+Every entry of the column "Reported, unproved"; the physical lift of `FreshRing`; a
+three-dimensional joint ledger; the three-dimensional analogue of `covers_geometric_of_separated`.
+That every optimum of either class has a dual of its class with gap `0`, a hypothesis of O7; the
+scales of O5a on octrees that are not face-balanced; the totals of O5b.

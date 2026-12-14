@@ -1,0 +1,166 @@
+= Elimination for two plane curves
+
+Common points of two plane curves are counted here by univariate means: a resultant, a
+polynomial identity, Gauss's lemma, a shear and Rolle's theorem. No intersection multiplicity,
+no projective closure, no complex analysis.
+
+Conventions. A bivariate polynomial is `p : R[X][Y]` (Mathlib's `Polynomial.Bivariate`): outer
+variable `Y`, coefficients in `R[X]`. `p.aevalAeval x y` evaluates at `X = x`, `Y = y` in an
+`R`-algebra. `derivative p` is `∂p/∂Y`, and `p.natDegree` is the degree in `Y`.
+`TotalDegLE p d` means: every nonzero coefficient `p.coeff k` has `natDegree + k ≤ d`.
+`commonZeros p q A` is the set of `z : A × A` with `p` and `q` both zero at `(z.1, z.2)`.
+`Eliminant p q r` means `r ≠ 0` and `p * a + q * b = C r` for some `a b : R[X][Y]`.
+
+Scope. Every module is fully proved and adds no axiom; each ends with `#guard_msgs` on
+`#print axioms` for its headline theorems. Points are counted without multiplicity. Nothing
+here constructs branches of a curve: the local sheet count bounds zeros fibre by fibre and
+does not produce the implicit functions.
+
+link:Degree.lean[Degree] · link:Eliminant.lean[Eliminant] · link:Shear.lean[Shear] ·
+link:Cuts.lean[Cuts] · link:Sheets.lean[Sheets]
+
+== Statements
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `natDegree_det_add_le`
+| `M : Matrix ι ι R[X]` over a commutative ring `R`, `ι` a finite type, `r c : ι → ℕ`. If every
+nonzero entry has
+`(M i j).natDegree + r i ≤ c j` and `M.det ≠ 0`, then `M.det.natDegree + ∑ i, r i ≤ ∑ j, c j`.
+
+| `natDegree_resultant_add_le`
+| `TotalDegLE p d`, `TotalDegLE q e`, any `m n : ℕ`. If `resultant p q m n ≠ 0` then
+`(resultant p q m n).natDegree + m * n ≤ m * e + n * d`.
+
+| `natDegree_resultant_le`
+| `TotalDegLE p d`, `TotalDegLE q e`, `m ≤ d`, `n ≤ e`. Then
+`(resultant p q m n).natDegree ≤ d * e`.
+
+| `Eliminant.aeval_eq_zero`
+| `Eliminant p q r`, `A` a commutative `R`-algebra, `p` and `q` zero at `(x, y)` in `A`. Then
+`aeval x r = 0`.
+
+| `Eliminant.ncard_fst_le`
+| `Eliminant p q r`, `A` a domain, `algebraMap R A` injective. Then
+`Prod.fst '' commonZeros p q A` is finite with `ncard ≤ r.natDegree`.
+
+| `eliminant_resultant`
+| `p.natDegree ≤ m`, `q.natDegree ≤ n`, `m ≠ 0 ∨ n ≠ 0`, `resultant p q m n ≠ 0`. Then
+`Eliminant p q (resultant p q m n)`.
+
+| `resultant_ne_zero_of_irreducible`
+| `K` a field, `p q : K[X][Y]`, `Irreducible p`, `p.natDegree ≠ 0`, `¬p ∣ q`. Then
+`resultant p q ≠ 0` (formal degrees `p.natDegree`, `q.natDegree`).
+
+| `exists_eliminant`
+| `K` a field, `Irreducible p`, `¬p ∣ q`, `TotalDegLE p d`, `TotalDegLE q e`. Then some `r` has
+`Eliminant p q r` and `r.natDegree ≤ d * e`.
+
+| `aevalAeval_shearHom`
+| `shearHom c = aevalAeval (C X - CC c * Y) Y`. For `x y` in a commutative `R`-algebra `A`:
+`(shearHom c p).aevalAeval x y = p.aevalAeval (x - algebraMap R A c * y) y`.
+
+| `TotalDegLE.shear`
+| `TotalDegLE p d` gives `TotalDegLE (shearHom c p) d`.
+
+| `exists_shear_injOn`
+| `K` an infinite field, `A` a field and `K`-algebra, `S : Finset (A × A)`. Some `c : K` makes
+`z ↦ z.1 + algebraMap K A c * z.2` injective on `S`.
+
+| `commonZeros_encard_le`, `commonZeros_ncard_le`
+| `K` an infinite field, `A` a field and `K`-algebra, `Irreducible p`, `¬p ∣ q`,
+`TotalDegLE p d`, `TotalDegLE q e`. Then `(commonZeros p q A).encard ≤ d * e`; equivalently the
+set is finite with `ncard ≤ d * e`.
+
+| `dvd_of_infinite_commonZeros`
+| `K` an infinite field, `A` a field and `K`-algebra, `Irreducible p`,
+`(commonZeros p q A).Infinite`. Then `p ∣ q`.
+
+| `dvd_sub_level_subsingleton`
+| `K` a field, `Irreducible p`, any `q`. The set `{c : K \| p ∣ q - CC c}` is a subsingleton.
+
+| `level_encard_le`
+| `K` an infinite field, `A` a field and `K`-algebra, `Irreducible p`, `TotalDegLE p d`,
+`TotalDegLE q e`, `c : K` with `¬p ∣ q - CC c`. Then
+`(commonZeros p (q - CC c) A).encard ≤ d * e`.
+
+| `exists_totalDegLE`, `TotalDegLE.*`
+| Over a commutative ring. Every `p` has some `d` with `TotalDegLE p d`. `mono`: `d ≤ e`.
+`add`, `sub`, `sum`: both operands at the same `d`. `neg`, `smul`: same `d`. `mul`: `d + e`.
+`pow`: `p ^ k` at `k * d`. `derivative`: `d - 1`. `zero`, `const` (`CC c`): every `d`. `one`:
+`0`. `Y`, `C_X`: `1`.
+
+| `polar_encard_le`
+| `K` a field of characteristic zero, `A` a field and `K`-algebra, `Irreducible p`,
+`p.natDegree ≠ 0`, `TotalDegLE p d`. Then
+`(commonZeros p (derivative p) A).encard ≤ d * (d - 1)`.
+
+| `tests_encard_le`
+| `K` an infinite field, `A` a field and `K`-algebra, `Irreducible p`, `TotalDegLE p d`, a
+finite family `T i`, `i ∈ s`, with `¬p ∣ T i` and `TotalDegLE (T i) (e i)`. Then
+`(⋃ i ∈ s, commonZeros p (T i) A).encard ≤ d * ∑ i ∈ s, e i`.
+
+| `fibre_ne_zero`, `fibre_encard_le`
+| `K` a field, `A` a field and `K`-algebra, `Irreducible p`, `p.natDegree ≠ 0`, `x : A`. The
+fibre polynomial `fibre p x = p.map (aeval x).toRingHom` is nonzero, and
+`{y : A \| p.aevalAeval x y = 0}` has `encard ≤ p.natDegree`.
+
+| `rolle_count`
+| `I : Set ℝ` order-connected, `HasDerivAt f (f' x) x` for every `x ∈ I`. Then
+`{x \| x ∈ I ∧ f x = 0}.encard ≤ {x \| x ∈ I ∧ f' x = 0}.encard + 1`.
+
+| `zeros_encard_le_of_iterate`
+| `I : Set ℝ` order-connected, `p : ℝ[X]`, `(derivative^[m] p).eval y ≠ 0` for every `y ∈ I`.
+Then `{y \| y ∈ I ∧ p.eval y = 0}.encard ≤ m`.
+
+| `local_sheets`
+| `q : ℝ[X][Y]`, `(derivative^[m] q).evalEval s₀ y₀ ≠ 0`. Then for some `δ > 0` and every
+`s ∈ Ioo (s₀ - δ) (s₀ + δ)`:
+`{y \| y ∈ Ioo (y₀ - δ) (y₀ + δ) ∧ q.evalEval s y = 0}.encard ≤ m`.
+|===
+
+== Use as a certificate language
+
+`Eliminant` is a replay specification in the sense of `UnitSign`: evidence is the triple
+`(a, b, r)`, the check is the identity `p * a + q * b = C r` and `r ≠ 0`, and soundness is
+`Eliminant.aeval_eq_zero`. A checker multiplies and compares polynomials; it computes no
+resultant and no greatest common divisor. `exists_eliminant` is the completeness side: for an
+irreducible `p` not dividing `q`, over a field, with `TotalDegLE p d` and `TotalDegLE q e`,
+such evidence exists with `r.natDegree ≤ d * e`. No executable checker is defined here.
+
+== Cofactors and alternative replay
+
+* `sylvesterCofactors_spec` gives the identity for actual Sylvester adjugate
+  cofactors at admissible formal degrees `m, n` with `0 < m + n`. Their
+  outer degrees are less than `n` and `m`, respectively. The total-degree
+  bounds on the inputs give the weighted minor bound for every nonzero
+  nested coefficient. link:CofactorBounds.lean[Cofactor bounds]
+* `omittedCofactorCheck_iff` uses a supplied `b`, nonzero `r`, and a
+  zero remainder of `q * b - C r` by `p` or `-p` when that divisor is monic
+  in `Y`. `Eliminant.of_pseudoDivision` takes the checked identity
+  `C s * q = p * u + v` and an eliminant for `p, v`. It retains `C s` in
+  the reconstructed cofactor of `q`. link:Monic.lean[Monic and pseudo-division]
+* `eliminant_of_modular_budget` derives the strict discrepancy bound from
+  the actual input support counts and supplied bounds on each coefficient
+  magnitude. Integer Bézout checks give pairwise coprimality, and the
+  modulus floor and lane count bound the product from below. Replaying
+  each coefficient modulo every lane then gives the integer identity.
+  Nonzeroness of the integer target is a separate premise.
+  link:CoefficientBudget.lean[Coefficient budget] · link:Modular.lean[Modular replay]
+* `Eliminant.mem_horizontal_cover` composes with closed subinterval
+  exclusions of the target's roots. An injective algebra map sends the
+  covered abscissa to an extension containing the ordinate. Both split
+  sides include the common endpoint. Controls show the gap between two
+  open panels and the difference between real and complex ordinates.
+  link:ProjectionCover.lean[Projection cover]
+
+link:Regressions.lean[Regressions] writes the evidence out for `p` and its `Y`-derivative on five
+curves over `ℚ` and reads off where real polar points can lie: the cusp `y² = s³`
+(`cusp_polar`: `x = 0`), the node `y² = s² (s + 1)` (`node_polar`: `x = 0 ∨ x = -1`), the
+vertical inflection `s = y³` (`inflection_polar`: `x = 0`), `y² = 2 s²` (`crossedLines_polar`:
+`x = 0`) and the hyperbola `s y = 1` (`hyperbola_polar`: no polar point). Each `*_polar`
+statement is about `p` and `derivative p`. `parabola_line`:
+`(commonZeros (Y ^ 2 - C X) (C X - 1) ℝ).encard = 2` over `ℚ`, two points on one fibre, so the
+bound `d * e` of `commonZeros_encard_le` is attained at `d = 2`, `e = 1`.

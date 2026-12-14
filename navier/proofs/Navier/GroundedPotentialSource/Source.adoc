@@ -1,0 +1,103 @@
+= Exact outlet-grounded field source
+
+`replay_grounded_potential` borrows the supplied
+link:../../../crates/navier-tunnel/src/domain.rs[domain] and checks its complete
+X-fast occupancy inventory before reading any potential row. The actual
+domain distinguishes solid voxels, enclosed fluid voxels and fluid voxels
+that share a path to the open outlet. Each active voxel carries a nonnegative
+four-limb numerator over the same positive denominator. This quotient is
+`(outlet_reference_potential - cell_potential) / (inlet_speed * cell_width)`,
+where velocity is the gradient of the physical velocity potential. The
+potentials are in square metres per second, the prescribed positive +X
+inlet speed is in metres per second, and the grid's cell width is in metres.
+The inlet adds the denominator to its row. Actual
+shared faces add a neighbour term and one to the diagonal. An outlet
+contributes two to the diagonal because its reference is half a cell
+from the centre.
+
+For a successful replay, `GroundedPotential::face` checks that the requested
+face has two active cells and returns the half-cell midpoint, grid, and
+outward fluxes of both cells. The normal points from the first cell to
+the second. Each trace uses its cell's outward normals. A signed flux
+numerator divided by the denominator gives volume flux in units of
+`inlet_speed * cell_width²`, or outward normal velocity in units of
+inlet speed. For a pair of opposing outward fluxes `q_-` and `q_+` in
+negative and positive axis order, the normalized positive-axis component
+has centre value `(q_+ - q_-)/2` and
+slope `q_+ + q_-` in cell-width coordinates. A shared outward value is
+`u_center - u_neighbour`, an inlet is `-1`, an outlet is `2*u_center`,
+and a sealed face is zero. Scaling uses a widened five-limb magnitude.
+For an accepted field, take a largest outlet numerator `M`. All lateral
+differences there are nonnegative. Its row requires an upstream numerator
+of at least `3*M` if the upstream neighbour exists, and gives `M = 0`
+otherwise. Thus the outlet numerator `2*M` fits in four limbs, as do all
+other checked face numerators.
+
+Native regressions exercise the checked shared-face geometry and reject
+an altered numerator, a missing active value, an altered denominator and
+an altered enclosed mask. The asymmetric fixture checks all six outward
+rates at cells incident to the three shared-face orientations and the
+outlet, including zero at wall and solid contacts. A uniform fixture
+checks canonical zero across an equipotential active face. Debug output reports the
+shape, denominator and voxel count for checked and unchecked inventories.
+An accepted two-cell field exercises a borrow
+in the opposite signed shared values and a carry in the outlet product.
+A changed two-cell field has an outlet residual of precisely `2^256`
+and tests rejection even when its low limbs all agree.
+
+== Captured row arithmetic
+
+Charon starts at the actual
+link:../../../crates/navier-tunnel/src/grounded_potential/row_words.rs[row checker]
+in the tunnel crate. The checker sums and compares four base-`2^64`
+columns with widened intermediates and checks both final carries.
+Unequal row totals can agree in all four low limbs.
+link:Kernel.lean[The source theorem] proves that the extracted function
+returns a boolean for every input and that it returns true exactly at
+equality of the unbounded decoded row. The proof includes the individual
+widened products, additions, remainders and carry quotients.
+
+link:Global.lean[The graph composition] takes a `RowEncoding` whose premises
+relate each decoded column term to its actual neighbour or physical opening.
+With that correspondence and outlet reachability, the accepted original
+rows determine the unique real forced field. The native regressions
+exercise the Rust inventory traversal and signed flux extraction. The
+retained extraction covers the numerical row checker.
+
+== Replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run on
+`aarch64-apple-darwin` with `nightly-2026-06-01` Rust at
+`14210df0e27ccd7d9e6a05b8085cbd438e4bbc65`. The replay compares generated
+Lean byte for byte and verifies the raw LLBC retained with `gzip -n -9`.
+It sorts only `translated.short_names` for fresh LLBC comparison after
+checking a byte-exact JSON round trip.
+
+[source,sh]
+----
+GROUNDED_POTENTIAL_TOOL_DIR=$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/bin \
+  GROUNDED_POTENTIAL_SCRATCH_ROOT=$SCRATCH_ROOT/scratch \
+  sh proofs/Navier/GroundedPotentialSource/replay.sh
+----
+
+The original grounded-potential capture had SHA-256
+`51c94e6c97a28d671d59080d19fd4eddb4a48890d315bd27692d897f5f340270`.
+
+The stationary-face-limits refresh updated the embedded crate root for the
+link:../StationaryFaceLimitsSource/Source.adoc[stationary-face replay].
+
+The current capture embeds the crate root with the integrated first-finish, stationary-face, corridor and grounded residual sign checkers.
+
+[source,text]
+----
+SHA-256 (current capture)
+grounded_potential.rs  46876fcb17bc7bdec3703ad9b14b412d6bb430f612d92b0d584f61bfa2278e07
+row_words.rs           954a357e8b7c7b212a8f37d22f41ad25729665ba145dd07fe8918a9d7900e3bc
+lib.rs                  d57e30fb0f6adb0017cb8740d2ffc33e45ee17e26638f1bfeeab4f4d5ca4c0c9
+Funs.lean              de44c03e857aa4cd8bca1f4ae4d0f3144c642db1345e8176f900caf1952e400e
+Types.lean             5c71ea58dc5a12cb1d83b2f48fc29d46a4d9a13600540bcd720ef30dfb5dbb46
+source.llbc.gz         045c4ee8a7d65de8e6e5347e136b8c4c396eeaca4dd80558c24861df1004829f
+source.llbc            339b8341ced65a9eab8fb7900022dd4918b94643b073ab3e6bbabc46e6cfd6ec
+source.llbc normalized 3560ffaa048bd87da5258ccd19ef754b600fde2ae07f62a3c0fe5148b8525c28
+----

@@ -1,0 +1,65 @@
+= Piecewise polynomial local semantics
+
+These modules prove the mathematical meaning of the first bounded piecewise
+packet. They use the same convention as `src/free_surface/response/piecewise`:
+one to fifteen elements, strictly increasing Q32 depth nodes from zero to one,
+degree two through eight, shared nodal values and low-to-high bubble words.
+The rational nodal and bubble coefficients denote exactly decoded input words;
+the native binary64 decoder and admission are outside these theorems.
+
+On an element, `s=(r-left)/H` with positive `H=right-left`, and
+
+[source,text]
+----
+f(s) = (1-s)y_left + s y_right + s(1-s) sum_j b_j s^j.
+----
+
+`PiecewisePolynomial.local_expansion` proves the signed dense expansion used
+by the native kernel, and its endpoint lemmas prove structural C0 conformity.
+`local_moment` gives the bubble factor `1/((j+2)(j+3))`.
+`dense_weighted_moment` and `dense_product_moment` retain every signed term,
+including cross terms and unequal local degrees. They apply to degree-nine
+primitives and degree-eighteen primitive products as well as scalar fields.
+
+`Field.integrated` inherits each left constant from the exact sum of previous
+element integrals. It starts at zero even when the field's bottom value is
+nonzero. `Field.BottomZero` is an explicit additional predicate. Primitive
+endpoint and normalized derivative joins are proved separately; independently
+admitted or rounded constants do not have those guarantees.
+
+`PiecewisePolynomialIntegral` proves affine inverse maps, exact real integrals
+with the factor H, local derivative jets with H to the negative derivative
+order, and the primitive derivative identity. Its `Field.integrated_join_contDiff`
+is an actual `ContDiff Real 1` theorem for every adjacent pair of the packet's
+primitive pieces, not just an equation between endpoint labels. The theorem
+does not assert C2 conformity. The coordinate r is normalized slab depth;
+physical height derivatives require the separate physical depth factors.
+
+The regression module includes signed product moments, weighted moments,
+unequal widths, one-element recovery of the old quadratic and trace-free cubic
+shapes, an original-width scaling control, and an independently reset primitive
+constant that breaks continuity.
+
+The audit traverses the types and values of all declarations in the three
+mathematical modules. It rejects unsafe or partial dependencies, unavailable
+opaque bodies, and axioms other than `propext`, `Classical.choice`, and
+`Quot.sound`. It checks named mathematical roots. No generated function
+equation or source-profile receipt is imported or changed by this lane.
+
+== Checking and scope
+
+The pinned Lean toolchain and existing dependency cache suffice. Explicitly
+check the three mathematical modules and then `PiecewisePolynomialAudit` with
+`warningAsError=true` and `relaxedAutoImplicit=false`. A scratch .olean overlay
+may be used when the shared cache is read-only; preserve all existing package
+paths and cached sibling imports. Set `NAVIER_PIECEWISE_POLYNOMIAL_AUDIT` to a
+fresh permitted scratch path to retain the JSON dependency inventory.
+
+These are kernel-checked model theorems, not a successful-native-return bridge.
+That remaining obligation needs an actual selected Charon/Aeneas capture of
+the new frozen native leaf, unchanged emitted equations, exact type adapters,
+and a proof that its returned signed ratio equals this coefficient/coordinate
+denotation under its checked arithmetic/refusal semantics. An independent
+native rational oracle supports agreement but does not supply that theorem.
+No continuum projector, all-test residual, tube/history estimate, pressure
+certificate or water-trajectory acceptance is established here.

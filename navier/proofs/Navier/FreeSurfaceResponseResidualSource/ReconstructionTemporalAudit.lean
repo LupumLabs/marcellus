@@ -1,0 +1,20 @@
+import Navier.FreeSurfaceResponseResidualSource.ReconstructionSelectionsContact
+
+/-! Exact axiom audit of the repaired temporal table and checked selector contact. -/
+set_option warningAsError true
+
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.pair
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.actual_call
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.bounds
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.weight
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.euler_action
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.radauCoefficients
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.radau_action
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.radau_coefficients_cast
+#print axioms Navier.FreeSurfaceResponseResidualSource.TemporalTable.common_denominator
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionSelectionsContact.candidate_same
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionSelectionsContact.word_same
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionSelectionsContact.pair_same
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionSelectionsContact.weight_same
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionSelectionsContact.euler_action
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionSelectionsContact.radau_action

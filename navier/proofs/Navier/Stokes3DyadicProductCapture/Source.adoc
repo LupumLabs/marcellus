@@ -1,0 +1,66 @@
+= Directed dyadic product source proof
+
+The first pinned Charon and Aeneas capture used Navier commit
+`519d091ed126dc458bac1833a6ffc37c76ac7ed3`. Its two added entry points
+forward directly to `Dyadic::multiply` and `Dyadic::round`. The second
+capture adds a direct entry to `Enclosure::multiply` and its comparison
+methods. Both captures preserve the production `dyadic.rs` with
+SHA-256 `ca2dfd208b868228ef9e5b3d629e9067d3c6bd3f6658f497dbf414da8ee66f0f`.
+
+`NavierStokes3DyadicProductCapture.wide_product_returns` proves that
+the emitted wide multiplication returns `(hi, lo)` with
+`hi * 2^128 + lo = a * b` for every pair of `u128` operands. It
+accounts for the cross-limb carry and proves the ordinary operations
+fit. `NavierStokes3DyadicProductCapture.multiply_dyadic_returns`
+classifies canonical zero, the rounded signed product, and exponent
+capacity refusal for normalized operands. The successful-return theorem
+`NavierStokes3DyadicProductCapture.multiply_dyadic_outward` proves the
+requested direction in rational arithmetic and preserves normalization.
+
+`NavierStokes3DyadicProductCapture.cmp_returns` interprets the actual
+order through canonical zero, mantissa sign and exponent dominance.
+`NavierStokes3DyadicProductCapture.multiply_enclosure_outward` covers
+each successful sign branch, including the actual `min` and `max` calls
+when both operands straddle zero. Given normalized endpoints and two
+enclosed rational operands, it returns normalized endpoints enclosing
+their product.
+
+The raw type emission is retained. The live `Types.lean` uses exact
+layout aliases for `Axis3`, `ReferenceBound`, `CertificateRefusal`,
+`Dyadic` and `Enclosure` from the shift capture. This gives the captures one set of
+nominal types and discriminant instances. `ProductRound.lean` uses the
+same normalization predicate and rational interpretation as the shift
+proof. `Funs.lean` applies the
+retained `emitted-alpha.patch`, which renames the local rounding
+binder `lift` to `normalizeShift` so the later call to Aeneas's `lift`
+resolves. The raw emission is retained. `FunsExternal` uses checked
+local conversion, magnitude, sign and ordering models and aliases the
+existing `Result.map_err` model. The `Ord.max` adapter supplies the
+dictionary-shaped entry expected by the emitted call.
+
+The retained packet is
+an archived capture outside Git.
+Its `CAPTURE.sha256`, `WIDE.sha256` and `PRODUCT.sha256` verify the source
+overlay, raw emission, alpha repair and isolated strict Lean checks. The
+manifest digests are
+`3adca7c3e174c614230f2519f9fa809a285c09afb95959359e8e05cce712e404`
+`315b8f4c6ae3b9dfdf437ff25f99d5881d18e307104df48e94e0dea0dac9b576`
+and `872a0771b982b4ff04796f257830dbb515d19406d35ae1b9ea9e7098f4aa8819`.
+The `overlay-live.vGHGWx` subdirectory retains the reversible live
+type and proof changes for the scalar checkpoint. Reversing both patches reproduces the isolated
+checked sources byte for byte.
+
+The enclosure packet is
+an archived capture outside Git.
+Its `CAPTURE.sha256` and `ENCLOSURE.sha256` digests are
+`bec6d954082bbd7235edfbbb022cad2e663560d0d5cf91e18024f93e07fec922`
+and `f39815c8e1b768618195605261df72e8cc52c2866820abc07b69110c47b46808`.
+The `overlay-live.MepXu0` subdirectory contains the reversible live type
+and proof patches. Its `OVERLAY.sha256` digest is
+`d92731d7644b78b336a799417cca111ec7f80e0505ddb8b700826707c475ee8a`.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3DyadicProductCapture.IntervalProduct
+----

@@ -1,0 +1,33 @@
+= Checked mixed collector updates
+
+`Products.first_moment_returns` proves the emitted Q48 first
+moment is the integer ceiling of the row word times the upper
+Q32 radius divided by `2^32`. `upper_first_moment` interprets
+it as an outward product for the corresponding real inputs.
+
+`State.include_output_returns` proves that the emitted update
+fills only the matching signed key in the ordered slice, preserves
+all keys, and leaves the slice intact on a miss.
+`State.update_restricted_returns` proves the selected-bin maximum
+when the radius clears the threshold and preserves all other bins.
+
+The actual three-row loop and the producers of the bin, radius and
+projected row are separate proof obligations.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3MixedIncludeCapture.State
+----
+
+Types and Funs preserve the emission for the three production
+helpers. The external bindings reuse the registered array and
+slice models. The capture-local default max has a checked value
+equation. The extraction export shared with the mixed append and
+affine drift proofs lists one descriptor per shared binding.
+The retained package is under
+an archived capture outside Git.
+Its `MANIFEST.sha256` SHA-256 is
+`396e62f8728e418ed313183043feeb0150262b5eff798cb02a3c2ce0c79a24cf`.
+The strict Lean replay SHA-256 is
+`110c6bc6b07e0911bb8bde27c99e1f6392ab6d689dbe2e0bd86c6961a3e8ebb8`.

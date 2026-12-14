@@ -1,0 +1,349 @@
+= Descent of the rational RT₀ repair laws to the word lattice
+
+Plain `ℤ` models of the arithmetic of `src/cartesian/rt0_repair.rs` and of the amounts of
+`src/cartesian/rt0_episode.rs`, with the rational model of the same patch in `ℚ`, and plain `ℕ`
+models of the guard comparison of `src/cartesian/rt0_episode.rs`. The modules do not import the
+Aeneas captures, and no Lean statement here is about a kernel. Word bounds are separate
+predicates: `Patch.In`, `Patch.InQ`, `Data.ExteriorIn`, `wordLo`, `wordHi`. Units are
+those of the kernel: faces, sources and amplitudes over `RT0_WORD_SCALE`, mismatch numerators
+over `RT0_SQUARED_MISMATCH_DENOMINATOR`.
+
+The Lean statements are the record. The ledger names theorems and gives verdicts; it does not
+restate them, and every hypothesis of a named theorem is in its Lean signature. The W7 section
+names episode theorems proved in `HangingFaceFluxSource/RT0Episode`. The witnesses are the Lean
+controls in `Split`, `Controls`, `GuardLast` and `Threshold`.
+
+== Mirrors
+
+[cols="2,3,3",options="header"]
+|===
+|Model |Rust |Extracted function or landed meaning
+
+|`Faces`, `Patch`, `Data`
+|`Rt0Faces`, `Rt0Patch`, `Rt0PatchData`
+|`leaf.Rt0Faces`, `leaf.Rt0Patch`, `leaf.Rt0PatchData` read through `.val`
+
+|`net`
+|`net`
+|`leaf.net`; `RT0Repair.netWord`
+
+|`Admitted`
+|`admitted`
+|`leaf.admitted`; `RT0Repair.AdmitsWords` by `RT0Repair.admitted_spec`
+
+|`segment`, `cellForm`
+|`segment_form`, `cell_form`
+|`leaf.segment_form`, `leaf.cell_form`; `RT0Repair.cellNumerator`
+
+|`mismatch`
+|`mismatch_numerator`
+|`leaf.mismatch_numerator`; `RT0Repair.mismatchNumerator` by `mismatch_numerator_spec`
+
+|`pairing`, `dual`
+|`dual_numerator`
+|`leaf.dual_numerator`; `RT0Repair.pairingNumerator`, `RT0Repair.dualNumerator` by
+`dual_numerator_spec`
+
+|`RelativePasses`
+|relative branch of `verify_rt0_repair`
+|`RT0Repair.BudgetPasses` on `.Relative`, without the `u16` and `i32` bounds
+
+|`share`, `guardLast`, `latticeCycle`
+|`start_cut` installs the guard-last split of `east_amount`; none for `share` and
+`latticeCycle`
+|`episode.start_cut`; `RT0Episode.StartedCut` by `RT0Episode.start_cut_spec`, bound to
+`guardLast` by `RT0Episode.StartedCut.guardLast`; `episode.parent_amount`, `episode.transport`
+for the amounts
+
+|`L * d ≤ n ∧ n ≤ U * d` (W9)
+|`threshold_fits`, with `threshold_product` in `u64`
+|`episode.threshold_fits`; `RT0Episode.ThresholdBounds` by `RT0Episode.threshold_fits_spec`
+
+|band rule: `e < L`, `L ≤ e < U`, `U ≤ e` (W9)
+|none; `step_rt0_episode` does not read the band
+|`RT0Episode.Live.exact_refines_band`, from `exact_refines_band`
+
+|exact rule: `e * d < n`, `n ≤ e * d` (W9)
+|the comparison of `step_rt0_episode`, with `threshold_product` in `u64`
+|`episode.step_rt0_episode`, `episode.threshold_product`; `RT0Episode.BelowThreshold` in
+`RT0Episode.StepSound` by `RT0Episode.step_spec` and `RT0Episode.step_exact_spec`;
+`RT0Episode.threshold_product_spec`
+|===
+
+== Ledger
+
+Each row gives the hypothesis as tested and then verdicts: proved, refuted with witness, or open.
+Parenthesized labels only locate a theorem.
+
+[cols="1,4,6",options="header"]
+|===
+|Id |Hypothesis |Verdicts
+
+|W1
+|(a) The balanced split is the optimal integer split in the physical weighted norm on four
+children of one parent. (b) Also with the patch weights of `mismatch_numerator`.
+|(a) Proved: `weighted_share_le`, `density_share_le`, with `sum_share`, `share_between`,
+`sum_sq_share_le`, `defect`, `share_distance`, `distance_floor`, `share_distance_eq_zero_iff`.
+(b) Refuted with witness in index order: `patch_weights_index_order_loses`. Open for some
+placement (see Open). Shortcut refuted with witness (every placement, weights `1` and `16`):
+`heavy_weights_balanced_values_lose`.
+
+|W2
+|The balanced split over `m` children of each balanced share over `n` equals the direct
+balanced split over `n m` as multisets; say how positions differ.
+|Proved: `nested_share` (positions), `nested_share_multiset` (multisets). Shortcut refuted with
+witness (row-major positions): `nested_share_row_major_control`.
+
+|W3
+|Characterize when patch data admit an admitted word candidate, with every obstruction.
+|Proved: `exists_word_candidate_iff`, `word_candidate_iff`, `exists_rational_candidate_iff`,
+with `family_admitted`, `family_in_iff`, `eq_family_of_admitted`, `eq_shift_of_admitted`,
+`eq_shift_of_admitted_rat`, `rational_in_box`, `coarseEast_of_parent`. Shortcuts refuted with
+witness: `admission_obstructions` (odd fine sources as the only obstruction),
+`exterior_control` (the characterization without `Data.ExteriorIn lo hi`).
+
+|W4
+|(a) Shortcut: rounding the rational optimum always gives a minimizer of `mismatch_numerator`
+over admitted word candidates. (b) The lattice optimum is at most the rational optimum plus a
+constant `C`.
+|(a) Refuted with witness: facewise rounding can fail at a tie (`tie_witness`), and circulation
+rounding can leave the word box (`saturation_control`); see
+`round_rationalOptimum_admitted_iff`, `round_rationalOptimum_eq`, `round_rationalOptimum`.
+Without word bounds circulation rounding does give a minimizer: `latticeOptimum_le`.
+(b) Proved, with `C` the `2` of `latticeOptimum_le_add_two` (no word bounds) and of
+`wordOptimum_le_add_two` (word box, against admitted rational candidates in the same box
+only; against the unrestricted rational optimum the gap can be larger, `saturation_control`);
+sharpness: `latticeOptimum_gap_eq_two_iff`,
+`le_mismatch_of_gap`, `tie_witness`; supporting `mismatch_shift`, `complete_square`,
+`rationalOptimum_le`, `clampShift_le`, `wordOptimum_spec`, `wordOptimum_of_rational_in_box`,
+`clamp_sq_le_rat`.
+
+|W5
+|Some finite factor `F` lets an admitted word candidate pass the relative test for all
+admissible word data.
+|Refuted with witness: `no_uniform_factor`, from `quant_witness`; control `blind_witness`. Two
+integer tests, proved complete under the hypotheses of their signatures:
+`floorPasses_of_rational`, `allowancePasses_of_rational` (no word bounds),
+`wordOptimum_floorPasses`, `wordOptimum_allowancePasses` (word box). An out-of-box rational
+comparison can defeat both tests (`saturation_control`). The amplitude range restricts only the
+`i32` interface of `AllowancePasses` (`wordOptimum_allowancePasses`, `roundAmplitude_word_iff`,
+`amplitude_range_control`). Supporting: `pairing_shift`, `pairing_of_admitted_rat`,
+`int_dual_nonpos`, `rat_dual_le`, `rat_dual_peak`, `int_dual_gap`, `int_dual_gap_sharp`,
+`floorPasses_iff`, `pairing_bound`, `floor_test_fits`.
+
+|W6
+|A cycle is transport by prescribed integer outflows on the four children, close to the parent,
+then reopen with the balanced split (`latticeCycle`). (a) After `t` cycles the total is the
+initial total less the prescribed outflows of those cycles. (b) With the same prescribed
+outflows in both runs, each child stays within a bounded number of units of the rational run.
+(c) If the summed drift is unbounded, find a minimal carry that bounds it.
+|(a) Proved: `latticeRun_sum`, `rationalRun_sum`. (b) Proved: `run_drift`, `share_four_near`.
+(c) Minimality of a carry: open. Proved for the summed drift: `memoryless_summed_drift`,
+`share_summed_drift` (without carry); `carry_summed_drift`, `carryRun_spec`,
+`carryRun_summed_drift`, `sum_rotShare` (a round-robin carry with four offsets). No theorem
+here excludes a carry with fewer states.
+
+|W7
+|Which episode theorems equate the installed children with `guardLast`, state the step
+decision as the exact rule, apply `exact_refines_band`, and place the quarter comparison in
+refusal precedence.
+|Proved in `RT0Episode`, listed in the W7 table: `StartedCut.guardLast` (the children are
+`guardLast E`), `step_exact_spec` (the step decides by `BelowThreshold`, the exact rule),
+`Live.exact_refines_band` (W9 (a) on a live owner), `CutRefusal` (the quarter comparison is the
+third cut check). Supporting here: `guardLast_zero`, `guardLast_eq`,
+`guardLast_sum`, `guardLast_of_dvd`, `guardLast_contact_iff`, `exact_refines_band`; for the
+unrotated split `share_of_dvd`, `share_four_zero`, `share_four_three`, `share_four_le_zero`.
+
+|W8
+|The guard-last split `guardLast a` of a parent `a : ℤ` over four children, with the guard
+child `0` served last. (a) It is exact and balanced, its guard child holds `a / 4` and the
+least share, each child is monotone in the parent, and each child lies within `3/4` of `a / 4`
+in `ℚ`. (b) Shortcut: the unrotated split `share a 4` has the same guard child. (c) Some rule
+on four children is exact, monotone in the parent, has every child in `{a / 4, a / 4 + 1}`, and
+gives the lower right and upper left children equal shares.
+|(a) Proved: `guardLast_sum`, `guardLast_balanced`, `guardLast_zero`, `guardLast_zero_le`,
+`guardLast_contact_iff`, `guardLast_mono`, `guardLast_mono_iff`, `guardLast_near`,
+`guardLast_deviation`; supporting `guardLast_one`, `guardLast_two`, `guardLast_three`,
+`guardLast_eq`, `guardLast_of_dvd`, `guardLast_nonneg`, `guardLast_le_two_pow`, `guardLast_le`,
+`guardLast_range_iff`, `guardLast_distance`, `guardLast_sum_sq_le`. Sharpness:
+`guardLast_le_attained`, `guardLast_near_attained`. Hypotheses needed:
+`guardLast_hypothesis_controls`. (b) Refuted with witness: `guard_first_control`. (c) Refuted
+for every rule `f : ℤ → Fin 4 → ℤ` that reads only the parent amount:
+`no_symmetric_monotone_quota`, from `no_symmetric_monotone_quota_low` (the splits of `1`, `2`,
+`3` only). Each of its four hypotheses is needed: `quota_hypothesis_controls`,
+`symmetric_quota_nonmono`.
+
+|W9
+|The exact rule compares `e * d` with `n`; a band `[L, U]` encloses `n / d` when
+`L * d ≤ n ∧ n ≤ U * d`. (a) The exact rule agrees with the band rule wherever the band rule
+decides. (b) Some enclosing band decides the floor word `n / d` of a fractional threshold.
+(c) A word moving affinely from `e₀` to `e₁` over one step meets `n / d` at a computable
+fraction `t` of the step. (d) The products of two words below `2 ^ 32` lie below `2 ^ 64`.
+|(a) Proved for `0 < d` and an enclosing band: `exact_refines_band`, from `exact_below_band`,
+`exact_above_band`; supporting `exact_above_iff`. The converse refuted with witness:
+`fractional_threshold_control`. Hypotheses needed: `band_outside_control`,
+`band_below_control`, `denominator_control`, `integral_threshold_control`. (b) Refuted:
+`floor_ambiguous_every_band`: for `n % d ≠ 0` and every band `[L, U]` with
+`L * d ≤ n ∧ n ≤ U * d`, `L ≤ n / d ∧ n / d < U`. It needs `n % d ≠ 0`
+(`integral_threshold_control`) and both halves of the enclosure (`floor_band_controls`).
+(c) Proved for `e₀ * d < n ∧ n ≤ e₁ * d`:
+`exact_contact`, `exact_contact_unique`, the only rational `t` in `(0, 1]` with
+`e₀ + t (e₁ - e₀) = n / d` being `(n - d e₀) / (d (e₁ - e₀))`; control
+`exact_contact_control`. (d) Proved for `e < 2 ^ 32` and `d < 2 ^ 32`: `threshold_product_le`,
+`threshold_product_lt`; control `threshold_product_control`.
+|===
+
+== W7: episode theorems that read the split or the decision
+
+The theorems below are in `HangingFaceFluxSource/RT0Episode`, namespace `RT0Episode`, except
+the replays and their fixtures, which are in `RT0Episode.Replay` and carry the prefix
+`Replay.`. `E` is the east amount of the input or of the closed cut.
+
+After the credit check of `open_window`, `start_cut` refuses in this order, with the
+`Rt0StartError` reasons `InvalidGuard` (guard order), `EmptyStock` (stock),
+`GuardInitiallyOpen` (initial contact), `InvalidThreshold` (threshold denominator) and
+`ThresholdOutsideGuard` (threshold band) (`CutRefusal`); `repair_request` then checks periodic
+parents, midpoints, coarse source and fine sources, and the verifier runs last
+(`open_refusal_iff`). The quarter comparison is the initial contact check: the constructor
+`CutRefusal.initiallyOpen` carries an ordered guard, `0 < stock` and `guard.lower ≤ E / 4`, and
+`CutReadyForThreshold`, carried by the denominator and band refusals, contains
+`E / 4 < guard.lower`. No constructor of `CutRefusal` reads `E % 4`.
+
+Every cut that `start_cut` returns satisfies `StartedCut` (`start_cut_spec`): `lower_left` holds
+`E / 4`, and `lower_right`, `upper_right`, `upper_left` hold one more word while `E % 4` is at
+least one, two and three. For every `StartedCut input tick cut` the four children are
+`guardLast E 0`, `guardLast E 1`, `guardLast E 2`, `guardLast E 3` (`StartedCut.guardLast`) and
+sum to `E` (`StartedCut.children`). In the model the guard child is `E / 4` (`guardLast_zero`);
+with the unrotated split `share E 4 i` it is `(E + 3) / 4` (`share_four_zero`), and a test on
+`E / 4` misjudges it at `E = 5` (`guard_first_control`).
+
+`step_rt0_episode` compares the transported lower-left amount `e` with the stored threshold
+`n / d` by `BelowThreshold`, which is `e * d < n`. On an owner whose clock is at most `65535`,
+`step_exact_spec` states: with remaining work and all five transported amounts in `u32`, the
+step advances when `BelowThreshold` holds; otherwise it refuses with `DepositRange` when the
+deposit exceeds `u32` and fires with `e` as the guarded amount when the deposit fits. For a live
+owner (`Live input live`) and every word `e`, `e < guard.lower` gives `BelowThreshold` and
+`guard.upper ≤ e` gives its negation (`Live.exact_refines_band`).
+
+[cols="3,1,4",options="header"]
+|===
+|Theorem |Verdict |What its statement says
+
+|`Start.lean`: `StartedCut`, `start_cut_spec`, `StartedCut.children`, `StartedCut.guardLast`
+|proved
+|The installed children: every cut that `start_cut` returns satisfies `StartedCut`, and for
+every `StartedCut input tick cut` the children are `guardLast E` and sum to `E`.
+
+|`Start.lean`: `StartedCut.inventory`
+|proved
+|For every `StartedCut input tick cut`, the coarse amount, the four children and the stock sum
+to `west_amount + east_amount + stock`.
+
+|`Close.lean`: `childTotal`, `parent_amount_spec`, `CloseSound`, `close_spec`, `close_refused`
+|proved
+|The sum `childTotal` of the four children: a successful close returns it as the east amount
+(`CloseSound`), and a close refused with `AmountRange` has `childTotal` beyond `u32`
+(`close_refused`).
+
+|`Start.lean`: `CutRefusal`, `CutReadyForThreshold`, `start_cut_refusal_iff`,
+`start_cut_accepts_iff`, `startup_initially_open_iff`, `startup_initial_contact`,
+`startup_invalid_threshold_iff`, `startup_threshold_outside_guard_iff`
+|proved
+|The quarter comparison in refusal precedence, as above. `start_cut` accepts iff
+`CutReadyForThreshold` and `ThresholdInBand` hold. Startup refuses with `GuardInitiallyOpen` iff
+`0 < work_limit`, `guard.lower ≤ guard.upper`, `0 < stock` and `guard.lower ≤ E / 4`; for
+`0 < work_limit`, `guard.lower ≤ guard.upper`, `0 < stock` and `E / 4 = guard.lower`, it does so,
+keeps the work limit, and returns remaining work one less than `work_limit`.
+
+|`Start.lean`: `OpenCause`, `open_refusal_iff`, `startup_refusal_iff`; `Cycle.lean`:
+`reopen_refused`, `reopen_refusal_iff`
+|proved
+|Refusal precedence: the reason of a refused open, startup or reopen is given by `OpenCause`,
+whose cut stage carries a `CutRefusal`.
+
+|`Step.lean`: `BelowThreshold`, `StepSound`, `step_spec`, `step_exact_spec`
+|proved
+|The step decision `BelowThreshold` on the stored threshold, as above; no constructor of
+`StepSound` mentions the band.
+
+|`Link.lean`: `Live`, `Live.exact_refines_band`, `amount_lt_threshold_iff`,
+`threshold_le_amount_iff`
+|proved
+|`Live` contains `BelowThreshold` of the stored threshold on the lower-left amount. On a live
+owner, `exact_refines_band` holds on the stored words. For `0 < q.denominator`, the decoded
+amount is below the decoded threshold iff `e * q.denominator < q.numerator`, and the decoded
+threshold is at most the decoded amount iff `q.numerator ≤ e * q.denominator`.
+
+|`Run.lean`: `Reach.reopen_exists`, `retryWindow`, `quarterAbove`, `quarterAbove_val`
+|proved
+|For every closed cut `closed` with `Reach origin released (.closed closed)` and
+`0 < closed.work.remaining`, some window reopens `closed`. The band and the threshold of
+`retryWindow` are `quarterAbove E`, whose value is `E / 4 + 1`.
+
+|`Replay.lean`: `Replay.reopen_uneven_replay`, `Replay.uneven_replay_reopens`
+|proved
+|A run from `Replay.unevenInput` closes with `E = 1114113 = 4 * 278528 + 1` and reopens under
+`Replay.secondWindow` with the amounts `⟨262144, 278528, 278529, 278528, 278528⟩`; it continues
+to a second close with `E = 1245185`, reached from `Replay.unevenInput` with released stock
+`65537 + 131072`.
+
+|`Replay.lean`: `Replay.reopen_open_guard_replay`
+|proved
+|Under the guard `[278528, 344064]` the reopen of `Replay.firstClosed`, with `E = 1114112`,
+refuses with `GuardInitiallyOpen`, and the returned cut then reopens under
+`Replay.secondWindow`.
+
+|`Physical.lean`: `uniform_split_inventory`, `uniform_split_density`
+|proved
+|For `east = 4 * child`: the inventory with four children `child`, and the decoded density of
+`child` on each fine square, which equals the decoded `east`. In the model every child of
+`guardLast east` is then `east / 4` (`guardLast_of_dvd`).
+|===
+
+== Two integer tests, not a kernel contract
+
+`FloorPasses q c F` is `48 · 256² · mismatch ≤ F² · P² + 96 · 256²`, with `P` the pairing
+numerator of target minus candidate. `AllowancePasses q c F a` is
+`mismatch · 256² ≤ F² · max(0, dual a) + 3 · F² + 2 · 256²`, with `dual a = a P - 12 a²`.
+
+Proved here, in the integer and rational models only: the completeness statements of the W5
+row (`floorPasses_of_rational`, `allowancePasses_of_rational`, `wordOptimum_floorPasses`,
+`wordOptimum_allowancePasses`), each under the hypotheses of its Lean signature.
+
+Not proved here and not claimed: any soundness statement relating either test to the weak
+optimum or to the physical guarantee of the landed relative budget. Both tests carry an additive
+term, so by their definitions they accept a mismatch numerator up to `2` at factor zero, where
+the landed relative test accepts only zero. Neither test is in the Rust kernel. Adopting one is
+a contract decision outside this slice.
+
+== Open
+
+* Binding of the W1 to W6 models to the extracted repair functions.
+* W8 and W9 in the episode. `RT0Episode.StartedCut.guardLast` equates the installed children
+  with `guardLast E`; `RT0Episode.step_exact_spec` states the step decision as the exact
+  comparison `BelowThreshold`; `RT0Episode.Live.exact_refines_band` is W9 (a) on a live owner.
+  W9 (c) and (d) have episode counterparts proved apart from `exact_contact` and
+  `threshold_product_lt`. For a live owner whose step fires, `RT0Episode.fired_threshold_contact`
+  gives a real time in `(0, 1]` at which the guarded amount equals the threshold and before
+  which it stays below; `RT0Episode.threshold_product_spec` states that the extracted
+  `threshold_product` of two `u32` words returns their exact product. For W9 (b), the field
+  `RT0Episode.Live.inBand` of a live owner gives `0 < d` and the enclosure
+  `L * d ≤ n ∧ n ≤ U * d` of its stored band and threshold. The enclosure and `n % d ≠ 0` are
+  the hypotheses of `floor_ambiguous_every_band`, so for `n % d ≠ 0` the floor word `n / d` of
+  a live owner lies in `[L, U)` of its band; no episode lemma names this corollary. The
+  threshold `655361 / 2` is replayed: no proper subband of `[327680, 327681]` encloses it
+  (`RT0Episode.Replay.tight_fractional_guard_minimal`), and a reachable owner on that band with
+  lower-left amount `327680` is not below its lower word
+  (`RT0Episode.Replay.fractional_live_above_band`). Open: a theorem that ties
+  `fired_threshold_contact` to the rational fraction of `exact_contact`.
+* With the patch weights `(4, 1, 1, 1, 1)` or `(1, 4, 4, 4, 4)` and the common centre `a / 5`,
+  some placement of the balanced values is optimal among integer splits: not proved.
+* An `i32`-amplitude test for pairings outside the range of `roundAmplitude_word_iff`; none is
+  proved here (`amplitude_range_control`).
+* A word-level completeness statement against rational candidates outside the word box; none is
+  proposed (`saturation_control`).
+* Soundness of `FloorPasses` and of `AllowancePasses` against the weak optimum in the `ℝ` model.
+* Drift for outflows that read the amounts, and the `u32` range of amounts.
+* The carry for `n` children; only four are proved.
+* W8 (c) for rules with a carry or other state, and for symmetries other than exchanging the
+  lower right and upper left children: not tested.

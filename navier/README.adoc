@@ -1,0 +1,87 @@
+= Navier
+
+Physics as executable hybrid nets, with claims that can be checked.
+
+Navier brings continuous physical evolution and discrete events into one model.
+Fields flow and diffuse; grains dissolve; transitions release material and
+change the course of a process. Hybrid nets connect these dynamics through
+owned state and an explicit account of the quantities being transferred.
+
+If you want to use the library, start with link:README.md[the quick start]: it
+has the feature choices and a first Rust example. This page says what Navier is
+for, what runs today, and what stands behind its claims.
+
+== Three commitments
+
+*Compose.* Build a process from smaller physical models, let it evolve,
+intervene, and continue from the actual returned state. A numerical step, a
+discrete firing and an observation belong to the same execution. Minerva
+supplies Petri execution and mathematical structure for composition.
+
+*Own.* Rust gives the evolving state an owner and makes the authority to act on
+it explicit. Preparation constructs and checks a candidate while retaining its
+source; commit installs exactly the prepared candidate; dropping preparation
+cancels installation. Conservation, event timing and ownership are part of the
+model.
+
+*Check.* A claim should be checkable by something smaller than the code that
+produced it. The recurring shape is a producer that need not be trusted, a
+small exact checker, and a Lean theorem that says what the checker's acceptance
+means. A theorem that rests on something it does not prove carries it as a
+stated hypothesis. Lean and selected Aeneas/Charon lowerings connect the laws
+of these processes to executable operations.
+
+The third commitment is the unfinished one. The table under
+<<What the evidence establishes>> says how far each kind of evidence reaches
+and what it still leaves open.
+
+== What runs today
+
+Each capability has a representation and a boundary where its contract stops.
+
+* *Hybrid execution.* Owned ring-state evolution, Petri release and finite
+  observation-driven programs, with bounded continuations, explicit resource
+  accounting and committed histories.
+* *Transport.* Finite-volume cell amounts on a periodic ring, with centered
+  diffusion and first-order upwind advection at constant coefficients.
+* *Three-dimensional flow.* Periodic cell pressure and normal face velocities
+  under constant-viscosity, prescribed-force backward-Euler Stokes steps.
+* *Dissolving suspension.* A ring field with bounded grain stocks and
+  positions, under a prescribed carrier velocity and Stokes slip. There is no
+  fluid momentum feedback.
+* *Cartesian operators.* Rectangular layouts, conservative face operators,
+  projection and channel viscosity, each with its own contract.
+* *Electromagnetic currents.* Conservative normal currents with shared Lorentz
+  force and Ohmic heating, on orthogonal faces under supplied potentials and an
+  imposed magnetic induction.
+* *Free-surface response.* A linear finite-depth slab with an exact continuum
+  error tube of its global response, under prescribed traction.
+
+Joint controller composition, additional physical coupling and a dedicated
+simulation runtime remain future work.
+
+== What the evidence establishes
+
+[cols="1,2,2",options="header"]
+|===
+|Evidence |Establishes |Still required
+|Finite-model Lean theorems |Stated conservation, ownership, operator and error-bound laws under explicit premises |Adequacy of the model and correspondence to its implementation
+|Selected lowered Rust proofs |Properties of actual generated calls, with pinned translators and exact axiom guards |Translator adequacy and each stated representation or external-operation boundary
+|Certified computations |Exact rational bounds from original words under recorded premises, such as the free-surface continuum tube |Mechanised derivations and the premises themselves
+|Native tests and diagnostics |Independent algebraic comparisons, behavioral regressions and measured refinement |Rigorous floating-point bounds and a general continuum trajectory guarantee
+|===
+
+Retained Aeneas/Charon runs succeeded for selected source boundaries. Whole-public
+regeneration is currently blocked by a translator-invariant failure. The
+integrated source has not received a fresh whole-source qualification.
+
+== Where to go next
+
+* link:README.md[Quick start]: features and a first example.
+* The Lean package under `proofs/`: import `Navier.Semantics` for pure models
+  and `Navier.Verification` for implementation correspondence.
+
+Rust 1.98 or later is required.
+
+Navier owns its source, proofs, package locks and AGPL-3.0-only license
+independently.

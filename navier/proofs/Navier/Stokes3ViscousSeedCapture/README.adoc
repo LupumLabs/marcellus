@@ -1,0 +1,26 @@
+= Checked viscous traction seed
+
+`Seed.viscous_seed_encloses` proves the emitted Rust seed encloses
+the normalized viscous row for every axis and component. It covers
+the doubled normal term when the axes coincide, zero real words and
+the inclusive `2^77` endpoint bound. `Seed.normal_seed_matches`
+supplies the seed contract used by the pressure fold. The caller
+supplies the physical wave and the viscosity and sinc enclosures.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3ViscousSeedCapture.Seed
+----
+
+Types and Funs preserve the Aeneas emission for the production
+`viscous_seed` root. Signed scaling and Q48 rounding reuse the
+checked interval provider through definitional equality. The
+selected root needs no external models.
+
+The frozen capture and 22,500 native old/new comparisons are under
+`$SCRATCH_ROOT/verif/navier-stokes3-viscous-seed-20261114-01`.
+The `frozen.json` SHA-256 is
+`a4e5caed43b58a9d5a7e88577f76344002afa75cfff3fe3658fa3c6069fa3a45`.
+The strict Lean replay SHA-256 is
+`66daf29bee3cf5a4acc1b9f430d18bec2af6277a7a017d7cb479717f698f4466`.

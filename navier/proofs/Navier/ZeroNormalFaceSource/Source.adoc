@@ -1,0 +1,67 @@
+= Exact first-gate exclusion on a zero-normal face
+
+The public link:../../../crates/navier-tunnel/src/zero_normal_face.rs[checker]
+consumes both held affine laws, a rectangular face patch and an admitted
+launch. Its exact chart words use a denominator of +2^24+. Translating X
+or Y changes the intercept of each supplied law and transports the start,
+finish, patch and gate together. The start time and deadline stay on the
+physical clock. The checker uses their exact difference and verifies hold
+coverage through the deadline.
+
+The admitted tangential laws are +X' = v + a_i X+ and
++Y' = w + a_i Y/2+ with common positive +v,w+ and opposite nonzero
++a_i+. Both normal intercepts are zero in face coordinates. The launch
+satisfies +X_0 > 0+ and +Y_0 = (w/v) X_0+. Endpoint comparisons verify
+positive axial rate in both modes throughout the slab.
+
+The derivative of +Y^2/X+ is +w^2/v - v (Y/X - w/v)^2+ for every
+common measurable weight on the full traces. A gate endpoint on or above
+the reference line requires elapsed time at least +(X_f - X_0)/v+.
+Equality forces the entire trajectory onto the line, where neither pure
+trace is tangent. A constant convex weight that cancels the two slopes
+supplies the relaxed witness at the line. The witness needs strict lateral
+clearance through finish. A finish at the inclusive deadline is eligible.
+link:../ZeroNormalFace/AffineFrontier.lean[Calibration and attainment]
+
+The emitted return value supplies the integer comparisons in
++check_words_sound+. The theorem +check_zero_normal_face_sound+ decodes
+them, excludes every named first hit on an accepted packet, and interprets
+its returned relaxed verdict. +Excluded+ also excludes relaxed hits.
++RelaxedOnlyHit+ attests an actual relaxed trajectory with a first finish
+at the deadline and at the closed lower gate endpoint.
+link:WordSoundness.lean[Word proof] · link:Soundness.lean[Real execution bridge]
+
+The Lean verdict theorems take a successful Aeneas return as a premise.
+All native arithmetic fits the signed 128-bit range for every signed
+64-bit input word. The word proof checks representability of products and
+scaled differences using bounds +2^126+ and +2^63 (2^64 - 1)+. For an
+axial endpoint, the intercept term and slope term together have magnitude
+at most +2^87 + 2^126+.
+
+The packet describes a prescribed local field. Its relative interior is
+covered by the two supplied fluid traces and clear of intervening physical
+guards. Earlier lateral contact ends the local prefix. A lateral tie with
+the candidate relaxed finish leaves its clearance unproved and refuses.
+Applying the conclusion to a tunnel solve requires evidence that the
+supplied field, geometry and arrival agree with that solve. The native
+tests include both dyadic calibrations, chart and clock translations,
+closed-gate and deadline equalities, and refused boundary or trace cases.
+link:../../../crates/navier-tunnel/tests/zero_normal_face.rs[Native tests]
+
+== Replay
+
+[source,sh]
+----
+proofs/Navier/ZeroNormalFaceSource/replay.sh
+----
+
+Replay pins the executed Rust source, +nightly-2026-06-01+ compiler and
+driver, and the Charon and Aeneas binaries from package
++673e3f68a0c73b1347f62c0ac4c209d37b37573b+ on +aarch64-apple-darwin+.
++ZERO_NORMAL_FACE_TOOL_DIR+ can select a relocated package with the same tool bytes.
++ZERO_NORMAL_FACE_SCRATCH_ROOT+ selects the scratch parent and defaults to
++$SCRATCH_ROOT/tmp+. Replay extracts +check_zero_normal_face+ directly
+and pins the raw Aeneas Lean bytes by SHA-256. It removes trailing ASCII
+spaces at line ends and compares the result byte for byte with the pinned
+checked-in Lean file. It compares fresh and retained LLBC after sorting
+Charon's +short_names+ entries.

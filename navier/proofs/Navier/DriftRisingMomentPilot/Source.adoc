@@ -1,0 +1,50 @@
+= Rising-ramp surviving-moment evaluator capture
+
+`Funs.lean` is the pinned Aeneas emission of Rust
+`drift::moment::rising::evaluate_rising_moment` and its callees. The
+snapshot came from commit `709564f70aa5229f22707ea37287d457e467a4b5`,
+tree `b59c40a8f64fa06a1c9b9182ad81330b324c46e9`, with two sequential
+patches. The second expresses both proposal-decode refusals as explicit
+matches. This avoids the extractor's name clash between an enum variant
+and the function item for its constructor.
+
+The private evidence directory is
+an external replay archive outside Git.
+The commands and tool pins are in `attempts/charon-01/invocation.json`
+and `attempts/aeneas-01/invocation.json`.
+
+[cols="2,3",options="header"]
+|===
+|Artifact |SHA-256
+
+|Rising-moment Rust patch
+|`21908d37235b4506c53cd3fd64533118e709e599cb31a0b14a23c1cd0e591984`
+|Explicit-matches Rust patch
+|`30b9a0683dfcdff68f385fc65cb2ccbc4ce8e69aee361a91200d62f03bac60c2`
+|Patched source inventory
+|`8241bd55738b123536f04f891a4cb23cfc5439c6d04079bdb22f5ee7bd86447f`
+|Captured `moment/rising.rs`
+|`5af1ec769dbeb5d63ff21d8779501bd4ebde67cf8f15edb96495921b546fa154`
+|Charon LLBC
+|`d512ed042a6119640e3536a985f393af6fed98248295ccc3108544c4e887aa26`
+|Raw `Funs.lean`
+|`fd042f970460e920d3793d0a38ecdf752549ff8eacbff0ef7a3cc1088f336102`
+|Raw `Types.lean`
+|`2839e429b287fc3897dc7a4fd246b7ac4b766b7043f6bad480bb85e6375575b5`
+|Raw `FunsExternal_Template.lean`
+|`78c6aa053ec1d7a9bc212e158d9b58ae11c54901f6de246661d0c95f7731970e`
+|===
+
+The reversible type overlay aliases matching register, charge, port,
+affine-window and moment types. The external file binds the two raw
+signatures for `Option.ok_or` and `Result.map_err` to the existing charge
+models. The official Aeneas exporter reports one registration for each.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.DriftRisingMomentPilot.Funs
+----
+
+The retained strict replay treats warnings in these modules as errors.
+The ordinary build may replay existing Aeneas and Minerva warnings.

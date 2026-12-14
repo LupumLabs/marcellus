@@ -1,0 +1,29 @@
+import Navier.ObservationCertificates.Poisson
+import Navier.ObservationCertificates.Tracer
+import Navier.ObservationCertificates.TracerPoisson
+import Navier.ObservationCertificates.ProjectedInnovation
+import Navier.ObservationCertificates.ProjectedRate
+import Navier.ObservationCertificates.ResidualTransfer
+import Navier.ObservationCertificates.ResidualMemory
+import Navier.ObservationCertificates.SignedArea
+import Navier.ObservationCertificates.ResidualOrbit
+import Navier.ObservationCertificates.ResidualOrbitRotation
+import Navier.ObservationCertificates.ResidualRecurrenceRational
+import Navier.ObservationCertificates.StationaryOrbitReplay
+import Navier.ObservationCertificates.ResidualTangency.ControlRecurrence
+import Navier.ObservationCertificates.ResidualTangency.DelayedHit
+import Navier.ObservationCertificates.TranslationOrbit
+import Navier.ObservationCertificates.TranslationCycle
+import Navier.ObservationCertificates.Stagnation
+import Navier.ObservationCertificates.SamplingCalendar.PathVariance
+import Navier.ObservationCertificates.SamplingCalendar.Tail
+import Navier.ObservationCertificates.SamplingCalendarControls
+import Navier.ObservationCertificates.AdaptiveVariance.CompactLift
+import Navier.ObservationCertificates.AdaptiveVariance.CertificateControl
+import Navier.ObservationCertificates.AdaptiveVariance.Regression
+import Navier.ObservationCertificates.AdaptiveVariance.ZeroGuard
+import Navier.ObservationCertificates.GuardedVariance
+
+/-! Model-level certificates for tracer variance, translation-orbit error, and
+interior stagnation. Applying the certificates to solver output requires a
+correspondence with the model and the stated observations. -/

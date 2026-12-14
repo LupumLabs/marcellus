@@ -1,0 +1,173 @@
+[package]
+name = "max"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Conservative electromagnetic currents, steady heat certificates, and exact mesh transfers"
+license = "AGPL-3.0-only"
+repository = "https://github.com/LupumLabs/marcellus"
+readme = "README.md"
+keywords = ["electromagnetics", "current", "continuity", "mhd"]
+categories = ["science", "simulation", "mathematics"]
+include = ["/src", "/tests", "/examples", "/verification", "/README.md", "/CHANGELOG.md", "/LICENSE", "/Cargo.toml"]
+
+[dependencies]
+
+[features]
+default = ["cert"]
+cert = [
+    "cert-curl",
+    "cert-whitney",
+    "cert-euler",
+    "cert-fracture",
+    "cert-circuit",
+]
+cert-curl = []
+cert-whitney = ["cert-curl"]
+cert-euler = []
+cert-fracture = []
+cert-circuit = ["cert-curl"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[[test]]
+name = "collective_fracture"
+required-features = ["cert-fracture"]
+
+[[test]]
+name = "contact_heat"
+required-features = ["cert-circuit"]
+
+[[test]]
+name = "curl_budget"
+required-features = ["cert-curl"]
+
+[[test]]
+name = "ellipsoid_curl"
+required-features = ["cert-curl"]
+
+[[test]]
+name = "euler_anchor"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "euler_window"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "euler_word"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "exterior_cancellation"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "exterior_positive_path"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "fracture_load_interval"
+required-features = ["cert-fracture"]
+
+[[test]]
+name = "frozen_work"
+required-features = ["cert-curl"]
+
+[[test]]
+name = "gradient_defect_errors"
+required-features = ["cert-curl"]
+
+[[test]]
+name = "guard_face_envelope_replay"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "guard_face_euler_word"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "implicit_euler_rows"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "ledger_step"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "planar_pec_bank"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "rational_envelope_violation"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "receipt_curl"
+required-features = ["cert-curl"]
+
+[[test]]
+name = "reciprocal_gradient"
+required-features = ["cert-curl"]
+
+[[test]]
+name = "resistance_patch"
+required-features = ["cert-circuit"]
+
+[[test]]
+name = "rotation_polygon"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "switched_quadratic_read"
+required-features = ["cert-euler"]
+
+[[test]]
+name = "two_bath_covariance"
+required-features = ["cert-circuit"]
+
+[[test]]
+name = "whitney_patch_chain"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_patch_curl"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_patch_graph"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_patch_graph_cuts"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_patch_graph_trees"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_patch_tree"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_patch_tree_cuts"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_remesh"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_remesh_period"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "whitney_remesh_scalar"
+required-features = ["cert-whitney"]
+
+[[test]]
+name = "work_curl"
+required-features = ["cert-curl"]

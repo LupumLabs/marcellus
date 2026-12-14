@@ -1,0 +1,29 @@
+= Stokes3 native problem owner comparison
+
+The unchanged `ProblemId::as_bytes` and `ProblemId::eq` emitted from the
+original native `identity.rs`. The proof also uses the emitted shared
+`!=` operator and its concrete `ProblemId` instance. The capture uses a
+small private crate with the original module at its original path.
+Reachability checks exclude its unused arithmetic interfaces. The native
+images, exact source and strict replay are under
+an archived verification run outside Git.
+
+`native_id_view_success` identifies the actual stored byte prefix.
+`native_id_eq` and `native_id_ne` transport all returned outcomes to
+the existing complete-byte comparison. The Aeneas standard slice
+equality spec and the checked U8 equality proof discharge the element
+comparison directly. The retained length matters, and unused padding
+has no effect.
+
+`guard_with_native_compare` puts these emitted comparisons into the
+existing first archive guard in native order. The proof preserves the
+primary constructor refusal and the first mismatch short circuit.
+`phase_reader_after_native_compare` uses the same primary result and
+same problem owner. The native writer equation and primary construction
+remain explicit. Outer branch and surface accessor execution remain
+source correspondence obligations.
+
+The byte-append capture in `../Stokes3ProblemIdByteCapture/Source.adoc`
+re-emitted these same native reads and comparisons from the updated
+module. The selected bodies and their Lean definitions are identical
+apart from source-span annotations.

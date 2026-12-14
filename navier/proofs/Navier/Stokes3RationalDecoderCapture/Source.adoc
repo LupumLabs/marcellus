@@ -1,0 +1,77 @@
+= Captured `CertificateRational::from_binary64`
+
+`capture02` contains pinned Charon and Aeneas output for the production
+source, selected through a forwarding function appended in the extraction
+snapshot. The retained evidence is under
+an archived capture outside Git.
+`DECODE-HANDOFF.sha256` has digest
+`b08583bad73dcc86032742f244ac4e37b75d0ed551d4925bc2fd856ca466f0cb`.
+The only opaque Navier member is `CertificateRational::reduce`. The frozen
+source matches the original shipped decoder, packing and shift methods. No
+live or index write was required. The prior externally constrained attempt
+remains in `capture01`.
+
+The native runs used a cold writable Cargo target and local Cargo home under
+`/private/tmp`, with all Helio paths sandboxed read-only. Charon took 50.513 s
+at 1,114,576 KiB peak sampled process-group RSS. Aeneas took 1.352 s. The
+sampled target logical size peaked at 754,276,893 bytes and local free space
+stayed above 14,019,014,656 bytes. Both settled cleanly. The target was deleted
+before release. The local-output paths in the native receipts refer to the
+original execution. The retained `capture02` is an exact copy checked by
+`CAPTURE02.sha256`.
+
+The reversible Lean overlays in `decoder-proof` retain raw output in
+`capture02/aeneas/raw`. The types `Nonnegative`, `InvalidWord`, `Finite`,
+`Register`, `NonZeroRegister`, `Capacity` and
+`CertificateRational` use their matching canonical providers, after exact
+generated declaration comparisons. In particular, the rational type is the
+current terminal judgment type, not a record conversion. The sole change in
+the generated function file introduces an explicit local reduction parameter.
+The standard Option `Try` and `FromResidual` operations and `Result::ok` use
+the pinned Minerva models. No new global model or trusted axiom is introduced.
+
+`Shift.shift_left_fits` proves the width-check path and exact 160-limb shift
+for shifts up to 2045 with sufficient output room. It reuses the checked
+NarrowDot length body and canonical register digit function via exact Lean
+equations and directly proves the new output loop. `Shift.from_u128_exact`
+proves the actual two stores. The decoder proves packing and both shift checks
+for all finite binary64 words, including both signed zeros and subnormals.
+It uses the pre-existing exact first-stage decoder by definitional identity.
+
+`Meaning.from_binary64_nonfinite` has no reduction hypothesis. It proves
+that exponent 2047 refuses before reaching either shift or reduction.
+`Meaning.decode_provider_law` gives the precise current terminal-judgment
+decoder field, including `ValidRational`, from the single hypothesis
+`ReductionLaw`. There is no capacity premise. `ReductionLaw` needs the actual
+emitted reduction to succeed, return positive denominator and a cleared zero
+sign, and preserve the exact rational for numerator below `2^2098` with
+denominator exactly `2^1074`. The mathematical counterpart is checked in
+`DecoderMath.lean`, including coprimality and the exact `(false,0,1)` zero
+case. Source correspondence for `reduce` remains open. The theorem does
+not discharge the other three verdict providers or the continuum enclosure.
+
+Lean 4.31 `strict14` checks the type and function overlays, mathematical
+provider, and actual shift and decoder contracts. All
+public result guards use only `propext`, `Classical.choice`, and `Quot.sound`.
+The proof runner uses the explicit canonical import maps, read-only pinned
+providers and an empty fallback. Generated sources, adapted sources, scripts,
+patches, command logs and hashes are retained. Scratch `.olean` files need not
+be retained. To replay, copy `decoder-proof/{lean-source,lean-types.patch,
+lean-funs.patch,check-capture-lean.sh}` to a fresh local directory and run
+`/bin/bash check-capture-lean.sh strictNN Types FunsExternal Funs DecoderMath Shift Meaning`.
+
+== Normal Lake verification
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3RationalDecoderCapture.Meaning
+----
+
+To consume the theorem, explicitly instantiate `ReductionProvider` when an
+actual source reduction is available and prove its `ReductionLaw`. The
+terminal judgment's `RationalProviders` record then takes the emitted
+`CertificateRational.from_binary64` as its `decode` field. Since the overlay
+uses the terminal judgment's original rational type, `decode_provider_law`
+supplies the decoded semantics directly. No default provider assembly or
+global registration for the pending reduction is present.

@@ -1,0 +1,151 @@
+= Affine rising-ramp moment source capture
+
+The selected root is
+`crate::free_surface::response::piecewise_flow::charge::radius::kernel::drift::moment::rising::affine_bound::evaluate_rising_affine_bound`.
+It decodes the original binary64 data, admits the surviving upper by
+`stress_end * depth² <= dynamic_viscosity * I_hi`, and then admits the
+moment upper by `(115817705300 Q + 462522886962 I_hi)^2 <= 10^24 M_b`.
+Both proposals use canonical dyadics. The second row uses the exact
+`Q = stress_end * duration / (2 * density)` from the original words.
+A successful result retains the original ramp and both bound words.
+
+== Source identity and replay
+
+The capture starts from Navier commit
+`5ccc1ef00eb247f8f573fa62ecba559c2a40bc27`, tree
+`91bddc69e59c0e7ea4f76847f8b4212c2f757180`, and Minerva
+`2dc23bc282902d39d17b546b6ade786cc97f5647`. The sole overlay patch
+registers the child module and adds its evaluator and tests. The current Rust entry
+reexports the captured evaluator as `evaluate_rising_affine_moment`.
+The current Rust type and evaluator add public visibility, documentation,
+and accessors. The four selected executable bodies and three constants
+match the private source after normalizing the entry's visibility.
+The selected root ends at construction of the assessment. The focused
+Rust tests exercise the live exports and accessors.
+
+The durable bundle is
+an external replay archive outside Git.
+It contains the base source archive, the overlay, the Minerva source,
+the bounded runner, the capture outputs, and the frozen Lean inputs.
+Each stage's `capture01/{charon,aeneas}/command.json` records the exact
+argument vector, binary pins, environment and limits. Charon uses
+`nightly-2026-06-01-aarch64-apple-darwin`, the Aeneas preset,
+`--error-on-warnings --abort-on-error`, and Cargo
+`--locked --offline --no-default-features --features simulation --lib -j 1`.
+Aeneas uses `-backend lean -split-files -sequential -warnings-as-errors
+-abort-on-error -checks`. Both stages exited zero under the recorded
+90-second and 4-GiB sampled-descendant limits.
+
+[cols="1,2",options="header"]
+|===
+|Artifact | SHA-256
+
+|Durable replay bundle
+|`d8960b1b2fd676c1f13823fe7b82cff1abaf649acf8b1483157004e5f08914a9`
+|Before-patch Navier inventory
+|`32ca28c10cbd4b1683611426119dd6152fb49bcf8965b8b10cfbac4a640cd8c6`
+|Captured Navier inventory
+|`efaa4f92bfa87fe59e64f62536be6f56a0b5dfb46594e68fe2b6c078f35097b1`
+|Minerva inventory
+|`34b27a3ce08fe4ff1005bbd9861decf07cc326ffdd9d655f117cfb901e5fde31`
+|Overlay patch
+|`0815cf2305c6312a1361f42db853629890c458216ae1b45350d09e9fa09d76fc`
+|Private evaluator source
+|`ea982f8db571f2e518dc38368e6db0c438071c51592db9e29cf7c0663fa27920`
+|Locked Navier dependencies
+|`81a0917495f02f62b157141a895f9ae29fa6c1920809b2dbc79c43df71394e55`
+|Charon LLBC
+|`4cf321f2edd220e54602b7513d97295eeda321fab452d6ffc8221ed21b64179e`
+|Raw Aeneas function definitions
+|`629ff44ac2d9f603d25bd95fea9080d0c975ea223a2698099424d4f55c79cb49`
+|Raw Aeneas type definitions
+|`188b89b0191ec92d3b2215402e7639dd8e4c5a3047c68d8af627b2cb2279137f`
+|Raw Aeneas extern template
+|`5712dd70fdc20adc3336b8885cb4498096ccce546157974aca0b6ed7cd1eabc6`
+|Capture evidence manifest
+|`ebf7c33962135a90e8f776b4a179f9d57153160c6aa1e918908dec7052253edc`
+|Combined Lean replay evidence manifest
+|`41bd2a9bf62149f5874843e6552ae22f3e604825d13c2959fe39854e9455119e`
+|===
+
+Run this from the checkout on the capture host with Node.js and the pinned
+toolchains and offline cache available. The bundle verifies both source
+inventories, applies the overlay, and compares the restored Rust with the
+checkout after removing the exact public exposure changes above. It
+regenerates the qualified Lean definitions from the retained emission
+and compares the emitted function module with the checkout.
+
+[source,sh]
+----
+(
+  set -eu
+  repository=$(git rev-parse --show-toplevel)
+  archive=/path/to/affine-bound-replay.tar.gz
+  digest=d8960b1b2fd676c1f13823fe7b82cff1abaf649acf8b1483157004e5f08914a9
+  printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 -c -
+  work=$(mktemp -d /private/tmp/navier-affine-bound-replay.XXXXXX)
+  tar -xzf "$archive" -C "$work"
+  cd "$work"
+  /bin/sh hydrate.sh "$repository"
+  node replay.mjs proof
+)
+----
+
+Hydration verifies the tool pins and writes the native plan without
+starting a compile. Run `node capture-relocated.mjs capture02 run` from
+the hydrated directory to perform the bounded native extraction with
+the pinned offline toolchain and at least 6 GiB of free local space.
+The original command files keep the historical paths. The replay
+relocates the scratch and bundled input paths and keeps the recorded
+tool arguments and limits. The strict six-module Lean replay uses an
+empty import fallback, checks warnings as errors, and imports both the
+original and affine physical modules in the final check.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.DriftRisingMomentPilot.PortFamily Navier.DriftRisingAffineBoundCapture.PortFamily
+lake env lean -DwarningAsError=true Navier/DriftRisingAffineBoundCapture/PortFamily.lean
+----
+
+== Checked correspondence
+
+`build-overlay.mjs` compares 89 inherited function declarations and 23
+type declarations with the pinned predecessor providers. The tracked
+link:Funs.lean[function module] keeps the emitted affine type and seven
+function or constant definitions. It qualifies the existing exact ratio
+addition and register clone calls and reuses the checked capture's
+types, other functions and concrete extern models.
+
+`evaluate_rising_affine_bound_successful` in link:Meaning.lean[Meaning]
+proves canonical decoding, the original-word identities and both exact
+comparisons on success. The checked Lean meaning preserves the same
+successful result through link:Physical.lean[the physical ramp theorem].
+It supplies the depth moment on the entire time window for the matched
+from-rest profile, with absorbing bed and spatially constant viscosity.
+Its original medium identities are explicit. The guarded theorem in
+link:PortFamily.lean[PortFamily] shares the original evaluator's
+whole-window lift and takes the matched speed and shear, the `k0^4`
+moment scaling, and the independent jet, lift, surface and history
+bounds. The source theorem concerns successful admission. The focused
+Rust tests also check refusal order and the accepted and rejected
+adjacent dyadics for the unit ramp.
+
+== Occupied unit cell
+
+link:UnitPort.lean[UnitPort] decodes the exact native fixture words and
+takes the emitted successful return as a premise. It supplies one
+semantic port cell on `[0, 1/256]` for the same ramp, with jet, lift and
+surface caps `9/64`, `10` and `1/64` at unit scaling. The proved rate is
+`9` with growth word `17/16`. Replacing the moment cap `23/64` with
+`1/2` while retaining the rest of the row violates the main rate check.
+The cell meets the matrix time window at unit medium. The production
+`evaluate_sharp_history` route requires sealed matrix cell assessments.
+`evaluate_atlas_history` uses its own sealed atlas cell assessments.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.DriftRisingAffineBoundCapture.UnitPort
+lake env lean -DwarningAsError=true Navier/DriftRisingAffineBoundCapture/UnitPort.lean
+----

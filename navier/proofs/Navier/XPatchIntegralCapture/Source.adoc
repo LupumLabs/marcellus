@@ -1,0 +1,43 @@
+= Captured tangent integral enclosure
+
+The pinned capture emits the original `Ratio::end` and `weights::integral`
+roots, including the tangent loop and its final count division. The
+admitted u32 start and span words give a reduced endpoint with positive
+denominator at most `2^64`. The endpoint subtracts exactly one turn when
+the original sum reaches or crosses the seam.
+
+`EndpointSines.endpoint_sines_return` checks both actual slot-zero phase
+chains. `WholePeriod.loop_skip` checks one debit, the mode counter and
+preservation of the signed totals and phase count. `ModeOperands` checks
+the widened signed numerator and the two directed pi products. The
+arithmetic contact bounds one sine difference divided by `pi * m` from
+the actual directed divisions.
+
+The partial proof receipt is at
+`$SCRATCH_ROOT/verif/navier-xpatch-tangent-partial-20261114-01`.
+`PARTIAL-MANIFEST.sha256` has digest
+`cefeac4d3170900e8ae0825a8c7759b33c94fa1d429687d97b4020256ce507d1`.
+
+`IntegralEnclosure.integral_returns` follows the original partial-span
+loop through the signed prefixes, directed count division and final span
+clamp. For a partial span, let `K = (count - 1) / 2` be the full band
+size and `A` the number of its modes needing phase evaluation. The
+initial mode counter must fit `K` increments, and the initial phase
+counter must fit `2A` increments. A supplied replay trace must cover
+`K + A` observations. These full-band premises apply even when the
+call refuses early. Under the premises the theorem returns the outward
+Q48 interval or identifies the first reached typed debit refusal. The
+full-turn arm leaves work unchanged. The backward budget projection
+is preserved.
+
+`XPatchCallerAssemblyCapture.IntegralSuccess.encloses` derives replay
+coverage and counter capacity from the successful emitted call. The
+original start and span admission, count range and cell index remain
+explicit. `IntegralSuccessControl` checks the schedule formula for
+the seven-cell half-turn, giving five observations and four phase
+evaluations.
+
+The exact 22 Lean inputs and strict replay are at
+`$SCRATCH_ROOT/verif/navier-xpatch-tangent-gate-repair-20261115-01`.
+`SOURCE.sha256` has digest
+`097748ceb0b3508ddc9ad772901cacd63cb2a7ee9ba1ccf4d0879b815ff6faba`.

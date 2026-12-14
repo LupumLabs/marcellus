@@ -1,0 +1,653 @@
+# Declarative Charon / Aeneas extraction registry for Mhd kernels.
+#
+# Run via the external trusted `merci` verifier binary built from `~/merci`:
+#   merci capture list --repo-root <checkout>
+#   merci hygiene --repo-root <checkout>
+#   MERCI_AENEAS_ROOT=<toolroot> merci capture check --all --repo-root <checkout>
+
+[toolchain]
+# Pinned aarch64-apple-darwin Charon/Aeneas + nightly Rust compiler/driver bundle.
+charon_version = "0.1.232"
+rust_toolchain = "nightly-2026-06-01"
+aeneas_version = "aeneas daa85d7e"
+charon_sha256 = "01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803"
+charon_driver_sha256 = "e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c"
+aeneas_sha256 = "7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f"
+aeneas_zstd_sha256 = "e2847c4613b386683c234913ae3b7b04299254096caf7616e3b3cd9bb97a39ab"
+aeneas_gmp_sha256 = "1bb9184824b82f40bd50279634290d6cbdf9c1a371c045c7b10815e7955cd696"
+rustc_sha256 = "04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677"
+rustc_driver_file = "librustc_driver-cddc585b497d1e17.dylib"
+rustc_driver_sha256 = "8c1a33c3195c77d750bcf74b8fa674db876eb0628527b69c88c65a13db704b83"
+rust_sysroot_rlibs_sha256 = "c534c560b1046a0a15b61a71f8949916034f7af27996c65ee98d6b014c8a7413"
+
+[capture.transverse-slots]
+source = "src/transfer_kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::transverse_slots", "crate::quadratic_taps"]
+namespace = "Mhd.Generated"
+subdir = "Mhd/Generated"
+lean_file = "TransverseSlots.lean"
+
+[capture.signed-current-replay]
+mode = "leaf"
+source = "src/signed_current_replay/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "signed_current_replay::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::signed_current_replay::kernel::accumulate_faces",
+    "crate::signed_current_replay::kernel::first_unbalanced",
+    "crate::signed_current_replay::kernel::first_outside",
+    "crate::signed_current_replay::kernel::heat_exponent",
+]
+namespace = "Mhd.Generated.SignedCurrent"
+subdir = "Mhd/Generated"
+lean_file = "SignedCurrentReplay.lean"
+
+[capture.midpoint-replay]
+mode = "leaf"
+source = "src/signed_current_replay/midpoint/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "midpoint_replay::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::midpoint_replay::kernel::accumulate",
+    "crate::midpoint_replay::kernel::face_terms",
+    "crate::midpoint_replay::kernel::apply_terms",
+    "crate::midpoint_replay::kernel::wide_mul",
+    "crate::midpoint_replay::kernel::upper_test",
+    "crate::midpoint_replay::kernel::contains",
+]
+namespace = "Mhd.Generated.Midpoint"
+subdir = "Mhd/Generated"
+lean_file = "MidpointReplay.lean"
+
+[capture.dyadic-obstruction-replay]
+mode = "leaf"
+source = "src/signed_current_replay/dyadic_obstruction/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "dyadic_obstruction_replay::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::dyadic_obstruction_replay::kernel::first_bad_drop",
+    "crate::dyadic_obstruction_replay::kernel::accumulate",
+    "crate::dyadic_obstruction_replay::kernel::first_nonzero",
+]
+namespace = "Mhd.Generated.DyadicObstruction"
+subdir = "Mhd/Generated"
+lean_file = "DyadicObstructionReplay.lean"
+
+[capture.hall-replay]
+mode = "leaf"
+source = "src/signed_current_replay/hall/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "hall_replay::kernel"
+allow_lints = ["dead_code"]
+start_from = ["crate::hall_replay::kernel::replay"]
+namespace = "Mhd.Generated.Hall"
+subdir = "Mhd/Generated"
+lean_file = "HallReplay.lean"
+
+[capture.native-ct-replay]
+mode = "leaf"
+source = "src/signed_current_replay/native_ct/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "native_ct_replay::kernel"
+allow_lints = ["dead_code"]
+start_from = ["crate::native_ct_replay::kernel::replay"]
+namespace = "Mhd.Generated.NativeCt"
+subdir = "Mhd/Generated"
+lean_file = "NativeCtReplay.lean"
+
+[capture.helicity-ledger]
+mode = "leaf"
+source = "src/signed_current_replay/native_ct/helicity/ledger.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "helicity_ledger::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::helicity_ledger::kernel::exact_flux_component",
+    "crate::helicity_ledger::kernel::wedge_term",
+    "crate::helicity_ledger::kernel::anchored",
+    "crate::helicity_ledger::kernel::faraday_component",
+    "crate::helicity_ledger::kernel::midpoint_delta",
+    "crate::helicity_ledger::kernel::remap_delta",
+]
+namespace = "Mhd.Generated.HelicityLedger"
+subdir = "Mhd/Generated"
+lean_file = "HelicityLedgerReplay.lean"
+
+[capture.battery]
+mode = "leaf"
+source = "src/signed_current_replay/native_ct/battery/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "battery::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::battery::kernel::edge_quarters",
+    "crate::battery::kernel::on_segment",
+]
+namespace = "Mhd.Generated.Battery"
+subdir = "Mhd/Generated"
+lean_file = "BatteryReplay.lean"
+
+[capture.hall-exchange]
+mode = "leaf"
+source = "src/signed_current_replay/native_ct/hall_exchange/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "hall_exchange::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::hall_exchange::kernel::checkpoint",
+    "crate::hall_exchange::kernel::native_numerators",
+    "crate::hall_exchange::kernel::midpoint_numerator",
+    "crate::hall_exchange::kernel::native_record_fits",
+]
+namespace = "Mhd.Generated.HallExchange"
+subdir = "Mhd/Generated"
+lean_file = "HallExchangeReplay.lean"
+
+[capture.hall-terminal]
+mode = "leaf"
+source = "src/signed_current_replay/native_ct/helicity/terminal/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "hall_terminal::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::hall_terminal::kernel::enclose",
+    "crate::hall_terminal::kernel::accumulate_stream",
+    "crate::hall_terminal::kernel::enclose_stream",
+]
+namespace = "Mhd.Generated.HallTerminal"
+subdir = "Mhd/Generated"
+lean_file = "HallTerminalReplay.lean"
+
+[capture.hall-producer]
+mode = "leaf"
+source = "src/signed_current_replay/native_ct/helicity/terminal/stream/producer/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "hall_producer::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::hall_producer::kernel::slab_words",
+    "crate::hall_producer::kernel::tail_square_threshold",
+    "crate::hall_producer::kernel::covers_radius",
+]
+namespace = "Mhd.Generated.HallProducer"
+subdir = "Mhd/Generated"
+lean_file = "HallProducerReplay.lean"
+
+[capture.flux-transport]
+mode = "leaf"
+source = "src/signed_current_replay/native_ct/flux_transport/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "flux_transport::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::flux_transport::kernel::difference",
+    "crate::flux_transport::kernel::squared_flux",
+]
+namespace = "Mhd.Generated.FluxTransport"
+subdir = "Mhd/Generated"
+lean_file = "FluxTransportReplay.lean"
+
+[capture.periodic-stein-kyp-tw2]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::periodic_stein_kyp_tw2_cert::kernel::asymmetric_kyp_psd::verify_finite_w_crossing_impossibility_dual",
+    "crate::periodic_stein_kyp_tw2_cert::kernel::descriptor_stokes_nonconvex::verify_shock_descriptor_and_sonic",
+    "crate::periodic_stein_kyp_tw2_cert::kernel::descriptor_stokes_nonconvex::verify_stokes_thin_layer_dichotomy",
+    "crate::periodic_stein_kyp_tw2_cert::kernel::descriptor_stokes_nonconvex::verify_spline_nonconvexity_and_repair",
+    "crate::periodic_stein_kyp_tw2_cert::kernel::periodic_stein_tw2::verify_treewidth2_total_collapse_d4",
+]
+namespace = "Mhd.Generated.PeriodicSteinKypTw2"
+subdir = "Mhd/Generated"
+lean_file = "PeriodicSteinKypTw2Cert.lean"
+strip_trailing_blanks = true
+
+[capture.finite-band-kyp-stokes-box]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::finite_band_kyp_stokes_box_cert::kernel::finite_band_kyp::verify_finite_band_kyp_barrier_and_dual",
+    "crate::finite_band_kyp_stokes_box_cert::kernel::stokes_corner_hanging::verify_stokes_layer_hanging_and_corner",
+    "crate::finite_band_kyp_stokes_box_cert::kernel::period4_gram_stein::verify_period4_gram_anchored_stein",
+    "crate::finite_band_kyp_stokes_box_cert::kernel::conducting_box_shock_peano::verify_conducting_box_peano_and_shock_radii",
+]
+namespace = "Mhd.Generated.FiniteBandKypStokesBox"
+subdir = "Mhd/Generated"
+lean_file = "FiniteBandKypStokesBoxCert.lean"
+strip_trailing_blanks = true
+
+[capture.restart-observation-replay]
+mode = "leaf"
+source = "src/signed_current_replay/restart_observation/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "restart_observation::kernel"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::restart_observation::kernel::meter_contains",
+    "crate::restart_observation::kernel::owner_heat",
+    "crate::restart_observation::kernel::bound_numerators",
+    "crate::restart_observation::kernel::interval_verdict",
+    "crate::restart_observation::kernel::shared_record",
+]
+namespace = "Mhd.Generated.RestartObservation"
+subdir = "Mhd/Generated"
+lean_file = "RestartObservationReplay.lean"
+
+[capture.critical-endpoint-kyp-stein]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::critical_endpoint_kyp_stein_cert::kernel::branched_kyp_dual::verify_branched_kyp_dual_penalty",
+    "crate::critical_endpoint_kyp_stein_cert::kernel::clique_stein_and_rapid_damping::verify_clique_stein_and_rapid_damping",
+    "crate::critical_endpoint_kyp_stein_cert::kernel::critical_endpoint_riccati_hall::verify_critical_endpoint_riccati_and_hall",
+]
+namespace = "Mhd.Generated.CriticalEndpointKypStein"
+subdir = "Mhd/Generated"
+lean_file = "CriticalEndpointKypSteinCert.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.gyroscopic-kyp-peano-spline]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::gyroscopic_kyp_peano_spline_cert::kernel::gyroscopic_kyp::verify_gyroscopic_strong_skew_kyp",
+    "crate::gyroscopic_kyp_peano_spline_cert::kernel::gyroscopic_kyp::verify_symmetric_interval_collapse_bound",
+    "crate::gyroscopic_kyp_peano_spline_cert::kernel::sharp_peano_compactness::verify_sharp_peano_compactness",
+    "crate::gyroscopic_kyp_peano_spline_cert::kernel::zero_integral_repair_spline::verify_zero_integral_j2_repair_spline",
+]
+namespace = "Mhd.Generated.GyroscopicPeano"
+subdir = "Mhd/Generated"
+lean_file = "GyroscopicKypPeanoSplineCert.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.stokes-fortin-spline]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::stokes_fortin_spline_cert::kernel::conducting_box_spline_infimum::verify_conducting_box_circulation",
+    "crate::stokes_fortin_spline_cert::kernel::conducting_box_spline_infimum::verify_spline_cubic_interval_exclusion",
+    "crate::stokes_fortin_spline_cert::kernel::stokes_fortin_sharpened::verify_stokes_fortin_sharpened",
+    "crate::stokes_fortin_spline_cert::kernel::transonic_subcritical_shock::verify_shock_dulac_and_hopf_exclusion",
+]
+namespace = "Mhd.Generated.StokesFortinSpline"
+subdir = "Mhd/Generated"
+lean_file = "StokesFortinSplineCert.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-grid-witness]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::grid_witness::kernel::verify_witness"]
+namespace = "Mhd.Generated.RankOneKypWitness"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypWitness.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.hall-ct-energy-balance]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::hall_ct_energy_replay::kernel::axis_residue",
+    "crate::hall_ct_energy_replay::kernel::accept",
+    "crate::hall_ct_energy_replay::kernel::add_residue",
+    "crate::hall_ct_energy_replay::kernel::backward_jump",
+    "crate::hall_ct_energy_replay::kernel::ohmic_scale",
+    "crate::hall_ct_energy_replay::kernel::square",
+    "crate::hall_ct_energy_replay::kernel::volume_squared",
+    "crate::hall_ct_energy_replay::scalar::decode_scaled",
+    "crate::hall_ct_energy_replay::scalar::residue",
+    "crate::hall_ct_energy_replay::scalar::upper_exponent",
+]
+namespace = "Mhd.Generated.HallCtExactBalance"
+subdir = "Mhd/Generated"
+lean_file = "HallCtExactBalance.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-wide-witness]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::wide_witness::kernel::verify_witness",
+    "crate::wide_witness::gram::verify_factor",
+]
+namespace = "Mhd.Generated.RankOneKypWideWitness"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypWideWitness.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-local-exclusion]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::local_exclusion::kernel::verify_exclusion"]
+namespace = "Mhd.Generated.RankOneKypExclusion"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypExclusion.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-terminal-cover]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::terminal_cover::kernel::verify_global",
+    "crate::terminal_cover::kernel::verify_global_at",
+    "crate::terminal_cover::kernel::cost_cap",
+]
+namespace = "Mhd.Generated.RankOneKypCover"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypCover.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-rotation]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::rotation::kernel::locate",
+    "crate::rotation::cell::locate_cell",
+    "crate::rotation::cell::attained",
+    "crate::rotation::exclusion::verify_cell_exclusion",
+]
+namespace = "Mhd.Generated.RankOneKypRotation"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypRotation.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-trace-support]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::trace_support::kernel::verify_support"]
+namespace = "Mhd.Generated.RankOneKypSupport"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypSupport.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-moment-cover]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::moment_cover::kernel::root",
+    "crate::moment_cover::kernel::bisect",
+]
+namespace = "Mhd.Generated.RankOneKypMomentCover"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypMomentCover.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.rank-one-moment-layout]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = [
+    "crate::moment_cover::layout::factor",
+    "crate::moment_cover::layout::coordinate",
+]
+namespace = "Mhd.Generated.RankOneKypMomentLayout"
+subdir = "Mhd/Generated"
+lean_file = "RankOneKypMomentLayout.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.hall-contrast]
+mode = "direct"
+source = "proofs/capture_certificates.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::hall_contrast::kernel::verify"]
+namespace = "Mhd.Generated.HallContrast"
+subdir = "Mhd/Generated"
+lean_file = "HallContrast.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.hall-residual]
+mode = "leaf"
+source = "src/certs/kyp_stein/hall_residual.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "hall_residual"
+allow_lints = ["dead_code"]
+start_from = ["crate::hall_residual::weighted_numerator"]
+namespace = "Mhd.Generated.HallResidual"
+subdir = "Mhd/Generated"
+lean_file = "HallResidual.lean"
+all_computable = true
+strip_trailing_blanks = true
+
+[capture.hall-square]
+source = "src/hall_ct/certify/square.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::add_square"]
+namespace = "Mhd.Generated.HallSquare"
+subdir = "Mhd/Generated"
+lean_file = "HallSquare.lean"
+
+[capture.hall-slab]
+source = "src/certs/hall/slab.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::folded_slot", "crate::HALF_BANDWIDTH"]
+namespace = "Mhd.Generated.HallSlab"
+subdir = "Mhd/Generated"
+lean_file = "HallSlab.lean"
+
+[capture.hall-correction]
+source = "src/certs/hall/correction.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::check"]
+namespace = "Mhd.Generated.HallCorrection"
+subdir = "Mhd/Generated"
+lean_file = "HallCorrection.lean"
+
+[capture.hall-layer]
+source = "src/certs/hall/layer.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::produce"]
+namespace = "Mhd.Generated.HallLayer"
+subdir = "Mhd/Generated"
+lean_file = "HallLayer.lean"
+
+[capture.hall-binding]
+source = "src/hall_ct/certify/layer/kernel/mod.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::number::normalize", "crate::geometry::check", "crate::axis", "crate::reciprocal", "crate::ratio::check"]
+namespace = "Mhd.Generated.HallBinding"
+subdir = "Mhd/Generated"
+lean_file = "HallBinding.lean"
+strip_trailing_blanks = true
+
+[capture.hall-resistance]
+source = "src/certs/hall/resistance.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::compare", "crate::hat_moments", "crate::corrected_links"]
+namespace = "Mhd.Generated.HallResistance"
+subdir = "Mhd/Generated"
+lean_file = "HallResistance.lean"
+strip_trailing_blanks = true
+
+[capture.hall-pencil]
+source = "src/certs/hall/pencil.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::complete", "crate::complete_pair"]
+namespace = "Mhd.Generated.HallPencil"
+subdir = "Mhd/Generated"
+lean_file = "HallPencil.lean"
+strip_trailing_blanks = true
+
+[capture.hall-resonance]
+source = "src/certs/hall/resonance.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::orientation", "crate::opposite"]
+namespace = "Mhd.Generated.HallResonance"
+subdir = "Mhd/Generated"
+lean_file = "HallResonance.lean"
+strip_trailing_blanks = true
+
+[capture.hall-omission]
+source = "src/certs/hall/omission.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::certify"]
+namespace = "Mhd.Generated.HallOmission"
+subdir = "Mhd/Generated"
+lean_file = "HallOmission.lean"
+strip_trailing_blanks = true
+
+[capture.hall-reversal]
+source = "src/certs/hall/reversal.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::certify", "crate::quarter_turn", "crate::graded_quarter"]
+namespace = "Mhd.Generated.HallReversal"
+subdir = "Mhd/Generated"
+lean_file = "HallReversal.lean"
+strip_trailing_blanks = true
+
+[capture.hall-primitive]
+source = "src/certs/hall/primitive/kernel/mod.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::extend", "crate::evaluate", "crate::enclosure::push", "crate::construction::build", "crate::construction::column"]
+namespace = "Mhd.Generated.HallPrimitive"
+subdir = "Mhd/Generated"
+lean_file = "HallPrimitive.lean"
+strip_trailing_blanks = true
+
+[capture.hall-walk]
+mode = "leaf"
+source = "src/hall_ct/certify/layer/material/walk.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "walk"
+allow_lints = ["dead_code"]
+start_from = ["crate::walk::walk"]
+namespace = "Mhd.Generated.HallWalk"
+subdir = "Mhd/Generated"
+lean_file = "HallWalk.lean"
+strip_trailing_blanks = true
+
+[capture.hall-copies]
+mode = "leaf"
+source = "src/hall_ct/certify/layer/material/copies.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "copies"
+allow_lints = ["dead_code"]
+start_from = ["crate::copies::copies"]
+namespace = "Mhd.Generated.HallCopies"
+subdir = "Mhd/Generated"
+lean_file = "HallCopies.lean"
+strip_trailing_blanks = true
+
+[capture.hall-refine]
+mode = "leaf"
+source = "src/certs/hall/primitive/refine.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "refine"
+allow_lints = ["dead_code"]
+start_from = ["crate::refine::refine"]
+namespace = "Mhd.Generated.HallRefine"
+subdir = "Mhd/Generated"
+lean_file = "HallRefine.lean"
+strip_trailing_blanks = true
+
+[capture.hall-rounding]
+mode = "leaf"
+source = "src/hall_ct/certify/layer/material/rounding.rs"
+crate_name = "mhd"
+edition = "2024"
+leaf_module = "rounding"
+allow_lints = ["dead_code"]
+start_from = ["crate::rounding::zero", "crate::rounding::push"]
+namespace = "Mhd.Generated.HallRounding"
+subdir = "Mhd/Generated"
+lean_file = "HallRounding.lean"
+strip_trailing_blanks = true

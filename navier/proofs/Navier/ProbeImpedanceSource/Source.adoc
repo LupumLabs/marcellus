@@ -1,0 +1,146 @@
+= Prepared local velocity impedance source
+
+`Domain::prepare_local_velocity_impedance` binds a sparse current witness
+to one immutable domain, active voxel, and Cartesian component. Every listed
+edge must be a distinct positive-axis shared face or a genuine outlet.
+Unlisted edges have zero current. Each column has a prescribed divergence
+from one of the two observation faces. The load is the divergence of a unit
+current on a shared face or current two through a real outlet, both oriented
+in the positive component direction. A prescribed inlet or sealed face has
+zero load. Rust checks both columns against these loads at all active
+endpoints of the stored currents and of the reference faces. This also
+enforces balance at every vertex of any floating support component.
+
+Each current has denominator `D = 50,331,648`. The signed Gram words have
+denominator `2D²`. Each edge contributes the squares of its two current
+words and their signed product, weighted by doubled resistance, two for a
+shared face and one for an outlet. The matrix bounds inverse energy for
+every signed combination of the two checked loads. A query's fraction word `f` gives
+the combination `[(D-f)/D, f/D]` for the actual positive-axis component.
+The checker contracts the signed Gram, including twice the cross term,
+and rounds the resulting energy word upward.
+
+`LocalVelocityPrimal` combines the smaller available scalar goal bound
+with its prepared primal energy and uses the existing exact radius and
+endpoint functions. An out-of-range contraction leaves the direct bound
+available. The domain, cell, and component checks apply before an impedance
+can participate. The paired call also checks exact physical-point agreement
+and subtracts the two checked intervals in coarse-minus-fine order.
+
+== Fixed-load work after sealing two faces
+
+The sealing theorem selects two distinct present reference edges, keeps the
+active vertices, and removes those edges from the graph. The load is fixed.
+Write `D` for the diagonal of the two face conductances and `U` for the
+decoded trial-current Gram. Both reference-load signs reverse when
+converting to the graph's tail-positive convention, so their Gram stays
+the same. Let `d` be the two signed currents of the exact nominal solution
+in the graph convention.
+
+A correction with positive semidefinite `D − U` and a checked solution
+`(D − U)y = d` bounds the work increase by `d · y`. This also admits a
+singular margin with a compatible solve. The upper bound holds for every
+variational trial on the sealed graph. For any sealed equilibrium under
+the same load, its work is at least the nominal work and at most the
+nominal work plus that correction. The removed-edge graph, nominal
+solution, and correction solve are Lean evidence. The captured sparse
+updates supply the two current balances and all three signed Gram entries.
+
+In the six-voxel control, the work starts at `5`. The two single-face
+closures give `61/7` and `33/4`. The joint closure has exact work `21/2`,
+below the Gram-based upper bound `57/5`.
+link:../ProbeImpedance/Closure.lean[Fixed-load sealing bound] ·
+link:../ProbeImpedance/Assembly.lean[Captured Gram interface] ·
+link:../ProbeImpedance/ClosureControl.lean[Six-voxel control]
+
+== Captured arithmetic
+
+The Charon starts are in
+link:../../../crates/navier-tunnel/src/local_velocity/impedance_words.rs[impedance_words.rs].
+
+* `accumulate_current_balance` adds a signed current word at an active head
+  or subtracts it at the tail.
+* `accumulate_current_gram` adds an edge's two diagonal contributions and
+  signed cross contribution at the supplied doubled resistance.
+* `interpolate_goal_energy` contracts the matrix with integer weights
+  `D-f` and `f`, checks the signed quadratic numerator, and rounds up by
+  `D²`. Its result uses the `2D²` energy denominator of the existing checker.
+
+The proofs interpret the successful
+link:../ProbeImpedance/Kernel.lean[arithmetic operations] and establish the
+link:../ProbeImpedance/Certificate.lean[finite graph bound]. Given the unique
+real edges and the sequence of checked updates at their endpoints, the
+link:../ProbeImpedance/Assembly.lean[sparse traversal proof] derives both
+column balances and all three Gram entries. Omitted edges carry zero current.
+The link:../ProbeImpedance/Source.lean[interval theorems] use the correspondence
+between the native domain and those edges, the two face loads and the named
+trace, the affine center, and the prepared primal residual.
+The source-linked interval arithmetic is recorded for
+link:../LocalVelocitySource/Source.adoc[LocalVelocitySource] and
+link:../SharedPrimalSource/Source.adoc[SharedPrimalSource].
+
+The native regressions cover acceptance at the same candidate after the
+direct check refuses, reuse with a new fraction and candidate, both paired
+orders, domain and trace scope, the two outlet factors, duplicate and reversed
+edges, exact rows with overflowed primal energy, and arithmetic range. The
+outlet acceptance uses a return path through a second real outlet and checks
+the half resistance in the resulting current energy.
+A six-edge cycle gives a midpoint goal factor `1/3` compared with `1/2`
+for the direct current. A quarter-fraction check meets its radius at an
+exact energy word. Adding a feasible circulation of one current word on
+the same cycle increases the energy word by `3/4`. Upward rounding makes
+the original radius insufficient.
+
+== Replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run on `aarch64-apple-darwin`
+with `nightly-2026-06-01` Rust at `14210df0e27ccd7d9e6a05b8085cbd438e4bbc65`.
+The script compares generated Lean files byte for byte and verifies the
+retained raw LLBC archived with `gzip -n -9`. It sorts only
+`translated.short_names` for the fresh LLBC comparison after checking a
+byte-exact JSON round trip.
+
+The first-gate transfer, edge junction and local zero-normal face exports
+refresh the embedded crate root and Charon type indices. Aeneas reproduces
+the prior generated Lean byte for byte.
+The original archive had SHA-256
+`7302c9c5694ed4fa19d0c3f0cb0a16cbd42ff6878703c3245228c3fc03aa4134`.
+The first-gate-transfer refresh had SHA-256
+`56e9151933a758dca8917ebc5f93b70a4ba292c0e8c5f5a1922a1a0c942b8585`.
+The junction refresh had SHA-256
+`c7df7fa9d9a15e279bd6cd94afea874832e49b8e453436b56a70fe6ce0298056`.
+The zero-normal-face refresh had SHA-256
+`05a3138516bec843ef25dbf367c55c6a60779ea13b9784fb36fee8d0bc22f631`.
+
+The grounded-potential refresh updated the crate root for the
+link:../GroundedPotentialSource/Source.adoc[grounded field replay].
+The grounded-potential capture had SHA-256
+`5928c9472cc80bd1c4914da27a2960610d7dd5a818ed02dd26d6b5f0d6835ac6`.
+
+The stationary-face-limits refresh updated the embedded crate root for the
+link:../StationaryFaceLimitsSource/Source.adoc[stationary-face replay].
+
+The current capture embeds the crate root with the integrated first-finish, stationary-face, corridor and grounded residual sign checkers.
+
+[source,sh]
+----
+PROBE_IMPEDANCE_TOOL_DIR=$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/bin \
+  PROBE_IMPEDANCE_SCRATCH_ROOT=$SCRATCH_ROOT/scratch \
+  sh proofs/Navier/ProbeImpedanceSource/replay.sh
+----
+
+[source,text]
+----
+SHA-256 (current capture)
+impedance_words.rs     0f0cc9895b98ad53b9ec6b0b5a86f6b40af8acc6e4be3bb37a00abfec5726683
+impedance.rs           0bd6321394a2240012d1ddfe4b9a7f4b580a14d20b20c9afa7509be698894bf7
+primal.rs              04a8b88af9d47c3a0f5af6dcca121d2187931bbdd2de6e343081da228090cec9
+local_velocity.rs      28a3c1eefa2e1e008832b4701ef561707d0685b692b1a15a6e7af573bc1904ec
+lib.rs                 d57e30fb0f6adb0017cb8740d2ffc33e45ee17e26638f1bfeeab4f4d5ca4c0c9
+Funs.lean              fea336a9444cf387169292866965f533d1fc57ec0b9a729f0ba0bfead2bd4760
+Types.lean             7c7149e4efe72b7e235bbaa32804cefafb327f9ce3b92e34ad19acfdcf388da3
+source.llbc.gz         6ad853fb05903f4e60b1bb33712e7252698ebcca1f414f8c0fd956c1237428a9
+source.llbc            d82487a66fc532d7bf6e6686cf33a210df104846a42433c84432fded892f0dab
+source.llbc normalized dde945ae1662b713f1be60c2ffdc9cc0677d7565328036e9c31a93809582e6fc
+----

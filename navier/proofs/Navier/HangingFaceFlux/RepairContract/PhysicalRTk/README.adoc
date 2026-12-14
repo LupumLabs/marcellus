@@ -1,0 +1,178 @@
+= Exact order-k physical assembly on the five-cell patch
+
+The patch is `Ω = (0,2) × (0,1)` with the intact coarse cell `C0 = (0,1)²` and the four
+squares `K_ij`. `V_k = Π RT_k(K)`, `RT_k = Q_{k+1,k} × Q_{k,k+1}`, uses cell-local monomials on
+`[0,1]²` and physical field values. The coarse normal on `x = 1` is one polynomial `b(t)`. Its two
+half traces are `b(s/2)` and `b((1+s)/2)`, each weighed by `1/2`. The auxiliary scalar grid has
+breakpoints `x = 0, 1, 3/2, 2` and `y = 0, 1/2, 1`.
+
+Scope of the Lean results. The modules use no `sorry`, `native_decide` or new axioms. Statements
+quantified over `k`, `n`, `p` or `t` are proved for all values. Dimension, coverage and optimum
+statements at fixed orders are kernel-checked rational certificates (`decide +kernel`, as in
+`FiniteComparison/SplitRT0/Arithmetic.lean`) over the padded coefficient model of
+`Dimensions.lean`: triangular pivot lists and sparse kernel families checked row by row
+(`finrank_ker_listMatrix`). Work is the monomial moment formula `pairEntry` or `pairEntry5` and
+mass is `massEntry`; their bridge to the `TargetGap` field type is not stated.
+
+Outside this repository. The scout tables are external exact computations, not part of this
+repository. An external report (not part of this repository) gives paper proofs of
+general-order dimension, rank, increment and coverage laws. Lean proves each result at the
+scope shown in its row, general order in some rows and fixed orders in others; every other
+general formula is externally reported and not proved here. The Lean certificates
+depend on neither source. The instances sit at the
+smallest orders that exercise the conventions: `k = 0` for padding, `1/h` scaling, the tie on
+constant normal traces and on degree-one tangential traces, and the six rectangles; `k = 1` as
+the first order with nonconstant normal traces; `k = 2`, `p = 4` for coverage at `p = k+2`,
+whose first failure in the scout tables is at `k = 2`.
+
+`Interval.lean` is the computable calculus. `integral01`, `lowerCoeff`, `upperCoeff` act on
+coefficient vectors and meet `PiecewisePolynomial.dense`, `HangingTrace.lowerHalf` and
+`upperHalf`. `integral_eq_intervalIntegral` equates `integral a b` with the interval integral;
+`integral_derivative`, `integral_derivative_mul`, `moment_halves` and `tied_face_work` hold for
+all polynomials.
+link:Interval.lean[Interval] · link:../HangingTrace.lean[Half restrictions] ·
+link:../FiniteComparison/SplitRT0/Integral.lean[Product moments]
+
+[cols="1,4,3,3,4",options="header"]
+|===
+| H | Statement | Proved here | Lean | Outside this repository
+| H1a | `dim Z_k = 5k²+5k+1` | instances `k = 0, 1` | `dimZ_zero`, `dimZ_one` | scout `0 ≤ k ≤ 10` (`h1_dimensions.py`); external analysis reports all `k`
+| H1b | `dim V_k/Z_k = 5k²+25k+19` | instances `k = 0, 1` (from `rtSpace_finrank_*`, `dimZ_*`) | `rtSpace_finrank_zero`, `rtSpace_finrank_one` | scout `0 ≤ k ≤ 10`; external analysis reports all `k`
+| H1c | `Z_k = rot S⁰_{k+1}` | nothing | none | scout: equal dimensions for `0 ≤ k ≤ 10` (`h1_dimensions.py`); external analysis reports all `k`
+| H2a | `dim G_k = 5k²+4k+8` | instance `k = 0` | `dimG_zero` | scout `0 ≤ k ≤ 10` (`h1_dimensions.py`), including the dropped instance `k = 1`; external analysis reports all `k`
+| H2b | `Z_k ∩ G_k = 0` and `dim D_k = 21k+11` | instance `k = 0` | `native_inf_gradient_zero`, `dimD_zero` | scout `0 ≤ k ≤ 10`, including the dropped instance `k = 1`; external analysis reports all `k`
+| H2c | `dim S_p = 5p²+4p+1` (five cells, tied trace) | instances `p = 0, 1, 4` | `fiveScalar_finrank_zero`, `fiveScalar_finrank_one`, `fiveScalar_finrank_four` | scout `0 ≤ p ≤ 10`; external analysis reports all `p`
+| H2d | `G_k = ∇S_k` plus eight named potentials | nothing | none | scout `0 ≤ k ≤ 6` (`h5_assembly.py`); external analysis reports all `k`
+| H3 | `ker P_B\|V_k = Z_k` already at `s = 1` | refuted for all `k`; zero-work excess `9` at `k = 0` | `increment_one_kernel_ne`, `topModeField_pair_zero`, `topModeField_not_native`, `increment_one_codim_zero` | witness `(P_{k+1}(1-2x), 0)` on `C0`, outside `Z_k` by its west normal; scout excess `9(k+1)` for `0 ≤ k ≤ 12` (`h3_six_s1.py`), including the dropped `18` at `k = 1`; external analysis reports `9(k+1)` for all `k`
+| H4 | `ker P_B\|V_k = Z_k` at `s ≥ 2` (six rectangles) | proved for all `k` and every test degree `t ≥ k+2` on the six rectangles (I1, I2), with the inclusion of `nativeKernel five k` in the zero-work fields for all `k, t` | `increment_kernel`, `increment_two_kernel`, `increment_detects`, `increment_two_detects`, `six_native_work_zero` | scout `0 ≤ k ≤ 10` (`h2_coverage.py`, `h3_six_s2.py`)
+| H5a | coverage at `p = k+2` for every `k` | refuted at `k = 2`, `p = 4` | `coverage_k2_p4_patch`, `coverage_k2_p4_witness`, `coverageField_defects`, `coverage_tie_rows` | a field of `V_2` outside `Z_2` with zero work against `S_4`, whose defects are the two half densities; scout and external analysis report failure for every `k ≥ 2` with codimension `k-1` (scout `2 ≤ k ≤ 7`) and success for `k ≤ 1`
+| H5b | `Y_{k,p} = U_k` iff `p ≥ max(k+2, 2k+1)` | nothing | none | scout for `k+1 ≤ p ≤ 2k+2` at `0 ≤ k ≤ 6` and `8 ≤ p ≤ 15` at `k = 7` (`h2_coverage.py`); external analysis reports all `k, p`
+| H6 | two-interval moment rank `min(p+1, 2k+2)` | proved for all `k, p` | `twoInterval_injective`, `twoInterval_rank` | scout `0 ≤ k ≤ 12`, `0 ≤ p ≤ 2k+4` (`h4_misc.py`)
+| H7 | independent half traces keep the native kernel | refuted at `k = 0` | `mortar_tie_kernel_gt`, `red_refined_kernel_gt` | `2 > 1` twice; scout `k+1` more for `0 ≤ k ≤ 10` (`h1_dimensions.py`) and `(k+1)²` more for `0 ≤ k ≤ 8` (`h12_six_native.py`), including the dropped `13 > 11`, `15 > 11` at `k = 1`; external analysis reports both for all `k`
+| H8 | red-refined numerator has the same native optimum | refuted at `k = 0` | `red_refined_optimum_lt` | `ξ = (0, y)` on `C0`: `1/3` versus `133/426` in `mass`
+| H9 | half restriction of a Legendre mode is sparse | refuted at degree `3`; sign law proved for all `i, j` | `legendre_half_dense`, `legendre_half_sign`, `shiftedLegendre_orthogonal`, `shiftedLegendre_norm` | scout: for `0 ≤ j ≤ 24` every coefficient `c_{j,i}`, `i ≤ j`, is nonzero except `c_{j,0}` for even `j ≥ 2` (`h4_misc.py`)
+| H10 | projection commutes with half restriction; component kernel is constants | refuted at `k = 0`; refuted for all `k` in one-dimensional factors | `mass_projection_not_commute_half`, `component_kernel_not_constants` | gap `1/32`; `P_{k+1} ⊗ P_{k+1}`; scout local kernel dimension `1` for `0 ≤ p ≤ k`, `1+(p-k)²` for `k ≤ p ≤ k+2`, `2k+12` at `p = k+3`, all for `0 ≤ k ≤ 4` (`h11_localkernel_range.py`, `h4_misc.py`)
+| H11 | reduced and full strict counts differ | nothing | none | scout: full equals reduced up to threshold `1` at `k = 0, 1`, `s = 2`; coordinate complement `7` versus `10` (`k = 0`) and `0` versus `6` (`k = 1`) (`h8_inertia.py`)
+| H12 | tied half faces at weight `1/2` | proved for all polynomials; controls | `tied_face_work`, `hanging_jump_work`, `half_integrals_one_sub_two`, `half_mass_one_sub_two` | `±1/4`; mass `1/3` versus `2/3` unweighted
+|===
+
+`GreenCell.lean`, `Green.lean` and `GreenSix.lean` hold the patch Green identity.
+`rowValue five k row ξ` is the row of `rowMatrix` applied to `ξ` (`rowMatrix_mulVec_apply`), the
+native defect coefficient. `rowTest p v` and `rowTest6 t v` read the test alone through
+`Moments.rowTest`: `-h_x h_y` times the cell moment on a divergence row, the fine side length times
+the fine-side trace moment on an interior face (`1/2` on each hanging half), and the signed side
+length times the trace moment on an exterior segment. The moments are the monomial formulas
+`cellMoment`, `westMoment`, `eastMoment`, `southMoment` and `northMoment`; on `C0`, `sixMoments`
+pulls `R00, R01` back through `y = (j+s)/2` with weight `1/2`. Their identification with
+`integral01` is not stated. The coefficient accessors `fc` and `sc` read an entry only when every
+coordinate is in range and are `0` otherwise (`fc_eq_zero`, `sc_eq_zero`); the controls
+`fc_out_of_range_control` (`k = 0`) and `sc_out_of_range_control` (`p = 0`) read `0` at an
+out-of-range coordinate whose flat offset is a nonzero slot. `rtSpace five k` is the padded `V_k`, `ker tiedMatrix p` is `S_p`
+(continuous piecewise `Q_{p,p}` on the five cells with the tied trace) and `ker continuityMatrix t`
+is `T_t` (continuous piecewise `Q_t` on the six rectangles).
+
+[cols="1,4,3,3,3",options="header"]
+|===
+| G | Statement | Proved here | Lean | Outside this repository
+| G1 | the Green identity on one rectangle for monomial coefficient tables, with the statement and hypotheses of `cell_green`; in its work sum the term with `e` is zero at `e = 0` and the term with `d` is zero at `d = 0`, since each carries that factor | proved for all `n, q` and nonzero `h_x, h_y` | `cell_green` | none
+| G2 | for `ξ ∈ rtSpace five k` and `v ∈ ker tiedMatrix p`, `v ⬝ᵥ (pairMatrix5 k p *ᵥ ξ)` equals the sum over `nativeRows five k` of `rowValue five k row ξ * rowTest p v row` | proved for all `k, p` | `patch_green_identity` | none
+| G3 | for `ξ ∈ rtSpace five k` and `v ∈ ker continuityMatrix t`, `v ⬝ᵥ (pairMatrix k t *ᵥ ξ)` equals the sum over `nativeRows five k` of `rowValue five k row ξ * rowTest6 t v row` | proved for all `k, t` | `six_green_identity` | none
+| G4 | a field of `nativeKernel five k` does zero work against every `v ∈ ker tiedMatrix p` (`pairMatrix5`) and every `v ∈ ker continuityMatrix t` (`pairMatrix`) | proved for all `k, p` and all `k, t` | `native_work_zero`, `six_native_work_zero` | none
+| G5 | G2 for `v` outside `ker tiedMatrix p` | refuted at `k = 0`, `p = 0` | `green_needs_tie`, `tieControl_work`, `tieControl_rows`, `tieControlTest_not_tied` | `ξ` the constant first component on `C0`, `v` the indicator of `K00`: work `0`, row sum `1/2`
+|===
+
+`BubbleWeight.lean`, `SixTests.lean` and `IncrementTwo.lean` hold the detection at increment two.
+The tests are explicit elements of `ker continuityMatrix t`: the cell bubble `bubbleTest` on one
+rectangle, the one-sided lift `edgeLift` on an exterior segment, and the sums `vfaceLift`,
+`hfaceLift` of the two lifts across an interior face; all take rectangle and exponent indices in
+`Fin`. `scalarOf` reads its coefficient table only in range (`scalarOf_congr`), and `traceMoment`
+is zero off the six rectangles (`traceMoment_of_ge`). The proof reads the work through G3: bubbles
+make every divergence row zero; then, for each of the fifteen face families, the `k + 1` lifts
+`Face.test t i` with exponents `i = 0, …, k` make its rows zero, each family by injectivity of
+the bubble-weighted moment form `bw`. On `C0` the bubble and the west lift sit on
+`R00`, whose lower-half restriction is diagonal. No vertex lift is used, and the seam `R00 | R01`
+carries no lift.
+
+[cols="1,4,3,3,3",options="header"]
+|===
+| I | Statement | Proved here | Lean | Outside this repository
+| I1 | for `k+2 ≤ t`, a field of `rtSpace five k` with zero `pairMatrix k t` work against every `v ∈ ker continuityMatrix t` lies in `nativeKernel five k` | proved for all `k` and `t ≥ k+2` | `increment_detects`, `increment_two_detects` (`t = k+2`) | none
+| I2 | for `k+2 ≤ t`, `nativeKernel five k` is the set of fields of `rtSpace five k` with zero work against `ker continuityMatrix t` (I1 and G4) | proved for all `k` and `t ≥ k+2` | `increment_kernel`, `increment_two_kernel` (`t = k+2`) | none
+| I3 | a bubble on any rectangle, the lift across a face of `six.vfaces` or `six.hfaces`, and the lift on a segment of `six.exterior` lie in `ker continuityMatrix t` | proved for all `t` and exponents `< t-1` | `bubbleTest_mem`, `vfaceLift_mem`, `hfaceLift_mem`, `edgeLift_mem`, `Face.test_mem` | none
+| I4 | the bubble-weighted moment form `bw` and its tensor square are injective | proved for all `n` | `bw_injective`, `bw2_injective`, `weighted_moment_pos` | none
+| I5 | I1 at test degree `k+1` | refuted for all `k` | `increment_one_not_detects` | the witness of H3
+| I6 | I1 when the tests need not be continuous across the seam `R00 \| R01` | proved for all `k` and `t ≥ k+2`: the test space only grows | `increment_detects_seamFree`, `ker_continuity_le_seamFree` | none
+| I7 | I2 when the tests need not be continuous across the seam | refuted at `k = 1`, `t = 3` | `seam_needed`, `seamControlField_mem`, `seamControlTest_mem`, `seamControlTest_not_cont`, `seamControl_work` | the curl of the cell bubble of `C0` and the hat on `R01` vanishing on its east side; the work is nonzero
+|===
+
+`Analytic/Bubble.lean`, `Analytic/CellGreen.lean`, `Analytic/Eval.lean`, `Analytic/Faces.lean`
+and `Analytic/Flux.lean` hold order-k flux conformity in the physical broken L² space of the five
+cells (`RectangularSweep.Broken`). `evalRTk k ξ` is the family of L² classes of the polynomial cell
+fields `cellField k ξ i`, component `c` of `PhysicalRTk` cell `rk i` being `Σ fc ξ (rk i) c a b XᵃYᵇ`
+in reference coordinates with physical values. `RT0Weak.weakKernel` is the orthogonal complement
+of the gradient fields of globally `C¹` scalars. The fifteen native segments carry the polynomials
+`segPoly k ξ s` with the row values `rowValue five k (segRow s m) ξ`, `m ≤ k+1`, as coefficients;
+`divPoly` has the coefficients `divC` of the divergence rows. The proof of A5 uses explicit globally
+`C¹` witnesses, tensor products of squared bubbles: `cellTest` on one cell and `segTest` across one
+segment. `Analytic/Meaning.lean` gives the exact work matrices their physical meaning:
+`scalarGradient5 p v` is the family of L² classes of the cell gradients of the polynomial scalar
+`scalar5 p v`, and `scalarGradient6 t v` that of the broken gradient `grad6 t v` of the
+six-rectangle scalar, split on `C0` at the seam `y = 1/2`. `Analytic/Gradient.lean` proves
+gradient conformity of continuous six-rectangle scalars: each piece equals `decompScalar t v`,
+continuous `x`-profiles times `(2y)ᵈ` and truncated powers `truncPow (1/2) m`; each factor is a
+limit of `C¹` functions by the single-knot `approx_twoPiece` of `RT0WeakWitness`, so the broken
+gradient is a bounded pointwise limit of gradients of globally `C¹` scalars.
+`Analytic/GradientConverse.lean` characterizes the gradient kernel: curls of tensor tests lie in
+the weak kernel and detect the curl and tangential rows through the quarter turn `rot90`, and
+the cell potentials of a field of `gradientRowKernel k`, glued by constant shifts, form a scalar
+of `ker continuityMatrix (k + 2)` to which A19 applies.
+
+[cols="1,4,3,3,3",options="header"]
+|===
+| A | Statement | Proved here | Lean | Outside this repository
+| A1 | for a `Square` (side positive), a globally `C¹` field `F` and a globally `C¹` scalar `φ`, the cell integral of `∇φ · F` is the outward boundary work of `φ F` minus the cell integral of `(div F) φ` | proved | `cell_green_C1` | none
+| A2 | A1 for a field, or a scalar, that is `C¹` only off the line `x = 1/2` of `C0`, with zero classical divergence, or gradient, off that line | refuted | `cell_green_needs_smooth_field`, `cell_green_needs_smooth_scalar` | the step `(1, 0)` right of `x = 1/2` against `φ = 1`, and the step scalar against `(1, 0)`: left side `0`, right side `1`
+| A3 | for every padded `ξ` and every globally `C¹` scalar `φ`, the pairing of `evalRTk k ξ` with the gradient field of `φ` is `segTotal φ k ξ` minus the cell integrals of `divPoly · φ` | proved for all `k` | `weak_pairing_segments`, `planarDivergence_cellField`, `inner_gradientField_evalRTk` | none
+| A4 | the evaluation of every field of `nativeKernel five k` lies in `RT0Weak.weakKernel` | proved for all `k` | `nativeKernel_le_weakKernel` | none
+| A5 | for every padded `ξ`, if `evalRTk k ξ` lies in `RT0Weak.weakKernel` then `ξ ∈ nativeKernel five k` | proved for all `k` | `weakKernel_mem_nativeKernel`, `pairing_cellTest`, `pairing_segTest` | none
+| A6 | `nativeKernel five k` is the set of padded vectors, and the set of fields of `rtSpace five k`, whose evaluation lies in `RT0Weak.weakKernel` (A4 and A5) | proved for all `k` | `nativeKernel_iff`, `nativeKernel_iff_rtSpace` | none
+| A7 | `bubble l u q` is `C¹`; the bubble `t(1-t)` on `[0,1]` extended by zero is not | proved for all `l, u` and every real polynomial `q`; refuted for `t(1-t)` | `bubble_contDiff`, `unsquared_bubble_not_contDiff` | none
+| A8 | the Hankel forms of `bubbleMoment` in one and two variables are injective | proved for all sizes | `bubbleMoment_injective`, `bubbleMoment_injective₂`, `eq_zero_of_bubble_sq` | none
+| A9 | the explicit witnesses `cellTest`, with `segTest` on the six interior segments only, detect `nativeKernel five k` | refuted: each of these tests pairs to zero with the evaluation of every field of `interiorKernel k`, for all `k`, and `interiorKernel 0` has dimension `9` against `1` for `nativeKernel five 0` | `exterior_tests_needed`, `interiorKernel_finrank_zero` | none
+| A10 | A4 with the exterior normal rows dropped, or with the tie replaced by whole-edge moments | refuted at `k = 0` | `exterior_rows_needed`, `tie_needed` | none
+| A11 | for a rectangle with sides `hx > 0`, `hy > 0`, the integral of `∇(rectScalar q S) · rectField n A0 A1` is the monomial moment formula with the side factors `hy` and `hx` | proved for all `n, q` and all coefficients; refuted with `hx = 0` or `hy = 0` | `integral_rect_pair`, `integral_rect_pair_needs_pos` | none
+| A12 | for every padded `ξ` and every `v`, `v ⬝ᵥ (pairMatrix5 k p *ᵥ ξ)` is the L² pairing of `scalarGradient5 p v` with `evalRTk k ξ` | proved for all `k, p` | `pairMatrix5_meaning`, `inner_scalarGradient5` | none
+| A13 | for every padded `ξ` and every `v`, `v ⬝ᵥ (pairMatrix k t *ᵥ ξ)` is the L² pairing of `scalarGradient6 t v` with `evalRTk k ξ` | proved for all `k, t` | `pairMatrix_meaning`, `cellField_eq_piece`, `inner_scalarGradient6` | none
+| A14 | A12 with the reference-cell entries `pairEntry5Ref`, which omit the side lengths `h_y` and `h_x` | refuted at `k = 0`, `p = 1`: the pairing is `1/2`, the reference work `1` | `pairMatrix5_meaning_needs_hy` | none
+| A15 | for `ξ ∈ rtSpace five k` and `v ∈ ker tiedMatrix p`, the L² pairing of `scalarGradient5 p v` with `evalRTk k ξ` is the sum over `nativeRows five k` of `rowValue five k row ξ * rowTest p v row`; for `ξ ∈ rtSpace five k` and `v ∈ ker continuityMatrix t`, the L² pairing of `scalarGradient6 t v` with `evalRTk k ξ` is the sum over `nativeRows five k` of `rowValue five k row ξ * rowTest6 t v row` | proved for all `k, p` and all `k, t`, from G2 with A12 and G3 with A13 | `patch_green_meaning`, `six_green_meaning` | none
+| A16 | A15 without `ξ ∈ rtSpace five k`, or without the kernel condition on `v` | refuted at `k = 0` and scalar degree `0` | `patch_green_meaning_needs_rtSpace`, `patch_green_meaning_needs_tie`, `six_green_meaning_needs_rtSpace`, `six_green_meaning_needs_continuity` | none
+| A17 | for every knot `κ`, every interval `[lo, hi]` and every `a ≥ 1`, `truncPow κ a` with derivative `truncPowDeriv κ a` is `Approx lo hi`; the step `truncPow 1 0` is not `Approx 0 2` | proved; refuted for `a = 0` | `truncPow_approx`, `truncPow_zero_not_approx` | none
+| A18 | for `v ∈ ker continuityMatrix t`, every rectangle `ρ` and every `z` of the half-open rectangle `ρ`, `scalar6 t v ρ z = decompScalar t v z` | proved for all `t`; refuted without the kernel condition at `t = 0` | `continuity_decomposition`, `continuity_decomposition_needs_continuity` | none
+| A19 | for `v ∈ ker continuityMatrix t`, `scalarGradient6 t v` lies in `RT0Weak.weakKernelᗮ`, equivalently in the closure of `RT0Weak.gradients` for the norm of `RectangularSweep.Broken V` | proved for all `t` | `six_gradient_mem_orthogonal`, `six_gradient_mem_closure` | none
+| A20 | A19 for a scalar that agrees at every vertex of the six rectangles other than the hanging vertex `(1, 1/2)` | refuted at `t = 1`: `scalarGradient6 1 hangingScalar` pairs to `1/4` with `evalRTk 2 hangingWitness`, which lies in `RT0Weak.weakKernel` | `six_gradient_needs_continuity`, `hangingScalar_vertices`, `scalar6_corner` | none
+| A21 | for every padded `ξ` and every `C¹` scalar `ψ`, the pairing of `rotField ψ` with `evalRTk k ξ` is the pairing of the gradient field of `ψ` with `evalRTk k (rot90 k ξ)`; a curl row of `ξ` is minus the divergence row of `rot90 k ξ`, and a tangential row of `ξ` is minus the normal row of `rot90 k ξ` on a vertical face and equal to it on a horizontal face | proved for all `k` | `inner_rotField_evalRTk`, `rowValue_curl_rot90`, `rowValue_vtrace_rot90`, `rowValue_htrace_rot90` | none
+| A22 | for `ξ ∈ rtSpace five k`, `evalRTk k ξ ∈ RT0Weak.weakKernelᗮ` if and only if `ξ ∈ gradientKernel k`; equivalently, `gradientKernel k` is the set of fields of `rtSpace five k` whose evaluation lies in `RT0Weak.weakKernelᗮ`; for `ξ ∈ gradientRowKernel k`, without padding rows, `evalRTk k ξ ∈ RT0Weak.weakKernelᗮ` | proved for all `k` | `orthogonal_iff_gradientKernel`, `gradientKernel_iff`, `gradientKernel_of_orthogonal`, `orthogonal_of_gradientRowKernel` | none
+| A23 | A22 without `ξ ∈ rtSpace five k` | refuted at `k = 0`: `xyField`, the coefficients of `(y, x)` in cell coordinates, satisfies every row of `gradientRows five 0` and its evaluation lies in `RT0Weak.weakKernelᗮ`, outside `rtSpace five 0` | `orthogonal_iff_needs_rtSpace` | none
+| A24 | A22 with the tangential rows of the two hanging halves replaced by one whole-edge tangential moment of degree `0` on `x = 1` | refuted at `k = 0`: `tieTanControl`, `(0, ±1)` on the fine cells, satisfies every other gradient row and has zero whole-edge tangential moment of degree `0` (the row `.mortar 0 1 2 0` on `rot90 0 tieTanControl`), and its evaluation lies outside `RT0Weak.weakKernelᗮ` | `tangential_rows_per_half` | none
+|===
+
+Consequences. In the coefficient model the increment `s = 1` misses a direction of `V_k/Z_k`
+for every `k` (`increment_one_kernel_ne`), so `s ≥ 2` is necessary; by I1 it is sufficient at
+every order. Coverage of the quotient by
+five-cell potentials fails at `k = 2`, `p = 4`; the threshold `p ≥ max(k+2, 2k+1)` is seen in the
+scout tables and reported externally, not proved here. Red refinement and whole-edge moments
+(`k = 0`) and unweighted halves (control) each change the native problem, so the numerator keeps
+the intact coarse cell and the tied trace with weight `1/2`. By G4 the native kernel does zero work
+against every tied five-cell test and every continuous six-rectangle test, at every order; by G5
+the identity needs the tie at `k = 0`, `p = 0`.
+
+Dropped instances (now scout only): `dim G_1 = 17`, `Z_1 ∩ G_1 = 0`, `dim D_1 = 32`, the
+whole-edge kernel `13` and the red-refined kernel `15` at `k = 1` (`h1_dimensions.py`); `dim T_2 = 35`
+and the increment-one excess `18` at `k = 1` (`h3_six_s1.py`).
+
+Open in Lean, with where the proof stalls. H1 and H2 for general `k` need the finrank of a
+constrained continuous space: an explicit linear equivalence with bubble, edge and vertex
+coordinates under the hanging tie; H1c also needs local exactness on a rectangle and the gluing
+across `x = 1`. The excess `9(k+1)` at `s = 1` for general `k` needs the converse count. For H5b
+the identity linking work to the defects is proved
+(G2); the threshold is not. H11 is spectral.

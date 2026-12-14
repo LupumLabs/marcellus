@@ -1,0 +1,25 @@
+{
+  "schema": "piecewise-mixed-allocation-plan-v1",
+  "allocation": "/Volumes/helio/verif/navier-piecewise-mixed-charge-allocation-20261110-01",
+  "maxAttempts": 96,
+  "cohortCapBytes": 1073741824,
+  "attemptReserveBytes": 16777216,
+  "minimumFreeBytes": 1073741824,
+  "categories": {
+    "development-analytic": {"attempts": 20, "enabled": true},
+    "pilot-image": {"attempts": 6, "enabled": false},
+    "pilot-bridges": {"attempts": 8, "enabled": false},
+    "development-source": {"attempts": 14, "enabled": false},
+    "final-source": {"attempts": 48, "enabled": false}
+  },
+  "analyticModules": [
+    "Navier.FreeSurface.PiecewiseMixedCharge.Charges",
+    "Navier.FreeSurface.PiecewiseMixedCharge.NormalKinetic",
+    "Navier.FreeSurface.PiecewiseMixedCharge.WeakStability",
+    "Navier.FreeSurface.PiecewiseMixedCharge.ModalBounds",
+    "Navier.FreeSurface.PiecewiseMixedCharge.EnergyHistory",
+    "Navier.FreeSurface.PiecewiseMixedCharge.History",
+    "Navier.FreeSurface.PiecewiseMixedCharge.Audit"
+  ],
+  "purpose": "One shared bounded allocation. Development and pilot outputs are never final providers. Final N and reserve await the measured common-image bridge route and a separately frozen final source recipe. No category borrowing or budget reset."
+}

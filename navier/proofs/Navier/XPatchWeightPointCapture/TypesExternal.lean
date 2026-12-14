@@ -1,0 +1,7 @@
+import Navier.XPatchReductionSource.TypesExternal
+
+namespace NavierXPatchWeightPointCapture
+
+abbrev cartesian.stokes3.Stokes3Budget := NavierXPatchReductionSource.cartesian.stokes3.Stokes3Budget
+
+end NavierXPatchWeightPointCapture

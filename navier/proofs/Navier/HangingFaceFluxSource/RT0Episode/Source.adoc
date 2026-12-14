@@ -1,0 +1,337 @@
+= Bounded periodic RT₀ amount episode
+
+The episode refines the east square of a two-square periodic patch and
+advances the resulting five cell amounts. It uses a prescribed RT₀
+amount-flux density held fixed in time. Cell amounts follow the affine
+mass balance from that flux. A fired cut coarsens back to the two
+parents and may reopen under a new window. Face and source words
+use denominator `2^16` and amount, stock, and threshold words use
+`4 * 2^16`.
+link:../../../../src/cartesian/rt0_episode.rs[Native entry points]
+
+Start's input is unchanged. Reopen takes a window alone: the stock,
+candidate, fine sources, budget, guard, and threshold that a closed cut
+does not fix. Start preserves the west cell and splits the east amount
+`E`: the guarded lower-left child receives `E / 4`, and the lower-right,
+upper-right and upper-left children each receive one more word when
+`E % 4` is at least one, two and three. The four children sum to `E`
+(`StartedCut.children`), and they are `WordLattice.guardLast` of `E`
+(`StartedCut.guardLast`). The initial-contact check reads the
+lower-left quarter `E / 4`. It derives an exactly representable RT₀
+restriction of the old field as the repair target. The candidate has the
+inherited exterior normals and integrated parent divergences. The
+verifier checks the prescribed child divergences and binds its receipt
+to the actual candidate. The retained field supplies all five rates in
+the next slab.
+link:Start.lean[Remesh and admission] · link:Physical.lean[Physical rates]
+
+A tick has length one. A slab requires all five transported amounts to fit
+in `u32`. Startup binds one fixed threshold `n/d` in amount-word units.
+Its denominator is positive and the initial band `[L, U]` must satisfy
+`L*d <= n <= U*d`. The startup ratio defines the threshold in the model.
+The step compares the pre-release lower-left endpoint `e` with the
+threshold exactly: it advances when `e * d < n`, by a widened `u64`
+product, and otherwise fires. The band does not enter the decision. On a
+live owner the decision agrees with the band wherever the band decides
+(`Live.exact_refines_band`), an advanced slab stays strictly below the
+threshold throughout the tick (`advanced_threshold_absence`), and a
+fired slab has a first contact with it (`fired_threshold_contact`). The
+release moves the entire positive stock into that cell at the end of the
+tick if the sum fits in `u32`. On an owner whose clock is at most
+`65535`, the step refuses only with `WorkExhausted`, `AmountRange` or
+`DepositRange`, each at its check (`step_exact_spec`). Either range
+refusal returns the previous installed cut, including the same repair,
+guard, tick, and stock. A live cut has its lower-left amount below the
+threshold (`Live.below`), not necessarily below its band
+(`fractional_live_above_band`).
+
+Every reached remesh or slab attempt spends one credit. A refused attempt
+retains that debit and an attempt without credit leaves the live owner
+unchanged. The caller may propose a proper closed subinterval and submit
+an exact ratio `p/r` as evidence. The guard check requires positive `r`,
+checks `n*r = p*d`, and verifies that the proposed band encloses `n/d`.
+Widened integer products make each comparison exact. Success changes the
+guard alone. Refusal preserves the entire owner. Either outcome preserves
+the cut, repair, threshold, and work ledger. A subsequent slab attempt
+spends one credit as usual. The live and fired invariants bound the clock
+by the paid work. The total of all cell amounts and stock is conserved.
+link:Threshold.lean[Exact threshold arithmetic] · link:Step.lean[Native step and ledger] · link:Link.lean[Composition and physical guards]
+
+Close coarsens the four east children of a fired cut at its tick. The
+east amount is the exact sum of the child amounts and must fit in `u32`.
+The west amount is unchanged. Admission equates both half-traces on every
+exterior side and fixes the coarse cell to the west parent, so the closed
+parents are read from the installed candidate. They equal the window's
+original parents and the half-trace means, and their decoded east faces
+are `averagedFaces` of the certified child data. That parent is admitted
+for the mean of the four child sources. Reopen takes the parents and
+amounts from the closed cut and admits a new window through the same
+remesh code as start. The clock continues and the ledger is carried.
+Close and reopen each cost one credit. A refused close returns the event
+and a refused reopen returns the closed cut, each with its debit, or
+unchanged without credit. A reopen refusal reports the startup reason,
+so the caller may propose another window. Start and reopen name the
+first failing check in the order credit, guard order, stock, initial
+contact, threshold denominator, threshold band, periodic parents,
+midpoints, coarse source, fine sources, and the verifier, as proved by
+`open_refusal_iff`. `WorkExhausted` therefore precedes every other
+reason and returns the closed cut unchanged. The three parent checks
+never refuse a cut in a lineage, since its parents passed them when a
+window opened.
+link:Close.lean[Coarsening] · link:Cycle.lean[Reopening and cycle]
+
+Across a close and a reopen the inventory grows by exactly the new
+window's stock. The lineage invariant composes over any number of cycles,
+so every live total is the original two amounts plus all supplied stock.
+The closed parents prolong to the window's repair target. The squared
+physical mismatch between the installed field and the prolonged
+coarsening is therefore the certificate's numerator divided by
+`RT0_SQUARED_MISMATCH_DENOMINATOR`. This round-trip defect is the price
+of closing a window and was budgeted when it opened.
+
+A run is a successful start followed by finitely many returns of step,
+narrow, close, and reopen, refusals included. Each call on an owner of a
+run returns, and the returned owner is again in the run. Every owner of
+a run keeps the lineage invariant. `released` is the sum of the stocks
+of the windows closed on the way. A closed cut holds the original two
+amounts plus `released`. A live cut also holds its window's stock, and a
+fired cut holds it in its cells with an empty stock field. Counting one
+credit for the start and for each step, close, or reopen that does not
+return `WorkExhausted`, the count plus the remaining work is the work
+limit and the clock is below the count. Every closed cut of a run with
+remaining work reopens (`Reach.reopen_exists`): the window with the
+origin's candidate, fine sources and budget, stock one, and the
+singleton band and threshold one word above the closed quarter opens
+it. For the parent pair `minimumNetWest`, `minimumNetEast`, whose west
+net is the least signed word, the three parent checks pass, yet no
+window reopens a closed cut constructed on it
+(`minimum_net_never_reopens`). No start succeeds on those parents
+(`Opened.west_net_lower`), so no run reaches such a cut, and the parent
+checks alone do not make a closed cut reopenable. The two-cycle replay
+is a run with eight counted credits, and the uneven replay reopens its
+closed cut.
+link:Run.lean[Runs and lineage]
+
+A return is free when it costs no credit: a guard check, accepted or
+refused, or a step, close, or reopen refused with `WorkExhausted`. Step,
+close, and reopen refuse with `WorkExhausted` exactly when the owner has
+no remaining work, and then return it unchanged. In a run that is
+exactly when the count equals the work limit. With no remaining work
+every return is free and returns the same owner up to the guard of a
+live owner. A live owner of a run with no remaining work therefore never
+fires again, and its run never closes or reopens: the only return that
+leaves a live window is a fire. Along an endless sequence of returns after an owner of
+a run, at most its remaining work of them are paid, and from some return
+on each return gives back the same owner, since a free return keeps the
+owner or narrows a live guard. The two-cycle replay continued by its
+refused reopen is such a sequence, and the zero-source control advanced
+until no work remains is a live owner that can no longer fire. Its
+singleton narrowing is still accepted, but the step then refuses.
+link:Liveness.lean[Free returns and endless sequences]
+
+Admission fixes the coarse cell of every installed candidate to the
+window's west parent, and a run never changes its parents. On every
+owner of a run the west amount is the origin's west amount less
+`4 * netWord W` times the clock, with `W` the origin's west parent
+(`Reach.west_affine`). When `netWord W` is positive, the clock of every
+owner of a run is at most the origin's west amount divided by
+`4 * netWord W` (`Reach.drain_ticks`). A step with remaining work on a
+live owner of a run whose west amount is below `4 * netWord W` refuses
+with `AmountRange` (`Reach.step_refuses_drained`). The drain control has
+west parent net `2` and west amount `8`. It fires on its first slab and
+closes with west amount `0` and east amount `20` at tick one. The same
+repair reopens that closed cut with a singleton band and threshold `6`,
+and the next step refuses with `AmountRange`. A step on the owner
+returned by each successful reopen of that closed cut refuses with
+`AmountRange` (`drain_replay_dead`). A zero-field control with west
+amount `0` and west parent net `0` reaches clock `29` with west amount
+`0` (`zero_field_ticks`). At west parent net zero the bound of
+`Reach.drain_ticks` would read clock at most zero, since integer
+division by zero is zero, so its positive-net hypothesis cannot be
+dropped.
+link:Lineage.lean[West amounts along runs]
+
+The west cell of the drain slab has a nonzero mean current and a mass
+that falls linearly to zero. Any nonnegative density and velocity that
+reproduce both the held current and this mass path on almost every time
+slice incur nonintegrable quadratic kinetic action.
+The cubic clock `s = 3 t^2 - 2 t^3` scales the current by `ds/dt`.
+The retimed west cell has a uniform density with finite action.
+The clock preserves the lower-left first contact at `t = 1/2` and the
+integrated signed transfer through each face of the installed patch.
+link:FiniteAction.lean[One-cell action and retiming]
+
+The face-ledger theorems price cubic phases with dry endpoints and link
+physical cell traces to wet-state certificates. On the reached west cell
+with only its east side active, the saturated trace cap forces the held
+field and its draining amount path.
+link:ActionLedger/Statements.adoc[Finite-action phase evidence]
+
+`forecast_rt0_window` reads a live owner and forecasts its window along
+the affine path of the installed flux. It is advice: step, close and
+reopen are unchanged, and it does not read the work ledger. Slab `j` of
+an owner ends at its current amounts plus `j` increments of the
+installed flux. `FiresAt live k` holds when slab `k` is the first slab
+whose guarded endpoint is not below the threshold, and `CompletesIn live
+k` adds that every endpoint through slab `k`, the deposit, and the four
+children with the deposit fit in `u32`. On every owner the forecast is
+`Completes ticks` exactly when `CompletesIn live k` holds with
+`k = ticks` (`forecast_completes_iff`), `NonprogressingGuard` exactly
+when no slab reaches the threshold, whatever the other endpoints
+(`forecast_nonprogressing_iff`), and `PredictedAmountRange`,
+`PredictedDepositRange` or `PredictedCloseRange` exactly when the first
+firing slab exists and, in that order, an endpoint through it, the
+deposit, or the children with the deposit are the first not to fit
+(`forecast_amount_range_iff`, `forecast_deposit_range_iff`,
+`forecast_close_range_iff`). A live owner of a run forecast to complete
+in `k` slabs with at least `k + 1` remaining credits reaches a closed cut
+by `Step`s (`Reach.completes`). A live owner of a run whose first firing
+slab, if any, has an endpoint outside `u32` through it never fires along
+any sequence of `Step`s (`Reach.never_fires`). This covers every owner
+forecast `NonprogressingGuard`, on which a paid step still refuses with
+`AmountRange` when an endpoint of its slab leaves `u32` (`step_spec`); a
+native vector shows one. The merge window fires with a fitting deposit
+and its close refuses (`merge_control`), the zero field is
+`NonprogressingGuard` (`zero_field_forecast`), and the drain window
+completes while its reopened successor is `PredictedAmountRange`
+(`drain_forecasts`). The east-nine cut is dead: no owner that a
+successful reopen of it returns fires along any sequence of `Step`s
+(`east_nine_dead`).
+link:Forecast.lean[Completion forecast]
+
+The paired replay uses the same nonzero repair and the same first tick.
+At the second observation the guarded amount is `327680`, equal to the
+threshold `655360/2`. The bands `[327679, 327680]` and
+`[327679, 327681]` both fire at tick two, giving a lower-left amount of
+`393216` and empty stock, with three of five credits spent. On the
+tick-one owner of the wider band, evidence `655361/2` for the proper
+subinterval `[327680, 327681]` is refused and the owner returned.
+Equivalent evidence `983040/3` admits the singleton `[327680, 327680]`,
+and the narrowed owner fires on the same slab. The fractional control
+starts at `655361/2` and can tighten only to `[327680, 327681]`. Its
+slab ending at the lower word `327680` advances, since
+`327680 * 2 < 655361`, and the next slab fires at tick three with
+endpoint `360448` and lower-left amount `425984`. The replay also checks
+a control with different admitted flux.
+
+The two-cycle replay runs the firing window on an eight-credit ledger.
+It fires at tick two with lower-left `393216`. Close returns amounts
+`262144` and `1114112` with four credits spent. Reopen with stock
+`131072` and band `[344063, 344064]` installs quarters `278528` and the
+same certificate. The lower-left child gains `32768` per tick and fires
+at tick four with `475136`. The second close returns `1245184` with all
+eight credits spent, a total of `1507328`. A window that fires one tick
+later spends the last credit on its slab, and its close returns the
+event unchanged. A band open at the quarter `278528` is a paid reopen
+refusal that returns the closed cut. Stock `65537` closes the first
+window with east amount `1114113`, which reopens as `278528` on the
+lower left and `278529` on the lower right. That window fires at tick
+four and closes with east amount `1245185`, a total of `1507329`. A
+deposit that fills the lower-left word
+makes the close a paid refusal: close checks the sum of all four
+children, and the other three still hold positive amounts. A child sum
+of exactly `u32::MAX` still closes. A native cycle on parents that
+differ in every free face closes to those parents under two different
+admitted fluxes, and transport after reopen follows the second flux.
+Native tests also reopen with a fractional threshold inside the new
+band, and refuse a candidate over its absolute budget with exactly one
+debit. The cycle property checks every start, close, and reopen outcome
+against an independent oracle in the proved check order, and a
+fixed-seed companion asserts that each outcome class it exercises is
+reached. Further properties check the split against `E / 4` and
+`E % 4`, its sum and its monotonicity in `E`, the step decision against
+the exact rational comparison, and, on generated windows, the previous
+results of opens and band-decided steps as described in the contract
+paragraph below. Native
+tests replay the east-nine cut, where each of the 625 tested successor
+windows reopens and stepping its owner reaches a refusal before any fire,
+and the west-drain cut, where each of the 625 tested successor windows
+reopens and the first step on its owner refuses with `AmountRange`. A
+forecast property compares the forecast exactly with a paid run of at
+most `64` slabs on generated windows, with amounts, stocks and
+denominators at the word ends among them, and with the first slab at the
+threshold read from the certified lower-left source rather than from the
+forecast; refusals before a firing slab and without one are both reached.
+link:Replay.lean[Paired and cycle source replay] · link:../../../../tests/cartesian/rt0_episode.rs[Native integration tests]
+
+The pinned Charon/Aeneas capture includes the episode entry points, with
+close and reopen, and the repair verifier in one source image. Windows
+carry any repair budget, including a submitted weak witness. Replay
+checks that all shared verifier declarations match the existing proof
+input byte for byte before importing them. The runtime claim uses the
+translated bounded leaf and the prescribed flux model above. Replay uses
+the parent source record's pinned Charon, Aeneas, and aarch64-apple-darwin
+toolchain.
+
+`replay.sh` passes the crate `navier_rt0_repair`, the modules `leaf` at
+`rt0_repair.rs`, aliased `rt0_repair`, and `episode` at `rt0_episode.rs`,
+the repair roots and the episode entry points to the shared helper
+`../replay_capture.py`, with `../RT0Repair/Generated.lean` as the shared
+capture. The helper regenerates the combined capture from the two Rust
+modules as they stand in the working tree with those pinned tools and
+removes the line and column extent from the `Source:` line of each
+declaration comment. Every block of the repair capture must occur exactly
+once in the combined capture, byte for byte, and is dropped. The rest,
+with the repair module imported after `import Aeneas`, must equal
+`Generated.lean` byte for byte. The repair capture must itself equal the
+cleaned standalone capture of the staged `rt0_repair.rs` with the repair
+root set that `../replay_capture.py` defines once, which
+`../RT0Repair/replay.sh` names as well. Without the source and shared
+capture overrides, all four inputs are read from the working tree. Only
+the tools are pinned; neither the Rust sources nor the Lean files are
+pinned or tied to a commit. The replay writes only its retained scratch
+directory, never the capture: to update the capture, update the repair
+capture first, then copy the cleaned Lean that a failed replay names onto
+`Generated.lean`.
+
+A pass without overrides establishes that the two Lean files in the tree
+are the output of the pinned tools on the Rust files in the tree, up to
+those extents. A pass with an override concerns the inputs it names, which
+the success output lists, and not the working tree. It establishes this
+for a commit only when the replay runs without overrides on a clean
+checkout of that commit that nothing modifies during the run. The replay
+also refuses a declared module that contains a word beginning with `cfg`
+or one of `module_path`, `file`, `type_name`, `type_name_of_val` and
+`Location`, and a synthetic build that reads another source file or an
+environment variable. `#[test]` items and `debug_assert!` pass these
+checks. A Cargo build of the declared modules compiles the same source
+text as the replay; a pass covers the synthetic crate on the pinned target
+with rustc's default flags; other targets, flags, test-only items and the
+surrounding crate can still change what that text means. It does not
+establish that the tools translate Rust faithfully. An edit whose only
+effect on the emitted Lean is to move source coordinates, such as a
+changed comment or a blank line between items, leaves both Lean files
+unchanged; one that adds a refused word, even in a comment, is refused. An
+edit that reorders two items that do not depend on each other can change
+the declaration order; it then fails until the capture is regenerated,
+although the definitions are unchanged. The normalized LLBC archive
+`source.llbc.gz` and the script pins of the Rust sources and of the
+committed Lean were removed in the commit that introduced this comparison;
+they remain in git history.
+
+This capture pins the exact-threshold kernel, a breaking change of the
+public Rust contract. `Rt0StartError::NonintegralSplit` and
+`Rt0StepRefusal::AmbiguousGuard` are removed. Start and reopen split
+every east amount as above instead of refusing one not divisible by
+four, and the step decides every endpoint by the exact comparison
+instead of refusing endpoints in `[L, U)`. An open that previously
+succeeded installs the same equal quarters, and an open previously
+refused for a reason other than the split is refused for the same
+reason. On an owner whose band encloses its threshold, an endpoint below
+the band's lower word or at or above its upper word gets the same step
+result as before; its decision part is `Live.exact_refines_band`. The
+native property
+`landed_decisive_steps_and_successful_opens_are_unchanged` checks both
+on generated windows. It compares each open outcome with a test-only copy
+of the previous check order, and for an open that previously succeeded it
+checks the installed amounts, clock, stock, guard, threshold and ledger.
+It compares each step's outcome class with a test-only copy of the band
+rule, and checks the owner the step returns against the transport,
+deposit and debit rules.
+link:Generated.lean[Generated Lean] · link:replay.sh[Replay script] · link:../Source.adoc[Pinned tools and host]
+
+[source,sh]
+----
+RT0_EPISODE_TOOL_DIR=/path/to/pinned/toolchain/bin \
+  sh proofs/Navier/HangingFaceFluxSource/RT0Episode/replay.sh
+----

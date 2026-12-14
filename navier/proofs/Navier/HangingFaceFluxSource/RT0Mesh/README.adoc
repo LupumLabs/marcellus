@@ -1,0 +1,198 @@
+= RT₀ mesh kernel ledger
+
+Statements about the captured mesh kernel in `Generated.lean`. A leaf `k`
+of `input : Rt0MeshInput` has `cellOf`, its `Quadtree.Cell`; `heightOf` is
+the depth minus its level. Each row names its theorems and every hypothesis
+they carry.
+
+[cols="1,3"]
+|===
+| Theorems | Statement
+
+| `cell_in_range_eq`
+| With depth at most 11, `cell_in_range` returns whether the cell has level
+at most the depth and lies in the unit square (`InRange`, the first clause
+of `Tiles`).
+
+| `across_spec`, `parent_spec`, `child_spec`, `leaf_has_spec`
+| For a cell of level at most 11 inside the unit square, `across` is
+`Quadtree.Cell.across`. For a positive level `parent` returns the parent
+cell. For offsets at most one, level at most 11 and indices below `2^11`,
+`child` returns the child cell. With `len` at most 64, `leaf_has` returns
+whether the index is below `len` and the leaf there has that cell.
+
+| `claim_valid_spec`, `first_bad_side_spec`
+| For `k < 64`, `len` at most 64 and leaf `k` of level at most 11 inside
+the unit square, `claim_valid` returns whether the side claim holds as
+stated by `ClaimHolds`, and `first_bad_side` returns the first failing
+side, west, east, south, north, or none.
+
+| `leaf_area_spec`
+| For `k < 64`, depth at most 11 and level at most the depth, `leaf_area`
+returns `4^(D − l)`.
+
+| `side_exterior_canonical_spec`, `side_admitted_spec`, `side_dual_canonical_spec`
+| For `k < 64`, and claim indices below 64 for the tie and dual checks, each
+single-side check returns whether its side predicate holds:
+`SideExteriorCanonical`, `SideAdmitted` (the side's exterior word or strong
+tie) or `SideDualCanonical`.
+
+| `chain4`, `exterior_canonical_spec`, `admitted_spec`, `dual_canonical_spec`
+| `chain4`: if each of four side checks returns, without failing, the Boolean of its
+predicate, the generated west, east, south, north conjunction returns that of their
+conjunction. Under the same hypotheses as the single-side checks `exterior_canonical` and `dual_canonical` return whether every
+side predicate holds (`ExteriorCanonical`, `DualCanonical`), and `admitted`
+whether the net `east − west + north − south` equals the net word and every
+side is admitted (`Admitted`).
+
+| `residual_spec`
+| For `k < 64`, depth at most 11, level at most the depth and claim indices
+below 64, `residual` does not fail and returns `residualOf`, which is at
+most `2^67` in magnitude.
+
+| `segment_form_eq_exec`, `axis_form_eq_exec`, `axis_fits`, `segment_form_spec`, `axis_form_spec`
+| `segment_form` and `axis_form` are checked execution of the sum and difference form nodes of
+`RangeKernel.Term`. On words within `2^32` (sum, `RangeKernel.Term.segment_fits`) and `2^48`
+(difference, `axis_fits`) of zero the checker shows the node fits `i128`, so each returns
+`a² + ab + b²` or `a² − ab + b²` without failure.
+
+| `leaf_terms_spec`, `energyOf_bounds`, `gapOf_bounds`
+| For `k < 64`, depth at most 11, level of leaf `k` at most the depth and every claim of leaf `k`
+with indices below 64 (`IndexOK`), `leaf_terms` does not fail. It
+returns `none` exactly when some residual leaves the guard
+`3 · 2^(D − l + 35)` (`InGuard`) and otherwise `energyOf` and `gapOf`.
+The energy lies in `[0, 288 (2^32 − 1)² 4^(D − l)]` for all words; within
+the guard the gap lies in `[0, 6 guard²]`.
+
+| `unsigned_spec`
+| On a nonnegative `i128` the one sign-changing cast returns the same value, by
+`RangeKernel.hcast_val_eq_iff`. The widening casts `widen_u16`, `widen_u64`, `widen_i32` and
+`widen_i64` come from `RangeKernel.uhcast_val_eq_iff` and `RangeKernel.cast_val_eq_iff`.
+
+| `depth_cap_sharp`, `extreme_energy`
+| Control for the captured depth cap `RT0_MESH_MAX_DEPTH` (11): opposite
+extreme words attain the energy bound; on one root-level leaf the squared
+largest factor times that energy fits `i128` at the cap and exceeds
+`I128.max` one level above it; the table of powers covers `4^D` up to the
+cap.
+
+| `scan_spec`
+| For a check that, at every index below `len`, returns without failing the Boolean of `P` at
+that index (`hcheck`), the generated scan returns the first index below `len` where `P` fails, or
+none when `P` holds below `len` (`FirstFail`). The loop invariant is that `P` holds at every
+index before the counter.
+
+| `first_out_of_range_spec`, `first_bad_claim_spec`, `first_noncanonical_exterior_spec`, `first_inadmissible_spec`, `first_noncanonical_dual_spec`
+| With `len` at most 64: the range scan, for depth at most 11, returns the first leaf whose cell
+is not `InRange` of the depth; the claim scan, with every cell below `len` in range at level 11,
+returns the first leaf with a failing claim and its first failing side (`FirstBadClaim`); the
+exterior scan returns the first leaf that is not `ExteriorCanonical`; the tie and dual scans,
+with every claim index below `len` under 64 (`IndexOK`), return the first leaf that is not
+`Admitted` or not `DualCanonical`. Each returns none when every leaf passes.
+
+| `area_spec`, `sums_spec`, `energySum_le_area`
+| With `len` at most 64, depth at most 11 and every level at most the depth, the area loop returns
+`areaOf`, the sum of `4^(D − l)` over the leaves below `len`. Under the same three hypotheses and
+with every claim index below 64 (`IndexOK`), the sums loop returns the first leaf outside the residual guard, or the exact sums `energySum` and
+`gapSum`; its invariant carries the exact partial sums, each term at most the leaf cap. The
+energy sum is at most `288 (2^32 − 1)²` times the area, which on a certified input is `4^D`.
+
+| `certify_spec`, `certify_total`, `certify_refusal_iff`, `certify_accepts_iff`
+| `certify_rt0_quadtree` returns a result on every input. It refuses with `e` exactly when
+`MeshRefusal input e`: capacity, depth, the first cell out of range, the first failing claim, the
+area sum, each refusal requiring that the earlier checks pass. It accepts, with the input as the
+mesh, exactly when `Certified input`.
+
+| `verify_spec`, `verify_total`, `verify_refusal_iff`, `verify_accepts_iff`, `verify_numerators`
+| On a mesh accepted by certification, `verify_rt0_gap` returns a result for every request. It
+refuses with `e` exactly when `GapRefusal`: the first noncanonical exterior word, the first
+inadmissible leaf, the first noncanonical dual, the first leaf outside the guard, the excess
+budget, the relative test, each requiring that the earlier checks pass. It accepts exactly when
+`GapAccepts`, and the certificate carries the mesh, the request, `energySum` and `gapSum`.
+
+| `roots_not_certified`, `roots_overflow`
+| Control for the certification hypothesis of `verify_total`: 64 root leaves at depth 11 with
+exterior claims pass every check but the area sum, which certification refuses. With opposite
+extreme words, traces that zero every residual and factor 65535, `verify_rt0_gap` on that
+uncertified mesh returns no result: the relative product overflows `i128`.
+
+| `certify_refusal_padding`, `certify_accepts_padding`, `verify_refusal_padding`, `verify_accepts_padding`
+| Inputs with the same depth and length whose leaves agree below the length (`SameLeaves`) get
+the same certification outcome. If the first is certified, requests with the same budget whose
+entries agree below the length (`SameRequest`) get the same refusal, acceptance and numerators
+on both meshes.
+
+| `meshRefusal_iff_first_by_rank`, `certify_refusal_first_by_rank`, `gapRefusal_iff_first_by_rank`, `verify_refusal_first_by_rank`
+| Precedence by constructor order (`Precedence.FirstByRank` with `ctorIdx`). Certification refuses
+with `r` exactly when `CertifyFails input r` holds and `CertifyFails input s` fails for every `s`
+declared before `r` in `Rt0MeshRefusal`; `CertifyFails` of a leaf reason names the first failing
+leaf (and side). On a mesh accepted by certification the same holds for `verify_rt0_gap` with
+`VerifyFails` and `Rt0GapRefusal`. `firstFail_none_iff` and `firstBadClaim_none_iff`, for `len` at
+most 64, turn "no leaf is named" into "every leaf passes".
+
+| `overlap_across`, `overlap_parent`, `overlap_child`
+| Identities of tangential overlap lengths (`overlapUnits`), not of adjacency. For a cell `K`
+with `K.across s = some B`, the overlap of side `s` with `B` is `K.w D`. With `0 < B.l` and
+`K.l ≤ D` the overlap with the parent of `B` is `K.w D` too; that parent need not meet the side,
+for it may contain `K`, and `ClaimsGeometric` supplies the adjacency where it is used. With
+`K.l + 1 ≤ D` the overlap with each child of `B` facing the side is `2^(D − (K.l + 1))`.
+
+| `strong_candidate`, `strong_dual`
+| On a certified input whose claims are the side adjacency among its cells (`ClaimsGeometric`)
+and whose cells are distinct, every candidate whose leaves are all admitted decodes over any `S`
+to a `Strong` field, and every dual whose leaves are all canonical decodes over `12 · 2^D · S` to
+a `StrongDual`.
+
+| `traceFlux_eq`, `residual_eq`, `leafGap_eq`, `leafEnergy_eq`
+| For every request, with `S ≠ 0`, a certified input whose cells are distinct and a leaf `k`
+below the length: the leaf energy of `DualGap` is `energyOf` over
+`denominator = 144 · 4^D · S²` (`leafEnergy_eq`). If the claims are also geometric
+(`ClaimsGeometric`), the integrated trace on side `s` is `side · carriedOf / (2 · 12 · 2^D · S)`,
+the residual is `side · residualOf / (24 · 2^D · S)`, and the leaf gap is `gapOf` over
+`denominator`. No admission or dual check is assumed.
+
+| `accepted_decode`, `accepted_gap_bound`
+| If certification accepts `input`, the verifier accepts `r` with certificate `cert`, the claims
+are geometric, the cells are distinct and `S ≠ 0`, then the decoded candidate is `Strong`, the
+decoded dual is a `StrongDual`, and `energy` and `gap` are the numerators over `denominator`.
+For every `Strong` field `v` with `SameData` of the decoded candidate,
+`(E − G) / denominator ≤ energy (cells input) v q` with `q` the decoded target.
+
+| `seven_certified`, `seven_certify`, `seven_sums`, `seven_accepts`, `seven_geometric`, `weak_competitor_control`
+| Control for the `Strong` hypothesis on `sevenInput` and `sevenRequest`, the `seven` mesh of the
+native tests (seven leaves at depth two), with every finite check closed by `decide +kernel`.
+Certification accepts the input, its claims are geometric and its cells distinct; the verifier
+accepts a zero candidate against the split of a hanging face with factor two, and over
+`S = 2^16` the energy is `1/12` and energy minus gap `1/36`. The decoded split has the candidate's
+data and zero mismatch, and it is `Weak` but not `Strong`, so it lies below the bound.
+
+| Not proved
+| Completeness at potential scale 12: that every strongly tied optimum in words has a gap-zero dual
+in these words. The native tests check it on random trees and exhibit the failure at scale 6.
+
+| `east_strip`, `west_strip`, `north_strip`, `south_strip`
+| On a certified input, for a leaf `k` below the length with cell `K = cellOf` of its cell, and
+each side: an `Exterior` claim puts the side on the boundary of the unit square; when the side is
+not on the boundary, every finest-grid point just across it, along its length, lies in a claimed
+cell; and each claimed cell contains such a point. On the west and south sides a claimed cell
+also shows the side off the boundary (`0 < x0` or `0 < y0`).
+
+| `covered_all`, `count_total`, `certified_tiles`
+| On a certified input every finest-grid point of the unit square lies in some leaf (by unit steps
+from the first leaf's corner), the points counted with multiplicity number `4^D` (the area sum),
+so each point lies in exactly one leaf: `Tiles`.
+
+| `certified_claims_geometric`, `certified_balanced`, `certified_geometry`
+| On a certified input the cells meeting each side of each leaf are exactly its claimed cells
+(`ClaimsGeometric`), the cells are 2:1 balanced across edges (`Balanced`) and distinct.
+
+| `accepted_gap_bound_of_certified`
+| `accepted_gap_bound` with only the kernel's acceptances, `S ≠ 0`, `Strong v` and `SameData`.
+
+| `not_tiles_of_dup`, `roots_area_control`, `holed_control`
+| Controls for two certification checks. The 64 roots pass the range and claim checks, fail the
+area sum, and repeat, so they do not tile. Three quarters with the south-west one repeated have
+area one and pass every check except the two `Exterior` claims facing the missing quarter, which
+hold in the weaker sense that no leaf occupies the square across (`NoLeafAcross`); they do not
+tile, and certification refuses with `SideClaim 1 North`.
+|===

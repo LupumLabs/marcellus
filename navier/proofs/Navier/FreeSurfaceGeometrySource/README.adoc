@@ -1,0 +1,269 @@
+= Bounded original-word geometry source lane
+
+This lane connects the actual bounded Rust checker to its Charon/Aeneas image
+and Lean statements. `profile.json` pins the source, complete raw images,
+replay recipes, target, tools and local mathematical closure. It is a contract,
+not a successful qualification receipt. A successful run writes a separate
+immutable `complete.json` with fresh source/object pairs and process receipts.
+
+The physical/query contract is the bounded geometry record.
+The graph uses the original finite binary64 coefficient and `k0` words.
+The ray is `origin + parameter * direction`: directions are not assumed unit
+length, and interval widths retain the caller's original parameter units.
+
+== Replay
+
+Run the repaired drivers from this checkout and pass `--root` explicitly. The
+historical replay uses
+`4b58ec52d4318eb39ae4eb7934823c8345d4a553`, with the original
+`src/free_surface/surface_only.rs`. On Helio, the preserved source tree in the
+example has that revision's pinned files and the sibling `../minerva` and
+`../minerva/vav` manifests required by Cargo's offline lock resolution. If you
+materialize the revision elsewhere, place those dependencies beside the
+physical source directory. The drivers check the archived profile and its
+source and recipe hashes against that tree. Existing qualification receipts
+retain their original inputs, and new receipts cover the archived revision.
+
+Use a fresh output on Helio with an existing parent. Outputs must be outside
+the source trees and evidence they consume, including when a parent is a
+symlink. Use a protected parent on the ownership-enforcing volume. The
+replay checks its identity again before creating output. Extraction also
+requires a separate protected Helio Cargo target. Keep the system `TMPDIR`.
+Replay uses the pinned tools, the local Cargo cache and the declared
+external Lean package objects.
+
+Extraction verifies Cargo and rustc against the archived nightly pins
+and puts their verified bin directory first on Charon's `PATH`. The
+tool inventory also records the pinned `librustc_driver` loaded by
+Charon. The shared capture environment checks Cargo's effective
+`[env]` table from the archived Rust root and refuses loader settings
+before creating the output or Cargo target.
+
+[source,sh]
+----
+geometry_root=$SCRATCH_ROOT/scratch/alma-sea-integration/navier
+
+node proofs/Navier/FreeSurfaceGeometrySource/extract.mjs \
+  --root "$geometry_root" \
+  --output $SCRATCH_ROOT/scratch/geometry-capture-NEW \
+  --target-dir $SCRATCH_ROOT/rs-tgt/navier-geometry-charon
+
+node proofs/Navier/FreeSurfaceGeometrySource/adopt.mjs \
+  --root "$geometry_root" \
+  --capture $SCRATCH_ROOT/scratch/geometry-capture-NEW \
+  --output $SCRATCH_ROOT/scratch/geometry-adoption-NEW
+
+node proofs/Navier/FreeSurfaceGeometrySource/qualify.mjs \
+  --root "$geometry_root" \
+  --capture $SCRATCH_ROOT/scratch/geometry-capture-NEW \
+  --adoption $SCRATCH_ROOT/scratch/geometry-adoption-NEW \
+  --providers $SCRATCH_ROOT/lean-cache/alma-snapshot-a21e690f/packages \
+  --output $SCRATCH_ROOT/scratch/geometry-qualification-NEW
+----
+
+The genuine compiler control supplies a decoy Cargo on `PATH`, configured
+compiler and wrapper commands, and an alternate compiler library. It checks
+the loader refusal, records the selected tool paths, and verifies the pinned
+raw Lean hashes. It keeps the logs and the capture in a fresh control directory.
+
+[source,sh]
+----
+node proofs/Navier/FreeSurfaceGeometrySource/check-compiler-overrides.mjs \
+  --root "$geometry_root" \
+  --output $SCRATCH_ROOT/scratch/geometry-compiler-control-NEW
+----
+
+Qualification accepts `--phase-provider` for a relocated provider with the exact pinned receipt,
+source and object bytes. The profile records the default provider location.
+Missing or changed providers refuse; a path's existence does not qualify it.
+
+Every canonical directory on Lean's search path must be free of the
+search-path delimiter (`:` on macOS). Qualification checks the entire
+path to the fresh `objects` directory and each external package object
+directory before creating output. Clearance controls also check the
+qualified aggregate's object directory.
+
+Capture includes the actual public `Query::check` wrapper and records the
+original source words, target, raw LLBC contact, tool identities and process
+outcomes. Adoption writes a private candidate image and its reversible
+three-type identity record. It never edits repository files. Review genuine
+generated changes before adopting them; function and external bodies are kept
+verbatim. Qualification refuses a candidate that differs from the source
+contract or the archived image. A new source revision requires a genuine
+capture and reviewed contract refresh.
+
+Qualification freezes every local source, reuses exactly the ten qualified
+phase modules, freshly compiles every other local module, and then imports the
+combined closure into one aggregate. Both qualification drivers check each
+module's name, path and digest against the archived profile. They discover
+imports and write the compiler input from the same checked bytes, then recheck
+the sources against the archived digests. The Rust snapshot and reused objects
+also come from buffers checked against their recorded hashes. Qualification
+records dependencies, axiom audits and the fourteen adapter controls. It checks
+the complete source/object inventory again before sealing. Existing development
+or retired objects cannot be used as destinations or substitute for this fresh
+cohort. Each retry uses a new output. Failed receipts and the earlier source
+snapshots remain evidence.
+
+The per-process limits stay 300 seconds, 4 GiB descendant RSS and 1 MiB output.
+The shared reader checks that a file is regular before reading it. It admits
+up to 8 MiB each for capture and adoption inputs and for the pinned runner
+source. The archived native phase proof profile has its own 11,761,739-byte
+limit and a fixed digest. Hash-only checks stream inputs up to 256 MiB.
+Output storage and the free-space reserve are checked independently. A resource
+refusal is retained as a failed attempt, without increasing the limits.
+Precompiled external package reuse is explicit; this is not a hermetic rebuild
+of Lean, Mathlib, Aeneas or the complete provider repository.
+
+`module-order-correspondence.json` records one explicit follow-up to the full
+qualified cohort: a declaration-order-only root correction, preserved original
+profiles, genuine current-source captures, whole emitted/adapted image equality,
+and unchanged theorem/tool/dependency inputs. It retains the authenticated proof
+objects with their original qualification and does not claim a new proof build.
+This is not a general resume mechanism or permission to carry proofs through a
+source change without checking correspondence. Changed emitted/theorem inputs
+require assessment and checking of their affected proof closure.
+
+`native-regression-correspondence.json` separately records the one-line
+`cfg(test)` const-assertion correction required by warning-denied Clippy. It
+refreshes the native regression and broad package inventory with an exact
+single-file comparison. The test is absent from the non-test capture inputs and
+LLBC contacts; selected library sources, theorem inputs and qualified objects
+remain unchanged. The old capture retains its original broad snapshot and is
+not relabeled as a fresh capture of the updated test inventory.
+
+== Theorem-only slope and clearance successor
+
+The slope/clearance lane authenticates the accepted admission-order cohort,
+its genuine source/extraction contacts, unchanged external package identities
+and ten qualified phase providers. It freezes the current source closure and
+freshly compiles every changed module and transitive dependent into an isolated
+object root; only unchanged unaffected pairs are reused. A fresh aggregate
+imports that single cohort and audits the named source, clearance and regression
+theorems. No affected old object or development object is used.
+
+[source,sh]
+----
+node proofs/Navier/FreeSurfaceGeometrySource/qualify-clearance.mjs \
+  --root "$geometry_root" \
+  --baseline $SCRATCH_ROOT/scratch/alma-sea-integration/geometry-admission-qualified-02/complete.json \
+  --output $SCRATCH_ROOT/scratch/alma-sea-integration/surface-slope-clearance-NEW
+
+node proofs/Navier/FreeSurfaceGeometrySource/clearance.test.mjs \
+  --root "$geometry_root" \
+  --qualification $SCRATCH_ROOT/scratch/alma-sea-integration/surface-slope-clearance-NEW/complete.json \
+  --output $SCRATCH_ROOT/scratch/alma-sea-integration/surface-slope-clearance-controls-NEW
+----
+
+Every Lean process uses one worker, a 60-second deadline and a 4 GiB memory
+ceiling, with warnings as errors and the standing heartbeat/recursion limits.
+The controls regenerate invalid semantic fixture records and false claims,
+requiring ordinary settled Lean rejection; resource refusals never count as
+semantic rejection. They do not claim regenerated Rust/LLBC mutation coverage.
+All outputs must be new and remain immutable evidence. Native bit/arithmetic
+correspondence, reflection construction and production family admission remain
+separate obligations.
+
+`slope-clearance-record.json` binds the completed affected cohort and regenerated
+controls. Its successor-inventory comparison records the reviewed control-driver
+repair: only that recipe hash changes after the proof cohort seals, while every
+Lean source/import entry and the qualification recipe remain identical. The
+control replay authenticates all explicitly recorded dependency objects at entry
+and exit; transitive external package objects retain the declared cache premise.
+
+== Canonical exporter whitespace
+
+Byte-for-byte custody of the captured Aeneas images takes precedence over
+these specific exporter whitespace defects. The staged default hygiene check
+reported one end-of-line blank in `Funs.lean` and blank EOF lines in
+`FunsExternal.lean` and `TypesExternal.lean`. Those bytes are present in the
+genuine capture, exact adoption and qualified sources; no handwritten body
+normalization is applied.
+
+The root `.gitattributes` disables only `blank-at-eol` for this lane's exact
+canonical `Funs.lean` path, and only `blank-at-eof` for its exact canonical
+`FunsExternal.lean` and `TypesExternal.lean` paths. It contains no generated-file
+wildcard. Every other whitespace class, authored/nearby path and conflict-marker
+check remains active. The attributes participate in the complete reviewed tree;
+there is no per-run skip or global Git configuration change.
+
+Eleven scratch-repository cases verify both canonical admission and refusal of
+other whitespace classes, nearby paths, ordinary source errors and conflict
+markers. The retained result is
+`$SCRATCH_ROOT/scratch/alma-sea-integration/geometry-generated-whitespace-01/verification.json`,
+SHA-256 `bc3a53e54fae5c9230a4fd5f4dcd4bcbfae795e7e946cd19a2b840125866449a`.
+The proof sources, generated image hashes and frozen qualification inputs remain
+unchanged by this source policy.
+
+== Theorem boundary
+
+The geometry error enum is `GeometryRefusal`. Its initial generic name was
+retired after a real mixed Alma/Navier import exposed the global generated
+`instDiscriminantRefusalIsize` collision. The repair renames the actual Rust
+type without an alias; generated type/function images are regenerated rather
+than patched. Historical qualification and source correspondence remain
+immutable evidence for their original names and inputs.
+`geometry-refusal-rename.json` binds the new capture/adoption, fresh 107-module
+qualification with ten authenticated providers, repeated controls and passing
+mixed Alma/Navier import. The earlier generic-name objects remain historical;
+they do not substitute for the freshly checked renamed source.
+
+`admission-order-record.json` binds the later malformed-word classification
+repair: positive-only fields check finite, positive, then profile bounds, with
+parameter-first and graph debit-first ordering retained. Its actual capture,
+three repaired admission proofs, fresh qualification, repeated controls and
+mixed import supersede the prior geometry objects for current-source authority.
+The failed Helen review and initial unused-simp-argument attempt are retained;
+no cap, lint, theorem premise or generated-body rule was weakened.
+
+`Decoder.decode_encloses`, `Bridge.coordinate_encloses` and
+`PhaseIdentity.evaluate_encloses` connect original words, outward Q48
+arithmetic, the metre/radian-to-turn bridge and the existing phase evaluator.
+The adapter identifies only the same Rust `TurnCoordinate`, `Q48Interval` and
+`PhaseEnclosure` types after checking exact source/type/model/tool identities.
+Kernel-checked equalities connect the newly emitted phase functions to that
+qualified evaluator. There is no handwritten trigonometric replacement.
+
+`Advance.advance_sound` proves the actual ordered transition's result meaning;
+`AdvanceTotal.advance_total` separately proves typed return for every supported
+search state and independent Boolean cancellation observation. Checked work,
+capacity and cancellation refusals are ordinary outcomes. Concrete admission
+facts are derived from the actual admission leaves, not supplied as a runtime
+validity flag.
+
+`TraceTermination.bounded_sound_trace` and `TraceResources.ceilings` quantify
+over arbitrary independent observation schedules. The transition trace uses
+at most 512 work batches, 128 nodes, 384 point bundles and 1152 phase calls.
+`Public.check_total` covers the actual public wrapper and receipt, including
+setup: its batch ceiling is *513*. Receipt query equality is exact value/word
+identity. The Rust immutable borrow supplies the native lifetime boundary.
+
+The public theorem keeps `DriverTotal.ObservationTotal` explicit. `Work::observe`
+only reads the optional external cancellation token, so this premise hides no
+counter arithmetic or meter condition. With a token, a native execution must
+realize its actual sequence of read observations. The opaque extracted symbol
+does not prove that mutable atomic reads remain constant or model Rust's memory
+ordering. Numerical and pure-transition audits use only the standard logical
+axioms; the explicitly named outer theorems also disclose the external token
+types and read symbol.
+
+For `First`, `Certificates.contains_earliest` establishes an earliest root in
+the returned closed interval, with an excluded earlier prefix. The payload
+also meets its original-word width and returned normal-component-box diameter
+requirements. It does not assert uniqueness. `Miss` excludes the entire closed
+declared domain; `Unresolved` retains only its proved prefix/existence facts.
+Host normalization of a box midpoint or conversion to graphics words requires
+separate error allowances.
+
+The fourteen negative/positive adapter controls cover source, type, model,
+compiler and declaration drift. They do not claim semantic mutation coverage
+for every search branch. Native regression tests separately cover finite
+admission, arithmetic edges, resource/cancellation refusal, exact cutoff
+contact, nonunit rays, the native-word near miss and the unresolved tangent/
+ambiguous-left cases.
+
+Snapshot copying and source-time labels have native controls, not a chained
+producer error theorem. Continuum accuracy, wind closure, host epochs,
+world-to-graphics conversion, GPU search and rendered-image correspondence
+remain outside this CPU source lane. A successful restricted query does not
+complete those renderer obligations.

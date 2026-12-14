@@ -1,0 +1,138 @@
+= Observation certificates
+
+These theorems describe what can be inferred from finite model observations.
+A solver-facing certificate also needs a correspondence between the model,
+the reported observations, and the solver's actual states.
+
+== Composable sampling calendars
+
+For a fixed stationary kernel and centered readout, a weighted prefix is
+summarized for future variance queries by its completed variance and its
+past-to-future covariance. Store the latter as a functional on the span of
+the forward readout orbit. Appending a sample evaluates the cross term at
+the actual gap and advances the functional on that same source. These
+data are necessary and sufficient for equality of path variance after
+every common continuation.
+
+A checked linear relation on the forward source vectors yields an exact
+finite test using consecutive singleton probes. Its length depends on the
+source. Equality of closed lag histograms fails to compose, and bounded
+raw suffixes or a fixed number of matching probes can miss a later cross
+term. The finite moving-average controls realize both failures on a
+stationary law. Finite covariance support permits exact truncation of the
+history term. A decay envelope yields a quantified variance error.
+
+== Adaptive variance continuation
+
+An observation table chooses a gap and signed weight from the old public
+state, advances the hidden kernel and routes the arrival symbol. The joint
+mass and first two accrued payoff moments give exact word replay. A
+weight-zero step still routes, and gap zero repeats the hidden state.
+Positive gaps materialize one column at a time and reuse it across the
+next recursion step. The positive-gap control checks exact probabilities
+at gaps two and thirty with the signed weight chosen before arrival.
+Forward replay materializes the three joint rows at each table. The
+backward suffix calculation stores the first and second increment
+moments together at each state. Direct path enumeration gives the
+reference values for their correctness theorems.
+The probability theorems admit finite path sublaws with nonnegative
+weights and mass at most one. Unconditional variance uses mass one.
+Select an event at the cut whose joint state it tests. The incoming-event
+theorem selects before replay. The routed-mixture control advances to the
+terminal cut before selecting its event. Conditioning retains the selected
+weights until normalization by positive event mass and returns no value
+at mass zero.
+
+The normalized variance lift stores one mass product per unordered pair,
+all but one centered first-moment coordinate, and the accrued variance.
+Whole-table actions are linear on these coordinates. A certificate names
+its suffix words and supplies exact identities for the terminal test and
+for prepending each legal table. Its test values characterize
+agreement of unconditional terminal variance on every word. On
+disagreement a legal witness exists at length strictly less than the
+dimension of the observable span.
+The reset and pay control certifies an empty test and a one-letter test.
+Reset followed by pay gives variance zero, and the reverse order gives
+variance one.
+
+The zero guard control has equal joint moment rows at two cuts and variances
+35/8 and 4 after enabling a fresh payoff on zero. An exact guard over integer
+sums that permits both unit increments needs distinct classes for every sum.
+Given the incoming joint state, each admitted table's outcome probabilities,
+destinations and gains are independent of the accrued payoff. Source custody
+and admission for any Rust adapter are separate obligations.
+link:AdaptiveVariance/Audit.lean[Declaration and axiom audit]
+
+== Accrued-payoff zero guards
+
+An exact zero guard acts on the actual old integer payoff. A checked guard
+quotient or a finite horizon can track the information needed for its next
+decision while preserving the true payoff moments. The full model also
+admits a two-counter halting reduction.
+link:GuardedVariance/README.adoc[Guarded variance contracts and controls]
+
+== Tracer dispersion
+
+A stationary tracer on a finite ring lifts each signed move before reducing
+the location modulo the ring size. The register `State k` emits a uniform
+signed word of length `k + 1` conditional on any starting cell, independently
+of the copy-or-flip parameter `r`. For `-1 < r < 1`, the lifted variance per
+step converges to `(1 + r) / (1 - r)`, with a finite-horizon error bound.
+Every positive rational rate has a realization with the same single-window
+marginal at each start time. On one trajectory, the joint law of several
+windows can depend on `r`. At separation `k + 1`, the covariance of their
+first moves equals `r`.
+
+For a declared stationary transition law P, a Poisson potential u satisfies
+f = u - Pu for the actual readout f. The exact rational checker validates the
+transition probabilities, stationary weights and potential equation. Their
+real-valued meaning proves the path variance rate from the stationary
+squared edge increment and bounds the finite-time endpoint cost. A
+solver-to-tracer correspondence must justify the supplied transition law.
+For the ring model above, the sum of the signed register entries divided
+by 1-r is an accepted potential for -1 ≤ r < 1. Its matrix expectation and
+stationary average agree with the operators used in the tracer proof.
+
+== Oscillatory tangency
+
+The signed slack of the shifted Poisson endpoint is nonnegative exactly
+when the normalized variance is at most its rate at that horizon. A
+candidate sequence agrees with the source from a declared transient when
+both satisfy the same monic recurrence and agree on its full initial window.
+
+A finite rational phase-grid bridge bounds the gap for targets 1 and -1.
+The two bridge witnesses include checked rational angle enclosures
+and envelope comparisons. The conservative example also checks the
+order-four recurrence identity, the first 264 positive indices and the
+cutoff at `2^45`. On the tail, an initial comparison and a
+consecutive-ratio comparison propagate domination by a supplied power gap.
+Every index is covered by the prefix, the finite bridge, or the tail. An
+exact hit excluded from the non-hit tail needs its own source sign.
+The delayed-hit family has a strictly positive prefix before its unique,
+negative contact at any prescribed positive index.
+
+The conservative example takes the explicit Baker–Wüstholz separation
+bound as a premise tied to its rotation and target. Native extraction
+still needs to bind the spectral identity, arithmetic operands and cover
+to the admitted stationary law and readout.
+
+== Translation-orbit error
+
+A common unit phase acts on the two complex amplitudes of a periodic shear.
+For unit-energy amplitudes, the squared distance between their Hermitian
+Gram matrices lies between the squared optimal alignment error and twice
+that error. The full Gram matrix distinguishes translation orbits. The
+circle covering proves that a continuous equivariant choice of phase on all
+unit pairs cannot exist. Separate power measurements at harmonics one and
+two lose mixed phase information. A fixed-position observable uses the
+physical phase.
+
+== Interior stagnation
+
+Two smooth divergence-free polynomial fields on the disk have identical,
+nonzero boundary velocity and one and three isolated interior zeros. Both
+finite sums of Jacobian determinant signs equal one. A positive determinant
+on a cover of a supplied finite interior zero set makes the signed sum
+equal to the unsigned count. Relating that finite sum to boundary winding,
+or validating a derivative cover for a general solver field, requires
+additional hypotheses and theorems.

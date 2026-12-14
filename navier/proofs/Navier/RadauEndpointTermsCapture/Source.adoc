@@ -1,0 +1,71 @@
+= Prepared Radau owned selected terms
+
+The integrated Rust leaf `select_terms` reads the 18 terms from one
+`PreparedRadauTransport3`. It uses the source operator's stored inverse
+spacings, the periodic backward neighbor and the front and back faces
+of the source, one-third stage and candidate. The axis-major order is
+X, Y, Z. The public row borrows the same prepared instance and merges
+the two adjacent nine-term groups. A missing neighbor or face in
+malformed internal geometry propagates through the selector as `None`.
+
+== Capture and replay
+
+The packet is
+`$SCRATCH_ROOT/verif/navier-radau-endpoint-terms-capture-20261114-01`.
+Its `MANIFEST.sha256` has digest
+`15879b9b8b6496b5df66b6df32adaa30b23fe204fc46ea150ee5e381e6c22481`.
+`reader.patch` and `layout-alias.patch` pin the integrated source
+changes. `capture02` retains the command vectors, raw Aeneas files and
+Charon LLBC with digest
+`ddcd55c635ec162ed512c6c1846de2400190806e2d5fb8ff929071fef0120c59`.
+`correspondence.json` checks the emitted type and function declarations.
+The selector shares the canonical `Layout3` and the checked scalar
+query's prepared type. The immutable whole-vector view uses the checked
+Aeneas vector dereference. The proofs use the existing Option and
+binary64 stored-word models.
+
+The selector packet records the historical whole-file Rust digest. A
+later `Debug` implementation formats only the fixed-size row fields.
+The live diff against the archived selector file changes that
+implementation, its import and derive, and the `terms` accessor's
+ordering documentation. The row fields, selected bodies, borrow and
+scalar limit are byte-identical.
+
+The durable packet's `Source.adoc` gives the strict Lean replay from a
+fresh writable copy. Its recorded `Composed.lean` jointly checks the
+owned selector, scalar limit, Radau pressure correction and periodic
+patch gauge. The recorded native checks cover the two prepared-row
+regressions, the borrow compile-fail test and focused strict Clippy.
+The earlier scalar and merge hashes and replay are described in
+link:../RadauEndpointDivergenceCapture/Source.adoc[Radau endpoint derivative divergence source capture].
+
+== Checked conclusions
+
+link:Selection.lean[Selection] proves invalid-cell refusal and the
+exact successful term array for an admitted layout and the three
+matching field lengths. link:Join.lean[Join] builds the
+`CapturedFields` witness from the prepared instance's rational-word
+fields and composes successful selection with the exact signed merge.
+The physical witness assumes nonnegative inverse spacings. The exact
+merge assumes finite selected words. A physical derivative uses the
+positive original timestep. The public return's borrow remains a Rust
+ownership boundary.
+
+link:Real.lean[Real] identifies the signed register divided by `2^3222`
+with `2 dt D(k2)` using the divergence coefficients stored in the same
+prepared instance. `retained_cap_iff` relates the emitted scalar query's
+`Ok true` to the exact absolute cap. Its `RowCalls` premise identifies
+the borrowed row's cell, selected array and merged result with the
+successful calls. The limit and timestep words must pass admission.
+
+The strict replay packet is
+`$SCRATCH_ROOT/verif/navier-radau-endpoint-real-20261114-01`.
+Its `MANIFEST.sha256` has digest
+`8a1a48b3ddc5be34c91afded46477713c15c6d819accf1cf747ad29f3c044afe`.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.RadauEndpointTermsCapture.Real
+lake env lean -DwarningAsError=true Navier/RadauEndpointTermsCapture/Real.lean
+----

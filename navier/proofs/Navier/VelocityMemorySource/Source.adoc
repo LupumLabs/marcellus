@@ -1,0 +1,50 @@
+= Reciprocal velocity memory descriptor
+
+The ramp example takes the added canonical velocity pairs from
+link:../../../examples/ramped_wind_stress/reciprocal_graph/velocity_descriptor.rs[the executed Rust descriptor].
+The same descriptor selects the velocity words copied into the next cell.
+The two reset controls address the `(1, 4)` and `(2, 4)` pairs separately.
+The signed initial-velocity factors in the duration-scaled weak rows are
+the two row sums of the inverse Radau tableau.
+
+link:VelocityDescriptor.lean[VelocityDescriptor.lean] is the unmodified Aeneas emission.
+link:Meaning.lean[Meaning.lean] proves the selection and source factor, including
+totality on signed 32-bit wave labels. The proof of complete B4 path agreement
+uses the pressure on the embedded retained stages. The B5 prediction uses the
+stored B4 endpoint words and the two weak transpose candidates for the physical
+origin and centered square. The same graph, wind and height support apply to each
+reset. The exact singleton responses add on that graph.
+link:../FreeSurfaceResponseCurl/VelocityMemory/Audit.lean[Velocity memory audit]
+
+The interval theorems take finite coefficient matches and outward numerical
+bounds as inputs. The native run performs the Fourier assembly, freezes the
+graph, proposes the binary64 multipliers and checks the rational interval
+operands. The captured scope covers the selector and the signed source factors.
+The B5 soundness result takes the incoming words and signed transpose checks.
+
+== Reproduce
+
+Run from the repository root with the pinned Charon and Aeneas binaries used by
+link:../ReciprocalGraphDecisionSource/Source.adoc[the reciprocal graph decision].
+The SHA-256 of the Rust descriptor is
+`137d5ba1801e52dbe3c287a8dab42f0a512a1a0bb2611c2bed5359f72cf50b5e`.
+The SHA-256 of the unmodified emission is
+`f4f79d07b4508d361f8a6995748d6c5f287e0bda4ef0886ae418a51210b29d69`.
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$CHARON" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/velocity_descriptor.llbc" -- \
+  --crate-type lib --crate-name velocity_descriptor --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/reciprocal_graph/velocity_descriptor.rs
+"$AENEAS" -backend lean -sequential -no-progress-bar -warnings-as-errors \
+  -namespace NavierVelocityMemorySource -subdir Navier/VelocityMemorySource \
+  -dest "$out/raw" "$out/velocity_descriptor.llbc"
+cmp "$out/raw/Navier/VelocityMemorySource/VelocityDescriptor.lean" \
+  proofs/Navier/VelocityMemorySource/VelocityDescriptor.lean
+cd proofs
+lake build Navier.FreeSurfaceResponseCurl.Audit
+----

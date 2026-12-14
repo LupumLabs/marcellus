@@ -1,0 +1,71 @@
+= Periodic patch gauge and signed fold
+
+`Gauge.gauge_successful_of_pressure_sum` interprets an actual successful
+call to `cartesian.stokes3.stress.patch.kernel.gauge`. Both returned
+integer endpoints, in units of `2^-3366`, enclose the exact patch area
+times the cell mean. The area uses the original tangent length words and
+the two rational spans. The caller supplies the exact signed integer sum
+of the original pressure words in units of `2^-1074`.
+
+`PressureSum.gauge_after_pressure_sum` supplies that sum from a checked
+cell-order fold of the emitted decode and addition operations.
+`XPatchPressureGauge.endpoints` connects the returned gauge interval to
+the X-normal patch fold on the same lengths, spans, pressure words and
+cell count. The native loop and same-frame reads remain premises.
+
+The historical Charon and Aeneas packet is
+`$SCRATCH_ROOT/verif/navier-patch-traction-leaves-raw-20261105.Wxn5h0`.
+Its full emitted function module has SHA-256
+`f527cf6c2964e0fe522df8cbe56858495591371c06251229a82ea45617fb0c6a`.
+See link:Capture.adoc[Periodic patch arithmetic capture] for the retained
+declaration subset and its replay.
+The adapted types and concrete library models come from the audited
+dependency set in
+`$SCRATCH_ROOT/verif/navier-patch-traction-leaves-proof-20261105.dQ0BUW`.
+The durable receipt directory is
+`$SCRATCH_ROOT/verif/navier-xpatch-gauge-20261114`. The signed-word gauge
+receipt records the selected source, matching Rust body pins, exact
+artifact map and strict replay. `RECEIPTS.sha256` has SHA-256
+`74ce1e2bef58e401ee0660542ab6478d8324bb9e7e05cebb8dca757b5aec050a`.
+The current type module aliases the matching `Axis3` declaration from
+`Grid3Source.Types` and exports its original constructors. This shares
+the discriminant instance when both captures are imported. The exact
+patch and combined replay for that capture are in the same directory.
+The Lean replay below uses the checkout and its pinned dependencies.
+The term receipt is under `$SCRATCH_ROOT/verif/navier-xpatch-term-20261114`.
+Its `RECEIPTS.sha256` has SHA-256
+`1609825775778eee79d2e0a281ca4b01abb021674b7a4da2387fa848ca368b47`.
+The earlier combined receipt under
+`$SCRATCH_ROOT/verif/navier-xpatch-fold-20261114` pins the full-emission
+checkout, including the exposed binary64 equality used by both contact
+proofs. Its `RECEIPTS.sha256` has SHA-256
+`ab1814edf9ece5020635ed3ac85a45250e9a5cb08e1976e74b562f3322e9185c`.
+
+[source,sh]
+----
+set -eu
+check_receipt() (
+    cd "$1"
+    printf '%s  RECEIPTS.sha256\n' "$2" | shasum -a 256 -c -
+    shasum -a 256 -c RECEIPTS.sha256
+)
+check_receipt $SCRATCH_ROOT/verif/navier-xpatch-gauge-20261114 \
+    74ce1e2bef58e401ee0660542ab6478d8324bb9e7e05cebb8dca757b5aec050a
+check_receipt $SCRATCH_ROOT/verif/navier-xpatch-term-20261114 \
+    1609825775778eee79d2e0a281ca4b01abb021674b7a4da2387fa848ca368b47
+check_receipt $SCRATCH_ROOT/verif/navier-xpatch-fold-20261114 \
+    ab1814edf9ece5020635ed3ac85a45250e9a5cb08e1976e74b562f3322e9185c
+cd proofs
+lake build Navier.Grid3.XPatchPressureTerm
+lake env lean -DwarningAsError=true Navier/Grid3/XPatchPressureTerm.lean
+----
+
+The gauge proof checks the two directed divisions and the signed integer
+to physical-unit conversion. `Term.term_exact_endpoints` checks exact
+signed extrema of the four corner products at each weight multiplication.
+`Term.term_successful` encloses the physical term using the three Q48
+intervals supplied to the actual emitted call. `XPatchPressureTerm`
+combines these intervals with the gauge on the same X-normal patch and
+applies orientation once. Weight generation, native frame reads, the
+normal stress sample, the loop's connection to those calls and the final
+rounding require separate source correspondence.

@@ -1,0 +1,27 @@
+= Checked mixed input predicate
+
+`Lattice.on_lattice_returns` proves the emitted determinant test
+checks all three signed adjugate remainders. `Input.mixed_input_root_returns`
+proves the production predicate returns the exact floor root precisely
+for the positive lattice representatives whose lower Q32 radius is
+strictly below the input cutoff. It reuses the checked frequency and
+root operations by definitional equality. The physical coverage model
+in `Observation.MixedScan` keeps the same predicate and cutoff.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3MixedScanCapture.Input
+----
+
+`Types` and `Funs` are raw Charon/Aeneas output. No external model
+is required by the selected roots. The proof assumes the original
+frame fits the admitted word ranges. The outer collector traversal,
+allocation and lookup still need separate source proofs.
+
+The frozen package is under
+an archived capture outside Git.
+`MANIFEST.sha256` has SHA-256
+`562ec976e14cc8f4dc38748c7f646fbbd6994e9ef0b2a189c7b42cf4bbfea5c0`.
+The Rust predicate patch has SHA-256
+`30d3ab309f08a0106c1eb9a7ec1573a0428f96523ffa3348444b12fe06eb9f5a`.

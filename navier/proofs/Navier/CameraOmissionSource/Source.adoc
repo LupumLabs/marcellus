@@ -1,0 +1,63 @@
+= Affine camera omission decision
+
+link:Qualified.lean[decision_on_admitted_camera] reads a successful source
+decision after camera admission and catalogue evaluation. For each declared
+choice of the affine branches it identifies the common normalized footprint
+at the catalogue's exact cell-local instant. A certified decision bounds the
+absolute difference in mean vertical normal by the requested tolerance.
+
+The admitted cap is a Q32 density numerator and the omitted slope energy is
+the rational returned by the catalogue. For cap numerator +D+, energy +N/M+
+and Q32 tolerance numerator +T+, the comparison follows the emitted operations
+for +D * N * 2^32 <= T^2 * M+. The proof uses the actual denominator's
+positivity. Equality certifies the tolerance. An unresolved decision means the
+bound exceeds the tolerance.
+
+The camera uses the same original horizontal period as the catalogue and
+declares its times relative to the committed cell start. The elapsed time is
+the exact product of the binary64 duration and local coordinate. A successful
+decision requires that this product be a Q32 second offset, every branch with
+positive original weight declare that offset, and all declared camera mass
+be retained. Interpretation of physical ray hits remains part of the declared
+affine map premise.
+
+== Selected source
+
+The capture starts at +camera_omission::decide_omission+ in
+link:../../../src/free_surface/response/camera_omission.rs[camera_omission.rs].
+The public +CatalogueObservation::camera_mean_nz_omission+ forwards its three
+arguments to this helper. The pinned Charon release does not select inherent
+methods as roots. The emitted helper itself consumes the two receipts,
+reads the words and exact registers through their getters, and constructs the
+returned receipt. The native probe still supplies the committed catalogue
+packet and evaluates it through the existing producer. In Lean those source
+inputs appear as the packet identity and successful evaluation equations.
+
+link:Funs.lean[Funs.lean] is the unchanged function emission.
+link:adapt.mjs[adapt.mjs] checks the emitted type-layout hash before reusing
+the canonical camera, catalogue, response and register declarations in
+link:Types.lean[Types.lean]. link:FunsExternal.lean[FunsExternal.lean] provides
+concrete bindings for the two emitted Option control-flow operations.
+The arithmetic proof checks equality of the reused register function bodies.
+The integrated capture records the source positions after feature gating in
++reference.rs+. The original source and capture are retained in commit
++3178f03a6c40346ce318db5165e170d9264f8426+.
+
+== Reproduce
+
+Run the following from the repository root with the macOS arm64 Aeneas
+release at commit +daa85d7e89400fa978be83fedbc7e475a83f0889+ and its Charon
+at +340b1af4df92608d0911fc2ba26eef3fd3a30ab4+.
+The script checks the compiler executables, the nightly sysroot's
+`librustc_driver`, the Rust source and the raw emission. The capture selects
+the verified sysroot's library directory and clears inherited loader
+overrides. It refuses loader variables in the effective Cargo configuration
+and uses macOS system libraries and the installed Xcode SDK.
+Choose a fresh path for the output.
+
+[source,sh]
+----
+node proofs/Navier/CameraOmissionSource/capture.mjs "$TASK_TOOLBIN" "$TASK_OUTPUT"
+cd proofs
+lake build Navier.CameraOmissionSource.Qualified
+----

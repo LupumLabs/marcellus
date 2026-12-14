@@ -1,0 +1,178 @@
+# Declarative Charon / Aeneas extraction registry for Navier Tier 1 kernels.
+#
+# Run via the external trusted `merci` verifier binary built from `~/merci`:
+#   MERCI_AENEAS_ROOT=<toolroot> merci capture check --all --verify-profiles \
+#     --manifest <trusted-navier>/proofs/capture.toml --repo-root <candidate>
+#   merci hygiene --repo-root <candidate>
+#
+# Concurrency contract: `merci capture write` updates `{Types,Funs}.lean` atomically
+# under an exclusive advisory lock on `proofs/`. Because `lake build` reads Lean files
+# directly without taking a shared lock, do not invoke `lake build` concurrently with
+# `merci capture write`.
+
+[toolchain]
+# Pinned aarch64-apple-darwin Charon/Aeneas + nightly Rust compiler/driver bundle.
+charon_version = "0.1.232"
+rust_toolchain = "nightly-2026-06-01"
+aeneas_version = "aeneas daa85d7e"
+charon_sha256 = "01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803"
+charon_driver_sha256 = "e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c"
+aeneas_sha256 = "7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f"
+aeneas_zstd_sha256 = "e2847c4613b386683c234913ae3b7b04299254096caf7616e3b3cd9bb97a39ab"
+aeneas_gmp_sha256 = "1bb9184824b82f40bd50279634290d6cbdf9c1a371c045c7b10815e7955cd696"
+rustc_sha256 = "04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677"
+rustc_driver_file = "librustc_driver-cddc585b497d1e17.dylib"
+rustc_driver_sha256 = "8c1a33c3195c77d750bcf74b8fa674db876eb0628527b69c88c65a13db704b83"
+rust_sysroot_rlibs_sha256 = "c534c560b1046a0a15b61a71f8949916034f7af27996c65ee98d6b014c8a7413"
+
+[capture.unit-sign]
+mode = "leaf"
+source = "crates/navier-arith/src/unit_sign/kernel.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "kernel"
+start_from = [
+    "crate::kernel::verify_unit_sign",
+    "crate::kernel::refute_unit_sign",
+    "crate::kernel::refute_unit_sign_bracket",
+    "crate::kernel::verify_weighted_unit_sign",
+]
+namespace = "NavierUnitSignCapture"
+subdir = "Navier/UnitSignCapture"
+
+[capture.navier-arith-direct]
+mode = "direct"
+source = "crates/navier-arith/src/lib.rs"
+crate_name = "navier_arith"
+edition = "2024"
+start_from = [
+    "crate::unit_sign::kernel::verify_unit_sign",
+    "crate::unit_sign::kernel::refute_unit_sign",
+    "crate::unit_sign::kernel::refute_unit_sign_bracket",
+    "crate::unit_sign::kernel::verify_weighted_unit_sign",
+]
+namespace = "NavierArithDirect"
+subdir = "Navier/ArithDirect"
+check_only = true
+compare_to = "unit-sign"
+
+[capture.cyclic-tail]
+mode = "direct"
+source = "crates/navier-arith/src/lib.rs"
+crate_name = "navier_arith"
+edition = "2024"
+start_from = [
+    "crate::hom_poly::cyclic::check_cyclic_tail_floor",
+    "crate::hom_poly::cyclic::slab_energy_step",
+    "crate::hom_poly::cyclic::check_perturbed_floor",
+    "crate::hom_poly::cyclic::check_direct_floor",
+    "crate::hom_poly::cyclic::check_cube20_return",
+    "crate::hom_poly::cyclic::check_velocity_loss",
+    "crate::hom_poly::cyclic::check_strong_probe",
+    "crate::hom_poly::cyclic::check_strong_budget",
+    "crate::hom_poly::cyclic::check_metric_exclusion",
+    "crate::hom_poly::cyclic::check_peak_cell",
+    "crate::hom_poly::cyclic::check_peak_curvature",
+]
+namespace = "NavierCyclicTailCapture"
+subdir = "Navier/CyclicTail/Capture"
+split_files = false
+lean_file = "Funs.lean"
+# HomStatus and SlabEquation are matched only by constructor.
+omit_discriminants = 2
+
+[capture.fourier-schur]
+mode = "direct"
+source = "crates/navier-arith/src/lib.rs"
+crate_name = "navier_arith"
+edition = "2024"
+start_from = [
+    "crate::hom_poly::schur::check_gram",
+    "crate::hom_poly::schur::check_direct_gram",
+    "crate::hom_poly::schur::check_direct_gram_panel",
+    "crate::hom_poly::schur::defect",
+    "crate::hom_poly::schur::radius",
+]
+namespace = "NavierFourierSchurCapture"
+subdir = "Navier/FourierSchurCapture"
+split_files = false
+lean_file = "Funs.lean"
+# HomStatus is matched by constructor. Avoid the global hom-poly-direct discriminant.
+omit_discriminants = 1
+
+[capture.shear-jet]
+mode = "direct"
+source = "crates/navier-arith/src/lib.rs"
+crate_name = "navier_arith"
+edition = "2024"
+start_from = ["crate::hom_poly::jet::plane_symbol"]
+namespace = "NavierShearJetCapture"
+subdir = "Navier/ShearJetCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.shear-schur]
+mode = "direct"
+source = "crates/navier-arith/src/lib.rs"
+crate_name = "navier_arith"
+edition = "2024"
+start_from = ["crate::hom_poly::schur::checked_schur_update"]
+namespace = "NavierShearSchurCapture"
+subdir = "Navier/ShearSchurCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.hom-poly-direct]
+mode = "direct"
+source = "crates/navier-arith/src/lib.rs"
+crate_name = "navier_arith"
+edition = "2024"
+start_from = [
+    "crate::hom_poly::kernel::validate_hom_poly",
+    "crate::hom_poly::kernel::hom_controls_nonneg",
+    "crate::hom_poly::kernel::hom_controls_positive",
+    "crate::hom_poly::kernel::hom_elevate_one",
+    "crate::hom_poly::kernel::hom_elevate",
+    "crate::hom_poly::kernel::hom_equal",
+    "crate::hom_poly::kernel::hom_mul",
+    "crate::hom_poly::kernel::hom_deriv",
+    "crate::hom_poly::kernel::check_outward_dyadic_bracket",
+    "crate::hom_poly::kernel::de_casteljau_halves_deg12",
+    "crate::hom_poly::kernel::check_dual_price_bound",
+    "crate::hom_poly::kernel::hom_add_aligned",
+    "crate::hom_poly::kernel::hom_wronskian",
+    "crate::hom_poly::kernel::check_content_reduction",
+    "crate::hom_poly::kernel::check_signed_outward_dyadic_bracket",
+    "crate::hom_poly::kernel::check_relative_gap_le",
+    "crate::hom_poly::kernel::check_radii_polynomial_contraction",
+    "crate::hom_poly::kernel::check_sobolev_barrier_substep",
+    "crate::hom_poly::kernel::check_fraction_reduction",
+    "crate::hom_poly::kernel::check_hom_endpoint_match",
+    "crate::hom_poly::kernel::hom_add_dyadic_aligned",
+    "crate::hom_poly::kernel::check_energy_enstrophy_substep",
+    "crate::hom_poly::kernel::check_mixed_dual_terminal_bound",
+    "crate::hom_poly::kernel::check_dwr_signed_margin",
+    "crate::hom_poly::kernel::check_hom_matrix_factor_dd",
+    "crate::hom_poly::kernel::check_sym_matrix_factor_dd_deg0",
+    "crate::hom_poly::kernel::check_u512_product_lt_shifted",
+    "crate::hom_poly::kernel::check_temporal_block_majorant",
+    "crate::hom_poly::kernel::check_weighted_matrix_contraction_2x2",
+    "crate::hom_poly::kernel::check_parametric_continuation_gate",
+    "crate::hom_poly::kernel::check_residual_energy_primitive",
+]
+namespace = "NavierHomPolyCapture"
+subdir = "Navier/HomPolyCapture"
+
+[capture.steady-inverse]
+mode = "direct"
+source = "crates/navier-arith/src/lib.rs"
+crate_name = "navier_arith"
+edition = "2024"
+start_from = ["crate::steady_inverse::replay_steady_inverse"]
+namespace = "NavierSteadyInverseCapture"
+subdir = "Navier/SteadyInverseCapture"
+split_files = false
+lean_file = "Funs.lean"
+# Neither enum is read by discriminant. The attribute generates global names
+# that would collide with those from hom-poly-direct.
+omit_discriminants = 2

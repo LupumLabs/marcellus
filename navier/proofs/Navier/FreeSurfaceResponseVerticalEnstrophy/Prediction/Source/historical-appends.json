@@ -1,0 +1,5 @@
+{
+  "src/free_surface/response.rs": "\nmod vorticity;\npub use vorticity::{\n    VORTICITY_DENOMINATOR_LIMBS, VORTICITY_NUMERATOR_LIMBS, VORTICITY_WORK_BOUND, Vorticity,\n    VorticityCoefficient, VorticityDepth, VorticityInterval, VorticityMode, VorticityPoint,\n    VorticityRefusal, VorticityWords,\n};\n",
+  "src/free_surface/response/vertical_enstrophy.rs": "\npub(super) use kernel::CellInterpolation;\n",
+  "src/free_surface/response/vertical_enstrophy/kernel.rs": "\n/// Shared exact interpolation of finite receipt words in cell-local time.\npub(in crate::free_surface::response) struct CellInterpolation(TimeWeights);\n\nimpl CellInterpolation {\n    pub(in crate::free_surface::response) fn new(time: CellLocalTime, stages: usize) -> Calc<Self> {\n        Ok(Self(time_weights(time, stages)?))\n    }\n\n    pub(in crate::free_surface::response) const fn denominator_exponent(&self) -> i32 {\n        self.0.fractional_bits\n    }\n\n    pub(in crate::free_surface::response) fn at(\n        &self,\n        words: [u64; 3],\n        exponent: i32,\n    ) -> Calc<Coordinate> {\n        interpolate(words, exponent, &self.0)\n    }\n}\n"
+}

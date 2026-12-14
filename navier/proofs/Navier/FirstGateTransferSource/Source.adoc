@@ -1,0 +1,120 @@
+= Physical guard ordering for first-gate transfer
+
+The transfer trace uses +check_guard_before+ to compare the candidate event
+with each eligible competitor. All brackets for a comparison bound elapsed
+seconds measured from the same segment entrance. Each field supplies its own
+bracket for the elapsed time to the next prescribed physical switch. The last
+hold ends at the deadline.
+link:../../../crates/navier-tunnel/src/probe/transfer/guard.rs[guard.rs]
+
+Strict interval separation establishes a strict physical ordering for every
+pair of enclosed roots. An exact singleton tie allows a physical terminal
+to win by priority. The ranks in order are wall, solid, finish, open end,
+deadline, and the live hold and face events. The two live events share a rank.
+The comparison refuses every other overlap, including touching
+nonsingleton brackets.
+
+The soundness theorem connects the captured comparison to real root times
+using the existing positive finite binary64 order theorem. Its premises
+carry the two outward brackets, the common exact entrance time, and the
+mapping from event kinds to priority words. The selected upper endpoint and
+both lower endpoints are finite. An unbounded competitor can have positive
+infinity as its upper endpoint. Zero uses its nonnegative encoding.
+Binary64 adapter admission and rounding remain premises at this boundary.
+link:Soundness.lean[Soundness.lean]
+
+Composition over a finite itinerary preserves the hold at a face crossing
+strictly before the pending tick. A switch advances the hold at its own
+exact scheduled time. Both fields use the same hold index wherever they
+are live at the same physical time. Given complete physical event coverage
+on the represented arcs, the terminal event occurs first and by the
+inclusive deadline. link:Clock.lean[Clock.lean]
+
+== Affine root enclosures
+
+Within one voxel and hold the scalar velocity is affine in position.
+Its value along the solution is the entrance velocity times
++exp(slope * t)+, so a moving component keeps its direction. The exact
+flow agrees with any continuous path satisfying this equation on the
+interior of the panel. At an entrance already on the target, a strictly
+inward rate excludes a directional contact. A stationary entrance stays
+eligible. link:AffineFlow.lean[Affine flow and directional contact]
+
+The native evaluator uses +phi(z) = (exp(z) - 1) / z+, with value one at
+zero. After 32 updates its last term is +z^32 / 33!+. For an argument
+magnitude at most four, the first omitted term uses divisor 34 and the
+remaining absolute ratios are bounded by +magnitude / 35+. The proof
+propagates outward bounds through each successful arithmetic step, from
+the two face rates to the signed error at a sampled time.
+link:AffinePhi.lean[Taylor remainder] · link:AffineSample.lean[Sample enclosures]
+
+The numerical search cap is the smaller of the outward upper elapsed times
+to the deadline and any pending hold end. If the full exponent exceeds the
+Taylor limit or its product overflows, a directed lower quotient shortens
+the trial. The two 42-step bisections certify one endpoint each. A finite
+upper endpoint witnesses prospective first contact in the affine continuation
+by the numerical cap. A strictly negative upper error at that cap excludes
+such contact through the cap. At a shorter trial it supplies a lower bound
+on a possible later contact. An indeterminate trial sign also leaves the
+upper endpoint unbounded.
+
+For example, a clock guard with elapsed window +[1/8,1/4]+ can occur at
++1/8+. The affine continuation can reach a face at +log(6/5)+ inside the
+numerical cap of +1/4+, after that clock guard. To select the physical
+event, the checker compares the finite candidate window against the clock
+window and every eligible competitor at the same segment entrance.
+link:RootPrefix.lean[Bisection invariants] · link:AffineRoot.lean[Decoded guard windows]
+
+For an uncertain starting coordinate and face velocities, the fast envelope
+supplies the lower time bound and the slow envelope supplies a finite upper
+bound if it proves arrival. The comparison uses the order of the affine rates
+inside the voxel through contact. It applies to either direction of travel
+and allows an entrance on the target face. The resulting window refers to
+one prospective scalar contact in the current cell and hold.
+link:AxisRoot.lean[Two-envelope comparison]
+
+The long-hold controls check the same finite search for +log(6/5)+ at
+caps four and ten. A second flow from +1/1024+ under +x' = x+ has its
+first contact at +log(1024)+. The checker model omits that guard at cap
+four and retains it with lower bound four at cap ten.
+link:AffineRootRegressions.lean[Exact-real controls]
+
+These proofs model link:../../../crates/navier-tunnel/src/probe/transfer/interval.rs[the native scalar search].
+The source capture starts at the guard comparison. Applying the numerical
+theorems to an execution requires faithful decoded inputs, outward binary64
+primitive operations, contained midpoints and correspondence of the visited
+samples and search branches. The itinerary theorem still takes enclosed
+panel entrances, active geometry and complete guard enumeration as inputs.
+Existence of the path and its transverse continuation across faces remain
+premises.
+
+== Physical-clock controls
+
+The overlap control checks refusal and constructs two exact root choices
+with opposite order inside the same brackets. The exact singleton tests
+cover finish at deadline or switch, wall priority, and simultaneous live
+events. The physical-clock control hits at +t = 9/8+ and +y = 3/8+. Copying
+the reference's switch section +x = 1+ moves the test switch to +t = 3/4+
+and yields +y = -1/4+ at +t = 5/4+. Both paths use the same ambient field
+and finish at their first reach of +x = 7/4+.
+link:Regressions.lean[Regressions.lean]
+
+== Replay
+
+[source,sh]
+----
+FIRST_GATE_SCRATCH_ROOT=$SCRATCH_ROOT/tmp proofs/Navier/FirstGateTransferSource/replay.sh
+----
+
+The replay stages the pinned Rust source, the Charon and Aeneas binaries
+from Aeneas package +673e3f68a0c73b1347f62c0ac4c209d37b37573b+, and the
++nightly-2026-06-01+ compiler and driver. The package runs on
++aarch64-apple-darwin+. +FIRST_GATE_TOOL_DIR+ can select a relocated package with
+the same tool bytes. Relative values for +FIRST_GATE_TOOL_DIR+ and
++FIRST_GATE_SCRATCH_ROOT+ resolve from the directory where replay is invoked.
+Charon starts from the executed Rust helper in its own source file. Aeneas
+produces link:Generated.lean[Generated.lean] byte for byte.
+The retained LLBC archive has its own digest. Replay independently
+regenerates the LLBC and compares it after sorting only Charon's
++short_names+ entries. The scratch directory retains the source, archive,
+and regenerated files.

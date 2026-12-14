@@ -1,0 +1,107 @@
+= Piecewise rate envelope: proof map
+:date: 2026-11-11
+
+Slice T9 rate envelope over the T1 rate charges (`RateCharge.lean`). Lean only;
+no Rust or chart word is qualified here. Every theorem below is proved without
+`sorry`, `native_decide` or new axioms; `RateAudit.lean` checks all 178 owned
+declarations against propext, Classical.choice and Quot.sound.
+
+== Modules
+
+[cols="1,3"]
+|===
+| `PiecewiseMixedCharge/SplitModal.lean` | split charges and modal bounds for an arbitrary row
+| `PiecewiseMixedCharge/SplitEnvelope.lean` | split cell bound; state corollary
+| `PiecewiseCharge/RateEnvelope.lean` | rate reference, load and defects; baseline rate cell bound
+| `PiecewiseCharge/RateMixedEnvelope.lean` | mixed rate row, closed J_rate, mixed rate cell bound
+| `PiecewiseCharge/RateHistory.lean` | rate join, declared-jump cut, rate histories
+| `PiecewiseCharge/RateAudit.lean` | axiom audit and statement check
+|===
+
+== 1. Baseline rate cell bound (`RateEnvelope`)
+
+Proved, no premise: the rate cell is the time derivative of the cell.
+
+* `form_rate`, `form_hasDerivAt`, `state_hasDerivAt`: the reference of
+  `CellData.rate` is d/dt of the reference (`rateState`).
+* `load_affine`, `load_hasDerivAt`: the traction load is affine in time with
+  slope `rateLoad`, the load of the rate cell.
+* `residual_hasDerivAt`, `discrepancy_hasDerivAt`: the residual functional and
+  kinematic discrepancy of the rate cell are d/dt of those of the cell. With
+  `RateCharge` (`rate_*_curve`, `rate_kappa`, `rate_I_denotes`,
+  `rate_K_denotes`) this is the rate defect certified by I_rate and K_rate.
+
+`rate_cell_bound`, `rate_outward_cell_bound`. Premise (continuum, stated as
+hypotheses `hv weak hU aeU`): per mode, the actual rate has an energy-class
+weak form `v` with `HasWeakTimeDerivative v (evolutionRhs (rateLoad c hc m start) v)`
+and a continuous trace `U` equal to it a.e. Conclusion on the whole closed cell:
+`rateErrorRoot ≤ radiusStep X I_rate K_rate D`, and `≤ A+B` whenever
+`sqrt(X^2+I_rate/4) ≤ A` and `sqrt(D K_rate/2) ≤ B`. Instantiation of
+`EnergyHistory.cell_bound`/`outward_cell_bound` on `c.rate`.
+
+== 2. Rate join (`RateHistory`)
+
+`rate_join`. Premise: the rate traces of cells n and n+1 agree at the join
+(continuity of the actual rate). Conclusion:
+`X_rate(n+1, start) ≤ X_rate(n, end) + rateJump n`, where `rateJump` is the
+energy root of `snapshot(endRate n) - snapshot(startRate (n+1))`, the reference
+rate words at node 2 of cell n and node 0 of cell n+1
+(`rateReference_at_end`, `rateReference_at_start`). Proof: `energy_triangle`
+(Minkowski in the energy norm via `sharp_aggregation`). The state join
+`errorRoot_join` is an equality only because states join exactly; rates do not.
+`rest_start_error`: with zero actual rate at the start, the initial error is
+the energy root of the start rate words; the rest start itself is a premise.
+
+== 3. Mixed rate soundness (`Split*`, `RateMixedEnvelope`)
+
+The state split of a rate block is zero (`betaEta_rate`, `lambdaPowers_rate`),
+so the mixed lemmas on `c.rate` give only the baseline. Generalisation:
+
+* Admissible row: any `Row = Fin 3 → Fin 2 → Fin 3 → ℚ` (theta power
+  coefficients per mode and phase). No other condition. The J term needs only
+  `splitJ_denotes`: `splitJ b l = D ∫₀¹ (Cbar2 l(θ)^2 + R κ(θ)^2) dθ`, true for
+  every row, with the trace bound `normal_kinetic_norm_sq` and the orthogonal
+  kinetic/height split of the forcing. Vanishing at θ = 1/3, 1 is not used.
+* `split_error_equation`, `splitRemainder_norm_sq`, `splitForcing_norm_sq`,
+  `split_cell_bound`, `split_outward_cell_bound`: the mixed cell bound with
+  `cellISplit c s`, `cellJSplit c s`, same weak-solution premise as the state lane.
+* `state_cell_bound`: corollary at `stateRow c`; `cellISplit_state`,
+  `cellJSplit_state` are `rfl`. `RateAudit` checks by `type_of%` that its
+  statement is exactly `PiecewiseMixedCharge.EnergyHistory.cell_bound`.
+* Rate instance: `rateRow c m p = scalarRatePowers D (lambdaPowers (c.block m p))`,
+  D⁻¹ d/dθ of the state split (`rateRow_curve`, `rateRow_hasDerivAt`).
+  `rate_alphaSplit_curve`: the mixed rate flux is d/dt of the state mixed flux.
+  `rate_lambda_moment`, `rate_splitJ_closed`, `rate_cellJ_closed`:
+  `J_rate = K_rate + (4/9)/D Σ Cbar2 (R βη)^2`, matching the T1 control
+  (βη = -3 gives 4 Cbar2 R^2/D).
+* `mixed_rate_cell_bound`, `mixed_rate_outward_cell_bound`: premise as in 1.
+
+The statement holds as asked; the split J is unchanged in form.
+
+== 4. History (`RateHistory`)
+
+`compose`: generic chaining of cell bounds, inexact joins and outward radii
+(`radiusStep (X n) ≤ Xp n`, `Xp n + J n ≤ X (n+1)`). `radii_monotone`.
+
+Cut: `TractionContinuous h n` (end traction words of cell n equal start words of
+cell n+1), `JumpFree h L`, `jumpCut h N` (longest jump-free prefix, by
+`Nat.findGreatest`), `jumpCut_le`, `jumpCut_jumpFree`, `jumpCut_of_jumpFree`,
+`jumpCut_declared` (a cut before N sits at a declared jump at join cut-1).
+
+`rate_history`, `mixed_rate_history`, `*_horizon`. Premises, all hypotheses:
+`RateSolutionOn` (item 1 premise) on every cell before the cut, with one rate
+trace per cell; `continuity`: traction continuous at join n implies the
+traces agree there; an initial rate bound; outward radii. Conclusion: on every
+cell before the cut the rate error is at most `Xp n` (horizon: `Xp (cut-1)`).
+After the cut nothing is claimed.
+
+== Assumed, not proved
+
+* The continuum premise: U_t is an energy-class weak solution of the
+  differentiated problem on each cell (interior time regularity of the actual
+  solution), and U_t is continuous across a join with continuous traction.
+* The rest start of the actual rate.
+* Chart and source qualification of I_rate, K_rate, I_mix,rate, J_rate and the
+  endpoint rate words against `CellData.rate`, `splitI`, `splitJ`, `endRate`,
+  `startRate` (native normalizations are oracle-checked only).
+* Any rule across a declared traction jump (U_t jumps by M⁻¹[F]).

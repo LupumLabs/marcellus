@@ -1,0 +1,43 @@
+= Checked pressure fold and projected row
+
+`Caller.normal_fold_then_checked_projection` passes the exact
+emitted pressure rectangle through the production endpoint check
+and projection. An endpoint beyond `2^59` returns `Capacity`.
+Otherwise the Q48 result encloses the normalized analytic Leray
+norm. The proof uses the distinct `2^111` fold bound for valid
+signed endpoint arithmetic.
+
+The theorem consumes the matching viscous seed, signed support,
+frequency scales and coefficient and sinc tables. It leaves the
+construction and admission of those inputs to the caller. The
+link:../Stokes3ViscousSeedCapture/README.adoc[viscous seed theorem]
+can supply its seed premise from the matching wave and input boxes.
+`NormalSeedChain.normal_seed_to_checked_projection` connects the
+emitted frequency, sinc lookup and viscous seed to this fold and
+projection. The successful result bounds the physical projected
+row norm after multiplication by the patch area.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3RowComposeCapture.NormalSeedChain
+----
+
+`Stokes3CheckedProjectionCapture.Types` and `Funs` preserve the
+emitted data and functions for the production `project_checked_row`
+root. Types qualifies the three discriminant instance names when used
+alongside the sinc proof. The readers use the original Aeneas generator.
+`Guard` checks that root's arithmetic and refusal. The pinned
+capture has no external model declarations. The proof guards
+permit `propext`, `Classical.choice` and `Quot.sound`.
+
+The frozen capture and 4,121 exact native comparisons are under
+`$SCRATCH_ROOT/verif/navier-stokes3-row-compose-20261114-01`.
+The `frozen.json` SHA-256 is
+`6ef638631acb4615c2c202d7d3f8294ff5118d2708ec6b7867e860b6450b6bf7`.
+The strict Lean result has SHA-256
+`31603ba6594667ddace6a3925e1f81e9ba54c8f053b4fb6e9a7afe714d63d480`.
+The composed proof is retained under
+`$SCRATCH_ROOT/verif/navier-stokes3-seed-compose-20261114-01`.
+Its `frozen.json` SHA-256 is
+`6cc09396dcf7d55740d10f96183f7708f24e8b01a0a80caab30759c08a4f4716`.

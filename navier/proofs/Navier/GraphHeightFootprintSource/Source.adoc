@@ -1,0 +1,40 @@
+= Centered footprint weights
+
+The ramp example averages each wave over a centered square with side
+one quarter of the horizontal period. On one axis with integer wave
+index `n`, the multiplier is `sinc(nπ/4)`, using `sinc(0) = 1`.
+The Rust function returns the integer tuple `(p, a, b, d)` for
+`(a + b√2)/(d πᵖ)`. Widening before negating makes the magnitude
+representable even at the minimum signed 32-bit index.
+link:../../../examples/ramped_wind_stress/moving_graph_height_update/footprint_descriptor.rs[Executed Rust source]
+
+link:Footprint.lean[Footprint.lean] is the unmodified Aeneas emission.
+The same translation unit supplies both rational endpoints of the π
+bracket and their common denominator. The example applies the two axis
+weights to signed Fourier coefficients using native arbitrary-precision
+arithmetic.
+
+== Reproduce
+
+Start at the repository root with the pinned tool directory in
+`TASK_TOOLBIN`. The macOS ARM64 Aeneas release is
+`daa85d7e89400fa978be83fedbc7e475a83f0889`, its Charon is
+`340b1af4df92608d0911fc2ba26eef3fd3a30ab4`, and the Rust toolchain
+is `nightly-2026-06-01`. The descriptor is a standalone module with
+no conditional compilation or crate-specific imports.
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$TASK_TOOLBIN/charon" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/footprint.llbc" -- \
+  --crate-type lib --crate-name footprint_descriptor --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/moving_graph_height_update/footprint_descriptor.rs
+"$TASK_TOOLBIN/aeneas" -backend lean -sequential -warnings-as-errors \
+  -namespace NavierHeightFootprintSource -subdir Navier/GraphHeightFootprintSource \
+  -dest "$out/raw" "$out/footprint.llbc"
+cmp "$out/raw/Navier/GraphHeightFootprintSource/Footprint.lean" \
+  proofs/Navier/GraphHeightFootprintSource/Footprint.lean
+----

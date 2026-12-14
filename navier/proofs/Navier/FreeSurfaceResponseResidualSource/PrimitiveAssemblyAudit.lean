@@ -1,0 +1,17 @@
+import Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly
+
+/-! Named kernel-axiom audit for the actual primitive and coefficient calls. -/
+set_option warningAsError true
+
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.coefficientValue
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.primitiveValue
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.coefficient_loop_spec
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.coefficient_spec
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.coefficient_successful
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.boundary_guard_divisible
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.once_guard_divisible
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.twice_guard_divisible
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.primitive_loop_spec
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.primitive_loop1_call
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.primitive_spec
+#print axioms Navier.FreeSurfaceResponseResidualSource.PrimitiveAssembly.primitive_successful

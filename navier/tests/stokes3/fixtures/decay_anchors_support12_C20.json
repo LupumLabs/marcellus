@@ -1,0 +1,103 @@
+{
+  "schema": "navier.stokes3.decay-anchors.v1",
+  "what": "Per anchor of a ReferenceDecayCertificate, the Lean SparseData record of its coercivity certificate (lean_coercivity_region, prefix anchor<j>) and the transfer bound that carries its level over its cells.",
+  "bernstein": {
+    "record_digest": "3f03e6f4944d0b63a7df5812d8fcb81d6f22a24d42e30b7fd228642fd008237d",
+    "file_sha256": "5f56864a226d880cdadaa440d6cf08f4427f15151e9bf0c361911bca966040eb",
+    "file_bytes": 180512,
+    "support_radius": 12,
+    "rows": 61,
+    "cells": 20,
+    "width": "1/100",
+    "horizon": "1/5",
+    "scale": {
+      "exponent": -56,
+      "denominator": 25
+    }
+  },
+  "decay": {
+    "digest": "3f03e6f4944d0b63a7df5812d8fcb81d6f22a24d42e30b7fd228642fd008237d",
+    "horizon": "1/5",
+    "cutoff": "12",
+    "rate": "1/4",
+    "norm": "Centre: H*_a is the centre's outward H_0 upper rounded up to 2^-32",
+    "least_floor": "67442343198583086653761815188477101619/265845599156983174580761412056068915200",
+    "anchors": 2
+  },
+  "translation": {
+    "conclusion": "for t in [times[0], times[1]] and every real solenoidal mean-zero module w in H^1: Q_(v(t))(w) >= (level - transfer/2) ||w||_2^2 = floor ||w||_2^2",
+    "anchor": "Q_(v(anchor_time))(w) >= level ||w||_2^2: the record, at the centre rows (l, 2 m_l 2^e/d) of the nonzero controls m_l of global control 6 boundary",
+    "perturbation": "|Q_v(w) - Q_z(w)| <= (H_0(v - z)/2) ||w||_2^2, H_0(u) = sum_l q_l |u_l|_2 over the sine rows u_l sin(kappa_l x), q_l = (pi/D) |n_l|",
+    "transfer": "transfer >= 2 (2^e/d) max_(c in cells, i in 0..=6) sum_l q_l |m_(l, 6 c + i) - m_(l, 6 boundary)|_2 >= sup_(t in times) H_0(v(t) - v(anchor_time)), by convexity of the Bernstein basis; computed outward with q_l <= (pi_hi/D) sqrt_up(|n_l|^2)",
+    "h_star": "H*_a >= H_0(v(anchor_time)) enters only the anchor record: tail = nu L_e^2 - H*_a/2 > level and the Lean gate pi_hi/D sum s u <= H*_a; not the transfer",
+    "checked": "level >= rate and floor >= rate, exactly"
+  },
+  "anchors": [
+    {
+      "boundary": 0,
+      "prefix": "anchor0",
+      "cells": [0, 7],
+      "times": [
+        "0",
+        "7/100"
+      ],
+      "anchor_time": "0",
+      "centre": {
+        "global_control": 0,
+        "cell": 0,
+        "control": 0,
+        "record_offset": 3336,
+        "record_bytes": 1464,
+        "controls_sha256": "6742b896d4b6f080de7245813514ab72b6f3205846af8a0a990a6d01ef90f134",
+        "rows": 3
+      },
+      "level": "69/200",
+      "h_star": "7783583423/2147483648",
+      "tail": "115700905541/21474836480",
+      "transfer": "970975540423044343064034878834666965/5316911983139663491615228241121378304",
+      "floor": "67442343198583086653761815188477101619/265845599156983174580761412056068915200",
+      "sector_dimension": 122,
+      "high_columns": 308,
+      "record": {
+        "file": "anchor-0.lean",
+        "bytes": 231660,
+        "lines": 2902,
+        "sha256": "3905a97c4829de4bba7aa22323432eb25466d147f0b54b9d8f3ca0902f0dd383",
+        "block_sha256": "b92e47c015abf79aa537914f94b225f5d2ffb49a4cf6e59923381af5eb69cb3e"
+      }
+    },
+    {
+      "boundary": 13,
+      "prefix": "anchor13",
+      "cells": [7, 20],
+      "times": [
+        "7/100",
+        "1/5"
+      ],
+      "anchor_time": "13/100",
+      "centre": {
+        "global_control": 78,
+        "cell": 13,
+        "control": 0,
+        "record_offset": 117528,
+        "record_bytes": 1464,
+        "controls_sha256": "408e5ba5b308f74e849a88e0ea251b82a430ad0eb53fe76c9c6fa2316772cd50",
+        "rows": 61
+      },
+      "level": "341/1000",
+      "h_star": "4230937865/1073741824",
+      "tail": "56154722003/10737418240",
+      "transfer": "26200192803781492152264515124754145/166153499473114484112975882535043072",
+      "floor": "10889561729610323251598129595518153763/41538374868278621028243970633760768000",
+      "sector_dimension": 122,
+      "high_columns": 1296,
+      "record": {
+        "file": "anchor-13.lean",
+        "bytes": 377870,
+        "lines": 4910,
+        "sha256": "6c49fc7dec18d57c8ec004945be650c31e95a0b6549e5e02f373acf6cced7c3f",
+        "block_sha256": "fcac938fa894acd7e0b316947264d7e61d00816df3b9d75e35c34a0bb96bca0d"
+      }
+    }
+  ]
+}

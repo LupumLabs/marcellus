@@ -1,0 +1,100 @@
+= Stationary-face family source
+
+`certify_stationary_face_family` verifies a supplied schedule for one
+specified family of two-sided, constant-in-space fields. The same scale
+and launch are used across all panels. A common positive integer
+denominator scales every input coordinate, time and rate. The rates and
+launch use coefficients of degree at most two. The normal rate belongs
+to its panel and is shared by both sides. The two axial rates apply across
+all panels and have positive constant terms.
+
+The schedule supplies one or two durations per panel. Each duration is
+the supplied polynomial numerator divided by the product of the input
+denominator and one common, eventually positive polynomial factor. The
+verifier advances the complete polynomial state using a single common
+output denominator.
+It checks the exact prescribed axial end of every panel and exact normal
+zero at every proposed crossing. The positive axial velocities and
+positive segment durations place the crossing strictly inside the panel.
+The two normal segments at a crossing use the same shared rate. Their
+strict open sides make the transition follow that rate's direction.
+
+The launch and all internal axial boundaries are strictly off the face.
+A terminal face contact is permitted. The strip checks use strict
+inequalities at each endpoint. The constant-in-space laws make the
+segment a straight interpolation through the strip. The resulting label
+compares the continued first finish with the inclusive deadline before
+testing the closed gate. This is a decision for the supplied germ and
+schedule. An application that requires coverage of an admissible set or
+global pressure-potential realizability needs independent evidence for
+those properties.
+
+The complete output numerators have five coefficients. Each product
+coefficient sums at most three products of signed 32-bit words. Its
+magnitude is below `2^64`. Scaling a launch or reference by the unsigned
+32-bit denominator gives magnitude below `2^96`. At most 256 panels and
+512 increments keep every state coefficient below `2^97` in magnitude
+and every comparison residual below `2^98`. The signed 128-bit
+intermediates have room for all coefficients and comparisons. An
+oversized panel inventory is refused before replay. Debug output
+summarizes metadata and counts for the borrowed panel and duration slices.
+
+The regressions cover clock and gate ties, joint two-panel inputs, a
+crossing set by a suppressed second scale, and the rational schedule for
+the potential-compatible varying axial rate. One gate residual is zero
+through degree three and negative at degree four. Compensating duration
+errors are refused at the first incorrect axial boundary. Wrong crossings,
+a nonpositive duration, internal face contact and strip contact are refused.
+
+== Captured predicates
+
+The extraction starts in
+link:../../../crates/navier-tunnel/src/stationary_face_limits/words.rs[words.rs].
+The link:Kernel.lean[source theorems] prove that the extracted
+`leading_sign` agrees with the first nonzero coefficient and gives the
+real sign of the complete degree-four polynomial for all sufficiently
+small positive scales. Division by a positive denominator preserves
+that sign. The extracted `open_segment` verifies positive duration and
+the necessary endpoint signs for a strict open affine segment.
+The extracted `classify` agrees with the real inclusive deadline and
+closed gate decisions on the decoded signs.
+
+The Rust caller assembles the widened polynomial coefficients and checks
+each endpoint recurrence against the supplied schedule and field. The
+source theorems take the decoded polynomials and endpoint signs as their
+inputs. The finite sign checks hold on a common positive interval.
+Equality of complete coefficient lists holds at every scale. The native
+regressions exercise the full assembly and replay through the public
+entry point.
+
+== Replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run on
+`aarch64-apple-darwin` with `nightly-2026-06-01` Rust at
+`14210df0e27ccd7d9e6a05b8085cbd438e4bbc65`. The replay compares the
+generated Lean byte for byte and verifies the retained raw LLBC archive.
+It sorts only `translated.short_names` for the fresh LLBC comparison
+after a byte-exact JSON round trip.
+
+[source,sh]
+----
+STATIONARY_FACE_LIMITS_TOOL_DIR=$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/bin \
+  STATIONARY_FACE_LIMITS_SCRATCH_ROOT=$SCRATCH_ROOT/scratch \
+  sh proofs/Navier/StationaryFaceLimitsSource/replay.sh
+----
+
+The current capture embeds the crate root with the integrated first-finish, stationary-face, corridor and grounded residual sign checkers.
+
+[source,text]
+----
+SHA-256 (current capture)
+stationary_face_limits.rs   583bafe246fe25bc1dacd2b8fef6dff257147e32995d01b80ca8d86ba0d69627
+words.rs                    96f029c4278a1a2f533e4d3ecfa0a6cddc1dc2380b1b5b64b93501fcf1bb880b
+lib.rs                      d57e30fb0f6adb0017cb8740d2ffc33e45ee17e26638f1bfeeab4f4d5ca4c0c9
+Funs.lean                   51f9eafe01bff1621d4bbb7cda06c6afeb84fab1b144c22f60e9ebe0537591b6
+Types.lean                  c58d561bc48af26c1ac37ac330cb6073a20acecfc6ac629bfe15472c85eb94ab
+source.llbc.gz              6f09a30fa9dadf5c74415418723bed1241ff349ea270e7b8fdcd6d9cc2e4d458
+source.llbc                 1e6aea05c86a823d1fa14ac4b97c29974dc4e39c3dc309ac58b68a4db9312971
+source.llbc normalized      60a50caab4359fd1b8423985e1cc984a86b71c58603a9893543fc106020dc464
+----

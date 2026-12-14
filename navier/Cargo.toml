@@ -1,0 +1,421 @@
+[package]
+name = "navier"
+description = "Conservative transport, Stokes flow, and event-driven physical simulation"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+# The monorepo that holds the AGPL-3.0 crates, this one included.
+repository = "https://github.com/LupumLabs/marcellus"
+documentation = "https://docs.rs/navier/latest/navier/"
+readme = "README.md"
+keywords = ["cfd", "finite-volume", "petri-net", "electrolyte", "stokes"]
+categories = ["mathematics", "science", "simulation"]
+include = [
+    "/LICENSE",
+    "/README.md",
+    "/src/**",
+    "/examples/**",
+    "/tests/**",
+    # Source records consumed by the Rust regression tests.
+    "/proofs/Navier/Stokes3Analytic/CentreRecord.lean",
+    "/proofs/Navier/Stokes3Analytic/DatumRecord.lean",
+    "/proofs/Navier/Stokes3Analytic/N4Record.lean",
+]
+
+[lib]
+name = "navier"
+path = "src/lib.rs"
+
+[dependencies]
+navier-arith = { path = "crates/navier-arith", version = "0.1.0" }
+navier-rounding = { path = "crates/navier-rounding", version = "0.1.0", optional = true }
+thiserror = { version = "2.0", optional = true }
+rustfft = { version = "6.4", optional = true }
+stokes = { path = "crates/stokes", version = "0.2.0", optional = true }
+minerva = { version = "0.3.14", default-features = false, optional = true }
+vav = { version = "0.2.0", optional = true }
+num-bigint = { version = "0.4", optional = true }
+num-rational = { version = "0.4", optional = true }
+
+[features]
+default = ["simulation"]
+maxwell = []
+surface = ["dep:thiserror"]
+surface-response = ["surface"]
+periodic-reference = ["surface"]
+tube = ["surface", "dep:num-bigint", "dep:num-rational"]
+simulation = ["maxwell", "tube", "dep:rustfft", "dep:navier-rounding", "dep:stokes", "dep:minerva", "dep:vav"]
+
+[dev-dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2.189"
+
+[[example]]
+name = "periodic_damping"
+required-features = ["maxwell"]
+
+[[test]]
+name = "maxwell"
+required-features = ["maxwell"]
+
+[[example]]
+name = "forced_shear_pulse"
+required-features = ["simulation"]
+test = true
+
+[[example]]
+name = "prescribed_surface_response"
+required-features = ["simulation"]
+test = true
+
+[[example]]
+name = "ramped_wind_stress"
+required-features = ["simulation"]
+test = true
+
+[[example]]
+name = "piecewise_water_scene"
+required-features = ["simulation"]
+
+[[test]]
+name = "free_surface_response"
+required-features = ["simulation"]
+
+[[test]]
+name = "surface_producer"
+required-features = ["surface"]
+
+[[test]]
+name = "piecewise_charge"
+path = "tests/free_surface_response/piecewise_charge.rs"
+required-features = ["surface"]
+
+[[example]]
+name = "fixed_probe_ring"
+required-features = ["simulation"]
+
+[[test]]
+name = "cartesian"
+required-features = ["simulation"]
+
+[[test]]
+name = "grid3"
+required-features = ["simulation"]
+
+[[test]]
+name = "stokes3"
+required-features = ["simulation"]
+
+[[test]]
+name = "stokes3_row"
+required-features = ["simulation"]
+
+[[test]]
+name = "wavelet"
+required-features = ["simulation"]
+
+[[test]]
+name = "projection"
+required-features = ["simulation"]
+
+[[test]]
+name = "channel"
+required-features = ["simulation"]
+
+[[test]]
+name = "affine_bound"
+required-features = ["simulation"]
+
+[[example]]
+name = "cell_guard"
+required-features = ["simulation"]
+
+[[example]]
+name = "polygon_guard"
+required-features = ["simulation"]
+
+[[example]]
+name = "guarded_episode"
+required-features = ["simulation"]
+
+[[example]]
+name = "guarded_continuation"
+required-features = ["simulation"]
+
+[[example]]
+name = "sparse_deadline"
+test = true
+
+[[example]]
+name = "signed_remesh_deadline"
+test = true
+
+[[test]]
+name = "audited_program"
+required-features = ["simulation"]
+
+[[test]]
+name = "audited_sequence"
+required-features = ["simulation"]
+
+[[test]]
+name = "continuations"
+required-features = ["simulation"]
+
+[[test]]
+name = "electrolyte"
+required-features = ["simulation"]
+
+[[test]]
+name = "encoding"
+required-features = ["simulation"]
+
+[[test]]
+name = "endpoint_bound"
+required-features = ["simulation"]
+
+[[test]]
+name = "endpoint_limit"
+required-features = ["simulation"]
+
+[[test]]
+name = "endpoint_progress"
+required-features = ["simulation"]
+
+[[test]]
+name = "finite_addition"
+required-features = ["simulation"]
+
+[[test]]
+name = "finite_multiplication"
+required-features = ["simulation"]
+
+[[test]]
+name = "handoff_capacity"
+required-features = ["simulation"]
+
+[[test]]
+name = "handoff_collection"
+required-features = ["simulation"]
+
+[[test]]
+name = "handoff_rounding"
+required-features = ["simulation"]
+
+[[test]]
+name = "hybrid"
+required-features = ["simulation"]
+
+[[test]]
+name = "inventory"
+required-features = ["simulation"]
+
+[[test]]
+name = "magnitude"
+required-features = ["simulation"]
+
+[[test]]
+name = "numerics"
+required-features = ["simulation"]
+
+[[test]]
+name = "pde_composition"
+required-features = ["simulation"]
+
+[[test]]
+name = "periodic_reference"
+required-features = ["simulation"]
+
+[[test]]
+name = "periodic_reference_feature"
+required-features = ["periodic-reference"]
+
+[[test]]
+name = "petri_allocation"
+required-features = ["simulation"]
+
+[[test]]
+name = "prepared_endpoint"
+required-features = ["simulation"]
+
+[[test]]
+name = "native_observation"
+required-features = ["simulation"]
+
+[[test]]
+name = "fixed_probe"
+required-features = ["simulation"]
+
+[[test]]
+name = "amount_release"
+required-features = ["simulation"]
+
+[[test]]
+name = "reference_episode"
+required-features = ["simulation"]
+
+[[test]]
+name = "guarded_episode"
+required-features = ["simulation"]
+
+[[test]]
+name = "amount_controller"
+required-features = ["simulation"]
+
+[[test]]
+name = "release_window"
+required-features = ["simulation"]
+
+[[test]]
+name = "prepared_release_audit"
+required-features = ["simulation"]
+
+[[test]]
+name = "program"
+required-features = ["simulation"]
+
+[[test]]
+name = "owned_episode"
+required-features = ["simulation"]
+
+[[test]]
+name = "reference"
+required-features = ["simulation"]
+
+[[test]]
+name = "square99"
+required-features = ["simulation"]
+
+[[test]]
+name = "row_squares"
+required-features = ["simulation"]
+
+[[test]]
+name = "release_audit"
+required-features = ["simulation"]
+
+[[test]]
+name = "release_coordinates"
+required-features = ["simulation"]
+
+[[test]]
+name = "rhs_audit"
+required-features = ["simulation"]
+
+[[test]]
+name = "selection"
+required-features = ["simulation"]
+
+[[test]]
+name = "source_composition"
+required-features = ["simulation"]
+
+[[test]]
+name = "suspension"
+required-features = ["simulation"]
+
+[[test]]
+name = "suspension_bath"
+required-features = ["simulation"]
+
+[[test]]
+name = "suspension_continuum"
+required-features = ["simulation"]
+
+[[test]]
+name = "suspension_fidelity"
+required-features = ["simulation"]
+
+[[test]]
+name = "transport_face"
+required-features = ["simulation"]
+
+[[example]]
+name = "barrier_check"
+required-features = ["simulation"]
+
+[[example]]
+name = "separation_check"
+required-features = ["simulation"]
+
+[[example]]
+name = "dissolving_grains"
+required-features = ["simulation"]
+
+[[example]]
+name = "finite_delays"
+required-features = ["simulation"]
+
+[[example]]
+name = "owned_episode"
+required-features = ["simulation"]
+
+[[example]]
+name = "timed_transfer"
+test = true
+
+[[example]]
+name = "amount_release"
+required-features = ["simulation"]
+
+[[example]]
+name = "reference_episode"
+required-features = ["simulation"]
+
+[[example]]
+name = "release_window"
+required-features = ["simulation"]
+
+[[example]]
+name = "amount_controller"
+required-features = ["simulation"]
+
+[[example]]
+name = "handoff_reconstruct"
+required-features = ["simulation"]
+
+[[example]]
+name = "moving_barrier"
+required-features = ["simulation"]
+
+[[example]]
+name = "periodic_salt"
+required-features = ["simulation"]
+
+[[example]]
+name = "periodic_stokes3"
+required-features = ["simulation"]
+
+[[example]]
+name = "periodic_stress3"
+required-features = ["simulation"]
+
+[[example]]
+name = "periodic_vortex_decay3"
+required-features = ["simulation"]
+test = true
+
+[[example]]
+name = "vortex_stretching3"
+required-features = ["simulation"]
+
+[[example]]
+name = "radial_rates"
+required-features = ["simulation"]
+
+[[example]]
+name = "suspension_trace"
+required-features = ["simulation"]
+
+[[example]]
+name = "transport_fidelity"
+required-features = ["simulation"]
+
+[[example]]
+name = "piecewise_mixed_water_scene"
+required-features = ["simulation"]

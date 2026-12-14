@@ -1,0 +1,241 @@
+= First-event checker source record
+
+The public Rust entry +navier_tunnel::check_first_event+ checks a first-finish
+certificate for a common open, active-fluid rectangular corridor. The
+corridor lies strictly inside the tunnel and excludes solid contact through
+the closed prefix. For each admissible trajectory, the bounds cover the total
+velocity used in the displacement integral for almost every time from zero
+through the latest time while the trajectory is inside the corridor and
+strictly before its endpoint. This includes the held command and any velocity
+selected at a shared face.
+
+Each trajectory starts at the supplied position at time zero, has a
+nonnegative end time, and is continuous through that endpoint. Total velocity
+is integrable on each interval starting at or after zero and ending strictly
+before the endpoint, and its componentwise integral gives the displacement.
+A continuation can end before the horizon only when its last available point
+lies on the finish plane, a tunnel wall, an open end, or in the closure of
+the occupied solid.
+
+Choose a positive length unit and a positive time unit. Each signed position
+word counts length units, and each signed velocity word counts length units
+per time unit. With a positive common denominator +D+, a time word +n+
+represents +n/D+ time units. To compare affine endpoints, the checker uses
+the integer numerator +start*D + velocity*n+. It widens before arithmetic.
+After the time guards, each multiplier is in +[0, 2^63-1]+. Each product has
+magnitude at most +2^63*(2^63-1)+, and each sum of two fits in +i128+.
+
+The finish word gives the finish plane's X coordinate, and the gate bounds
+give the permitted Y interval at the crossing. The crossing bracket includes
+equality at either finish-plane bound. The latest time is strictly before
+the horizon, and the signed endpoint bounds stay strictly inside every open
+corridor face. The entire terminal Y
+interval must lie inside the closed gate for +GateHit+, or strictly to one
+side for +GateMiss+. A partial overlap gives +UncertifiedGate+.
+
+link:Soundness.lean[Soundness.lean] connects successful generated execution to
+the real arithmetic and gate obligations in
+link:../Tunnel/FirstEvent/Certificate.lean[Certificate.lean]. Its first-finish
+theorems use the geometric and continuation hypotheses. The real certificate
+uses the chosen time unit as its unit of time and decodes spatial words with
+an explicit positive length unit.
+
+== Empty corridor
+
+link:Principal.lean[Principal.lean] and the Rust crate test use a length unit
+of +1/10000+ metre and a time unit of one second. The three velocity intervals
+are +[19950,20050]+, +[950,1050]+, and +[-50,50]+ in length units per second.
+The Y interval includes the held +0.1+ m/s command. With +D = 799995+, the
+earliest, latest, and horizon words are +142044+, +142756+, and +319998+.
+They represent +356/2005+, +356/1995+, and +2/5+ seconds exactly. The terminal
+interval lies inside the closed gate +[-40,40]+ in length units.
+
+== Capture and verification
+
+[source,sh]
+----
+node proofs/Navier/FirstEventSource/capture.mjs verify
+TMPDIR=/private/tmp node proofs/Navier/FirstEventSource/capture.mjs replay
+TMPDIR=/private/tmp node --test proofs/Navier/FirstEventSource/capture.test.mjs
+rustup run 1.98.0 cargo test --locked --manifest-path crates/navier-tunnel/Cargo.toml
+----
+
++verify+ checks the byte lengths and SHA-256 digests of the fixed Rust and
+Lean paths using link:filesystem.mjs[filesystem.mjs]. The filesystem worker
+opens each input with nonblocking flags, checks the opened file's type
+and exact size, and reads at most that size plus one byte to detect
+growth. +replay+ stages the
+verified Charon, Charon driver, Aeneas, rustc, and Rust compiler driver bytes
+in a private directory and runs from those copies. Charon starts at
++crate::check_first_event+ with a byte-checked private copy of the retained
+source at its repository-relative name. The capture uses the packaged Aeneas commit
++673e3f68a0c73b1347f62c0ac4c209d37b37573b+ and +nightly-2026-06-01+ on
++aarch64-apple-darwin+. +FIRST_EVENT_TOOL_DIR+ selects a relocated copy of
+the pinned tools. The hashes identify those bytes. Replay authorizes only
+commands in this fixed sequence.
+
+The launcher discovers the compiler with the installed +CARGO_HOME/bin/rustup+
+before staging any tools. It reads the path from stdout and reports warnings
+from stderr. Both streams contribute once to the same combined output cap
+and diagnostic log. The launcher forwards successful extraction output as
+original bytes and decodes machine-readable output when it parses it.
++CARGO_HOME+ and +RUSTUP_HOME+ default to +$HOME/.cargo+
+and +$HOME/.rustup+. Replay trusts these installed homes, the nightly
+standard-library sysroot, the macOS system helpers and libraries, and Aeneas's
+Homebrew GMP and zstd dependencies. The admitted native toolchain is assumed
+to settle helpers outside the launcher's observation boundary when each
+command settles, including during shutdown. Tool subprocesses receive an
+explicit environment with a fixed system search path and the verified
+private tool directory added after staging. Process inventory uses +/bin/ps+.
+
+A relative +TMPDIR+ resolves from the invocation directory. Every canonical
+ancestor of the scratch parent must belong to root or the replay account.
+Group- or world-writable directories require the sticky bit. Replay checks
+Darwin ACLs on the inspected directories and admits only deny entries.
+At the scratch parent, it rejects inheritable denies, active ACL denies on
+adding or deleting child directories, and append-only file flags.
+External scratch volumes require local APFS or HFS+ with ownership enabled.
+The launcher checks this metadata in a bounded process group before allocating
+scratch, so it can service cancellation while the inspection runs. The
+canonical scratch path must be free of +:+, the search-path separator.
+The launcher chooses a candidate name, and a filesystem worker checks the
+admitted parent identity before creating the candidate exclusively with
+mode +0700+. The launcher authorizes removal only after it receives the
+directory identity from a successful allocation. The removal worker checks
+both identities before creating an exclusive sibling directory with mode
++0700+. With its working directory anchored there, it renames the candidate
+from the admitted parent to a vacant name on the same filesystem. The
+admitted volume and ancestry checks protect the private sibling from other
+accounts. Replay trusts processes running as root or under the replay
+account with its contents. The worker checks the moved entry's type, device,
+inode, and owner before recursively deleting it and removing the empty
+sibling. An identity mismatch after the move leaves the entry at its
+reported new path.
+
+Allocation has a five-second deadline and removal has a 30-second deadline.
+An unconfirmed allocation reports the candidate path for inspection.
+Unconfirmed removal uses the 500 ms stderr report for the original and
+possible moved paths, worker outcome, and original replay failure. The
+entry may have been partly or fully deleted.
+
+The filesystem worker resolves the installed tool and sysroot paths, reads
+and verifies the pinned inputs, and creates the private tool and Rust source
+copies. Replay passes the Rust bytes retained during initial verification.
+It starts extraction only after staging succeeds and the worker settles.
+The detached anchor sets umask +077+ before it launches workers or tools,
+so private directories, staged executables, and generated files have their
+required owner permissions.
+Staging has a 120-second wall cap. Source, LLBC, and Lean verification each
+have a 30-second wall cap. Each job captures at most 64 KiB of output in
+memory. Successful filesystem jobs use stdout for protocol data. Failures
+report captured stderr and the worker's observed outcome, including
+unconfirmed session settlement or missing output EOF. Cancellation or a
+cap stops an active worker through its group anchor.
+An unsettled worker that may still access scratch causes scratch retention
+and a bounded attempt to save its settled observation.
+
+Replay checks an exact JSON byte round trip before sorting only the
++short_names+ entries for the LLBC digest. Aeneas receives the original
+LLBC and reports zero unknown externals. Replay checks the fresh Lean output
+against its pinned digest and compares it with the current
+link:Generated.lean[Generated.lean] byte for byte.
+
+Each tool, inventory, and admission command runs under a detached group
+anchor. The runner grants launch and requests termination over private IPC.
+Before the grant, the anchor checks its group identity without starting a
+subprocess. The runner can stop a stalled anchor at that stage through its
+direct child handle. After the grant, the live anchor signals its own group
+and terminates its group if it loses the control channel while work remains.
+The runner uses the recorded PGID for existence checks and resource
+accounting. Before release, the live anchor runs a final census of its
+detached session. Each probe has a 500 ms deadline and a 64 KiB output cap.
+On Darwin, the read-only system scripting helper brackets the session and
+group queries with process lists and attempts up to four scans per probe.
+A changed list or unavailable identity prevents verification of that scan. The helper
+can skip a zombie after the kernel confirms its status in successive scans.
+Observed same-session members in other groups remain evidence from an
+incomplete scan. The anchor can repeat an unresolved Darwin probe within
+the settlement window. On Linux, procps selects only this session.
+Cancellation requests termination promptly while a payload is active. A
+payload exit observed before hard escalation preserves the original stop
+reason and starts the anchor's one-second settlement window. Cancellation
+during that window records its reason and gives the anchor the time left.
+An observed member in another group is recorded with its PID and PGID,
+including in the anchor's final release. Replay retains scratch if it sees
+such a member, if the outcome or final census cannot be confirmed, or if the owned group does
+not settle. This includes a hard group kill that ends the anchor before
+release. All destructive requests stay within the anchor's
+own group once launch is authorized. The runner observes EOF separately
+on inherited stdout and stderr and retains scratch if either is missing
+at settlement. The anchor protocol follows the finite-wave capture's
+process-group supervisor. First-event replay maintains its own capped
+output and diagnostic records, and gives inventory anchor startup a
+separate bound while preserving the command's 500 ms wall cap.
+
+The bounded POSIX runner samples the combined RSS of the tool's process
+group and its visible descendants. The snapshot must show the anchor as a
+child of the launcher with the expected PGID. Group members and the payload
+row when the anchor is its direct parent are the roots of the descendant
+walk. Each PID contributes once per sample, with the anchor's RSS excluded.
+A pending inventory stays within its own limits when the tool exits. Its
+status and any attributable observations inform the final result.
+An unexpected inventory failure or incomplete output causes failure and
+scratch retention. Cancellation stops the inventory. An intentionally
+cancelled empty sample leaves the tool's settlement evidence in force.
+A sampled tool process in another group also causes replay to fail and
+retain scratch. The result records its PID, parent PID, PGID, and RSS.
+A bounded diagnostics worker opens each private log exclusively
+before starting its command and holds the descriptor through tool settlement.
+The launcher watches the log worker until the write phase. An observed early
+exit prevents launch or stops the active tool through its anchor. The
+diagnostics preserve the tool and worker outcomes. Opening is cancellable.
+Once ready, the log worker stays available through tool settlement,
+including cancellation. It writes the captured bytes once and acknowledges
+closing the log. Opening has a five-second deadline, and writing and
+closing share a separate five-second deadline. Ordinary writes are
+cancellable. A write begun after cancellation or with unconfirmed tool
+settlement uses its deadline independently of cancellation. A separate
+worker attempts the exclusive result record within five seconds, including after
+cancellation when an outcome is available. The diagnostic workers omit
+their own log files and accept at most 16 MiB of input per job. The launcher
+keeps the original outcome when diagnostic I/O fails. Normal launcher
+writes have a two-second deadline. Each POSIX write uses a fixed Node
+writer under a detached anchor. Asynchronous file writes keep the writer's
+timer runnable even on a blocking inherited sink. The writer stops its own
+process when its write deadline elapses, including if the anchor has exited.
+The live anchor terminates its own group if the launcher disappears.
+Before the publication grant, a timeout
+or cancellation can stop and reap a stalled anchor through its direct
+child handle, closing the inherited descriptor. From the grant attempt,
+termination goes through the private control channel. A closed pipe or a
+write that remains blocked through its deadline causes replay to fail.
+When the supervised work has settled on the available evidence, replay
+removes its identified scratch directory even if terminal output fails.
+Each JSON record names its observation boundary in +observedBefore+. The
+ordinary result captures observations before its record worker settles. If
+that worker leaves cleanup uncertain, replay retains scratch and attempts
+one exclusive +*-recovery.json+ with the original outcome and the worker's
+settlement evidence. The recovery record predates its own worker's outcome.
+Replay reports that last outcome on stderr if it cannot confirm the recovery
+record. When replay retains scratch, the report gives the path, reason, and
+process identifiers within a 500 ms deadline. Recovery and
+bounded removal can run after cancellation.
+
+Replacing the live Rust file during replay preserved the retained source
+identity. Replacing the live tools after admission also preserved replay
+identity. A replacement of the current Lean file failed the final byte
+comparison. The regression suite also covers file type and size checks,
+stalled tool path resolution and staging, rustup warnings, binary output,
+helper selection, scratch ancestry and path delimiters, RSS accounting for
+reparented group members, late inventory results, reused payload PIDs,
+same-session census evidence, cooperative exit before escalation,
+cancellation during a delayed census, filesystem protocol output on
+failed settlement, stalled allocation, diagnostic open, write and close,
+unconfirmed removal before or after directory deletion, log worker loss and
+missing acknowledgement, binary log writes after cancellation, partial log
+write failure, a moved scratch identity mismatch, result and recovery
+worker settlement, simulated
+PGID reuse, anchor loss, forced settlement, missing EOF, closed or unread
+output pipes, stalled terminal readiness, the publication grant boundary,
++SIGTERM+ to the launcher, and abrupt launcher or terminal anchor loss
+during a blocked write.

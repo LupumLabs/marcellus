@@ -1,0 +1,1 @@
+import Navier.HangingFaceFlux.RepairContract.FiniteComparison.TailCoupling.SelectedBand.WeightedPatch

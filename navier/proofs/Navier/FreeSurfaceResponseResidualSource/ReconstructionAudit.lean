@@ -1,0 +1,25 @@
+import Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly
+
+/-! Exact axiom audit of actual reconstruction and its original-word coefficient equations. -/
+set_option warningAsError true
+
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.stageCount
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.shapeCount
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.DepthValid
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.originalWord
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.descriptor
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.spatialWeight
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.contributionValue
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.reconstructionPrefix
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.reconstructionValue
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.reconstructionIntegerValue
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.StepMeaning
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.weightedWord
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.loop_spec
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.reconstruct_spec
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionAssembly.reconstruct_successful
+
+run_cmd do
+  let environment ← Lean.getEnv
+  Lean.logInfo ("RECONSTRUCTION_TRANSITIVE_IMPORTS " ++
+    (Lean.toJson (environment.header.moduleNames.toList.map Lean.Name.toString)).compress)

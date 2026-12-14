@@ -1,0 +1,58 @@
+= Two-terminal corridor source and original rows
+
+The Rust entry point `certify_corridor` checks one immutable tunnel domain
+and an ordered slice of active cells. It rejects repeats, checks each
+successive face through the domain, and compares each interior's complete
+stencil with its two path directions. The returned corridor borrows that
+domain and slice. Reversing it preserves its length and swaps the terminals.
+The terminals keep their original contact, source, and ground terms.
+link:../../../crates/navier-tunnel/src/corridor.rs[Native admission]
+
+The pinned capture translates the exact native `admits_interior` predicate
+from the separate stencil source. The two supplied face masks each occupy one
+of the six shared-face bits. A true result identifies their union as the
+complete byte and therefore excludes both opening flags and any third face.
+The `interior_of_accept` theorem uses explicit correspondence of that byte
+and the two selected destinations to the original graph row. Whole-loop
+traversal, reachability, and native-to-Lean domain decoding are outside the
+captured predicate.
+link:../../../crates/navier-tunnel/src/corridor/stencil.rs[Captured Rust]
+· link:Generated.lean[Generated Lean] · link:Link.lean[Decoded-row theorem]
+
+For a simple path of `L` unit edges with unforced, ungrounded degree-two
+interiors, balanced interior rows force every directed drop to equal
+`(u_start - u_finish) / L`. The unique lift is linear in the path index.
+It fixes the retained potentials and balances every eliminated interior row.
+On a graph with reciprocal adjacency and one face per adjacent pair, the lift
+preserves the retained nonterminal rows. It replaces the selected path-face
+terms with the series current at the start and its negative at the finish.
+The terminal rows keep their other face terms, sources, and outlet grounding.
+The topology premises hold for the graph induced by a voxel mask.
+link:../TwoScaleCrossings/Corridor.lean[Series law]
+· link:../TwoScaleCrossings/CorridorLift.lean[Unique lift]
+· link:../TwoScaleCrossings/CorridorExterior.lean[Full row equivalence]
+
+An exact full 3 × 2 × 1 voxel solve gives path drops of zero and one at a
+two-neighbour inlet interior, and one and zero at an unforced interior with
+a third contact. The native tests reconstruct all three paths of the two-scale corridor
+width-13, L = 14 mask. Opening a previously sealed neighbour on its first
+route makes the native check reject that route.
+link:../TwoScaleCrossings/CorridorExamples.lean[Exact failure cases]
+· link:../../../crates/navier-tunnel/tests/corridor.rs[Native regressions]
+
+== Pinned replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run with
+`nightly-2026-06-01` on `aarch64-apple-darwin`. The replay stages and pins
+the extraction tools, compiler and driver library, stencil source, and
+retained artifacts in a private directory. It runs extraction and compares
+the generated Lean and raw Charon LLBC byte for byte using those staged
+copies. The staged compiler uses the installed toolchain's `rustlib` libraries.
+
+[source,sh]
+----
+CORRIDOR_TOOL_DIR=$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/bin \
+  CORRIDOR_SCRATCH_ROOT=$SCRATCH_ROOT/scratch \
+  sh proofs/Navier/CorridorSource/replay.sh
+----

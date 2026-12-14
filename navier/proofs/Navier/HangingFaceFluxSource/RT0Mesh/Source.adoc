@@ -1,0 +1,69 @@
+= Captured RT₀ mesh dual-gap kernel
+
+`Generated.lean` is the Aeneas translation of `certify_rt0_quadtree` and
+`verify_rt0_gap` with the two capacity constants.
+link:../../../../src/cartesian/rt0_mesh.rs[Native kernel] ·
+link:replay.sh[Replay script] · link:../replay_capture.py[Replay helper]
+
+`replay.sh` passes the crate `navier_rt0_repair`, the modules `leaf` at
+`rt0_repair.rs`, aliased `rt0_repair`, and `rt0_mesh` at `rt0_mesh.rs`,
+and the roots `certify_rt0_quadtree`, `verify_rt0_gap`,
+`RT0_MESH_CAPACITY` and `RT0_MESH_MAX_DEPTH` to the shared helper
+`../replay_capture.py`, with `../RT0Repair/Generated.lean` as the shared
+capture. The helper regenerates the capture from the two Rust modules as
+they stand in the working tree with the tools pinned there, into the
+namespace `NavierRt0RepairSource`, and removes the line and column extent
+from the `Source:` line of each declaration comment. Each block that
+declares a name of the repair capture must equal that capture's block byte
+for byte and is dropped; the mesh uses only some repair declarations, so
+not every repair block need occur. The rest, with the repair module
+imported after `import Aeneas`, must equal `Generated.lean` byte for byte.
+The repair capture must itself equal the cleaned standalone capture of the
+staged `rt0_repair.rs` with the repair root set that
+`../replay_capture.py` defines once, which `../RT0Repair/replay.sh` names
+as well. Without the source and shared capture overrides, all four inputs
+are read from the working tree. Only the tools are pinned; neither the
+Rust sources nor the Lean files are pinned or tied to a commit. The replay
+writes only its retained scratch directory, never the capture: to update
+the capture, update the repair capture first, then copy the cleaned Lean
+that a failed replay names onto `Generated.lean`.
+
+A pass without overrides establishes that the Lean file in the tree is the
+output of the pinned tools on the Rust files in the tree, up to those
+extents. A pass with an override concerns the inputs it names, which the
+success output lists, and not the working tree. It establishes this for a
+commit only when the replay runs without overrides on a clean checkout of
+that commit that nothing modifies during the run. The replay also refuses
+a declared module that contains a word beginning with `cfg` or one of
+`module_path`, `file`, `type_name`, `type_name_of_val` and `Location`, and
+a synthetic build that reads another source file or an environment
+variable. `#[test]` items and `debug_assert!` pass these checks. A Cargo
+build of the declared modules compiles the same source text as the replay;
+a pass covers the synthetic crate on the pinned target with rustc's
+default flags; other targets, flags, test-only items and the surrounding
+crate can still change what that text means. It does not establish that
+the tools translate Rust faithfully. An edit whose only effect on the
+emitted Lean is to move source coordinates, such as a changed comment or a
+blank line between items, leaves the Lean file unchanged; one that adds a
+refused word, even in a comment, is refused. An edit that reorders two
+items that do not depend on each other can change the declaration order;
+it then fails until the capture is regenerated, although the definitions
+are unchanged.
+
+The crate name `navier_rt0_repair` and the module name `leaf` make the
+shared blocks `Rt0Faces` and `RT0_FACTOR_SCALE` print as in the RT0Repair
+capture. Mesh declarations live in `NavierRt0RepairSource.rt0_mesh`.
+
+At the pinned Aeneas:
+
+* Casts wrap silently.
+* Shifts truncate their result.
+* A shift count at or above the word width fails.
+* Signed negation out of range fails.
+* `+`, `-`, `*`, `/` and `%` fail on overflow.
+
+The kernel uses no shifts and widening casts only, apart from one
+sign-changing cast, `unsigned`, applied to the energy and gap sums.
+
+`across` branches per side, because a `match` whose arms are comparisons
+translates to a `Prop`-valued binding that Lean cannot decide.

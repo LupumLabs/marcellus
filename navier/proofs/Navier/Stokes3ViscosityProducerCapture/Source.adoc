@@ -1,0 +1,434 @@
+= Exact-rational Q48 viscosity producer source record
+
+The captured entry is +crate::cartesian::stokes3::certificate::observation::row::viscosity_fixed+.
+link:Producer.lean[Producer.lean] proves the generic successful-return theorem
++Navier.Stokes3ViscosityProducerCapture.viscosity_fixed_encloses+.
+For stored +ExactRational3+ integers +n,d+, common period +P : i64+ and an actual
+successful return +Ok([out0,out1])+, its hypotheses are +d > 0+, +n >= 0+ and
++P > 0+. Its real conclusion is
+
+[source,text]
+----
+out0 <= 2^48 * (n / d) * (2 * Real.pi / P) <= out1.
+----
+
+The endpoint words are signed I64 values. Viscosity is the exact stored integer
+quotient, with no binary64 decoding. Actual multiplication, rounding, conversion
+and narrowing refusals remain in the source. The theorem assumes the successful
+call, not success for all admissible-size inputs. It has no RationalLaws,
+canonical-normal-form, caller-supplied enclosure or arithmetic-provider premise.
+
+== Historical b954 source origin and capture
+
+The original capture04 source is Navier +b954bc42edac5dfada66a077b9f0b2ecc9f807cd+ plus the
+minimal helper extraction below. The arithmetic sequence comes from the existing
+frame block; its input access becomes a parameter and its final narrow call
+becomes the helper return. The caller remains after sinc construction and before
+decay. This record does not adopt the whole live dirty row or kernel.
+The separate current post-MSRV recapture is recorded below; the original run and
+its receipts remain historical evidence.
+
+The snapshot selects Navier +src+, +Cargo.toml+, +Cargo.lock+, +README.adoc+,
++examples+ and +tests+. Its sibling Minerva snapshot selects +Cargo.toml+,
++Cargo.lock+, +src+, +affectus+, +potentia+ and +vav+ from commit
++2dc23bc282902d39d17b546b6ade786cc97f5647+.
+All 578 Navier and 766 Minerva files were checked against those Git objects;
+only the recorded Navier row differs. The 1,344-file inventory has 15,488,399
+content bytes. The captured +candidate-source-inventory.json+ SHA256 is
++1e41c86715faa996f6c330babc5a8467aacbed1c8445378de2669f4981a66810+.
+A relocatable inventory, sorted UTF-8 records +relative-path TAB bytes TAB SHA256 LF+
+from the combined source root, has SHA256
++e9f7d332d4db879ff4ec1bb8848ae8f1e6a1a563a96089983ece7987a5429eff+.
+
+[source,text]
+----
+candidate-row.patch  f1e6174fb0dd5e7da8e58490acabb483a1749509abed3233827c5b2ebe0a9c77
+candidate row.rs     95c3d86eabe968f910408e380bd233f3ebf914c4297f90835feb20935952de8f
+HEAD row/kernel.rs  ff8c225a08579c766752b52aeab3f6bfede22051b8494d18ff0ff34b7558bc3c
+----
+
+The complete patch is retained here so the Rust input can be reconstructed
+without an ephemeral workspace. Only blank context lines are encoded as
++@context-blank@+ to avoid trailing whitespace in this record. Copy this block to
++candidate-row.display.patch+ and restore each marker to one ASCII space:
+
+[source,diff]
+----
+--- a/src/cartesian/stokes3/certificate/observation/row.rs
++++ b/src/cartesian/stokes3/certificate/observation/row.rs
+@@ -423,6 +423,18 @@
+         ))?;
+     }
+     Ok(out)
++}
++
++fn viscosity_fixed(viscosity: ExactRational3, period: i64) -> Result<[i64; 2], CertificateRefusal> {
++    let nu = CertificateRational::exact(viscosity);
++    let p = CertificateRational::new(i128::from(period), 1)?;
++    let inverse = p
++        .reciprocal()
++        .unwrap_or_else(|| unreachable!("P is positive"));
++    let two_over = inverse.multiply(&CertificateRational::new(2, 1)?)?;
++    let low = nu.multiply(&pinned_pi_lower())?.multiply(&two_over)?;
++    let high = nu.multiply(&pinned_pi_upper())?.multiply(&two_over)?;
++    narrow([fixed(&low)?[0], fixed(&high)?[1]])
+ }
+@context-blank@
+ /// The kernel's integer data for one component.
+@@ -537,15 +549,7 @@
+         sinc_table(spans[0], extent[0], pi)?,
+         sinc_table(spans[1], extent[1], pi)?,
+     ];
+-    let nu = CertificateRational::exact(problem.viscosity());
+-    let p = CertificateRational::new(i128::from(period), 1)?;
+-    let inverse = p
+-        .reciprocal()
+-        .unwrap_or_else(|| unreachable!("P is positive"));
+-    let two_over = inverse.multiply(&CertificateRational::new(2, 1)?)?;
+-    let low = nu.multiply(&pinned_pi_lower())?.multiply(&two_over)?;
+-    let high = nu.multiply(&pinned_pi_upper())?.multiply(&two_over)?;
+-    let viscous = narrow([fixed(&low)?[0], fixed(&high)?[1]])?;
++    let viscous = viscosity_fixed(problem.viscosity(), period)?;
+     let decay = fixed(&curve.analytic_radius().multiply(&pinned_pi_lower())?)?[0];
+     Ok(Frame {
+         scale,
+----
+
++capture04+ is the custody input. Charon returned exit 0 in 25.300 seconds;
+Aeneas returned exit 0 in 4.406 seconds. Both settled with no active descendants
+or timers. The bounded runner denied network and protected source/tool roots,
+with a 180-second wall limit, 4 GiB sampled descendant-RSS bound and 1 MiB output
+bound. The LLBC reports no errors, contains 130 functions including 71 Navier
+functions, and has no opaque Navier body. Its 58 opaque core functions use the
+external models described below.
+
+[source,text]
+----
+capture04 source.llbc                 cad23a8f86fa2646fb8b8714a2e4ee4fa53d016d04991e118b91d9070aeff1b2
+verbatim Types.lean                   87ce67d64e0bbfef6823a5807aea22f046f5afd4acbbd4e0d57c1976c15108bc
+verbatim Funs.lean                    dd314a30962420a50f162b2a43c7c2a4aa13f6e42298a4a9e3df17729461f591
+raw FunsExternal_Template.lean        01bb2ad406f7eddf86e19a48635eaeae326f30b40ca9aa84eaf1a7a249da85d9
+concrete FunsExternal.lean            930a07515e011c3aadf5dba5bb154f33078eaa2e11566ce700ecd2d8b18919db
+----
+
+link:Types.lean[Types] and link:Funs.lean[Funs] are unchanged raw emission:
+no nominal-type substitutions or hidden reduction provider is installed.
+The earlier development capture03 is not the source identity used here.
+Its recorded comparison to capture04 changes only source-span comments;
+that comparison does not replace the final raw-byte checks.
+
+== Tools, models and proof boundary
+
+The translator is packaged Aeneas source
++673e3f68a0c73b1347f62c0ac4c209d37b37573b+. Its packaging/source receipt is
++$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/SOURCE-RECEIPT.json+;
+Charon source archive +charon-340b1af4.tar+ has SHA256
++7c6bf1e9fe688b14004ea84d0120908ce1d82a45d93550a5c8d0ded81db67b0e+.
+The capture and proof executable identities are:
+
+[source,text]
+----
+charon           01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803
+charon-driver    e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c
+aeneas           1eee72142c5113e5876cdc5deb012cbcc307d9031361af2a60006a87ce21ae50
+rustc            04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677
+cargo            b51c3b0805269cc03d02e8631ff88f8f5beb0ac1a9c57548471247eacf842e1c
+librustc_driver  8c1a33c3195c77d750bcf74b8fa674db876eb0628527b69c88c65a13db704b83
+lean             1b370cfcbf44e80d1b004ab1b1ab9a4c73951f9f7c242140bcff9bc577576554
+----
+
+Rust is +nightly-2026-06-01+, rustc 1.98.0-nightly commit
++14210df0e27ccd7d9e6a05b8085cbd438e4bbc65+, host +aarch64-apple-darwin+,
+LLVM 22.1.6; Cargo reports 1.98.0-nightly +fbb61be30+.
+Lean is 4.31.0, commit +68218e876d2a38b1985b8590fff244a83c321783+.
+The packaged Aeneas reports +unknown+ through its version option and this Charon
+has no +--version+ option, so source receipts and binary hashes identify them.
+The actual Miri sysroot is
++$SCRATCH_ROOT/verif/navier-stokes3-normal-heat-decay-capture-20261114-01/sysroot+.
+
+link:FunsExternal.lean[FunsExternal] supplies concrete standard bindings.
+Generic +Ord.max.default+ evaluates the Rust comparison in its actual order:
++other < self+, returning self if true and other otherwise. Thus equal keys
+retain the second payload without a generic trait-coherence assumption.
++StdRegressions+ checks equal-key payloads, operand order, comparison failure and
+the Usize agreement bridge. Checked U128-to-I128 and I128-to-I64 models use exact
+range construction and retain Err. Their private +TryFromIntError+ payload is
+modeled by Unit: this slice discards it through Result::ok or maps it to Capacity,
+and claims no native payload identity or formatting behavior. Unsigned absolute
+value, bit counts, Option/Result flow and scalar operations retain their concrete
+pinned models. No new trusted axiom is introduced by these bindings; adequacy to
+Rust's standard library remains part of the external-model trust boundary.
+
+The Lean Aeneas library is a separate pin,
++daa85d7e89400fa978be83fedbc7e475a83f0889+. The checked overlays copied and
+hash-verified 238 source and 719 cached artifact identities from the clean pinned
+library, using inventory SHA256
++5610cc18402303d7dfa13738dd1d8bf43991515387ff740c0e136d442461a40c+.
+This is explicit source/artifact trust, not a fresh library rebuild or a proof of
+Charon/Aeneas translation correctness. Mathlib is the clean manifest pin
++fabf563a7c95a166b8d7b6efca11c8b4dc9d911f+ (+v4.31.0+) with cached artifacts;
+entry hashes include +Mathlib+, +Mathlib.Tactic+ and +Mathlib.Analysis.Real.Pi.Bounds+.
+A complete Mathlib artifact revalidation or hermetic toolchain claim is not made.
+
+The proofs interpret the actual 160-limb arrays and 161-limb product temporary,
+carry/borrow loops, length, shifts, gcd, division, reduction and register wrappers.
+Subtraction wraps at its actual active width, not automatically at 160 limbs.
++RationalOperations+ handles the signed minimum and signed zero, proves exact
+constructors/product/inverse, and preserves source refusals. +PinnedPi+ proves the
+actual pressure lower call uses +PI_UPPER.0 - 1+, and upper uses +PI_UPPER+;
+their values are +314159265358979323846/10^20+ and
++314159265358979323847/10^20+. +Real.pi_gt_d20+ and +Real.pi_lt_d20+ bracket
+actual Real.pi. The +333/106+ constant is not reached by these pi calls; neither is
++row::pi_fixed+. +RationalCeiling+, +Fixed+ and +Narrow+ retain the actual rounding,
+structural equality and checked narrowing branches before +ProducerTrace+ and
+the final theorem compose them.
+
+== Historical capture04 reproduction
+
+Use a fresh output tree. Reconstruct the Rust candidate with the pinned source
+selections, then apply exactly the diff above as +candidate-row.patch+.
+The +TASK_*+ paths below are user-selected fresh or read-only roots.
+
+[source,sh]
+----
+mkdir -p "$TASK_SOURCE/navier" "$TASK_SOURCE/minerva-2dc23bc282902d39d17b546b6ade786cc97f5647"
+git -C "$TASK_NAVIER_REPO" archive b954bc42edac5dfada66a077b9f0b2ecc9f807cd \
+  src Cargo.toml Cargo.lock README.adoc examples tests | tar -x -C "$TASK_SOURCE/navier"
+git -C "$TASK_MINERVA_REPO" archive 2dc23bc282902d39d17b546b6ade786cc97f5647 \
+  Cargo.toml Cargo.lock src affectus potentia vav | \
+  tar -x -C "$TASK_SOURCE/minerva-2dc23bc282902d39d17b546b6ade786cc97f5647"
+sed 's/^@context-blank@$/ /' candidate-row.display.patch > candidate-row.patch
+patch -d "$TASK_SOURCE/navier" -p1 < candidate-row.patch
+----
+
+Prepare an offline Cargo home containing the lockfile-pinned dependencies, an
+isolated target, the pinned tool binaries and the recorded Miri sysroot. Set
++PATH+ to the pinned Rust and Charon directories followed by system tools;
++DYLD_FALLBACK_LIBRARY_PATH+ to that Rust toolchain's +lib+;
++CARGO_HOME+, +CARGO_TARGET_DIR+ and +TMPDIR+ to isolated writable directories;
++CARGO_BUILD_JOBS=1+, +CARGO_NET_OFFLINE=true+, +RAYON_NUM_THREADS=1+,
++RUSTUP_HOME+ to the pinned Rustup installation,
++RUSTUP_TOOLCHAIN=nightly-2026-06-01+, +CHARON_TOOLCHAIN_IS_IN_PATH=1+,
++MIRI_SYSROOT+ and +CHARON_MIRI_SYSROOTS+ to the recorded sysroot, and +LC_ALL=C+.
+Under the same source-read-only, network-denied bounded runner, the command cores
+are exactly:
+
+[source,sh]
+----
+"$TASK_TOOLBIN/charon" cargo --preset=aeneas --error-on-warnings --abort-on-error \
+  --start-from crate::cartesian::stokes3::certificate::observation::row::viscosity_fixed \
+  --dest-file "$TASK_LLBC" -- --manifest-path "$TASK_SOURCE/navier/Cargo.toml" \
+  --locked --offline --no-default-features --features simulation --lib -j 1
+"$TASK_TOOLBIN/aeneas" -backend lean -split-files -sequential -warnings-as-errors \
+  -abort-on-error -checks -no-progress-bar -namespace NavierStokes3ViscosityProducerCapture \
+  -subdir Navier/Stokes3ViscosityProducerCapture -dest "$TASK_RAW" "$TASK_LLBC"
+----
+
+The retained +capture04/{charon,aeneas}/command.json+, +result.json+ and native
+result files record the complete sandbox argv, environment, limits and settlement.
++capture-config-v3.json+ and +capture-v3.mjs+ are the checked invocation recipe.
+Relocation can affect source-span metadata; new captures require their own exact
+raw/source custody comparison rather than an assumed hash match.
+
+For normal project use:
+
+[source,sh]
+----
+cd proofs
+lake --no-ansi --no-cache build Navier.Stokes3ViscosityProducerCapture.ProducerRegressions \
+  Navier.Stokes3ViscosityProducerCapture.StdRegressions \
+  Navier.Stokes3ViscosityProducerCapture.ArithmeticAudit
+----
+
+The three-target normal project build completed with exit 0 in 12.975 seconds
+under the unmodified project profile (+maxSynthPendingDepth=3+), without Lean
+option overrides. +project-build03/verification-summary.json+ has SHA256
++1584ec0531b4b9371969001e8d6f9934b01c50719129e2b59ea37eabf7b2f6f3+.
+This entry check freshly rebuilt the audit leaf and exactly reused the other
+two targets; project-cache verification is separate from fresh private artifacts. Product carries its required local +maxRecDepth 8192+;
+no theorem body, raw capture, Rust or global configuration changed. Existing
+Aeneas Slice/StringIter dependency warnings remain within the stated library
+trust boundary; audited target graphs contain no sorryAx dependency.
+
+The recorded strict checks used a private +src/Navier/Stokes3ViscosityProducerCapture+
+and +lib+ tree. Copy this package's reviewed Lean sources there. Put only that
+private lib first in +LEAN_PATH+, followed by the hash-verified Aeneas copy and
+pinned cached Cli, batteries, Qq, aesop, proofwidgets, importGraph, LeanSearchClient,
+plausible, mathlib and the Lean toolchain libraries. No other path may provide
+Navier modules. A valid complete order, including the two extra control roots, is:
+
+[source,text]
+----
+Types FunsExternal Funs Representation
+LimbBasics LimbOrder RegisterBasics RationalMath
+LimbInput LimbShift LimbProduct LimbShiftRight
+LimbTrailing LimbGcdMath LimbBits Successful
+LimbShiftLeft LimbAddSubtract LimbGcd LimbDivisionBits
+LimbDivisionDouble LimbDivisionMath LimbCapacity LimbDivide
+RationalReduce TrySuccess RationalCeiling NarrowParts
+FixedMath Fixed Narrow RationalOperations
+ProducerTrace PinnedPi Producer ProducerRegressions
+StdRegressions ArithmeticAudit
+----
+
+From the private source root, for each short module name +TASK_MODULE+, run:
+
+[source,sh]
+----
+(ulimit -t 120
+ env LEAN_PATH="$TASK_PRIVATE_LIB:$TASK_EXTERNAL_LEAN_PATH" \
+  /opt/homebrew/bin/timeout 180 "$TASK_LEAN" -j1 -M8192 -DElab.async=false \
+  -DmaxSynthPendingDepth=16 -DwarningAsError=true -DmaxHeartbeats=4000000 \
+  -DmaxRecDepth=8192 -o "$TASK_PRIVATE_LIB/Navier/Stokes3ViscosityProducerCapture/$TASK_MODULE.olean" \
+  "Navier/Stokes3ViscosityProducerCapture/$TASK_MODULE.lean")
+----
+
+Check actual exit status, a newly created artifact, unchanged source bytes and
+empty diagnostics. The source guards audit the central public and edge theorems.
+A separate audit imports +ProducerRegressions+ and prints axioms of
++Navier.Stokes3ViscosityProducerCapture.viscosity_fixed_encloses+; it must use only
++propext+, +Classical.choice+ and +Quot.sound+ or subsets. The retained wider audit
+covers 101 selected declarations; its source hash is
++b9163cb92bf5034727294e533e16e5237518ba7be28f375cb3129a929a940eb8+.
+
+== Recorded checks and limits
+
+The local frozen source record +producer-final-freeze.json+ has SHA256
++5f0a0bf9ef7cbb6332035c7aa050aa9cd09ca094411fb1d05aa96f497d2cda69+.
+It records 38 current strict-exit-0 modules: the 36-module
++ProducerRegressions+ closure plus +StdRegressions+ and +ArithmeticAudit+.
+The audit leaf was freshly rechecked after removal of one final blank line;
+37 source/artifact pairs were exactly revalidated. All 38 proof artifacts are
+unchanged. The 98 source guards and fresh 101-target exit-0 audit use only the
+standard axioms or subsets. The final theorem source/artifact remain:
+
+[source,text]
+----
+Producer.lean    f6ad8eb290618a45ef5bbc93fc85872de2ee7c422d0bf64de1ee7048b1c90176
+Producer.olean  59c595c3bb9640027718f1705fce274e9b12cd359a3ae4e71de1878534294652
+----
+
+The native candidate adds private test-only controls without changing captured
+row bytes. +native-check01/summary.json+ has SHA256
++f2874598eda2d5dc7290b6aeadebe79c94ff762801aab4d2a9013629b4ab9f4d+.
+Three producer tests passed: old-inline/helper equality over 20 exact input/period
+pairs, zero/tiny/Capacity controls, and nine axis/component frame samples with
+scale +[15,10,6]+ and common period 30. One existing rounding, one capacity and
+one shape test also passed. Their BigRational checks price the exact decimal
+endpoints; native tests do not prove a real-pi or universal enclosure theorem.
+The full source theorem supplies the generic Real.pi result separately.
+
+Evidence roots identify where checks ran:
+an archived verification artifact outside Git retains the candidate,
+capture04, +producer-final-freeze.json+, +lean-checks.json+ and native receipts.
+The prefix and rational independent receipts are
+an archived verification artifact outside Git
+and an archived verification artifact outside Git.
+These are historical pre-project-profile receipts for their named prefixes,
+not current post-option identities or a workspace gate.
+The current post-EOF independent receipt is
+an archived verification artifact outside Git,
+SHA256 +55280b8936ae92e837fad44a7f1b77dffa766b7b875b78a149adff718819ce59+.
+It freshly checked the ArithmeticAudit leaf with strict exit 0 in 3.224 seconds,
+matching current source/artifact and empty diagnostics, and exactly revalidated
+the other 37 independently checked modules. The leaf source is
++8f11401c6a59fa5bd293727e9f96183d341ad59520ca070894790e470e33a39e+;
+its unchanged proof artifact is
++1473596b888db1acd5cd181bea80f6bdb7ee871f5d89112fe5d8cb5dcaa5d7cf+.
+Only one final newline changed; no import, declaration, guard or proof body did.
+The current complete source closure hash is
++9f142817f4695ae764b3dfdb58bd3906067a24c49643904d401e183ad5127165+;
+artifact closure hash remains
++900a5b7eb5e55ce40766d2e90c1d89d35295be83d08abcf2d0ed924269200c1f+.
+Combined guards total 98 (10 fresh and 88 exact prior); the fresh 101-target audit
+passed in 2.822 seconds. Ninety-nine targets use exactly the standard three axioms;
++max_usize_eq+ uses propext and Quot.sound, and +minimum_value+ only propext.
+The scoped code/source review found no actionable P1/P2. This receipt binds the
+current 36-module regression closure plus two control roots, with no foreign
+Navier fallback. It checks the current normal-project receipt without rerunning
+it; the earlier post-profile receipt remains historical for pre-EOF identities.
+
+The source theorem does not establish whole-frame/problem-to-frame parameter
+binding, sinc initializer/product-slot custody, geometry, carrier, pressure,
+budget/shape/cap permissions, acceptance policy or runtime reserve. Native
+translation adequacy and external library/model correspondence remain explicit
+trust boundaries. No full workspace/Helen result or runtime numerical admission
+is inferred from this source proof.
+
+== Current post-MSRV selected-root recapture
+
+The current source binding is Navier
++3734fa5cff77fd466aa5514e9f3dbfbf64fa867a+ plus exactly the same 1,632-byte
+minimal helper patch reproduced above. The committed prerequisite changes
+57 bounded array traversals and documents the supported Rust 1.98.0 development
+baseline. Relative to the historical candidate, its selected input bundle changes
+only those 29 Rust files and +README.adoc+. No staged foreign files or unrelated
+live row/kernel edits enter this candidate. The row and kernel hashes remain
++95c3d86eabe968f910408e380bd233f3ebf914c4297f90835feb20935952de8f+ and
++ff8c225a08579c766752b52aeab3f6bfede22051b8494d18ff0ff34b7558bc3c+.
+
+The fresh archive uses the same Navier selections and pinned Minerva
++2dc23bc282902d39d17b546b6ade786cc97f5647+ selections as above: 578 Navier
+and 766 Minerva files, 1,344 total, with 15,491,476 content bytes. Its path-dependent
++candidate-source-inventory.json+ SHA256 is
++acc343fd7dd394a2b5d09ca5935f6aa57441361cc99db444f2f37fc187c94a8c+;
+the relocatable +relative-path TAB bytes TAB SHA256 LF+ inventory SHA256 is
++f5ad327fae424555638b67a39da1e74e31a4bf80695b872fc6707ef05e19c788+.
+
+To reconstruct this current candidate, use fresh +TASK_SOURCE+, +TASK_LLBC+ and
++TASK_RAW+ paths, the embedded patch and the same pinned offline environment,
+network-denying source protection and bounded command cores specified above:
+
+[source,sh]
+----
+mkdir -p "$TASK_SOURCE/navier" \
+  "$TASK_SOURCE/minerva-2dc23bc282902d39d17b546b6ade786cc97f5647"
+git -C "$TASK_NAVIER_REPO" archive 3734fa5cff77fd466aa5514e9f3dbfbf64fa867a \
+  src Cargo.toml Cargo.lock README.adoc examples tests | tar -x -C "$TASK_SOURCE/navier"
+git -C "$TASK_MINERVA_REPO" archive 2dc23bc282902d39d17b546b6ade786cc97f5647 \
+  Cargo.toml Cargo.lock src affectus potentia vav | \
+  tar -x -C "$TASK_SOURCE/minerva-2dc23bc282902d39d17b546b6ade786cc97f5647"
+sed 's/^@context-blank@$/ /' candidate-row.display.patch > candidate-row.patch
+patch -d "$TASK_SOURCE/navier" -p1 < candidate-row.patch
+----
+
+The retained fresh invocation is +capture-config.json+ and +capture.mjs+ under
+an archived verification artifact outside Git.
+Both stages used the hash-revalidated pinned tools and original bounded runner.
+Charon returned 0 in 27.327 seconds, with no translation errors, 130 functions,
+71 Navier functions and zero opaque Navier functions; the same 58 opaque core
+functions retain their explicit external models. Aeneas returned 0 in 4.372
+seconds. Both process groups, descendants and runner timers settled. The fresh
+LLBC SHA256 is +5f5d81fdb7821650d1eaa4645fab3a4aa814b9012c88b49f88351a8ad644c0f1+.
+Its parsed differences from capture04 are exactly +translated.options.dest_file+
+and the order of the 258-entry +translated.short_names+ lookup table. Both tables
+have unique keys and identical key/value maps. After destination removal and
+lookup sorting, the entire parsed LLBC agrees, including source spans,
+declarations, signatures and bodies. The raw LLBC files are not byte-identical.
+
+The unmodified fresh +Types.lean+, +Funs.lean+ and +FunsExternal_Template.lean+
+are byte-identical to capture04, with their three SHA256 values recorded above.
+The first two also exactly match the current proof sources. All 38 current Lean
+sources and retained verified artifacts were rehashed against both the producer
+freeze and the independent pre-gate receipt. Their source/artifact closure hashes
+remain +9f142817f4695ae764b3dfdb58bd3906067a24c49643904d401e183ad5127165+ and
++900a5b7eb5e55ce40766d2e90c1d89d35295be83d08abcf2d0ed924269200c1f+.
+The 98 source guards, successful strict checks and 101-target axiom audit are
+reused evidence, not fresh Lean builds or a fresh axiom run. The pinned 238
+Aeneas library sources, 719 retained artifacts and named cached Mathlib import
+identities were also rehashed, without rebuilding those libraries or claiming
+complete transitive Mathlib artifact verification.
+
+The immutable current capture/proof-reuse receipt is
+an archived verification artifact outside Git,
+SHA256 +741bd787d547c2c576ae1d31a0c586084d6df86b2884720a8c458bf7f6b90066+.
+It binds fresh commands, limits, inventory, raw comparison, parsed LLBC comparison
+and exact proof/library reuse. Historical native tests and normal-project Lean
+checks were not rerun for this metadata refresh. The accepted prerequisite's
+Rust 1.98.0 native baseline is distinct from the pinned
++nightly-2026-06-01+ capture compiler; no compiler was updated or substituted.
+
+This refresh changes source provenance only. It does not admit a whole frame,
+the dirty live kernel or its cap, parameter/geometry custody, pressure, a runtime
+numerical certificate or reserve changes. The earlier source theorem and its
+external model, translation and library trust boundaries remain unchanged.

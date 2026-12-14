@@ -1,0 +1,1031 @@
+{
+  "schema": "piecewise-charge-source-plan-v2",
+  "status": "FROZEN_FINITE_SOURCE_PLAN",
+  "moduleInventory": {
+    "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/source-modules.json",
+    "sha256": "a7bbff4669d76cf159ab5e96a0bfbaa486672e55b3c9a2e9f7030c6715bdb263",
+    "bytes": 5071
+  },
+  "dependencyPacket": {
+    "file": "/Volumes/helio/verif/navier-piecewise-charge-dependencies-20261109-01/execution-v3/dependency-admissions.json",
+    "sha256": "907744e78d80b4cdbff06a9e3874f87629d69f3564815f8cc7e8a921a142f0a9",
+    "bytes": 9129179
+  },
+  "capture": {
+    "file": "/Volumes/helio/verif/navier-piecewise-charge-charon-20261109-10/complete.json",
+    "sha256": "cf1c649f87e175b94c04e19af4d9979e1b38310f8ba4082768bfe427ee5353bd",
+    "bytes": 1895
+  },
+  "raw": {
+    "file": "/Volumes/helio/verif/navier-piecewise-charge-aeneas-20261109-07/complete.json",
+    "sha256": "3dbba4c184ead8add057ea8e6eaf1741da988bf7d0ca35e796cd975341963525",
+    "bytes": 62079
+  },
+  "modules": [
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.DirectFlux",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/DirectFlux.lean",
+        "sha256": "5650f118c4c18fa9f0e6f1d27a4dec56823234fd7389c936f9f54ac8a598a60c",
+        "bytes": 6376
+      },
+      "imports": [
+        "Navier.Semantics.FreeSurfacePrimitive"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.T9Coordinates",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/T9Coordinates.lean",
+        "sha256": "c14c55eff034ec53adc1f44a1f65ae8e3f17eb149acfe05382f6d43c635ef7dd",
+        "bytes": 6783
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewisePolynomialIntegral",
+        "Mathlib.RingTheory.Polynomial.ShiftedLegendre"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.TensorMoments",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/TensorMoments.lean",
+        "sha256": "b5fdc747434999c9b02353ba63db9eba564b17cc197a414447dfa4ee263f6358",
+        "bytes": 4129
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewisePolynomialIntegral"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Types",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Types.lean",
+        "sha256": "291f041629bd8d52298a3451b9b198b9346f0f74f52eae277ced16a09ddf5695",
+        "bytes": 21270
+      },
+      "imports": [
+        "Aeneas",
+        "Navier.ArithmeticSource.Types",
+        "Navier.FreeSurfaceResponseResidualSource.Types"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.PhysicalModeAdapter",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/PhysicalModeAdapter.lean",
+        "sha256": "a6f31cacafa5b090572a4798e38f9e663046e9ffd97c8b887b307f4f69664718",
+        "bytes": 6829
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.DirectFlux",
+        "Navier.Semantics.FreeSurfaceModeTraction"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.TensorCell",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/TensorCell.lean",
+        "sha256": "dbd874cca5cc1ed72bfaa357dc69f1b4db0fd767a926783bdfa1319f8d727722",
+        "bytes": 5653
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.TensorMoments",
+        "Mathlib.Analysis.InnerProductSpace.Calculus"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.WholeMesh",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/WholeMesh.lean",
+        "sha256": "2ecc48c22153b7ed64f8c0ae43f59660fe75b6928dff05f8dbbfb7638dd150c3",
+        "bytes": 20081
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.T9Coordinates",
+        "Navier.FreeSurface.PiecewiseCharge.DirectFlux",
+        "Navier.Semantics.FreeSurfacePrimitive",
+        "Mathlib.Order.Interval.Set.Union",
+        "Mathlib.Analysis.Calculus.ContDiff.Polynomial"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FunsExternal",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FunsExternal.lean",
+        "sha256": "5f33f9c1f3ecd9515f46dffa8db24222e576335b7d8bf273f16330dfff6603f8",
+        "bytes": 1656
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Types"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.Charges",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/Charges.lean",
+        "sha256": "562f0c9519d8938d0dc09f911d8b4822914cc0aaf75e56b11c923947362149de",
+        "bytes": 22232
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.WholeMesh",
+        "Navier.FreeSurface.PiecewiseCharge.TensorCell",
+        "Navier.FreeSurface.PiecewiseCharge.PhysicalModeAdapter"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Funs",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Funs.lean",
+        "sha256": "37c0eee9c80aca5e00044a9f4924d4349b75bc489196267cc35b211d746e5132",
+        "bytes": 609647
+      },
+      "imports": [
+        "Aeneas",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Types",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FunsExternal"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.Degrees",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/Degrees.lean",
+        "sha256": "4f95ef0c4afdbaf07d888e5fd25a201b4608077d872443335dd8a882049ce721",
+        "bytes": 4804
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.Charges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.Interfaces",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/Interfaces.lean",
+        "sha256": "0a35b2f0d34a35c6821120290a3044d8f8f88e09baba5018d92c12f03e3c7060",
+        "bytes": 1398
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.Charges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.ModalCandidate",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/ModalCandidate.lean",
+        "sha256": "ec150b26621b44e4ca8affd89916826cad1c96b815dbf877dcb910e28b837acf",
+        "bytes": 27131
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.Charges",
+        "Navier.Semantics.FreeSurfaceModalCandidateStability"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.TestAdapters",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/TestAdapters.lean",
+        "sha256": "8892676eb52992f46635a5a9f4136e3023c324e8a0fac40401aa9e6f2c2fcb86",
+        "bytes": 8859
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.Charges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.WordMeaning",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/WordMeaning.lean",
+        "sha256": "f3678259c093389be4404de8390f849ee75bf9cd41390137c5383f1822e61651",
+        "bytes": 2062
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Funs",
+        "Navier.FreeSurfaceResponseResidualSource.SignedArithmetic",
+        "Navier.FreeSurfaceResponseDetailSource.ArrayFacts"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.ModalBounds",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/ModalBounds.lean",
+        "sha256": "0d8168935af152e54d7f53a0278247b8f9e98c51ea072c584d7536d5acb7ab12",
+        "bytes": 7526
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.ModalCandidate"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.MomentBridge",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/MomentBridge.lean",
+        "sha256": "bb434b864c06850c621d9fa1521c5342f0b5cf3d73e4fb73f1e311204ef84b49",
+        "bytes": 4288
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.Charges",
+        "Navier.FreeSurface.PiecewiseCharge.Degrees"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.TrajectoryEndpoints",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/TrajectoryEndpoints.lean",
+        "sha256": "de5d0593de49d380181f7ee4fc64068b0d9d173d786708bdee017b17ebadb45f",
+        "bytes": 5200
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.ModalCandidate"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.OriginalWords",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/OriginalWords.lean",
+        "sha256": "611dbc1476c7f53fad4baf68eea1336daf9ce36ce4ef54f9a1322a744e2f6684",
+        "bytes": 3190
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.WordMeaning",
+        "Navier.FreeSurfaceResponse.ResidualWords",
+        "Navier.FreeSurface.PiecewiseCharge.Charges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.SharedArithmetic",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/SharedArithmetic.lean",
+        "sha256": "9fb39c5de743c1214eb78f398ed2d5d416c57f2f60d0af9ed09b085089c5ee5d",
+        "bytes": 3938
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.WordMeaning"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.ChartMoments",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/ChartMoments.lean",
+        "sha256": "a19ecdaddf89fff5cb987ee8d37fd80551067e922ecd30fe81c7c99aa0159ec4",
+        "bytes": 4072
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.MomentBridge"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.EndpointEnergy",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/EndpointEnergy.lean",
+        "sha256": "2f32a14ad9f098308d7962605a720579dc79262ff0afe4a90dacabd99c87309e",
+        "bytes": 2393
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.TrajectoryEndpoints",
+        "Navier.FreeSurface.PiecewiseCharge.ModalBounds"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.ModalMoments",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/ModalMoments.lean",
+        "sha256": "8e480bce3f86805288d14e11e338a6ba599af8089015c769c79f7f7fd4d4cfd0",
+        "bytes": 7213
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.ModalBounds"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ArithmeticCalls.lean",
+        "sha256": "9a35096a07549ed20d7e606b60e32373b9f77d32776e6a9ddb25ffcfb490ef2e",
+        "bytes": 4935
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.SharedArithmetic",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.SharedArithmetic",
+        "Navier.FreeSurfaceResponseDetailBoundSource.SharedArithmetic"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ElementCalls.lean",
+        "sha256": "9bb2c976fce48dac03cc4bb407adc95ba80f9dc540e4d472214c29ce1014f7fb",
+        "bytes": 8240
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.WordMeaning",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.OriginalWords",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.LoopFacts"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionInterface",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ReconstructionInterface.lean",
+        "sha256": "d1a1271f21ce59699a5322277db4f99d244f0a43e3048c5a260c0a18736ff74d",
+        "bytes": 3450
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.OriginalWords",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.SharedArithmetic"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ShapeCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ShapeCalls.lean",
+        "sha256": "4a846410271923faa63516073512dfcbf50f2f954d87c5ca4b434c668103d579",
+        "bytes": 16823
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.OriginalWords",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.LoopFacts"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.ChartAlgebra",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/ChartAlgebra.lean",
+        "sha256": "3644ac42420c9c0bd4ccae1cfccd3e6f9df1b9eb8fe446707eaaf48c1abb71c6",
+        "bytes": 25525
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.MomentBridge",
+        "Navier.FreeSurface.PiecewiseCharge.ChartMoments"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.EnergyHistory",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/EnergyHistory.lean",
+        "sha256": "8fb9a258efbef4e730b88fe2b1a3a2e71608d28ddf22df684454cb93bbb3fa81",
+        "bytes": 13592
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.ModalMoments"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticFacts",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ArithmeticFacts.lean",
+        "sha256": "d8d4c8c4ecc7b17fc606bedd217a6d8817baa3a77d19258ac29206fda51470fa",
+        "bytes": 19471
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticCalls",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.ResultFacts"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/MomentCalls.lean",
+        "sha256": "6414381ce79581bd468eaf18382b5b1e385e774a315332175e499874e421ddba",
+        "bytes": 23134
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.SharedArithmetic",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.LoopFacts",
+        "Navier.FreeSurface.PiecewiseCharge.ChartMoments"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.History",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/History.lean",
+        "sha256": "5a1ca0bebf714bd75b05ee8faef0996984af5310823f360c90f582477e63f10f",
+        "bytes": 17102
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.EnergyHistory",
+        "Navier.FreeSurface.PiecewiseCharge.TrajectoryEndpoints"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FieldCalls.lean",
+        "sha256": "19e80acf3b79678b111ca4325ab0329c1e51ab689e56d60349c86dac28413c44",
+        "bytes": 22571
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionInterface",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FluxCalls.lean",
+        "sha256": "5eb8edafda7ccb79f7bcf061b7adb7caed9d772627c0152ea3ce06da00b18262",
+        "bytes": 40663
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticFacts",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentCalls",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.ResultFacts"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Moments",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Moments.lean",
+        "sha256": "a32db5658c9641bfca2b0f5fab83168c0743508a75ee1e099ea7400b5c77efbb",
+        "bytes": 55582
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ReconstructionOperations.lean",
+        "sha256": "0ccf82399a7789521cc0eed60f3832d2f39e1e5c2a45c4ff44f561c02b22ff85",
+        "bytes": 28484
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionInterface",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticFacts",
+        "Navier.FreeSurfaceResponseResidualSource.WordAdmission",
+        "Navier.Arithmetic.Magnitude",
+        "Navier.Arithmetic.ShiftedLimb"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurface.PiecewiseCharge.Regressions",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurface/PiecewiseCharge/Regressions.lean",
+        "sha256": "b82c8204de84051604dfdffde9d5466b950edf1ddce10d3577e770f227f38ac6",
+        "bytes": 2792
+      },
+      "imports": [
+        "Navier.FreeSurface.PiecewiseCharge.History",
+        "Navier.FreeSurface.PiecewiseCharge.EndpointEnergy",
+        "Navier.FreeSurface.PiecewiseCharge.TestAdapters",
+        "Navier.FreeSurface.PiecewiseCharge.Interfaces",
+        "Navier.FreeSurface.PiecewiseCharge.MomentBridge"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Admission",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Admission.lean",
+        "sha256": "aa3308fe5a72364fff4483d246dee7f846003ba6fffdf997f219ee2171e1d777",
+        "bytes": 14344
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.LoopFacts"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChargeCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ChargeCalls.lean",
+        "sha256": "3cb21334b0a9a46d1519bfd9d2f573257983e015b006405a8d09bff212e3c62b",
+        "bytes": 11085
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ChartCalls.lean",
+        "sha256": "10e8119d7224e1cbe677cd2692c267988c0b32cb4f4a6f0723af59f3c5045017",
+        "bytes": 15738
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations",
+        "Navier.FreeSurfaceResponseSurfaceNormalSource.LoopFacts",
+        "Navier.FreeSurface.PiecewiseCharge.ChartAlgebra"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldReconstruction",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FieldReconstruction.lean",
+        "sha256": "a07894243652eae3338e92562abee2f25207e1ea750f458c23a7bff7a783f618",
+        "bytes": 85909
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.HistoryWords",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/HistoryWords.lean",
+        "sha256": "ce28e769f3675ad6258ea3f3d109d469e2b1143573090ee606390a254b78daa7",
+        "bytes": 7935
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.OriginalWords",
+        "Navier.FreeSurface.PiecewiseCharge.History"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentResults",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/MomentResults.lean",
+        "sha256": "d533925be108b4133c8e1715e9c4ef54f17e17d45c965c04487d063ebbe40c72",
+        "bytes": 2675
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticFacts",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Moments"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.PolynomialOps",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/PolynomialOps.lean",
+        "sha256": "da626d8ed2ba50c374d4310425b07f05d57ebd9b982a4ff83cc085a1bf56f450",
+        "bytes": 87036
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Moments",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.RadiusCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/RadiusCalls.lean",
+        "sha256": "ec729f006c7f70edf5a1883b04b07d3af0b1e5de3cb648110bb65ee6415d2585",
+        "bytes": 47158
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Factors",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Factors.lean",
+        "sha256": "785ba37152e2a416247738dfe9b630d265a99c26c97853a54e26bb7d76a00a9e",
+        "bytes": 8654
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldResults",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FieldResults.lean",
+        "sha256": "65e2efc528eb8d4fb618714b60498f725b2d3967c9442974350d0d164693308a",
+        "bytes": 2192
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldReconstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.RadiusMeaning",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/RadiusMeaning.lean",
+        "sha256": "1c0aa38f7cb9a057589ecc4429b6bde9e40606c787786065be10071a4ea4ff89",
+        "bytes": 7301
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.RadiusCalls",
+        "Mathlib.Analysis.Real.Sqrt"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FactorCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FactorCalls.lean",
+        "sha256": "d75e966d9650d5cc4a048338e350d2e281190ee59e724f012518788eb6fb65a4",
+        "bytes": 4542
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Factors"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.LoadCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/LoadCalls.lean",
+        "sha256": "389cfd68ddb0f16977a93e0e4225a877e81b85a9d3f1ebfdfe517f26d7459d08",
+        "bytes": 43497
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldResults"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ShapeReconstruction",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ShapeReconstruction.lean",
+        "sha256": "83ecca6cc37a91004547ead5b9101f016438ee9ce08ad0cbf2edc985728adf36",
+        "bytes": 22712
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ShapeCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldResults",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PolynomialOps"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.EnergyFactors",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/EnergyFactors.lean",
+        "sha256": "3758d3b0cb533e4fe6e0e79a5d361bab8e8126aca31356851e4bcf09f0ff6bca",
+        "bytes": 7612
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FactorCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxInterface",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FluxInterface.lean",
+        "sha256": "55d58b05f471ec5ab3f3389f3b6e047a1d132bb3eff18881fe64fb1dea1fedaf",
+        "bytes": 4195
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ShapeReconstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentResults",
+        "Navier.FreeSurface.PiecewiseCharge.ChartAlgebra"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.LoadReconstruction",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/LoadReconstruction.lean",
+        "sha256": "43864fdc92ec2233f57860d5c68ff68c43048f4cc7fb3cdb1a51a4bafeb1b503",
+        "bytes": 14682
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.LoadCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxCharges",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/FluxCharges.lean",
+        "sha256": "cfe49dba9654f83e80153de18d0dc6e4568c3f6263183ff2e670d087250be81e",
+        "bytes": 37393
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.LoadReconstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxInterface",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.KinematicCalls",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/KinematicCalls.lean",
+        "sha256": "c8491130ed162a1affa7142b40f09af16bb60235af14d5c6c4488e0b7019785c",
+        "bytes": 23525
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxInterface",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhysicalFactors",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/PhysicalFactors.lean",
+        "sha256": "59ab1b7317a1d59bc48fb8eb7102e028006f32ab48325ed24045d229ff76c567",
+        "bytes": 16850
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.EnergyFactors"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementCharges",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ElementCharges.lean",
+        "sha256": "9bf792f58288cd298e43dc5b6598a5f915ec045aa7675cd1382eca3befda89a0",
+        "bytes": 16946
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxCharges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.KinematicCharges",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/KinematicCharges.lean",
+        "sha256": "3dde757c26f5a33440a15860e0ca65a89f6366cac24a5fb6ec317b27618145fb",
+        "bytes": 15686
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.KinematicCalls"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeFactors",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ModeFactors.lean",
+        "sha256": "39bbae377160ba348f19a1dbf70faf1bb80629adea476b8ccf45f78478789685",
+        "bytes": 11260
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhysicalFactors",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxInterface"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartBuild",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ChartBuild.lean",
+        "sha256": "c88ae64c8865f4bdccedb5d593023ef5afec3b973f1935f74b62cf9c039d14d8",
+        "bytes": 12129
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeFactors"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementMoments",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ElementMoments.lean",
+        "sha256": "d8e72d56fde51601dcbd382a2882fd4a37701576be2b7167bea1163ef5993837",
+        "bytes": 8008
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementCharges",
+        "Navier.FreeSurface.PiecewiseCharge.Degrees",
+        "Navier.FreeSurface.PiecewiseCharge.MomentBridge"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.BlockMoments",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/BlockMoments.lean",
+        "sha256": "3a6714ff502e2970a23f6c41f99c5f62e313112e50ee4bb4a593d4826f15be18",
+        "bytes": 12614
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementMoments"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartMeaning",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ChartMeaning.lean",
+        "sha256": "21e3a8752e631c85976625d34f4aefbb0edf8161c6c25d635723f5a68b5c391d",
+        "bytes": 5403
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartBuild"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartConstruction",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ChartConstruction.lean",
+        "sha256": "d53811a0b3597d2c534103f79f6e5ec4b65c0dddd3c37e27b6c1a335815f4d75",
+        "bytes": 15492
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartMeaning"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartResults",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ChartResults.lean",
+        "sha256": "f6c98bb5d830916b269dda6ab964a537e391ea780e47f447c7f7a8982ae9427c",
+        "bytes": 6519
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartConstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Admission"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeInputs",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ModeInputs.lean",
+        "sha256": "501bbfe6e868c820abd2d3c5c38f843e78be0e1fe6c97e1347541e35863ea447",
+        "bytes": 9149
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartConstruction"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChargeNormalization",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ChargeNormalization.lean",
+        "sha256": "a5dcd72f2945bb85a8d0844d85da9b9fd271ce6318c3efa78e37bf05050d95d4",
+        "bytes": 10696
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChargeCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartResults"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhaseInputs",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/PhaseInputs.lean",
+        "sha256": "793bb10b38789af3b8218a19b9155ded879669c032ec419c8cb125275ca7b60b",
+        "bytes": 4747
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartResults",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.KinematicCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementCharges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhaseCharges",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/PhaseCharges.lean",
+        "sha256": "27c3350d30bcd9ac5751c7f6e0b542a8318df43f13ec610664a3aab35966c450",
+        "bytes": 4422
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhaseInputs"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeCharges",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/ModeCharges.lean",
+        "sha256": "827d3bfe0592ec7ba50997275991382c7983159efe2a82c1616029ed77139ac1",
+        "bytes": 11713
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeInputs",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhaseCharges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.CellCharges",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/CellCharges.lean",
+        "sha256": "91894e9167deb0a03d2004711ea57dd233c1bd14dc05ae72ec9fd2adcdb0ebbb",
+        "bytes": 12274
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeCharges"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.CellResults",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/CellResults.lean",
+        "sha256": "1ed282f675db360c38f17253dbf2478e291022c70de03553479f092cb830c611",
+        "bytes": 3888
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.CellCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.BlockMoments"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Evaluation",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Evaluation.lean",
+        "sha256": "9f6ec6bacc36234a1ad72df2430353866acc45b74f77087d856237c2f9c9c53a",
+        "bytes": 2718
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.CellResults",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChargeNormalization"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.HistoryConsumer",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/HistoryConsumer.lean",
+        "sha256": "34c9cceac95062bfdaf0c642d528b94594c67ce09e7a11490a1f05ade2e7f2f2",
+        "bytes": 10057
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.HistoryWords",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.RadiusMeaning",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Evaluation"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Producer",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Producer.lean",
+        "sha256": "8258dbfee21e06a028adbe3915f3cbf98831e5629cdfe50c737dde303c021513",
+        "bytes": 5548
+      },
+      "imports": [
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Evaluation",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.RadiusMeaning",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.HistoryConsumer"
+      ]
+    },
+    {
+      "module": "Navier.FreeSurfaceResponsePiecewiseChargeSource.Audit",
+      "source": {
+        "file": "/Users/alp/navier/proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/Audit.lean",
+        "sha256": "ff5742d63af70f30448ac5fff4bb331eef3842dc01cd845e8a7ec7a004f0a43e",
+        "bytes": 21733
+      },
+      "imports": [
+        "Lean.Util.CollectAxioms",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Admission",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ArithmeticFacts",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.BlockMoments",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.CellCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.CellResults",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChargeCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChargeNormalization",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartBuild",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartConstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartMeaning",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ChartResults",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ElementMoments",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.EnergyFactors",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Evaluation",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FactorCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Factors",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldReconstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FieldResults",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FluxInterface",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Funs",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.FunsExternal",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.HistoryConsumer",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.HistoryWords",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.KinematicCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.KinematicCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.LoadCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.LoadReconstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeFactors",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ModeInputs",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.MomentResults",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Moments",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.OriginalWords",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhaseCharges",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhaseInputs",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PhysicalFactors",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.PolynomialOps",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Producer",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.RadiusCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.RadiusMeaning",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionInterface",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ReconstructionOperations",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ShapeCalls",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.ShapeReconstruction",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.SharedArithmetic",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.Types",
+        "Navier.FreeSurfaceResponsePiecewiseChargeSource.WordMeaning",
+        "Navier.FreeSurface.PiecewiseCharge.Charges",
+        "Navier.FreeSurface.PiecewiseCharge.ChartAlgebra",
+        "Navier.FreeSurface.PiecewiseCharge.ChartMoments",
+        "Navier.FreeSurface.PiecewiseCharge.Degrees",
+        "Navier.FreeSurface.PiecewiseCharge.DirectFlux",
+        "Navier.FreeSurface.PiecewiseCharge.EndpointEnergy",
+        "Navier.FreeSurface.PiecewiseCharge.EnergyHistory",
+        "Navier.FreeSurface.PiecewiseCharge.History",
+        "Navier.FreeSurface.PiecewiseCharge.Interfaces",
+        "Navier.FreeSurface.PiecewiseCharge.ModalBounds",
+        "Navier.FreeSurface.PiecewiseCharge.ModalCandidate",
+        "Navier.FreeSurface.PiecewiseCharge.ModalMoments",
+        "Navier.FreeSurface.PiecewiseCharge.MomentBridge",
+        "Navier.FreeSurface.PiecewiseCharge.PhysicalModeAdapter",
+        "Navier.FreeSurface.PiecewiseCharge.Regressions",
+        "Navier.FreeSurface.PiecewiseCharge.T9Coordinates",
+        "Navier.FreeSurface.PiecewiseCharge.TensorCell",
+        "Navier.FreeSurface.PiecewiseCharge.TensorMoments",
+        "Navier.FreeSurface.PiecewiseCharge.TestAdapters",
+        "Navier.FreeSurface.PiecewiseCharge.TrajectoryEndpoints",
+        "Navier.FreeSurface.PiecewiseCharge.WholeMesh"
+      ]
+    }
+  ],
+  "allocation": {
+    "plannedModules": 77,
+    "maxNativeAttempts": 96,
+    "retryReserve": 19,
+    "cohortCapBytes": 1073741824,
+    "perNativeWallMilliseconds": 180000,
+    "perNativeRssKiB": 4194304
+  }
+}

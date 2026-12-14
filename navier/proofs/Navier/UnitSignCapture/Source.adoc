@@ -1,0 +1,661 @@
+= Unit-interval polynomial sign kernel
+
+`verify_unit_sign` replays a certificate for the sign of an integer polynomial
+`p(u) = Σ_i p_i u^i` on `[0, 1]`. A certificate is `(k, α, β, s, h, leaves)`
+with `k > 0` and the exact identity `k p = u^α (1 − u)^β s² h`. The leaves
+`[a / 2^D, (a + 1) / 2^D]` must tile `[0, 1]` in increasing order. On each
+leaf, with `n` the formal degree of `h` (slice length minus one, zero when
+empty), the kernel forms the coefficients `c_k` of
+
+`G(t) = Σ_j h_j (a + (a + 1) t)^j (2^D (1 + t))^(n − j)`
+
+and accepts the leaf when every `c_k ≥ 0`, `c_0 > 0` and `c_n > 0`. These are
+the scaled Bernstein coefficients `c_k = Σ_(i ≤ k) C(n − i, k − i) q_i` of
+`q(v) = 2^(Dn) h((a + v) / 2^D)`, whose coefficients are
+`q_i = Σ_(j ≥ i) h_j C(j, i) a^(j − i) 2^(D(n − j))`. The power of two follows
+the source index `j`; the factor `2^(D(n − i))` would instead describe
+`2^(Dn) h(a + v / 2^D)`. The kernel never divides. The Rust tests check it
+against this closed form.
+
+The claims and the shapes they require:
+
+* `Nonnegative`: any `α`, `β`, `s`. An empty or zero `s` certifies the zero
+  polynomial.
+* `Positive`: `α = β = 0` and `s` a single nonzero coefficient.
+* `FirstContact`: `α = 0`, `β ≥ 1` and `s` a single nonzero coefficient.
+
+`refute_unit_sign` evaluates `Σ_i p_i num^i den^(n − i) = den^n p(num / den)`
+at a point with `0 ≤ num ≤ den` and `den > 0`. A negative value refutes
+`Nonnegative`, a nonpositive value refutes `Positive`, and `FirstContact` is
+refuted by a nonpositive value before `1` or a nonzero value at `1`.
+
+`refute_unit_sign_bracket` refutes `Positive` and `FirstContact` by a root
+strictly between two rational ends `0 ≤ a < b ≤ 1`: an identity `k p = f g`
+with `k > 0`, and homogenized values of `f` at `a` and `b`, at the formal
+degree of `f`, that are nonzero of opposite signs. The signs are compared
+without forming the product of the two values, and the ends by cross
+multiplication. A root inside `(0, 1)` is consistent with `p ≥ 0`, as for
+`(2u − 1)²`, so the claim type `UnitBracketClaim` has no `Nonnegative`
+variant. The token `UnitSignBracketRefutation` records the claim, both ends
+and the borrowed slice. The violating point it proves may be irrational, so
+it is no `UnitPoint` and the point token `UnitSignRefutation` cannot carry it;
+the token records the interval that contains it.
+
+`verify_weighted_unit_sign` replays a weighted-square certificate
+`(K, α, β, S, E, terms)`: the identity `K p = u^α (1 − u)^β S² R` with
+`R = E + Σ weight · multiplier · F²`, `K > 0`, `S ≠ 0`, `E ≥ 0` and
+nonnegative weights, each multiplier one of `1`, `u`, `1 − u`, `u (1 − u)`. Every
+multiplier is nonnegative on `[0, 1]`, so `R ≥ E` there. The four multipliers
+cover both parity forms of the weighted-sign contract, and soundness needs no parity
+rule and no degree cap beyond the word array. The claims require the shapes
+above and, for `Positive` and `FirstContact`, `E > 0`. No claim accepts a
+zero `S`, as both Lean weighted languages require `S ≠ 0`. `Positive` and
+`FirstContact` require, after the orders, `S` to be a single nonzero
+coefficient, so they refuse every zero `S` with `ClaimShape Root`. Under
+`Nonnegative`, a root slice of at most 33 coefficients, all zero (empty
+included), is refused with `ClaimShape Root`; a longer root slice skips the
+zero scan, which so reads at most 33 words, and is refused with
+`DegreeCap Root` once the offset and the polynomial cap pass. The leaf form
+keeps `s = 0` for `Nonnegative`, which its language `Certificate.Valid`
+allows. The zero polynomial is certified by `S = 1`, `E = 0` and no terms. The verifier returns
+the `UnitSignProof` of `verify_unit_sign`, which names the claim and the
+slice but not the evidence form, and reads no leaves. Each term is
+the landed `product` with root `F` and the constant factor `weight`, added
+to `R` by `step`; `R` then enters `product` as the factor. `K` is a full
+`i128`, since it clears the denominators of rational weights. Each `F` is
+stored at the kernel's capacity of 33 words: the pinned Aeneas refuses loops
+over slices whose elements borrow.
+
+== Caps and refusals
+
+Every polynomial occupies 33 coefficients (`UNIT_SIGN_MAX_DEGREE = 32`),
+including the certified product, whose degree `α + β + 2 deg s + deg h` must
+not exceed 32. Covers have between one and 4096 leaves of depth at most 60.
+Every intermediate is an exact integer in the private `Word`: a sign and 35
+little-endian limbs of 64 bits, magnitude below `2^2240`, zero never negative.
+`word_add` and `word_mul` return `None` exactly when the result leaves that
+range; the caller then refuses with `WidthCap`, naming the scaled polynomial,
+the product or the leaf. No input reaches it, since each stage runs only after
+the caps it needs: Lean proves that no entry point returns `WidthCap`, for any
+input (Capacity below), so every refusal names a declared cap or a failed
+check.
+
+`UnitSignRefusal` names the first failed check. The stages run in this
+order: claim shape (`LeftOrder`, `RightOrder`, `Root`); the coefficient caps
+of `p`, `s` and `h`; a zero `k`; the product degree; the width of `k p`, then
+of the product; the first coefficient where `k p` differs from the product;
+the leaf count. Each leaf then runs, before the next: depth, the width of
+`2^depth`, index range, the width of the endpoint products, a gap, an overlap,
+the width of the controls, the control signs, and the width of the next
+cursor. A cover that stops before `1` is refused last. Controls
+are checked in the order `c_0 > 0`, `c_n > 0`, then `c_k ≥ 0` by ascending
+`k`, so a factor failing at the right end and inside reports `n`. A refusal
+proves nothing about `p`. `UnitRefutationRefusal::NoViolation` means the
+point did not violate the claim; it is not evidence for the claim.
+
+`UnitBracketRefusal` names the first failed check, in this order: the
+coefficient caps of `p`, `f`, `g`; a zero `k`; `deg f + deg g` above 32; the
+range of `a`, then of `b` (zero denominator or beyond `1`); the width of the
+cross products, then `a < b`; the width of `k p`, then of `f g`; the first
+differing coefficient; the width of the value at `a`, then at `b`; their
+signs. A refusal proves nothing.
+
+`UnitWeightedRefusal` names the first failed check, in this order: the
+claim shape (as for `verify_unit_sign`, and `Root` for a zero `S` of at most
+33 coefficients under `Nonnegative`); the offset (`E < 0`, or `E = 0` for
+a strict claim); the coefficient caps of `p` and `S`; more than 256 terms;
+the first negative weight; `K ≤ 0`; `α + β + 2 deg S + deg R` above 32, with
+`deg R` bounded before expansion by the largest `2 deg F` plus the
+multiplier's degree, a bound that cancellation among the terms does not lower
+(`u^32 + u (1 − u) u^30` with `β = 1` is refused although its product has
+degree 32); the width of
+`K p`, of each term and its addition to `R` in order, then of the product;
+the first differing coefficient. There is no width precheck from declared
+heights: within the caps the proof bounds every intermediate by `2^730` in
+absolute value, so no width refusal occurs (`verify_weighted_unit_sign_no_width`),
+and the checked operations keep the arithmetic exact whatever the input.
+
+Cost. Every word operation runs over the full 35 limbs, except that the rows
+and columns of a product stop at the highest nonzero limb of each operand. In
+one release measurement on the loaded development host, an addition or a
+one-limb product takes about 50 ns, against about 1 ns at `i128`, and the
+certificates both words accept replay about 70 times slower:
+`p = h = 1 + u + … + u^8` with its 4096 leaves of depth 12 replays in about
+0.5 s (6 ms at `i128`), and a cover of 4095 leaves of depth up to 60 with every
+coefficient `i128::MAX` in about 2.1 s. Stack grows too: a polynomial is 33
+words of 288 bytes, and on inputs at the caps the entry points needed about
+330 KiB of stack in optimized builds and 460 KiB unoptimized (aarch64);
+`entry_points_fit_the_documented_stack` runs such inputs on a 512 KiB thread.
+This cost is accepted by decision for this slice (design note A8:
+measure and record, do not optimize beyond skipping zero high limbs): the word
+is kept to the arithmetic whose proof is short. A cached limb length in the
+word, with loops bounded by it, and buffers reused across stages are the
+follow-ups that cut time and stack; they change the representation and the
+emitted code, so they get their own slice.
+
+== Proofs
+
+link:Correctness.lean[Correctness] states the headline theorems over the reals
+for the slice the emitted function reads:
+
+* `verify_nonnegative`: acceptance for `Nonnegative` gives
+  `∀ u ∈ Set.Icc 0 1, 0 ≤ Σ_i p_i u^i`.
+* `verify_positive`: acceptance for `Positive` gives `0 < Σ_i p_i u^i` there.
+* `verify_first_contact`: acceptance for `FirstContact` gives
+  `0 < Σ_i p_i u^i` on `Set.Ico 0 1` and `Σ_i p_i = 0`.
+* `verify_claim`: the proof token records the requested claim and the exact
+  slice it was checked against; `refute_token` does the same for the claim,
+  point and slice of a refutation.
+* `refute_nonnegative`, `refute_positive`, `refute_first_contact`: a
+  refutation gives the matching existential violation. `refute_spec` places it
+  at the returned point, which is `1` when `FirstContact` fails by `p(1) ≠ 0`.
+
+link:Bracket.lean[Bracket] does the same for the bracket refuter:
+
+* `refute_bracket_decision`: an accepted bracket is
+  `Decision.IntRefutation.bracket` with the kernel's data, refuting
+  `Positive` and `FirstContact` for the slice polynomial `slicePoly p`, whose
+  real values are `Σ_i p_i u^i` (`aeval_slicePoly`). So the landed
+  `positive_int_refutation_iff` and `firstContact_int_refutation_iff` speak
+  about this evidence. The kernel homogenizes `f` at its formal degree, where
+  `Decision` uses `natDegree f`, and tests strict opposite signs where
+  `Decision` tests a negative product; the theorem bridges both.
+* `refute_bracket_root`: the ends lie in `[0, 1]` and `Σ_i p_i u^i` has a real
+  root strictly between them.
+* `refute_bracket_positive`, `refute_bracket_first_contact`: the refuted claim
+  is false; `refute_bracket_token` names the claim, the ends and the slice.
+
+link:Weighted.lean[Weighted] proves the weighted verifier sound:
+`verify_weighted_nonnegative`, `verify_weighted_positive` and
+`verify_weighted_first_contact` have the conclusions of the three landed
+theorems, and `verify_weighted_claim` those of `verify_claim`. The term
+loop's invariant is `R ≥ E` on `[0, 1]`; the exact sum is not needed.
+`verify_weighted_root_nonzero`: acceptance under any claim gives
+`∃ i : Fin cert.root.val.length, (cert.root.val[i]).val ≠ 0`.
+
+Every theorem above keeps the statement it had at the 128-bit word.
+
+The chain below them: link:Word.lean[Word] gives the value `wval` of a word and
+proves the limb arithmetic exact for any inputs: by `word_add_spec` and
+`word_mul_spec`, `word_add` and `word_mul` return a canonical word holding the
+exact sum or product when it lies in `WordRange`, `abs x < 2^2240`, and `None`
+otherwise; for canonical inputs `word_lt` decides `<` (`word_lt_spec`), and
+`word_eq` is equality of values (`word_eq_spec`, `canonical_eq_iff`). The
+limb loops are in `Word/Limbs.lean`, `Word/Magnitude.lean` and `Word/Product.lean`.
+link:Arithmetic.lean[Arithmetic] proves that each
+`step` call is exact polynomial arithmetic, `poly · (low + high u) +
+factor · other`, together with loading, coefficient comparison and `2^D`.
+link:Product.lean[Product] proves the Horner convolution, the linear powers
+and the certified product. link:Bernstein.lean[Bernstein] proves that the
+leaf test gives `h > 0` on the closed leaf, and link:Leaf.lean[Leaf] that the
+emitted leaf loop computes `G` and that an accepted ordered cover gives
+`h > 0` on `[0, 1]`. The axiom guards at the end of the correctness file
+accept only `propext`, `Classical.choice` and `Quot.sound`.
+
+Soundness is proved. Completeness of the certificate language, that every
+polynomial with the claimed sign has a certificate within some caps, is the
+parallel theory slice and is not claimed here. `propose_leaves` and every
+other producer of certificates are untrusted; the kernel decides.
+
+link:Regressions.lean[Regressions] runs the emitted functions on the named
+Unit-sign controls with `#guard`: the rates `6u(1 − u)` and `3(2u − 1)²`, the
+trap rate refuted at `1/4`, the trap state with `β = 2`, the two final prefix
+gaps, the early plateau refuted at `1`, the zero gap, the double zeros
+`(3u − 1)²` and `(2u² − 1)²`, and `4^k (3u − 1)² + 1` for `k = 1, …, 8` on
+the producer's adaptive leaves. It also pins the leaf formula on
+`(8u − 5)(8u − 7)`, which the exponent `2^(D(n − i))` would accept on both
+halves, runs the bracket refuter on `(2u² − 1)²` and `(8u − 5)(8u − 7)`, and
+the weighted verifier on `4^8 (3u − 1)² + 1`, on `u (1 − u)²` by its wrapper
+alone, on a zero `S` under each claim, on a zero `S` of 34 coefficients,
+which meets the coefficient cap, on the zero polynomial with `S = 1` and
+`E = 0`, and on the 128-bit wrapping attack: `p = −1`, `E = 2^64` and the term
+`(2^64 − 1)(2^64 + 1)²`, whose right side `2^192 + 2^128 − 1` is congruent to
+`−1` modulo `2^128`. The wide word holds it exactly and the verifier refuses
+with `Identity` at coefficient 0.
+The trap state is passed as its integer
+numerators `8 p`, so its certificate has `k = 1`; the multiplier `k = 8` of
+the work order clears the denominators of `p` itself.
+
+== Capture and replay
+
+link:regenerate.sh[Regeneration] copies `crates/navier-arith/src/unit_sign/kernel.rs` from the
+checkout that contains the script, located from the script's own path rather
+than through Git, into a scratch directory, compiles it alone through a one-module shim, and
+lets Charon follow the functions reachable from `verify_unit_sign`,
+`refute_unit_sign`, `refute_unit_sign_bracket` and
+`verify_weighted_unit_sign`. Aeneas emits link:Types.lean[Types] and
+link:Funs.lean[Funs]. The script checks the tool binaries by SHA-256, compares
+the regenerated modules byte for byte, checks that the copied source still
+matches the live file, and prints the digests below. The kernel file names
+nothing outside itself; the producer and the tests live in the parent module.
+Loops avoid `?` and keep one control path after each early return, so Aeneas
+emits each loop once. The word constants are literal arrays: a constant built
+by a call becomes a fallible global that Aeneas threads through the loops.
+
+The toolchain is `nightly-2026-06-01-aarch64-apple-darwin`, Charon
+`340b1af4df92608d0911fc2ba26eef3fd3a30ab4`, and Aeneas
+`daa85d7e89400fa978be83fedbc7e475a83f0889`. The Lean toolchain is
+`leanprover/lean4:v4.31.0`.
+
+[cols="1,2",options="header"]
+|===
+|Artifact | SHA-256
+
+|Charon launcher
+|`01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803`
+|Charon driver
+|`e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c`
+|Aeneas
+|`7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f`
+|`kernel.rs`
+|`68cc2c16458c31951707865836e8952911b36d9d01cb0c28a78a0dfcce490908`
+|`Types.lean`
+|`ec5f5c6770a10559b7aaa67129c3d9bab84e1e0a48a0033eb00b55ede1579e5a`
+|`Funs.lean`
+|`271a77ea0d488d998ddf3f7fa3c741fc973a4b643d171d37f6af1e5a44e636d6`
+|===
+
+The LLBC serialization records its destination path, so the generated Lean
+bytes are the correspondence check across invocations.
+
+[source,sh]
+----
+proofs/Navier/UnitSignCapture/regenerate.sh
+cargo test -p navier-arith
+cd proofs
+lake build Navier.UnitSignCapture.Regressions Navier.UnitSignCapture.Capacity
+----
+
+`crates/navier-arith/src/unit_sign/tests/oracle.rs` is the 128-bit kernel of the previous commit,
+kept as a test oracle. On a corpus and on random inputs,
+`crates/navier-arith/src/unit_sign/tests/differential.rs` checks that the wide kernel never refuses
+with `WidthCap`, accepts with the same token wherever the oracle accepts, and
+returns the oracle's refusal wherever the oracle refuses other than by
+`WidthCap`.
+
+== Capacity
+
+link:Capacity.lean[Capacity]: where the kernel computes and which true claims it accepts. The
+pure layer (`Recurrence`, `Bridge`, `Stages`, `Wide`, `Hypotheses` under `Capacity/`) is
+independent of the extracted code and takes the word range `ok : ℤ → Prop` as a parameter:
+`Fits x` is `−2^127 ≤ x ≤ 2^127 − 1`, the range of the former `i128` word, and `Within B x` is
+`abs x ≤ B`. `Capacity/Model/` links the pure recurrences to the emitted functions at
+`WordRange x`, `abs x < 2^2240`. Below `abs x` is the absolute value, and `StepFits ok` includes
+the shift guard `high = 0 ∨ poly 32 = 0`; `LeafFits`, `ConvolveFits`, `PowerFits`, `ProductFits`
+are built from it. `Canon w` says every coefficient word of `w` is canonical.
+
+The width refusal is unreachable (`Model/Unreachable.lean`).
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `verify_unit_sign_no_width`
+| `verify_unit_sign claim p cert ≠ ok (.Err (.WidthCap stage))`, for every `claim`, `p`, `cert`
+and `stage`.
+
+| `refute_unit_sign_no_width`
+| `refute_unit_sign claim p point ≠ ok (.Err .WidthCap)`, for every `claim`, `p` and `point`.
+
+| `refute_unit_sign_bracket_no_width`
+| `refute_unit_sign_bracket claim p bracket ≠ ok (.Err (.WidthCap stage))`, for every `claim`,
+`p`, `bracket` and `stage`.
+
+| `verify_weighted_unit_sign_no_width`
+| `verify_weighted_unit_sign claim p cert ≠ ok (.Err (.WidthCap stage))`, for every `claim`, `p`,
+`cert` and `stage`.
+
+| `refusals_name_limits_or_checks`
+| For each of the four entry points: a call that returns `ok (.Err e)` has `e` other than
+`WidthCap`. The refusals left are those of Caps and refusals above without their width stages:
+`ClaimShape`, `DegreeCap`, `ZeroScale`, `ProductDegreeCap`, `Identity`, `LeafCount`, `LeafRange`,
+`LeafGap`, `LeafOverlap`, `LeafSign`, `ShortCover` for `verify_unit_sign`; `DegreeCap`,
+`PointRange`, `NoViolation` for `refute_unit_sign`; `DegreeCap`, `ZeroScale`,
+`ProductDegreeCap`, `PointRange`, `Order`, `Identity`, `SameSign` for the bracket;
+`ClaimShape`, `Offset`, `DegreeCap`, `TermCount`, `Weight`, `Scale`, `ProductDegreeCap`,
+`Identity` for the weighted form.
+|===
+
+Each proof checks that a stage runs only after the caps it needs, then applies the pure bounds,
+each an upper bound on absolute values: `2^2082` for the leaf arithmetic (`leaf_caps`), `2^424`
+for the product (`product_caps`), `2^191` for `k p` (`scaled_caps`), `2^2181` for point and end
+values (`horner_caps`), and `2^730` for the weighted product. The point bound fixes the limb
+count: 34 limbs hold magnitudes below `2^2176`, and at `num = den = 2^64 − 1` the polynomial
+with every coefficient `−2^127` has the homogenized value `−33 · 2^127 · (2^64 − 1)^32`, of 2181
+bits (Rust test `the_point_refuter_needs_thirty_five_limbs`). By these bounds the leaf form
+alone needs 33 limbs and the weighted form 12.
+
+The declared region (`Model/Complete.lean`). `Greedy.tiling n q` is the landed greedy dyadic
+tiling of `q` at formal degree `n`, and `unitCert g leaves` the certificate
+`(1, 0, 0, [1], g, leaves)`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `verify_region`
+| For `claim` other than `FirstContact`, `p.length = n + 1`, `n ≤ 32`,
+`0 < Σ_i p_i u^i` for `u ∈ [0, 1]`, every leaf of `Greedy.tiling n (realPoly (sliceCoef p) n)`
+of depth at most 60 and at most 4096 leaves: some `leaves` with
+`leaves.val.map toLeaf = Greedy.tiling n (realPoly (sliceCoef p) n)` has
+`verify_unit_sign claim p (unitCert p leaves) = ok (.Ok ⟨claim, p⟩)`.
+
+| `verify_region_of_tiling`
+| For `claim` other than `FirstContact`, `p.length = n + 1`, `n ≤ 32`,
+`0 < Σ_i p_i u^i` for `u ∈ [0, 1]`, and a list `cells` with `DyadicTiling cells`,
+`LeafPositive n (realPoly (sliceCoef p) n)` on every cell, every depth at most 60 and at most
+4096 cells: some `leaves` has `verify_unit_sign claim p (unitCert p leaves) = ok (.Ok ⟨claim, p⟩)`.
+
+| `verify_quadratic_complete`
+| Statement of the 128-bit word, re-proved from `verify_region` and `quadratic_greedy`: with
+`p.length = 3`, every word of `p` below `2^42` in absolute value and `Σ p_i u^i > 0` for
+`u ∈ [0, 1]`, some leaf slice of length at most 43, every leaf of depth at most 42, has
+`verify_unit_sign .Positive p (unitCert p leaves) = ok (.Ok ⟨.Positive, p⟩)`.
+|===
+
+The region covers `Positive` and `Nonnegative`. `FirstContact` is not covered: its certificate
+needs `β ≥ 1`, and the factor `h` with `p = (1 − u)^β h` may have coefficients outside `i128`,
+which the certificate cannot carry.
+
+Inputs the 128-bit kernel refused (`Model/Accepted.lean`). Each acceptance is decided in the Lean
+kernel through `Model/Cover.lean`: `passL h n l` computes the controls `accCoef` of the leaf `l`
+as list arithmetic (`roundsL_spec`, `passL_spec`), `splitCover split d Greedy.root` bisects the
+cells where `split` holds with fuel `d` and tiles `[0, 1]` at depth at most `d`, and
+`verify_of_cover` applies `verify_region_of_tiling` when `passL` holds on every leaf, `d ≤ 60` and
+there are at most 4096 leaves; `decide +kernel` checks the first and the last.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `verify_dip_accepted`
+| Some `leaves` has `verify_unit_sign .Positive dipSlice (unitCert dipSlice leaves) =
+ok (.Ok ⟨.Positive, dipSlice⟩)`, where `dipSlice` holds `u^32 + (3u − 1)^2`. The proof uses 25
+leaves of depth at most 24.
+
+| `verify_deep_dip_accepted`
+| The same for `deepDipSlice`, `u^32 + (13u − 1)^2`. The proof uses 61 leaves of depth at most
+60, with controls of up to 1836 bits.
+
+| `verify_hstar_accepted`
+| The same for `hstarSlice`, the three words of `hstar`. The proof uses 44 leaves of depth at
+most 43.
+
+| `verify_contentTwo_scale_one`
+| `verify_unit_sign .Positive contentTwo (unitCert contentTwo rootLeafSlice) =
+ok (.Ok ⟨.Positive, contentTwo⟩)`, where `rootLeafSlice` is the single leaf `[0, 1]` and
+`contentTwo` is defined in the hypotheses table below.
+|===
+
+Link to the emitted functions.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `step_result`
+| `step` returns `some r` iff `StepFits WordRange` of its coefficient words and scalars; then `r`
+holds `stepCoef` below 33 in canonical words.
+
+| `pow2_result`
+| `pow2 depth` returns `some v` with `depth ≤ 2239`, `v = 2^depth` and `v` canonical, or `none`
+with `2240 ≤ depth`.
+
+| `first_difference_result`
+| For canonical words: `none` iff the two words agree below 33.
+
+| `first_bad_control_result`
+| For `degree.val < 33` and canonical controls: `none` iff `0 < c_0`, `0 < c_degree` and
+`0 ≤ c_k` for every `k < 33`.
+
+| `leaf_controls_result`
+| For `degree.val < 33` and canonical factor words: `some r` iff
+`LeafFits WordRange (coef factor) degree index scale`; then `r` holds `accCoef` after `degree`
+rounds below 33 in canonical words.
+
+| `convolve_result`, `power_result`, `product_result`
+| `some r` iff `ConvolveFits WordRange`, `PowerFits WordRange`, `ProductFits WordRange` of the
+coefficient words respectively; then `r` holds the pure value below 33 in canonical words (for
+`power_result`, when the input words are canonical).
+
+| `check_leaves_result`
+| For `degree.val < 33` and canonical factor words: `Ok ()` iff
+`CoverAccepts factor degree leaves`, that is 1 to 4096 leaves, `DyadicTiling` of their cells,
+and on each leaf depth at most 60, `LeafFits WordRange` and `ControlsPass` of its controls; a
+`WidthCap` refusal implies that some leaf of depth at most 60 and index below `2^depth` fails
+`LeafFits WordRange`.
+
+| `verify_unit`
+| For `claim` other than `FirstContact`, `p.length ≤ 33`, `g.length ≤ 33` and
+`sliceCoef g = sliceCoef p`: `verify_unit_sign claim p (unitCert g leaves)` runs `check_leaves`
+on the loaded `g`, canonical, at degree `g.length − 1`, and returns `Ok ⟨claim, p⟩` on `Ok` and
+the refusal otherwise.
+
+| `verify_const`
+| For `p.length ≤ 33`, `g.length ≤ 33`, `0 < k`, `c ≠ 0` and `k p_i = c c g_i` for every `i`:
+`verify_unit_sign .Positive p (k, 0, 0, [c], g, leaves)` runs `check_leaves` on the loaded `g`,
+canonical, at degree `g.length − 1`, and returns `Ok ⟨.Positive, p⟩` on `Ok` and the refusal
+otherwise.
+
+| `verify_accepted`
+| If `verify_unit_sign claim p cert` returns `Ok`: `ShapeOk`, `0 < scale`, `p`, root and factor
+of at most 33 coefficients,
+`C k * slicePoly p = slicePoly root ^ 2 * slicePoly factor * (1 − X) ^ β * X ^ α`, and
+`CoverAccepts` of the loaded factor, canonical, at degree `factor.length − 1`.
+|===
+
+Pure layer.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `accCoef_eq`, `controlsPass_iff`
+| `accCoef h n a s n k = (leafPoly h n a s).coeff k`. For `n ≤ 32`:
+`ControlsPass (accCoef h n a (2^D) n) n ↔ LeafPositive n (realPoly h n) ⟨D, a⟩`.
+
+| `leafFits_of_majorant`
+| With `abs x ≤ B → ok x`, `n ≤ 32`, `1 ≤ H`, `abs (h j) ≤ H` for `j ≤ n`, `0 ≤ a`,
+`a + 1 ≤ s`, `s ≤ B` and `leafMajorant n s H ≤ B`, where
+`leafMajorant n s H = (n + 1) H s^n C(n, ⌊n/2⌋)`: `LeafFits ok h n a s`.
+
+| `leafFits_added`, `leafFits_power`, `leafFits_controls`
+| Under `LeafFits ok h n a s`, `m < n` and `k < 33`: `ok` holds of the added word
+`h_(n − m − 1) s^(m + 1) C(m + 1, k)` and of the power word `s^(m + 1) C(m + 1, k)`. Under
+`LeafFits ok h n a s`, `1 ≤ n` and `k < 33`: `ok (accCoef h n a s n k)`.
+
+| `leafFits_depth_cap`
+| With `ok x → x ≤ B`, `LeafFits ok h n a (2^D)`, `1 ≤ n` and `n ≤ 32`:
+`2^(D n) C(n, ⌊n/2⌋) ≤ B`, for every `h`.
+
+| `leafFits_constant_refused`
+| With `ok x → x ≤ B`, `1 ≤ n`, `n ≤ 32` and `B < (n + 1) H s^n`:
+`¬ LeafFits ok (fun _ => H) n (s − 1) s`, the factor with every coefficient `H`. At `n = 1`,
+`(n + 1) H s^n = leafMajorant 1 s H`.
+
+| `convolveFits_of_le`, `powerFits_of_le`, `productFits_of_le`, `scaledFits_of_le`,
+`hornerFits_of_le`
+| Majorants for `convolve`, `power`, the product, `k p` and point evaluation; hypotheses in their
+docstrings.
+
+| `leaf_caps`
+| With `abs x ≤ 2^2082 → ok x`, `n ≤ 32`, `D ≤ 60`, `0 ≤ a < 2^D` and `abs (h j) ≤ 2^127` for
+`j ≤ n`: `LeafFits ok h n a (2^D)`.
+
+| `product_caps`
+| With `abs x ≤ 2^424 → ok x`, every coefficient of `root` and `factor` at most `2^127` in
+absolute value, `root` of degree `ds`, `factor` of degree `dh` and `α + β + 2 ds + dh ≤ 32`:
+`ProductFits ok root factor α β`.
+
+| `scaled_caps`
+| With `abs x ≤ 2^191 → ok x`, every coefficient of `p` at most `2^127` in absolute value and
+`abs k ≤ 2^64`: `StepFits ok p k 0 0 (fun _ => 0)`.
+
+| `horner_caps`
+| With `abs z ≤ 2^2181 → ok z` for every `z`, `n ≤ 32`, every coefficient of `p` at most
+`2^127` in absolute value, `abs x ≤ 2^64` and `abs y ≤ 2^64`: `HornerFits ok p n x y`.
+
+| `cursor_caps`
+| With `D ≤ 60`, `D' ≤ 60`, `0 ≤ a < 2^D` and `0 ≤ c ≤ 2^D'`: `2^i · 2` for `i < D`, `a · 2^D'`,
+`c · 2^D` and `a + 1` are at most `2^120` in absolute value.
+
+| `wide_caps`
+| W1, pure half. With every coefficient of `h`, `root`, `factor`, `p` at most `2^127` in absolute
+value, `abs k`, `abs x`, `abs y ≤ 2^64`, `n ≤ 32`, `D ≤ 60`, `0 ≤ a < 2^D`, degrees `ds`, `dh`
+and `α + β + 2 ds + dh ≤ 32`: `LeafFits`, `ProductFits`, `StepFits` of `k p` and `HornerFits`
+at `Within (2^2240 − 1)`. `Model/Unreachable.lean` links it to the emitted functions.
+|===
+
+Hypotheses.
+
+[cols="1,4,5",options="header"]
+|===
+| H | Hypothesis | Verdict
+
+| P3
+| Scaling the certificate (`k > 1`) never helps.
+| Refuted at the former `i128` word, where every certificate of scale 1 for
+`contentTwo = (H, H, H + 2)`, `H = 3 · 2^124`, was refused. At the 35-limb word, under `Positive`:
+`verify_contentTwo_scale_two`: `contentTwo` is accepted with scale 2, root `[2]`, factor
+`(H/2, H/2, H/2 + 1)` and the single leaf `[0, 1]`; `verify_contentTwo_scale_one`: it is also
+accepted with scale 1. `verify_scale_transfer_exists`: for `p` with `∃ x, Σ_(i < 33) x_i p_i = 1`,
+if `verify_unit_sign .Positive p cert` returns `Ok`, then some slice `g` with
+`g.length = cert.factor.length` and the coefficients of `p` has
+`verify_unit_sign .Positive p (1, 0, 0, [1], g, cert.leaves) = ok (.Ok ⟨.Positive, p⟩)`;
+`verify_scale_transfer` gives this for every such `g`. Non-primitive `p` is not proved at the
+35-limb word. Pure layer, at a fixed formal degree: `leafFits_of_smul` (`DivClosed ok`,
+`1 ≤ q`) and `controlsPass_smul` (`0 < q`).
+
+| P4
+| If the greedy tiling overflows, every accepted tiling overflows.
+| Proved for added-word witnesses, at a fixed formal degree `n` and for `ok x → abs x ≤ B`:
+`depth_witness_refused` (if the added word of round `m + 1 ≤ n` at `k < 33` is above `B` in
+absolute value at depth `D₀`, every leaf of depth at least `D₀` is refused) and
+`greedy_depth_witness` (with `Rejected n (realPoly h n)` finite, such a word at the greatest
+greedy depth refuses some leaf of every dyadic tiling whose leaves satisfy
+`LeafPositive n (realPoly h n)`). The power word is covered by
+`leafFits_depth_cap`. Index-dependent witnesses are not covered.
+`tiling_choice_matters`: for the factor with both coefficients `2^125` at formal degree 1,
+`LeafFits Fits` holds on the leaf `[0, 1]` and fails on the leaf `(1, 1)`. At the 35-limb word
+no leaf within the caps overflows (`leaf_caps`).
+|===
+
+=== Quadratic region
+
+Statements independent of the extracted code in `Capacity/Quadratic.lean` and
+`Capacity/Sharp.lean`, stated for the range `Fits` of the former `i128` word; kernel statements
+at the 35-limb word in `Capacity/Model/Complete.lean` and `Capacity/Model/Accepted.lean`. `hstar`
+is `1144740329983 − 6140692638097 u + 8235078534391 u^2`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `quadratic_rejected`
+| With `realPoly h 2` positive on `[0, 1]` and `c ∈ Rejected 2 (realPoly h 2)`: `0 < h_2`,
+`0 < Δ` for `Δ = 4 h_0 h_2 − h_1^2`, and
+`(h_1 2^(d+1) + 2 h_2 (2 a + 1))^2 + Δ 4^(d+1) < 4 h_2^2` for `c = ⟨d, a⟩`.
+
+| `disc_ge_three`
+| For integers, `0 < Δ` gives `3 ≤ Δ`.
+
+| `quadratic_greedy`
+| With `abs (h i) < 2^42` for `i ≤ 2` and `realPoly h 2` positive on `[0, 1]`: the greedy
+tiling `tiling 2 (realPoly h 2)` is a dyadic tiling of at most 43 leaves, each of depth at most
+42, index below `2^depth`, with `LeafFits Fits h 2 index (2^depth)` and `ControlsPass`.
+
+| `verify_quadratic_complete`
+| See the declared region above.
+
+| `hstar_height`, `hstar_pos`, `hstar_cell_rejected`
+| Every coefficient of `hstar` is below `2^43` in absolute value; `realPoly hstar 2` is positive
+on `ℝ`; `⟨42, 1639756786772⟩ ∈ Rejected 2 (realPoly hstar 2)`.
+
+| `hstar_tiling_refused`
+| Write `qh` for `fun i => q * hstar i`. With `1 ≤ q`, `DyadicTiling leaves` and every leaf
+satisfying `LeafPositive 2 (realPoly qh 2)`: some leaf has
+`¬ LeafFits Fits qh 2 index (2^depth)`. `hstar_refused`: for every `ok` with
+`ok x → x ≤ 2^127 − 1`, `1 ≤ q` and `43 ≤ D`, `¬ LeafFits ok qh 2 a (2^D)`.
+
+| `verify_hstar_accepted`
+| See the inputs the 128-bit kernel refused, above.
+
+| `hstar_controls_fit_words_do_not`
+| On the leaf `(43, 3279513573544)`: `ControlsPass` of the controls of `hstar`, every control
+below `2^44` in absolute value, and `¬ LeafFits Fits hstar 2 3279513573544 (2^43)`.
+|===
+
+[cols="1,4,5",options="header"]
+|===
+| H | Hypothesis | Verdict
+
+| P2
+| Fitting every final control in `i128` suffices for the leaf arithmetic to fit.
+| Refuted at the former `i128` word by `hstar_controls_fit_words_do_not`: on the leaf
+`(43, 3279513573544)` every control of `hstar` is below `2^44` in absolute value and
+`LeafFits Fits` fails. At the 35-limb word the leaf arithmetic fits on every leaf within the
+caps (`leaf_caps` at `WordRange`).
+
+| P5
+| The complete height for quadratics is exactly 42 for `Positive` (43 for `FirstContact`).
+| `verify_quadratic_complete` keeps its statement: every three-word `p` with every word below
+`2^42` in absolute value and `Σ p_i u^i > 0` on `[0, 1]` has an accepting certificate
+`(1, 0, 0, [1], p, leaves)`. At the former `i128` word `hstar`, every coefficient below `2^43`,
+was refused by every certificate whose factor had at most three coefficients. At the 35-limb
+word `hstar` is accepted (`verify_hstar_accepted`), and the width no longer bounds the height: a
+quadratic positive on `[0, 1]` is accepted when its greedy tiling has depth at most 60 and at
+most 4096 leaves (`verify_region`). `FirstContact` is not treated.
+|===
+
+=== Degree cap
+
+Statements independent of the extracted code in `Capacity/Dip.lean`, stated for the range
+`Fits` of the former `i128` word; kernel statements at the 35-limb word in
+`Capacity/Model/Accepted.lean`. `dip` is `u^32 + (3u − 1)^2`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `dip_height`, `dip_pos`
+| Every coefficient of `dip` is below `2^4` in absolute value; `realPoly dip 32` is positive on
+`[0, ∞)`.
+
+| `degree_cap_refused`
+| With `ok x → x ≤ 2^127 − 1` and `4 ≤ D`: `¬ LeafFits ok h 32 a (2^D)` for every `h` and `a`.
+
+| `dip_tiling_refused`
+| With `ok x → x ≤ 2^127 − 1`, `0 < c`, `realPoly h 32 = C c * realPoly dip 32`,
+`DyadicTiling leaves` and every leaf satisfying `LeafPositive 32 (realPoly h 32)`: some leaf
+holds `1/3`, has depth at least 10, `2^320 ≤ 2^(32 depth)` and
+`¬ LeafFits ok h 32 index (2^depth)`.
+
+| `degree_cap_cover`
+| With `ok x → x ≤ 2^127 − 1`, `DyadicTiling L` and `LeafFits ok h 32 index (2^depth)` on every
+leaf: every leaf has depth at most 3 and `L.length ≤ 8`.
+
+| `verify_dip_accepted`, `verify_deep_dip_accepted`
+| See the inputs the 128-bit kernel refused, above.
+|===
+
+[cols="1,4,5",options="header"]
+|===
+| H | Hypothesis | Verdict
+
+| P1
+| The kernel is complete at its caps.
+| Refuted at the former `i128` word: every accepting dyadic tiling of a positive multiple of
+`dip` has a leaf on which a range bounded by `2^127 − 1` fails (`dip_tiling_refused`). At the
+35-limb word, for `Positive` and `Nonnegative`: `verify_region` accepts every
+`p` positive on `[0, 1]` whose greedy tiling has depth at most 60 and at most 4096 leaves, and
+`dip` is accepted (`verify_dip_accepted`). A positive `p` whose greedy tiling exceeds a cap may
+still be refused, by `LeafRange`, `LeafCount` or the other checks of
+`refusals_name_limits_or_checks`, never by `WidthCap`. `FirstContact` is not covered.
+|===
+
+At the 35-limb word four kernel statements of the 128-bit word were withdrawn, being false
+there: `verify_dip_refused`, `cover_degree_thirtytwo`, `verify_hstar_refused` and the refusal
+form of `verify_contentTwo_scale_one`; their pure counterparts above are kept.
+
+`lake build Navier.UnitSignCapture.Capacity` builds the capacity modules and checks their axiom
+guards.

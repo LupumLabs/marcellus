@@ -1,0 +1,120 @@
+= Bounded absolute patch replay
+
+`replay` accepts one stream of signed coefficient words and one table of
+ordered character intervals. A group's key is its position in the table.
+Its positive count determines which contiguous range of terms to read.
+Every term must carry that group's key, and the final cursor must equal
+the stream length. The work cap is 262,144 terms and at most one group per
+term. Empty input returns the zero interval.
+
+Within a group the kernel adds the signed coefficients before multiplying
+by the two interval endpoints. A negative sum reverses the product
+endpoints. The replay adds the lower products and the upper products
+separately. Checked multiplication and addition refuse an out-of-range
+intermediate. If the coefficient words and interval words represent
+values with common positive denominators, the two returned words use
+the product of those denominators.
+
+link:Correctness.lean[`replay_accepted`] starts from the successful
+emitted call. It supplies the two size bounds and a list of nonempty runs
+whose concatenation is the full term stream. The run records recover the
+original group table in order, satisfy the stored counts and key checks,
+and have ordered interval endpoints. Each returned word is the sum over
+these runs of the exact minimum or maximum of the two products.
+link:Arithmetic.lean[Arithmetic] proves the covering term scan and the
+checked signed interval operation. The caller supplies the interpretation
+of the input stream, key map, scaling and character bounds.
+
+`replay_group_accepted` identifies the exact endpoint products for a
+single group, using the sum of the entire term slice.
+`replay_unit_runs_accepted` identifies exact endpoint sums when every
+group has one term and each coefficient is one.
+link:Regressions.lean[Regressions] evaluates the emitted entry on a
+cancellation fixture with result `[-18, 7]` and on the same fixture with
+its last group removed.
+
+== Physical contact
+
+`AbsolutePatchReference` takes the exact terminal words retained by the
+admitted reference. For a patch it groups the complete lifted endpoint
+expansion by reduced turns, power of `2π` and character component. Each
+group has its own exact denominator. The Rust adapter replays complete
+signed base-`2^64` columns with the point interval `[1, 1]` to construct
+the merged numerator. A zero numerator needs no character evaluation.
+Otherwise, replays of the same-sign magnitude digits give the exact
+signed products. The adapter rounds those products to Q48. The final
+unit-coefficient replay sums the resulting group endpoints.
+
+link:../Stokes3Analytic/Observation/AbsolutePatchReplayLink.lean[Physical replay]
+links the three uses of the captured arithmetic to the endpoint expansion
+and the existing Euclidean target-reference bound. Its producer premises
+specify the complete coefficient fibers, exact digit encoding, scaled
+character containment and directed rounding. The Rust adapter constructs
+these inputs from the admitted reference and independent patch.
+Charon captures the replay kernel. Exact rational preparation, radix word
+conversion and binding to `RowBridge` are native adapter code. The existing
+link:../Stokes3Analytic/Observation/AbsolutePatchCharacter.lean[phase bounds]
+cover the normalized character evaluator and physical scale powers.
+
+== Capture and replay
+
+link:regenerate.sh[Regeneration] invokes Charon on a one-module shim
+whose `#[path]` selects a scratch copy of the production `replay.rs`.
+Charon follows the reachable checker functions from `crate::replay::replay`.
+Aeneas emits both loops and their bodies using the pinned scalar and
+slice models. The script compares the regenerated modules byte for
+byte and checks that the copied source still matches the live file.
+It prints the captured source hash and retains scratch artifacts,
+including partial output after a failure.
+
+Check the link:../Stokes3Analytic/Observation/AbsolutePatchCharacter.lean[character proof]
+through its direct import. Its legacy viscosity capture and Grid3's capture
+each emit the same global discriminant instance name for their own
+`Axis3` type. The umbrella imports the replay and sine frame links.
+
+The three functions that propagate `Option` keep explicit branches under
+function-local Clippy expectations. The pinned lowering of `?` introduces
+external declarations for `Try::branch` and `FromResidual::from_residual`.
+
+The toolchain is `nightly-2026-06-01-aarch64-apple-darwin`, Charon
+`340b1af4df92608d0911fc2ba26eef3fd3a30ab4`, and Aeneas
+`daa85d7e89400fa978be83fedbc7e475a83f0889`. The Lean toolchain is
+`leanprover/lean4:v4.31.0`. The tool binaries and captured sources for
+the verified run have these SHA-256 digests.
+
+[cols="1,2",options="header"]
+|===
+|Artifact | SHA-256
+
+|Charon launcher
+|`01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803`
+|Charon driver
+|`e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c`
+|Aeneas
+|`7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f`
+|`replay.rs`
+|`06168aacc8cf1b703235b6e36cedba2fc4f3d7371e1a71f5f775978e6b5761c6`
+|Charon LLBC from the verified regeneration
+|`7a32d70504be7292bb1d16e3d1ff45dc7fd3b41b44c999d7953bd7df024b698f`
+|`Types.lean`
+|`ed088639632500ec75406ca6c3dbc71020d7f9fd215bad3f57afb8bcc6ee956e`
+|`Funs.lean`
+|`868c5477f80de3023aaaae20c05f65a234f8bbf4cd11a7070ef06133918082b0`
+|===
+
+The LLBC serialization records its destination path and can vary the
+ordering of its short-name table. The generated Lean bytes are the
+correspondence check across invocations.
+
+[source,sh]
+----
+proofs/Navier/AbsolutePatchReplayCapture/regenerate.sh
+cargo test --locked --offline --lib absolute_patch
+cargo test --locked --offline --test stokes3_row exact_patch_reference_supplies_the_n4_row_bridge
+cd proofs
+lake build Navier.AbsolutePatchReplayCapture.Regressions \
+  Navier.Stokes3Analytic.Observation.AbsolutePatchCharacter \
+  Navier.Stokes3Analytic.Observation.AbsolutePatchExpansionCancellation \
+  Navier.Stokes3Analytic.Observation.AbsolutePatchSineFrame \
+  Navier.Stokes3Analytic.Observation.AbsolutePatchReplayLink
+----

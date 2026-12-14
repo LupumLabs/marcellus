@@ -1,0 +1,79 @@
+= Finite-amplitude gain decision source
+
+The Stokes3 certificate leaf `src/cartesian/stokes3/certificate/gain.rs` checks a strict gain
+threshold using outward normalized RMS bounds on the `10^-9` grid. The energy target uses the
+`10^-18` grid. The positive norm difference fits in `u32` and its square fits in `u64`.
+
+link:../EndpointAeneas.lean[EndpointAeneas.lean] proves that the generated function returns
+exactly `EndpointUnits.accepts` for every pair of `u32` RMS words and every `u64` target.
+The published fixture checks the strict arithmetic comparison on the three encoded words.
+Equal energy, zero slack and negative slack return false. The largest `u32` difference
+still gives the correct strict comparison.
+
+The nonlinear-gain witness supplies `1.83093678395442602611 ≤ ‖u(T)‖_av²` for the prescribed
+unit RMS cosine at `T = 46/5 s`. The certificate records the constant as `L_minus`
+in `data/certificate.json`. The transient-onset `lower_refined/restricted_comparison.json`
+records the matching interval as `physical_gain_intervals.mean` for the transverse mean
+direction `(225/256, 121/256)` at that time. Its replay certificate stores the lower bound
+as `witness_gain_lower` in `lower_refined/paths_40_mean/optimized_l2time_certificate.json`.
+
+Under its trajectory and amplitude hypotheses, link:../Endpoint.lean[Endpoint.lean]
+proves the odd RMS error cap and checks that the encoded linear RMS lower bound is
+at most the square root of the supplied constant. The total gain conclusion uses the
+supplied linear enclosure as a hypothesis.
+
+== Capture and tool pins
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas
+`daa85d7e89400fa978be83fedbc7e475a83f0889` translated the repository's Rust leaf directly.
+The compiler was `nightly-2026-06-01`, Rust `14210df0e27ccd7d9e6a05b8085cbd438e4bbc65`,
+on `aarch64-apple-darwin`. The leaf uses only built-in scalar operations.
+The LLBC reports no errors and has one function, with no external declarations or types.
+
+The following are SHA-256 digests of the captured inputs and outputs.
+
+[source,text]
+----
+gain.rs       c6bf5664c395ae352946e6f569ecf25e2696da690f54f8a5ebf6c44a40011f10
+charon        01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803
+charon-driver e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c
+aeneas        7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f
+source.llbc   edeae84cd682f65b515a109a72787eae5579218874871b3e85c3a27eedb52c3a
+Funs.lean     84069c9325944b99f3bd624a0bc8e086978bd7402840418881c8bb37f17d73bb
+Types.lean    ffe32011a50cc3cbb87a6ea9b947593ad9bab79b4acb1f74e574d995d1b686bf
+----
+
+`source.llbc.gz` retains the exact LLBC bytes. The two Lean files are byte-identical to the
+generator output. A second capture in a fresh directory produced the same Lean bytes and
+changed only `translated.options.dest_file` in the LLBC.
+
+Run these commands from the repository root with the pinned `charon` and `aeneas` binaries
+and the pinned Rust toolchain on `PATH`. On Darwin set `DYLD_FALLBACK_LIBRARY_PATH` to the
+pinned Rust toolchain's `lib` directory so Charon can load the compiler driver.
+
+[source,sh]
+----
+ENDPOINT_CAPTURE=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 CHARON_TOOLCHAIN_IS_IN_PATH=1 LC_ALL=C \
+  charon rustc --preset=aeneas --error-on-warnings --abort-on-error --sysroot default \
+  --start-from crate::check_finite_amplitude_gain --dest-file "$ENDPOINT_CAPTURE/source.llbc" \
+  -- --crate-type lib --crate-name navier --edition=2024 --out-dir "$ENDPOINT_CAPTURE" \
+  src/cartesian/stokes3/certificate/gain.rs
+aeneas -backend lean -split-files -sequential -warnings-as-errors -abort-on-error -checks \
+  -no-progress-bar -namespace NavierFiniteAmplitudeGainSource \
+  -subdir Navier/Stokes3Analytic/FiniteAmplitude/EndpointSource \
+  -dest "$ENDPOINT_CAPTURE/raw" "$ENDPOINT_CAPTURE/source.llbc"
+----
+
+These commands build and check the isolated proof from `proofs`.
+
+[source,sh]
+----
+lake build Navier.Stokes3Analytic.FiniteAmplitude.EndpointAeneas
+lake env lean -t0 -j1 -M4096 -DwarningAsError=true -Dpp.unicode.fun=true \
+  -DrelaxedAutoImplicit=false -DmaxSynthPendingDepth=3 \
+  Navier/Stokes3Analytic/FiniteAmplitude/EndpointAeneas.lean
+----
+
+Lean verifies the arithmetic of the captured source function. The link from Rust to that Lean
+function depends on the pinned Charon and Aeneas translations.

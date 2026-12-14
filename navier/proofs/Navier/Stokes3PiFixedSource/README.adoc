@@ -1,0 +1,65 @@
+= Checked Stokes 3 Q48 pi producer
+
+`pi_fixed_exact` proves that the emitted producer returns the
+two words `884279719003555` and `884279719003556`. The outer Aeneas
+result and the source Rust result both succeed. `pi_fixed_bracket`
+proves that the lower word is positive and that the two returned words,
+divided by `2^48`, strictly enclose the real `pi`. It uses the existing
+`Navier.Semantics.FreeSurfacePhaseTaylor.pi_q48_bounds`.
+
+== Build
+
+Use the repository's pinned Lean and sibling Minerva checkout.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Stokes3PiFixedSource.Bracket
+----
+
+Both public theorems have axiom guards for `propext`,
+`Classical.choice` and `Quot.sound`. The checked-in proof requires no
+external model bindings or qualification runner.
+
+== Source capture
+
+`Types.lean` and `Funs.lean` are the unchanged Aeneas Lean emission for
+the selected Rust root
+`cartesian::stokes3::certificate::observation::row::pi_fixed`.
+The candidate source snapshot started at Navier commit
+`e71340c395c3d3e3dbd63e49ef45643179dc8284`, tree
+`0885f69f3a6d2035418479888fdc4e9100b80cf6`. The retained
+`live-rust.patch` and `pi-fixed-q48.patch` were applied in that order.
+The resulting snapshot is identified by its complete file inventory.
+Translation uses `nightly-2026-06-01` on `aarch64-apple-darwin`,
+with `simulation` and default features disabled.
+
+[cols="2,3",options="header"]
+|===
+|Retained artifact |SHA-256
+
+|Patched source inventory
+|`21a138e504a10dc379508a4ca94d03b44492c91f66992f1e1158c1479e73d472`
+|Tool profile
+|`52badb74e7105f5e80a0412fa047f41f2e49d13c97ac21d07fe2e39a0462fb62`
+|Charon capture receipt
+|`5286e8752380d9100c62b90145e72a2cde875796e1dd0ae4fd15654e1413acc8`
+|Charon LLBC and Aeneas input
+|`0f1394c5a0d07d08c1f33c19a8b56e01b42c18e636952edb3885bf8dbc667268`
+|Aeneas emission receipt
+|`e58f03d4b2791f8d862c1e8f4e1b7490110520aaf2979bf3885a219aed066edf`
+|Types.lean
+|`6ceffd097fe5f178be19fc410dce60a396b21f3b0e1f525d843314e5fdf8dba1`
+|Funs.lean
+|`30c8654d20e61a0bc5ac5360e8aa0ce85326a38a2e06a4bf1bd3c3b5ed418b3a`
+|Strict Lean replay receipt
+|`2636fe0be96c2e23d7b1216cce8f323fc15a0939f3556e2a86287f8c6db1f4e0`
+|===
+
+The receipts are in `attempts/charon-01/complete.json`,
+`attempts/aeneas-01/complete.json`, and `check01/result.json` under
+`$SCRATCH_ROOT/verif/navier-stokes3-pi-leaf-package-20261114-01`.
+The proof covers the emitted `pi_fixed` producer. The native correspondence
+of the pinned Charon and Aeneas translation remains a trusted boundary.
+The row checker and its sinc and decay consumers need their own source
+correspondence.

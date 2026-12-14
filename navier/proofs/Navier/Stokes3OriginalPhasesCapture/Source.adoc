@@ -1,0 +1,23 @@
+= Stokes3 original problem phase read
+
+The borrowed `row::problem_phases` reads the three sine modes in original
+slot order. The unchanged getters `TerminalProblem3::modes`,
+`TerminalMode3::sine` and `InitialSineMode3::phase` emitted with their
+concrete bodies. Both source call sites preserve the returned words and
+their original position before the row fold. The frozen capture and strict
+replay are under
+an archived verification run outside Git.
+
+`phase_reader_source` identifies its actual return with the retained phase
+fields of the same problem. `archived_phase_reader` uses the archive's
+complete `ProblemId` byte equality, the primary problem's three original
+turn-constructor results in their actual mode slots, and the two owners'
+encoding correspondence to obtain `[1/7, 2/9, 3/11]`. The byte proof
+uses the original length-prefixed rational fields and their stored
+magnitudes. The ordered check excludes swapping the first two phases.
+
+`archived_weight_of_phase_reader` passes this returned array directly to
+the captured raw-phase call and the resulting word to the existing midpoint
+and patch-weight proof. The actual constructor storage, encoder and
+archive guard contacts remain explicit. The native catalogue's `K * raw`
+association and the π and sinc providers keep their own premises.

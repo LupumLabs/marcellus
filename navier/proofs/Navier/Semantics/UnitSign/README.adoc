@@ -1,0 +1,2118 @@
+= Unit-interval polynomial sign certificates
+
+A certificate for `p : ℚ[X]` records `k * p = X^α * (1 - X)^β * s^2 * h` with `k > 0`, a
+formal degree `n ≥ deg h` and a list of dyadic leaves tiling `[0, 1]`. On each leaf the
+degree-`n` Bernstein coefficients of `h` restricted to the leaf are all `≥ 0`, the first and
+the last `> 0`. The checks are a polynomial identity and coefficient sign tests: no Sturm
+sequence. An integer checker clears the denominators of the rational data and the positive
+factors that dyadic restriction and Bernstein conversion introduce (powers of two, binomial
+coefficients); signs survive because every cleared factor is positive. The three claims are
+`Nonnegative` and `Positive` on `[0, 1]`, and `FirstContact`: positive on `[0, 1)`, zero at
+`1`.
+
+Conventions. Coefficient theory is over `ℝ[X]`; certificate data is over `ℚ[X]` and is read
+through `algebraMap ℚ ℝ`. `restricted N p low width` is `controls` after `restrictAxis`
+(Taylor shift, then power to Bernstein) and denotes `p` on `[low, low + width]` whenever
+`p.natDegree ≤ N`; every statement quantifies over such admissible `N` only. `Passes` is the
+leaf test, `LeafPositive` the test on a `Leaf` (`index / 2^depth`, width `1 / 2^depth`),
+`DyadicTiling` the in-order, gap-free chain of leaves from `0` to `1`.
+`Certificate.Valid` is the replay specification, a `Prop` over `ℝ`; no executable checker is
+defined here. `PositiveShape` adds `α = β = 0` and `s` a nonzero constant,
+`FirstContactShape` adds `α = 0`, `β ≥ 1` and `s` a nonzero constant.
+
+Scope. Every module is fully proved and adds no axiom. Every statement holds for all values of
+its parameters; the counterexamples are fixed polynomials or explicit families. Each module
+ends with `#guard_msgs` on `#print axioms` for its headline theorems, as its Semantics
+neighbours do; all report `[propext, Classical.choice, Quot.sound]`.
+
+link:Coefficients.lean[Coefficients] ·
+link:Certificate.lean[Certificate] ·
+link:Refutations.lean[Refutations] ·
+link:Elevation.lean[Elevation] ·
+link:Depth.lean[Depth] ·
+link:Completeness.lean[Completeness] ·
+link:Factorization.lean[Factorization] ·
+link:Language.lean[Language]
+
+== Hypothesis ledger
+
+[cols="1,5,4,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean | Kernel design
+
+| T1
+| Coefficients `≥ 0` with first and last `> 0` give `p > 0` on the closed leaf.
+| proved
+| `passes_pos`
+| The leaf test is the only analytic check.
+
+| T2
+| A nonzero `p` with all coefficients `≥ 0` on a leaf has no zero in the open leaf.
+| proved; also as `p > 0` on the open leaf
+| `interior_pos`, `negative_of_interior_root`
+| Engine of F2 to F4: an interior root must leave the cofactor.
+
+| T3
+| Soundness of `Nonnegative`, `Positive`, `FirstContact`.
+| proved
+| `Certificate.Valid.nonneg`, `Certificate.Valid.pos`, `Certificate.Valid.firstContact`
+| The specified checks are one ring identity and sign tests.
+
+| T4
+| `h > 0` on `[0, 1]` gives a depth `D` at which every leaf of the uniform tiling passes.
+| proved, quantitative: `δ ≤ h` on `[0, 1]` and `∑ \|h_j\| 2^j < 2^D δ` suffice, at every
+admissible formal degree; each coefficient on `[a, a + w] ⊆ [0, 1]` lies within
+`w ∑ \|h_j\| 2^j` of `h a`
+| `uniform_complete`, `uniform_of_floor`, `leafPositive_of_floor`, `passes_of_floor`,
+`restricted_drift`
+| Native degree suffices; the least `D` with `M < 2^D δ`, `M = ∑ \|h_j\| 2^j`, is a proved
+sufficient uniform depth.
+
+| T5
+| Nonzero `p : ℚ[X]` with `p ≥ 0` on `[0, 1]` is `X^α (1 - X)^β s^2 h`, `h > 0` on `[0, 1]`.
+| proved over `ℚ[X]` directly
+| `factorization_complete`
+| Endpoint powers and one square are all the structure needed.
+
+| T6
+| Every claim that holds has a certificate (`FirstContact` with `β ≥ 1`, `s` constant).
+| proved, with scale `1`, native degree `deg h`, uniform tilings; with T3 each claim is
+characterized exactly
+| `complete_nonneg`, `complete_pos`, `complete_firstContact`, `nonnegative_iff`,
+`positive_iff`, `firstContact_iff`
+| Certificate existence characterizes each claim exactly (soundness and completeness). A
+decision procedure also needs a terminating rejection path for false claims; none is given
+here.
+
+| F1
+| `p ≥ 0` on `[0, 1]` gives nonnegative coefficients at the native degree.
+| refuted: `(2X - 1)^2` has `(1, -1, 1)`
+| `half_square_native`, `native_refuted`
+| One Bernstein vector is incomplete.
+
+| F2
+| Degree elevation eventually certifies every `p ≥ 0`.
+| refuted for every `N ≥ 2`: entry `N/2` is `-1/(N - 1)` for even `N`, entry `(N - 1)/2`
+is `-1/N` for odd `N`; again from T2 and the root `1/2`
+| `elevation_even`, `elevation_odd`, `elevation_refuted`, `elevation_refuted_of_root`,
+`elevation_hypothesis_refuted`
+| No elevation parameter replaces the square.
+
+| F3
+| Dyadic subdivision eventually certifies every `p ≥ 0`.
+| refuted in general form: a nonzero `p` with a non-dyadic root in `(0, 1)` has, for every
+finite dyadic covering and admissible degree, a leaf with a negative coefficient
+(nonnegativity of `p` not needed); instance `(3X - 1)^2`
+| `subdivision_refuted`, `third_not_dyadic`, `third_refuted`,
+`subdivision_hypothesis_refuted`
+| Non-dyadic interior roots must be divided out; in this language that is the role of `s`.
+
+| F4
+| Rational split points suffice.
+| refuted: `(2X^2 - 1)^2` vanishes at the irrational `√2 / 2`, so every covering by
+intervals with rational ends fails; `s = 2X^2 - 1`, `h = 1` on one leaf certifies it
+| `rational_refuted`, `rational_hypothesis_refuted`, `irrationalSquareCertificate_valid`
+| The square is necessary, not a convenience.
+
+| F5
+| Elevation alone gives short certificates for positive polynomials.
+| refuted: for `p_k = 4^k (2X - 1)^2 + 1` and `N ≥ 2` the degree-`N` vector has a negative
+entry exactly when `N ≤ 4^k`, and passes exactly when `N > 4^k`, exponential in the bit
+size; the two halves at degree `2` certify every `p_k`
+| `elevation_threshold`, `elevation_passes`, `halves_tiling`, `halves_certify`
+| Subdivision gives a two-leaf certificate at the native degree and avoids the degree
+`4^k + 1` the unsplit interval needs.
+
+| F6
+| Uniform depth gives short certificates.
+| refuted: for `r_k = 4^k (3X - 1)^2 + 1` at degree `2`, a dyadic leaf whose interior holds
+`1/3` has middle coefficient `1 - 2 * 4^k / 4^depth` and passes exactly when
+`depth ≥ k + 1`; a passing uniform tiling has `2^(k+1)` leaves or more; the path along the
+binary expansion of `1/3` passes with `k + 2` leaves for every `k`
+| `thirdFamily_leaf_middle`, `thirdFamily_leaf_passes`, `thirdFamily_depth`,
+`thirdFamily_uniform`, `thirdFamily_adaptive`
+| Uniform replay at one depth can need `2^(k+1)` leaf checks at the native degree; adaptive
+replay, by an explicit leaf list or by bisection that stops at passing nodes, needs `k + 2`
+on this family.
+
+| H7
+| Every `p ≥ 0` of degree `d` has a certificate with `poly(d, B)` leaves at the native
+degree, `B` the largest coefficient bit length of the primitive integer form of `p`.
+| proved for `d ≥ 1`: at most `1 + d/2 + d log₂ d + (d - 1)(B + log₂ (d + 1) / 2)` leaves,
+`O(d (B + log d))`, see section Separation estimate; the theorems take the integer form `P`,
+and `p = a⁻¹ P`, `a > 0`, gets the certificate with scale times `a`
+| `certificate_height_nonneg`, `certificate_height`, `Separation.valid_of_C_mul`
+| Budget at most `deg(h) D + 1` leaves for greedy depth `D`: `D = 0` when `[0, 1]` passes,
+else `D ≤ log2 (1 / ε)`, `ε` the distance from `[0, 1]` to the nearest non-real root of `h`.
+|===
+
+== Notes
+
+F3 and F4 refute the weakest test (all coefficients `≥ 0`, which `coefficients_nonneg` shows
+sound for nonnegativity) over coverings that need not be tilings, so every stronger variant
+falls with them. A formal degree below `deg p` is not admissible: the truncated vector does not
+denote `p`, and the theorems exclude it.
+
+F6 is stated at degree `2`; leaves of higher formal degree are not covered. Away from `1/3`
+every interval passes for `r_k` (`thirdFamily_far`), which is what makes the adaptive path
+short.
+
+T5 does not run through unique factorization. Induction on the degree splits off `X` at a root
+`0`, `1 - X` at a root `1`, and `f^2`, `f = minpoly ℚ u`, at an interior root `u`: `f` is
+separable (characteristic zero), so `f' u ≠ 0`; `p = f * q` has a local minimum at `u`, so
+`p' u = f' u * q u = 0` forces `q u = 0` and `f` divides `q` (`cofactor_root`). Cofactors
+stay nonnegative off finitely many points, hence on `[0, 1]` (`nonneg_of_finite_exceptions`).
+
+The zero polynomial has the certificate `s = 0`, `h = 1`, so `nonnegative_iff` holds for
+every `p`.
+
+== H7 measurements
+
+External exact computation (integer de Casteljau bisection, not part of this repository).
+Greedy bisection of the cofactor `h` until each dyadic leaf passes at the native degree. `B` is
+the bit size of the primitive integer form of `h`.
+
+[cols="3,2,2,3",options="header"]
+|===
+| Family | `d` | `B` | Leaves (depth)
+
+| `X^d + 2 (3X - 1)^2` | 16, 32, 64 | 5 | 13 (12), 25 (24), 50 (49)
+| `X^d + 2 (255X - 1)^2` | 4, 16, 64 | 17 | 24 (23), 70 (69), 260 (259)
+| `X^d + 2 (65537X - 1)^2` | 4, 16, 64 | 34 | 48 (47), 142 (141), 524 (523)
+| `2 (aX - 1)^2 - X^d + 2 a^-d`, `a = 255` | 4, 16, 64 | 49, 145, 529 | 24, 70, 260
+| product of the eight factors `4^k (b X - c)^2 + 1` with `c / b` in
+`1/3 2/5 3/7 7/9 5/11 4/13 6/17 12/19`, `k = 16, 64, 256`
+| 16 | 311, 1079, 4151 | 109, 494, 2028
+| `(4^k (3X - 1)^2 + 1)^2 + 1`, `k = 16, 64, 256` | 4 | 70, 262, 1030 | 18, 66, 258
+| `+∏ (4^k (X - 1/3 - j 2^-s)^2 + 1)+`, `j = 0..7`, `(k, s) = (32, 16), (64, 32), (128, 120)`
+| 16 | 542, 1054, 2078 | 128, 272, 168
+| `(2^k X - 1)^2 + 1`, `k = 32, 128, 512` | 2 | 64, 256, 1024 | 32, 128, 512
+| `∏ (X^32 + 2 (b X - c)^2)`, `(b, c)` = `(3, 1), (5, 2), (7, 4), (9, 2), (11, 8)` | 160 | 36
+| 87 (34)
+|===
+
+For the Mignotte rows (all 25 runs of `a = 3, 5, 7, 255, 65537` and `d = 4, 8, 16, 32, 64`)
+the depth lies roughly 1 to 5 below `(d + 2)/2 * log2 a`, the log of the inverse root height,
+and the leaf count is the depth plus one: linear in `d` times the bit size of `a`. A uniform
+tiling of the same depth would need `2^depth` leaves, up to `2^523` here. The near-pair runs
+(first `m` of the eight factors, `m = 1, 2, 4, 8`, `k = 4, 16, 64, 256`; the table shows
+`m = 8`) stay at or below `m (k + 2)` leaves, with equality at `m = 1`. Cluster counts are
+observations for the listed `(k, s)` pairs only. No family showed superpolynomial growth.
+
+Paper argument for H7, now in Lean. Theorems, no axiom beyond `propext`,
+`Classical.choice`, `Quot.sound`: the one-circle criterion with the open diameter disc, roots on
+the circle allowed (`leafPositive_of_disc_free`); greedy minimality, the greedy count
+`1 + #Rejected` being the least leaf count of an accepting dyadic tiling at every admissible
+degree (`greedy_length_isLeast`); and the charge bound (`leafCount_charges`). For `h > 0` on
+`[0, 1]` each failing node is charged to one root `z` of `h` with `Im z > 0` in the open disc on
+`[0, 1]`; a root receives at most one charge per level, and only at levels `j` with
+`2 Im z < 2^(-j)`. So leaves `≤ 1 + ∑ level z` and depth `≤ max level`, over at most `deg h / 2`
+distinct roots (`charge_roots_card`, `leafCount_degree`). This supersedes the count of `deg h`
+failing nodes per level multiplied by the depth.
+
+Bounding the levels by coefficient size, proved in section Separation estimate below. Let
+`p ∈ ℤ[X]` be primitive, of degree `d ≥ 2`, every coefficient of absolute value below `2^τ`,
+`τ ≥ 1`. Replace the rational cofactor `h > 0` on `[0, 1]` (`factorization_complete`) by its
+positive primitive integer multiple; by Gauss's lemma it divides `p` in `ℤ[X]`, the positive
+rescaling goes into the certificate scale, and leaf tests and roots are unchanged by it. Let `f`
+be the square-free part of `h`, of degree `t ≤ d`. Select the `m = #(Charge.roots h) ≤ d / 2`
+charged roots; if `m = 0` there is one leaf. The Vandermonde matrix of all roots of `f`, with
+the row of `conj z` replaced by a difference row for each selected `z` only, and Hadamard's
+inequality give, over the selected roots,
+`∏ |z - conj z| ≥ √|disc f| / (M(f)^(t - 1) t^(t / 2) κ^m)`, `κ = √((t - 1)(2t - 1) / 6)`,
+`κ < d / √3`; moreover `|disc f| ≥ 1` and `M(f) ≤ M(p) ≤ ‖p‖₂ < 2^τ √(d + 1)` (Mahler measure,
+`f` divides `p`). As `level z = ⌈log2 (1 / |z - conj z|)⌉` (`Charge.level_eq_ceil_logb`),
+summing over the same selected roots gives at most `2 d (τ + log2 d)` leaves; the tree-size analysis,
+kept outside the repository, gives the constants in its sections 3.3 and 3.4. Bounding each
+`level z` alone by single-pair separation against `M(p)` gives `O(d (B + log d))`, hence with
+`leafCount_degree` `O(d^2 (B + log d))`; the product bound is proved in the section below.
+
+== One-circle criterion
+
+link:OneCircle.lean[OneCircle] proves the one-circle implication of Krandick and Mehlhorn
+(2006, Thm 22) for the leaf test. `D(l, w)` is the open disc `‖z - (l + w / 2)‖ < w / 2` on the
+diameter `[l, l + w]`; hypotheses quantify over the complex roots of `p.map (algebraMap ℝ ℂ)`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `passes_of_disc_free`
+| `w > 0`, `p l > 0`, `p (l + w) > 0`, no root in `D(l, w)`: `Passes N p l w` for every
+`N ≥ natDegree p`.
+
+| `leafPositive_of_disc_free`
+| The same on a `Leaf`: `LeafPositive N p l`.
+
+| `signs_of_disc_free`
+| Sign-uniform form, no end positivity: `p ≠ 0`, `w ≥ 0`, no root in `D(l, w)`; at every
+`N ≥ natDegree p` all coefficients are `≥ 0` or all are `≤ 0`.
+
+| `disc_free_not_necessary`
+| Not necessary: `1 - 3X + 3X^2` on `[0, 1]` at degree `3` has coefficients `1, 0, 0, 1` and
+passes, while its root `1/2 + i √3/6` lies in `D(0, 1)`.
+
+| `passes_two_iff_disc_free`
+| Sharp at degree `2`: for every `p` with `natDegree p ≤ 2`, `w > 0` and positive ends,
+`Passes 2 p l w` holds iff no root lies in `D(l, w)`.
+
+| `exterior_root_passes`
+| `2^m X + 1` passes on `[0, 1]` at every `N ≥ 1`: a real root outside the leaf costs nothing,
+however near.
+|===
+
+Scope. Roots on the circle are allowed. Repeated roots, non-separable `p` and formal degree
+above the degree are covered; the hypothesis is on the roots of `p` itself. Degree-two sharpness
+covers real-rooted and linear `p` as well as conjugate pairs; at higher degree only the
+implication holds (`disc_free_not_necessary`).
+
+Proof. The ray `F(T) = ∑ C(N, k) b_k T^k` equals `(1 + T)^N p(l + w T / (1 + T))` for
+`T > 0` and is multiplicative, formal degrees adding. Induction on the degree splits off a real
+root (`dvd_iff_isRoot`) or a conjugate pair (`quadratic_dvd_of_aeval_eq_zero_im_ne_zero`); each
+factor has a ray of one sign, so no unique factorization is used.
+
+== Refutations and decision
+
+link:Decision.lean[Decision] ·
+link:Decision/Refutation.lean[Refutation] ·
+link:Decision/Ledger.lean[Ledger] ·
+link:Decision/Integer.lean[Integer]
+
+A refutation (`Decision.Refutation`) is a rational point or a bracket; checks evaluate over `ℚ`.
+`point x` with `x ∈ [0, 1]` refutes `Nonnegative` if `p x < 0`, `Positive` if `p x ≤ 0`, and
+`FirstContact` if `x < 1` and `p x ≤ 0` or `x = 1` and `p x ≠ 0`. `bracket f g a b` refutes
+`Positive` and `FirstContact` when `0 ≤ a < b ≤ 1`, `p = f * g` and `f a * f b < 0`
+(`Decision.BracketValid`); by intermediate values `p` vanishes in `(a, b)`, strictly before `1`
+(`Decision.BracketValid.root`). A bracket never refutes `Nonnegative`. Soundness:
+`Decision.Refutation.RefutesNonnegative.sound` and its `Positive` and `FirstContact` siblings.
+
+[cols="1,5,4,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean | Kernel design
+
+| D1
+| Rational points refute every false claim.
+| refuted: `(2X^2 - 1)^2` fails `Positive` at `√2 / 2` and is positive at every rational;
+`(1 - X)(2X^2 - 1)^2` fails `FirstContact` there and no point refutes it (its value at `1` is
+`0`)
+| `positive_points_incomplete`, `firstContact_points_incomplete`
+| A kernel that refutes only by points cannot reject every false claim.
+
+| D2
+| Brackets alone refute every false `Positive` claim.
+| refuted: `X^2` fails at `0` and has no zero in `(0, 1)`, where every bracket puts one; the
+same for `FirstContact`
+| `positive_brackets_incomplete`, `firstContact_brackets_incomplete`
+| Points stay in the language.
+
+| D3
+| Points and brackets whose sign factor is `p` itself (any `f = c p`) suffice.
+| refuted on `(2X^2 - 1)^2` (no sign change, no rational zero) and on
+`(1 - X)(2X^2 - 1)^2`; the proper divisor `f = 2X^2 - 1` with `a = 0`, `b = 1` refutes both
+| `positive_selfBrackets_incomplete`, `firstContact_selfBrackets_incomplete`,
+`Decision.irrationalSquare_bracket`, `Decision.irrationalContact_bracket`
+| The bracket language must admit proper divisors; each bracket checks the factorization and
+the sign change.
+
+| D4
+| Points and divisor brackets are complete: each claim is false iff a valid refutation exists.
+| proved for every `p : ℚ[X]`, `0` included (the point `0` refutes `Positive` and
+`FirstContact`; `Nonnegative` holds); the completeness proof takes as bracket factor the
+minimal polynomial over `ℚ` of a zero in `(0, 1)`, while validation checks only the ends, the
+factorization and the sign change, for any factor
+| `nonnegative_refutation_iff`, `positive_refutation_iff`, `firstContact_refutation_iff`,
+`Decision.bracket_of_root`, `zero_decided`
+| Point plus bracket is a complete refutation language: the rejection side that T6 notes is
+missing. No search over it is implemented here.
+
+| D5
+| `Nonnegative` needs only points.
+| proved: false iff some rational `x ∈ [0, 1]` has `p x < 0`
+| `nonnegative_point_iff`
+| No bracket form is needed for `Nonnegative`.
+|===
+
+Trichotomy. For each claim and every `p : ℚ[X]` exactly one of a valid certificate of the
+claim's shape (`Certificate.Valid`, with `PositiveShape` or `FirstContactShape`) and a valid
+refutation exists: `nonnegative_decided`, `positive_decided`, `firstContact_decided`, and
+`nonnegative_exclusive`, `positive_exclusive`, `firstContact_exclusive`. A search that finds
+neither is inconclusive, never a third semantic answer: one kind of evidence exists. The
+outcome is a budget verdict only for a search that covers a proved-complete set of witnesses on
+both sides and reports reaching its budget; on the certificate side the T6 subset (scale `1`,
+native degree, uniform tilings) suffices, on the refutation side the language of D4. A search
+over an incomplete restriction, such as points alone (D1), can miss existing evidence with
+unlimited resources. The decision theorems prove no size bound: none on refutations in terms of
+the input (the size remark below shows that bracket ends need growing denominators), and none
+beyond what T4 (a sufficient uniform depth) and H7 (`certificate_height_nonneg`) give for
+certificates. No search procedure is defined here.
+
+Integer form, for `P : ℤ[X]` (`Decision.IntRefutation`). A point is a pair `n, d` with
+`0 < d`, `0 ≤ n ≤ d`, read through `Decision.homogeneous P n d`, the sum
+`∑ P_i n^i d^(deg P - i)`, which equals `d^(deg P) * P (n / d)` and so has its sign. A bracket
+carries `k > 0` and `f g : ℤ[X]` with `C k * P = f * g` in `ℤ[X]`, ends `na / da`, `nb / db`
+with `0 < da`, `0 < db`, `0 ≤ na`, `na * db < nb * da`, `nb ≤ db`, and
+`homogeneous f na da * homogeneous f nb db < 0`; no check divides. All checks are exact integer
+predicates: a fixed-width implementation must detect overflow or bound every intermediate
+value, or a wrapped product can flip a sign test. Soundness maps integer data
+to the denoted rational refutation (`Decision.IntRefutation.toRat`,
+`Decision.IntRefutation.RefutesPositive.toRat` and siblings); existence clears denominators
+(`Decision.int_bracket`, points as numerator and denominator). Characterizations over `aeval`
+of `P`: `nonnegative_int_refutation_iff`, `positive_int_refutation_iff`,
+`firstContact_int_refutation_iff`.
+
+Size remark. For `q ≥ 1` the square of `(qX - 2)^2 - 2` fails `Positive`, is positive at every
+rational, and every bracket refuting `Positive` for it has an end of denominator `> q / 4`
+(`positive_bracket_denominator`). The factor is irreducible (degree `2`, no rational zero), so
+every divisor of its square is a unit times a power of it; it is positive at `0` and at every
+`x ≥ 4 / q`, so a sign change needs an end in `(0, 4 / q)`, whose rationals have denominator
+`> q / 4`. Hence no finite set of ends serves every polynomial
+(`positive_bracket_ends_unbounded`).
+
+== Heredity, greedy minimality and the charge bound
+
+link:Heredity.lean[Heredity] · link:Greedy.lean[Greedy] · link:Charge.lean[Charge] ·
+link:RationalCuts.lean[RationalCuts]
+
+Report sections 3.2, 4.3 and 5.1. Heredity, tree, lower bound, greedy and charge claims hold
+at every admissible formal degree `N ≥ deg p`; `rationalCuts_lower` is stated at the native
+degree `2b`, and it can fail at higher degrees (at degree `10` the single interval `[0, 1]`
+already passes for `F 1`, checked by hand). A cell is a `Leaf` with `index < 2^depth`;
+`Greedy.Rejected N p` is the set of cells failing `LeafPositive`.
+
+[cols="2,5,4",options="header"]
+|===
+| Claim | Statement | Lean
+
+| Heredity
+| `Passes N p l w` gives `Passes N p (l + w s) (w (t - s))` for all `s, t ∈ [0, 1]`; no condition
+on the sign of `w`. A leaf inside an accepted leaf is accepted.
+| `passes_affine`, `passes_sub`, `leafPositive_sub`
+
+| Tree
+| The parent of a rejected cell is rejected. No leaf of an accepting dyadic tiling contains a
+rejected cell; each rejected cell is a strict ancestor of two distinct leaves, one below each
+child.
+| `rejected_parent`, `rejected_not_within`, `rejected_two_leaves`
+
+| Lower bound
+| For every accepting dyadic tiling: `Rejected` is finite, `#Rejected + 1 ≤ length`, and for
+each rejected cell some leaf is strictly deeper.
+| `accepting_length`
+
+| Greedy
+| If `Rejected` is finite, `Greedy.tiling N p` is an accepting dyadic tiling with
+`#Rejected + 1` leaves, greatest depth `D` one more than the greatest rejected depth (`0` if
+none); every accepting dyadic tiling refines it and has a leaf of depth `≥ D`. For `p > 0` on
+`[0, 1]` the rejected set is finite and the greedy count is the least count (`IsLeast`).
+| `greedy_tiling`, `rejected_finite`, `greedy_length_isLeast`
+
+| Charge
+| Counting: blame injective per depth with `depth < level (blame c)` gives
+`#R ≤ ∑ level z` and `depth < max level`. For `p > 0` on `[0, 1]` and under the hypothesis
+`hcircle` (a cell whose open diameter disc holds no complex root passes):
+`#Rejected ≤ ∑ level z`, greedy leaves `≤ 1 + ∑ level z`, greedy depth `≤ max level`, over
+`Charge.roots p`, the roots with `Im z > 0` in the open disc on `[0, 1]`, each location once.
+`level z` counts `j` with `2 Im z < 2^(-j)`; it equals `⌈log₂ (1 / (2 Im z))⌉₊`.
+| `charge_card`, `greedy_charge`, `Charge.level_spec`, `Charge.level_eq_ceil_logb`
+
+| Real cuts
+| For `b ≥ 1`, `RationalCuts.F b = 4^b P^2 + 1` with `P = ∏_{i=1}^b (3b X - (3i - 1))`, of
+actual degree `2b` and positive on `ℝ`: every chain `0 = x 0, ..., x L = 1` of real cuts whose
+intervals all pass at degree `2b` has `L ≥ b + 1`; the cuts need not increase. Midpoint
+inequality `p (l + w t) ≥ p l (1 - t)^N + p (l + w) t^N` on a passing interval, for
+`t ∈ [0, 1]` and `N ≥ 1`; false at `N = 0`, where both end terms are the single coefficient
+and the right side doubles it.
+| `rationalCuts_lower`, `passes_midpoint`, `RationalCuts.window_rejects`,
+`RationalCuts.F_natDegree_eq`, `RationalCuts.F_pos`
+|===
+
+Scope. Everything above is proved with no axiom beyond `propext`, `Classical.choice`,
+`Quot.sound`. The only geometric input is `hcircle`, the one-circle implication, taken as a
+hypothesis of `greedy_charge`; it is not proved here. Positivity on `[0, 1]` is the other
+hypothesis there: it makes `Rejected` finite, so `#Rejected` is the true count and
+`Greedy.tiling` accepts. Without it, `(3X - 1)^2` at degree `2` satisfies `hcircle` (checked by
+hand) but has infinitely many rejected cells and no accepting dyadic tiling (`third_refuted`);
+the inequalities would then hold only through `ncard = 0`. Minimality is over dyadic tilings
+(`DyadicTiling` lists); for arbitrary real cuts only the lower bound `rationalCuts_lower` is
+given. `Greedy.tiling` runs bisection with fuel `#Rejected`, which at an admissible degree exceeds
+every rejected depth when `Rejected` is finite. For an infinite rejected set (for example
+`p = 0`) it is `[root]`, still a dyadic tiling (`tiling_dyadic`), with no acceptance or
+minimality claim. Heredity copies Mathlib's linear independence of Bernstein polynomials over
+`ℝ` (Mathlib states it over `ℚ` only).
+
+== Depth and width lower bounds
+
+link:DepthLower.lean[DepthLower] (headlines), helpers in `DepthLower/`:
+link:DepthLower/Basic.lean[Basic] ·
+link:DepthLower/Leaf.lean[Leaf] ·
+link:DepthLower/Tiling.lean[Tiling] ·
+link:DepthLower/Shape.lean[Shape]
+
+Family: `dip = X^m + (A X - 1)^2`, `m ≥ 3`, `A ≥ 3` odd: degree `m`, height `A^2`, positive
+on `[0, 1]`, `dip(1/A) = A^(-m)`. Every valid certificate for `dip`, under any claim, has
+`α = β = 0`, a nonzero constant `s` and cofactor `q * dip` with `q > 0`
+(`dip_certificate_shape`; `dip` is square-free by `X dip' - m dip = (A X - 1)(m - (m - 2) A X)`).
+Its tiling has a leaf `(D, a)` holding `1/A`, and every dyadic tiling with a leaf of depth `D`
+has at least `D + 1` leaves (`tiling_depth_succ_le_length`). Odd `A > 1` puts `1/A` strictly
+inside that leaf at relative position in `[1/A, 1 - 1/A]`.
+
+[cols="1,4,3,4,5",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean | Scope
+
+| H8
+| Depth is `O(B + log d)`, `B` the coefficient bit length, at the native degree or any
+formal degree polynomial in `d` and `B`.
+| refuted
+| `depth_hypothesis_refuted`, `dip_certificate_native`
+| `dip m 3` has coefficients below `16`. No `K, E` give, for all `m ≥ 3`, a valid certificate
+with formal degree `≤ (16 m)^E` and `2^D ≤ (16 m)^K` on every leaf. The cap `E = 1` admits
+formal degrees up to `16 m` and so covers the native degree `m`. Native bound:
+`A^m ≤ 3 m^2 4^D`, so `D ≥ (m/2) log2 A - log2 m - 1`.
+
+| H9
+| Leaf count on dyadic cells is bounded by a function of the degree alone, with the formal
+degree also capped by a function of the degree (native degree included).
+| refuted
+| `leafCount_hypothesis_refuted`
+| No `f, g : ℕ → ℕ` give every `p : ℚ[X]` positive on `[0, 1]` a valid certificate with formal
+degree `≤ g(deg p)` and at most `f(deg p)` leaves; witness `dip 3 A`, `A` large and odd.
+Uncapped elevation is not covered. With real cuts two native leaves suffice
+(`dip_two_leaves`).
+
+| H10
+| Bounded degree elevation buys back the depth.
+| refuted
+| `depth_hypothesis_refuted`, `dip_certificate_elevated`
+| At formal degree `R ≥ m` the leaf holding `1/A` has `A^m ≤ 3 R^2 4^D`, so
+`D ≥ (m/2) log2 A - log2 R - 1`: polynomially bounded `R` keeps depth `Ω(m log A)`.
+|===
+
+Leaf laws (an interval `[l, l + w]`, `l ≥ 0`, holding `1/A` at relative position
+`t ∈ [1/A, 1 - 1/A]`): if it passes the leaf test at degree `m`, `dip_passes_native` gives
+`2 w^2 A^m ≤ 2^m` from the endpoint floor `DepthLower.endpoint_floor`
+(`p(l)(1 - t)^N + p(l + w) t^N ≤ p(l + w t)` for nonnegative coefficients, `N ≥ 1`); if it
+passes at degree `R ≥ m`, `dip_passes_elevated` gives `w^2 A^m ≤ 3 R^2` by a relative step
+`min(t, 1 - t)/R` toward the far end, where each Bernstein weight grows by at most
+`(1 + 1/R)^R < e < 3`. Dyadic forms, for a leaf of depth `D` holding `1/A` that passes at
+degree `m` or `R`: `dip_leaf_native` (`2 A^m ≤ 2^(m + 2 D)`), `dip_leaf_elevated`
+(`A^m ≤ 3 R^2 4^D`); the report's constants are `2^m` and `4`.
+Tiling and certificate forms: `dip_tiling_native`, `dip_certificate_native`,
+`dip_certificate_elevated`.
+
+Width. `dip_first_cleared`: for `m ≥ 2`, on the leaf `(D, a)` the first Bernstein
+coefficient scaled by `2^(D m)`, `2^(D m) dip(a / 2^D)`, is the integer
+`a^m + 2^(D (m - 2)) (A a - 2^D)^2`. The multiplier `2^(D m)` is the convention of integer
+leaf arithmetic on the unreduced index `a`; the width bounds hold for it, and a checker that
+reduces `a / 2^D` first can use smaller integers.
+`dip_cleared_width`: if the leaf holds `1/A` and `2^D ≥ 2A`, then `2^D ≤ 2 A a`, so
+`2^(D m) ≤ (2A)^m a^m` and, for `m ≥ 2`, that integer has at least `m (D - log2 (2A))` bits.
+`dip_thirtytwo_three`: at `m = 32`, `A = 3` every passing native-degree leaf holding `1/3` has
+depth `≥ 10` and that integer exceeds `2^127`. The width statements concern `dip` itself. A
+cofactor `k * dip` with integer `k ≥ 1` scales the integer by `k` (not formalized here); a
+rational multiple `q * dip`, which `Certificate.Valid` admits, can make the scaled coefficient
+of the cofactor small, so the bound is not a bound on every certificate's cofactor
+coefficients.
+
+Tightness. `dip_two_leaves`: `[0, 1/A]` and `[1/A, 1]` pass at the native degree, so the depth
+is the price of aligned dyadic cells. `dip_certificate_exists`: `A^(m+2) ≤ 4^D` and
+`2 A m ≤ 2^D` give a positive-shape native certificate with `D + 1` leaves, the branch toward
+`1/A` and its siblings (`DepthLower.toward`); cells off `1/A` pass by degree elevation of a
+square without sign change, the cell holding `1/A` because `l^m ≥ A^(-m)/2` outweighs the
+square's loss `≤ (A w)^2 / (4 (m - 1))`. At the native degree the least depth of an accepted
+tiling lies between `(m/2) log2 A - log2 m - 1` and `max((m/2 + 1) log2 A, log2 (2 A m)) + 1`.
+The lower bounds weaken as the formal degree grows (`A^m ≤ 3 R^2 4^D`); uncapped elevation is
+not covered.
+
+== Unconditional leaf count
+
+link:LeafCount.lean[LeafCount] discharges `hcircle` of `greedy_charge` with
+`leafPositive_of_disc_free`: a cell of `[0, 1]` has its ends in `[0, 1]`, where `p > 0`. For
+`p > 0` on `[0, 1]` and `natDegree p ≤ N`:
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `leafCount_charges`
+| The least leaf count of an accepting dyadic tiling (`IsLeast`) is `#Rejected + 1` and is
+`≤ 1 + ∑ z ∈ Charge.roots p, Charge.level z`; `Greedy.tiling N p` attains it, every leaf of
+depth `≤ (Charge.roots p).sup Charge.level`.
+
+| `exists_tiling_charges`
+| An accepting dyadic tiling within both bounds.
+
+| `certificate_charges`
+| Every `p : ℚ[X]` positive on `[0, 1]` has a valid `Positive`-shape `Certificate` at its native
+degree with leaves `≤ 1 + ∑ level z` and depth `≤ max level`, both over
+`Charge.roots (p.map (algebraMap ℚ ℝ))`: the distinct roots with `Im z > 0` in the open disc on
+`[0, 1]`. Built directly: `Certificate.ofFactor` fixes uniform tilings, `Certificate.Valid` does
+not.
+
+| `passes_unit_of_upper_free`, `greedy_single_of_upper_free`
+| No nonreal root in the open disc on `[0, 1]`: `Passes N p 0 1`, `Rejected N p = ∅` and
+`Greedy.tiling N p = [Greedy.root]`.
+
+| `charge_roots_card`, `leafCount_degree`
+| `#(Charge.roots p) ≤ natDegree p / 2` for every `p`; greedy leaves
+`≤ 1 + (natDegree p / 2) * (Charge.roots p).sup Charge.level`.
+|===
+
+Scope. No hypothesis beyond positivity on `[0, 1]` and an admissible degree. Levels are not
+bounded by coefficient size here; section Separation estimate does that.
+
+== Weighted-square certificates
+
+link:Weighted.lean[Weighted] · link:WeightedBridge.lean[WeightedBridge]
+
+Language H. A `WeightedCertificate` for `p : ℚ[X]` of natural degree `d` records `K > 0`,
+`α β : ℕ`, `S ≠ 0`, `E ≥ 0` and two lists of (weight `≥ 0`, polynomial). With
+`n = d - α - β - 2 deg S` (`Valid` rejects `n < 0`) the core is `R = E + ∑ C F² + X (1 - X) ∑ D G²`
+for `n = 2m` (`deg F ≤ m`, `deg G ≤ m - 1`, second list empty when `m = 0`) and
+`R = E + X ∑ C F² + (1 - X) ∑ D G²` for `n = 2m + 1` (both `≤ m`). The one identity is
+`K p = X^α (1 - X)^β S² R`. `PositiveShape` adds `E > 0`, `α = β = 0`, `S` constant;
+`FirstContactShape` adds `E > 0`, `α = 0`, `β ≥ 1`, `S` constant. `IntWeightedCertificate` is the
+integer-scaled form. `Weighted.Cone n f` says `f` is an offset-free core at formal degree `n` with
+nonnegative weights and natural caps. Flat means `α = β = 0`, `S = 1`.
+
+[cols="1,4,5,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| W0
+| Soundness of `Nonnegative`, `Positive`, `FirstContact`.
+| proved from the identity and scalar signs alone, for every parity index and all lists: the degree
+caps and `n ≥ 0` do not matter for soundness. Read literally, the contract accepts nothing false;
+no definition was changed. The zero polynomial has only offset `0`. Integer replay maps to a
+valid rational certificate.
+| `WeightedCertificate.Valid.nonneg`, `.pos`, `.firstContact`, `.offset_of_zero`,
+`Weighted.nonneg_of_identity`, `Weighted.pos_of_identity`, `Weighted.firstContact_of_identity`,
+`IntWeightedCertificate.Valid.toRat`
+
+| B1
+| One passing Bernstein leaf `[0, 1]` at the native degree `N` is a weighted certificate.
+| proved: squares `X^(k/2) (1 - X)^((N - k)/2)`, weights `b_k C(N, k)`, offset `0`
+(`Nonnegative`). Strict form: offset `min(h 0, h 1) (1/2)^(2N - 1)` taken from the end
+coefficients alone, since `(1 - X)^N + X^N - (1/2)^(2N - 1)` is an offset-free core; interior
+coefficients may vanish. For `N ≥ 2` the core certificate built here uses non-monomial squares:
+`(1 - X)^m - X^m`, `P_m - ε` with `P_m = (1 - X)^m + X^m`, and `1 - 2X` times monomials.
+| `bernstein_leaf_weighted_nonneg`, `bernstein_leaf_weighted_pos`, `Weighted.Cone.endPair`
+
+| B2
+| Forced factor: at a zero `u ∈ (0, 1)` of `p` with `S u ≠ 0`, every square of positive weight
+vanishes at `u`.
+| proved for all `α`, `β`, with `E = 0`; flat corollary as stated for flat weights
+| `WeightedCertificate.Valid.forced`, `.forced_flat`
+
+| S1
+| Weighted is shorter on `4^k (3X - 1)^2 + 1`.
+| proved: weighted `Positive` certificate with `E = 1`, one square `3X - 1`, weight `4^k`. Every
+valid Bernstein certificate has `α = β = 0`, constant `s` and cofactor a positive multiple of the
+family; at native degree `2` it has a leaf of depth `≥ k + 1`.
+| `weighted_third_separation`, `Weighted.thirdQ_cofactor`
+
+| S2
+| Bernstein is shorter than flat weighted certificates on `X (1 - X)^(2m)`.
+| proved: one leaf, `α = 1`, `β = 2m`, `s = h = 1`. Every flat weighted certificate has a square
+of positive weight that is a nonzero multiple of `(1 - X)^m`, hence has `≥ m + 1` nonzero
+coefficients; the degree caps are not used. The full language is not bound by this: its endpoint
+wrapper certifies the family with `K = S = E = 1`, `α = 1`, `β = 2m` and empty lists.
+| `weighted_endpoint_separation`, `Weighted.endpoint_divides`, `Weighted.card_support_of_dvd`
+
+| W1
+| One weighted square per block suffices over `ℚ` (flat).
+| refuted for `Nonnegative` among certificates with `α = 0`, `β = 0` and `square = 1`:
+`(3X - 1)^2 (1 + X^2)` has such a certificate with two squares and none with at most one active
+square per block; with `square = 3X - 1` it has one with a single square (`weighted_w1_square`,
+section Weighted-square sizes). The zero `1/3` forces `E = 0` and `X - 1/3` into both squares;
+the rest gives `((D - 18K) / (18K))^2 = 2`. The quadratic candidate fails under the
+contract: every rational quadratic positive on `[0, 1]` has a flat `Positive`
+certificate with one square per block (the candidate `1 + X^2` omitted `E`). Open: a positive
+witness; degree `2` is excluded.
+| `weighted_w1_refuted`, `weighted_w1_quadratic`
+|===
+
+Scope. S1 is stated at native degree `2`, where the landed depth law holds; elevated Bernstein
+degrees are not covered. S2 separates the Bernstein language from flat weighted certificates
+only, and it is certificate-only: the expanded input `X (1 - X)^(2m)` itself has `2m + 1` nonzero
+coefficients. W1 counts squares of positive weight;
+zero-weight entries are free.
+
+== Weighted completeness
+
+link:WeightedComplete.lean[WeightedComplete]
+
+[cols="1,4,5,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| C1
+| Real completeness (Markov and Lukács): a real polynomial nonnegative on `[0, 1]` has the
+natural-degree interval form at every formal degree `n ≥ deg`.
+| proved in list form (weighted sums of real squares per block). Induction on real factors as in
+OneCircle: a root `x ≤ 0` or `x ≥ 1` splits off a linear core, an interior root has
+multiplicity at least two and splits off `(X - x)^2`, a conjugate pair splits off a quadratic
+core; cores multiply (four parity products) and lift to higher formal degree. One square per
+block is not formalized.
+| `real_interval_even`, `real_interval_odd`, `Weighted.real_complete`, `Weighted.Cone.mul`,
+`Weighted.Cone.lift`
+
+| C2
+| Rational completeness for `Positive` at the natural degrees.
+| proved: flat certificate (`K = 1`, `α = β = 0`, `S = 1`) with `E > 0`. With `d = deg p`,
+`μ = min p` on `[0, 1]` and `B = d / 2 + 1`, rationals `0 < E < μ / 2` and `0 < η < μ / (2B)` leave
+`q = p - E - η ∑_{i < B} X^(2i) ≥ 0`; the real core of `q` is rounded to rationals so that every
+residual coefficient has absolute value `≤ η / 2`; residual plus buffer is written exactly with
+squares `X^i`, `X^(i+1)`, `(1 - X) X^i`, each even monomial paying for its own coefficient and
+the odd one above it. Qualitative: no height bound.
+| `complete_weighted_pos`, `Weighted.rat_positive_complete`, `Weighted.approx_cone`,
+`Weighted.Cone.repair`
+
+| C3
+| Rational completeness for `Nonnegative` and `FirstContact`; characterizations.
+| proved: a factorization `k p = X^α (1 - X)^β s² h` with `h > 0` on `[0, 1]` keeps `k`, `α`,
+`β`, `s` and gains `E > 0`; the factorizations come from the landed `factorization_complete` and
+`complete_firstContact`, and the zero polynomial uses the canonical certificate. Each claim holds
+iff a weighted certificate of the matching shape exists.
+| `complete_weighted_nonneg`, `complete_weighted_firstContact`, `Weighted.of_factor`,
+`weighted_nonnegative_iff`, `weighted_positive_iff`, `weighted_firstContact_iff`
+
+| C4
+| Height bound for C2 in terms of a declared dyadic exponent.
+| not formalized
+| none
+|===
+
+Scope. These are characterizations by certificate existence, not a decision procedure. The
+rounding step picks arbitrary rationals; the weighted-certificate coefficient bound, dyadic grid and evidence
+count (its Steps 2, 3 and 5) are not formalized.
+
+== Rounded verifier
+
+link:Rounded.lean[Rounded] ·
+link:Rounded/Model.lean[Model] ·
+link:Rounded/Split.lean[Split] ·
+link:Rounded/Instance.lean[Instance]
+
+Model (namespace `Rounded`), over integers as a fixed-width kernel computes it. A root vector
+`β : Fin (N + 1) → ℤ` at scale `P` is admissible for `p` when `β j ≤ 2^P b_j`,
+`b = restricted N p 0 1`. `halve v k = (v k + v (k + 1)) / 2` (`Int` division by `2` floors);
+`left β j = halve^[j] (pad β) 0` and `right β j = halve^[N - j] (pad β) j` are the floor de
+Casteljau children; `cell β D a` splits from the root along the `D`-bit binary expansion of
+`a`, most significant bit first; `Accepts v` is `∀ j, 0 < v j`; `Verifies β leaves` accepts
+every leaf. `run fuel D a v` is the greedy verifier with parent reuse; it computes both children
+from one stored triangle (`childVectors`, equal to `(left v, right v)` by `childVectors_eq`).
+Started on the vector of its cell, a successful run lays accepted leaves end to end over that
+cell (`run_sound`); from the root, `run fuel 0 0 β` returns an accepted dyadic tiling of
+`[0, 1]` (`run_tiling`). A cell with a nonpositive end entry is rejected at once: children
+inherit end entries (`iterate_ends`), so no leaf at that end is ever accepted. Errors are in
+units of `2^(-P)`. Producing the root is outside the model; `floorRoot N P c`,
+`⌊2^P ∑ c_i C(j, i) i! (N - i)! / N!⌋` from integer power coefficients `c`, is admissible with
+error below one unit (`floorRoot_bounds`).
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `restricted_halves`
+| Exact de Casteljau: the unrounded recurrences (`BernsteinSubdivision.first`, `second`)
+compute `restricted` on `[l, l + w / 2]` and `[l + w / 2, l + w]`, for every
+`N ≥ natDegree p`.
+
+| `rounded_error`
+| On a leaf with `index < 2^depth`: an admissible root stays a coefficientwise lower bound, and
+a root error below `e` gives an error below `e + N * depth / 2`.
+
+| `rounded_accepts_pos`, `rounded_leafPositive`
+| An accepted cell has every exact coefficient `> 0`, so `LeafPositive N p l`.
+
+| `rounded_sound`
+| An accepted `DyadicTiling`: every leaf passes and `p > 0` on `[0, 1]`.
+
+| `rounded_certificate`
+| For `q : ℚ[X]`, an accepted tiling is the tiling of a valid certificate of `PositiveShape`
+(scale `1`, `α = β = 0`, square `1`, cofactor `q`).
+
+| `passes_halves_strict`
+| `Passes N p l w`: on the left half coefficient `j` is `≥ 2^(-j) p(l)`, on the right half
+`≥ 2^(-(N - j)) p(l + w)`; all are `> 0`.
+
+| `split_strict`
+| Splitting every leaf of a weakly passing tiling once (`Rounded.split`) gives a tiling, twice
+as long, one level deeper, with every exact coefficient `> 0`.
+
+| `rounded_complete`
+| `δ ≤ p` on `[0, 1]`, root error below `e`, a weakly passing dyadic tiling of depth at most
+`Dw`, and `2^N (2 e + N (Dw + 1)) ≤ 2^(P + 1) δ`: every leaf of the split tiling is accepted
+(`Verifies β (split leaves)`).
+
+| `rounded_complete_of_lt`
+| The same under `2^N (e + N (Dw + 1)) < 2^P δ`.
+
+| `rounded_floorRoot_complete`
+| The floor root (`e = 1`): `2^N (2 + N (Dw + 1)) ≤ 2^(P + 1) δ` suffices, and the split tiling
+certifies every leaf.
+
+| `rounded_regression`
+| `X^32 + (3X - 1)^2` at degree `32`, `P = 58`: the floor root is the listed vector and
+admissible, `run 25 0 0` returns a 26-leaf tiling of depth `25`, all accepted, and every
+coefficient value the subdivision forms on every cell has absolute value below `2^62`.
+|===
+
+[cols="1,5,4,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean | Kernel design
+
+| E4
+| Rounded fixed-width arithmetic is complete after one extra split at precision linear in
+`N τ`.
+| proved in the form of `rounded_complete`: for every weakly passing tiling of depth `Dw`,
+floor `δ` and root error `e`, `2^N (2 e + N (Dw + 1)) ≤ 2^(P + 1) δ` suffices; for `δ > 0` and
+`e > 0` this reads `P ≥ N + log2 (1 / δ) + log2 (e + N (Dw + 1) / 2)`. Not proved here: bounds
+on `Dw` and `δ` in terms of `τ`, hence not the linearity in `N τ`; monotonicity in `P`;
+agreement with the strict exact tree; success of `run`
+| `rounded_complete`, `rounded_complete_of_lt`, `rounded_floorRoot_complete`, `rounded_error`,
+`passes_halves_strict`
+| A floor-rounded kernel loses at most `N / 2` units per level and needs the margin
+`2^(-N) δ` of one extra split; the root fixes the word size of its coefficient arithmetic
+(`intermediate_range`); depth and index are sized from start depth plus fuel.
+|===
+
+Scope. Soundness needs only admissibility; completeness needs only the error bound. The error
+bound is per level: a child entry passes through at most `N` floor halvings, each losing at most
+half a unit, and averaging does not raise the error; the total stays strict because the root
+error is strictly below `e`. `intermediate_range`: when the root lies in `[m, M]` with
+`m ≤ 0 ≤ M`, every row entry and pairwise sum on every cell lies in `[2 m, 2 M]`, at every
+depth; this sizes the coefficient words only. Depth and index are sized separately
+(`run_bounds`): a run from a valid cell at depth `D` returns leaves of depth at most `D + fuel`
+and index below `2^depth`; from the root the fuel alone bounds them. The root conversion is
+exact and outside the word bound. Completeness takes any weakly passing exact tiling as input,
+for instance one found by an exact greedy search, and proves `Verifies` for its once-split
+leaves; this input differs from the rounded greedy tiling that `run` returns, and no theorem
+here connects completeness to a successful `run`.
+
+== Quadratic leaves
+
+link:Quadratic.lean[Quadratic]
+
+For `h = h0 + h1 X + h2 X^2` with `h_i ∈ ℤ`, read over `ℝ` as `C h0 + C h1 * X + C h2 * X^2`,
+on the cell `(D, a)`, `s = 2^D`: `c0 = s^2 h(a / s)`, `c2 = s^2 h((a + 1) / s)` and
+`c1 = 2 s^2 b1`, `b1 = restricted 2 h (a / s) (1 / s) 1`: the binomial multiples
+`C(2, j) s^2 b_j`; `c1` is entry `1` of the cleared leaf vector of `Normalization`
+(`Quadratic.middle_eq_cleared`). `Δ = 4 h0 h2 - h1^2` and `Y = h2 (2a + 1) + h1 s`. A cell is
+rejected when it lies in `[0, 1]` (`a < 2^D`) and fails `LeafPositive 2`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `quadratic_middle_identity`
+| `c1 = 2 · 4^D · b1` and `2 h2 c1 = Y^2 + Δ 4^D - h2^2`, exact in `ℤ`. Also
+`4 h2 c0 = (Y - h2)^2 + Δ 4^D`, `4 h2 c2 = (Y + h2)^2 + Δ 4^D` and `c0 - c1 + c2 = h2`
+(`Quadratic.first_identity`, `Quadratic.last_identity`, `Quadratic.alternating`).
+
+| `quadratic_disc`
+| `Δ ≡ 0` or `3 (mod 4)`; `Δ > 0` forces `Δ ≥ 3`.
+
+| `quadratic_rejected`
+| For `h > 0` on `[0, 1]`, a rejected cell has `h2 > 0`, `\|Y\| < h2` (the vertex lies in the
+open cell), `Δ > 0` and `Δ 4^D < h2^2`; it is the only rejected cell of its depth, and its
+parent is rejected: the rejected cells form a chain.
+
+| `quadratic_passes_of_concave`
+| `natDegree p ≤ 2`, `p.coeff 2 ≤ 0`, `p > 0` at both ends: `Passes 2 p l w`, from
+`2 b1 = p(l) + p(l + w) - h2 w^2`. The claim for `h2 ≤ 0` holds as stated.
+
+| `quadratic_greedy`
+| `h > 0` on `[0, 1]`, `\|h2\| < 2^τ`, fuel `≥ τ`: `Quadratic.greedy` returns a passing dyadic
+tiling of some depth `D ≤ τ` with exactly `D + 1` leaves.
+|===
+
+Scope. Only `|h2| < 2^τ` is used, weaker than `|h_i| < 2^τ` for all `i`. The depth bound is
+`3 · 4^d ≤ Δ 4^d < h2^2 < 4^τ` for a rejected depth `d`, so `d < τ` and greedy leaves have
+depth at most `τ`. The brief's `Δ ≥ 1` is sharpened to `Δ ≥ 3`. `Quadratic.greedy` is a local
+definition (classical leaf test, bisection bounded by fuel); greedy tilings of other slices are
+not used. Statements are at the formal degree `2`, the native degree when `h2 ≠ 0`.
+
+== Leaf normalization
+
+link:Normalization.lean[Normalization]
+
+For `h : ℤ[X]`, formal degree `n` and cell `(D, a)`, `Normalization.leafPoly n D a h` is
+`∑_{i ≤ n} h_i (a + (a + 1) T)^i (2^D (1 + T))^(n - i)` and `Normalization.cleared n D a h j`
+its coefficient `j`. For `natDegree h ≤ n`, `c_j = C(n, j) 2^(D n) b_j` with
+`b_j = restricted n h (a / 2^D) (1 / 2^D) j` (`Normalization.cleared_eq`): the binomial
+multiple of the Bernstein coefficient of `2^(D n) h((a + v) / 2^D)`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `Normalization.alternating_sum`
+| `∑_{j ≤ n} (-1)^j c_j = (-1)^n h_n` (`G(-1)`), for every `n` and cell.
+
+| `leaf_dvd_leading`
+| Every common divisor of `c_0, ..., c_n` divides `h_n`.
+
+| `Normalization.dvd_scaled_coeff`
+| For `natDegree h ≤ n` it also divides `2^(D n) h_i` for every `i`, by
+`Normalization.inverse_identity`:
+`(-1)^n 2^(D n) h = ∑ c_j (a - 2^D X)^j (2^D X - a - 1)^(n - j)`.
+
+| `leaf_dvd_two_pow`
+| `h` primitive, native degree: a common divisor divides `2^(v2 h_n)`.
+
+| `leaf_unit_of_monic`, `leaf_unit_of_odd`
+| Monic `h`, or primitive `h` with odd `h_n`: the native leaf vector is primitive on every cell.
+`leaf_content_three`: without primitivity odd `h_n` does not suffice (`3 X + 3`).
+
+| `leaf_width`
+| `natDegree h ≤ n`, `h_n ≠ 0`, `d` a common divisor: some entry has
+`\|c_j / d\| ≥ 2^((D + 1) n) \|h(m)\| / ((n + 1) \|h_n\|)`, `m = (2a + 1) / 2^(D + 1)` the
+midpoint (`Normalization.sum_cleared`: `∑ c_j = 2^((D + 1) n) h(m)`).
+
+| `leaf_gcd_mignotte`
+| `X^m + (A X - 1)^2`, `m ≥ 3`: native degree `m`, and the gcd of the leaf vector is `1` on
+every cell.
+|===
+
+[cols="1,5,4,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean | Kernel design
+
+| E3
+| Dividing each leaf vector by a common factor removes the width.
+| refuted: at the native degree a common factor `d` divides `h_n ≠ 0`, so dividing shrinks
+every entry by the factor `\|d\| ≤ \|h_n\|`, at most `⌈log2 \|h_n\|⌉` bits per entry, on every
+cell (a power of two at most `2^(v2 h_n)` for primitive `h`, `1` for monic `h`), while the
+divided vector keeps an entry of size at least `2^((D + 1) n) \|h(m)\| / ((n + 1) \|h_n\|)`;
+instance `X^m + (A X - 1)^2`, `m ≥ 3`, gcd `1` on every cell
+| `leaf_dvd_leading`, `leaf_dvd_two_pow`, `leaf_unit_of_monic`, `leaf_width`,
+`leaf_gcd_mignotte`
+| At the native degree (`h_n ≠ 0`) gcd normalization saves at most `⌈log2 \|h_n\|⌉` bits per
+entry, so as much in the widest entry of a leaf. For `n ≥ 1` and `\|h(m)\| ≥ δ > 0` at the
+midpoints, for instance `h ≥ δ` on `[0, 1]`, the divided entries reach
+`2^((D + 1) n) δ / ((n + 1) \|h_n\|)`, which grows with `D`; such widths need rounding
+(`rounded_complete`) or another representation.
+|===
+
+Scope. The work order's "monic or odd-leading `h` has a primitive leaf vector" holds for monic
+`h`; for odd leading coefficient it needs `h` primitive (`leaf_content_three`). `leaf_width` is a
+lower bound through the midpoint value. Positive degree and `|h(m)|` bounded away from zero
+suffice for it to grow with `D` (`h ≥ δ > 0` on `[0, 1]` gives the second); neither is claimed
+necessary, and near a zero of `h` the bound can stay constant (`h = X`, `a = 1`: the leaf
+vector is `[1, 2]` at every depth `D ≥ 1`). The interpretations through `restricted` and the
+midpoint assume `natDegree h ≤ n`; the width and bit bounds also need `h_n ≠ 0`, and the
+valuation bound is at the native degree.
+
+== Separation estimate and height bound
+
+link:Separation/Leaves.lean[Leaves]
+
+Report sections 3.3 and 3.4: the levels of the charged roots against a lower bound on the
+product of their conjugate gaps `g z = |z - conj z| = 2 Im z`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `leafCount_gaps`, `certificate_gaps`
+| `p > 0` on `[0, 1]` and `0 < δ ≤ ∏ 2 Im z` over `Charge.roots p`: the greedy tiling at an
+admissible degree, and a valid native `Positive` certificate for `p : ℚ[X]`, have at most
+`1 + #roots + log₂ (1 / δ)` leaves.
+
+| `Separation.sum_level_le`
+| Under the product bound alone, no positivity: `∑ level z ≤ #roots + log₂ (1 / δ)`.
+|===
+
+Proof. A charged root lies in the open disc on `[0, 1]`, so `0 < g z < 1` and
+`level z = ⌈log₂ (1 / g z)⌉₊ < log₂ (1 / g z) + 1`; the logarithms of the gaps sum to
+`log₂ (1 / ∏ g z) ≤ log₂ (1 / δ)`. Roots are counted by location, as `leafCount_charges` does.
+
+Product bound, link:Separation/Hadamard.lean[Hadamard] ·
+link:Separation/Discriminant.lean[Discriminant] · link:Separation/Product.lean[Product]: report
+section 3.3 for disjoint conjugate pairs, with its constant `κ_t`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `Separation.norm_det_le_prod_row`
+| Hadamard over `ℂ`, rows: `‖det A‖ ≤ ∏ i, √(∑ j, ‖A i j‖^2)`.
+
+| `Separation.one_le_lead_pow_mul_vandermonde`
+| `f : ℤ[X]` of degree `t ≥ 1` equal over `ℂ` to `a ∏ (X - r i)`, `r` injective:
+`1 ≤ \|a\|^(t - 1) \|det V(r)\|`, `V` the Vandermonde matrix.
+
+| `Separation.det_eq_prod_mul_det_rows`
+| Row operations against partners outside `J`: `V k = V (π k) + c k • D k` and `π k ∉ J` for
+`k ∈ J` give `det V = (∏_{k ∈ J} c k) det W`, `W` with row `D k` on `J`, `V k` elsewhere.
+
+| `Separation.one_le_prod_gaps_indexed`
+| `f`, `a` and injective `r` as for `one_le_lead_pow_mul_vandermonde`, partners `π k ∉ J` with
+`\|r (π k)\| ≤ \|r k\|`: `1 ≤ ∏_{k ∈ J} \|r k - r (π k)\| · √s^#J · √t^(t - #J) ·
+(\|a\| ∏ max(1, \|r i\|))^(t - 1)`, `s = ∑_{j < t} j^2 = t κ_t^2`.
+
+| `Separation.one_le_conj_gaps`
+| `f : ℤ[X]` of degree `t ≥ 1` with distinct complex roots, `S` any set of its roots with
+`Im z > 0`: `1 ≤ ∏_{z ∈ S} \|z - conj z\| · √s^#S · √t^(t - #S) · M(f)^(t - 1)`.
+|===
+
+The last row is the report's display with `|disc f| ≥ 1`: `√s^e √t^(t - e) = t^(t/2) κ_t^e`.
+Proof. `resultant f f' = ± a disc f` (`resultant_deriv`) and, over `ℂ`,
+`a^(t - 1) ∏ f'(r i)` (`resultant_eq_prod_eval`) with `f'(r i) = a ∏_{j ≠ i} (r i - r j)`, so the
+integer `disc f` is nonzero and `|disc f| = |a|^(2t - 2) |det V|^2`. Each selected row becomes
+the divided difference with its partner, entry `j` a sum of `j` monomials of degree `j - 1`;
+Hadamard bounds the rest. Hadamard follows from the Gram-Schmidt basis of the rows
+(`gramSchmidtOrthonormalBasis_det`), the unit change of orthonormal basis and Cauchy-Schwarz.
+The pinned Mathlib has `Polynomial.discr`, the resultant identities, `det_vandermonde`,
+Gram-Schmidt and the Mahler measure (root product, multiplicativity, Landau); it lacks
+Hadamard's inequality and the discriminant root product.
+
+Height bound, link:Separation/Radical.lean[Radical] · link:Separation/Height.lean[Height] ·
+link:Separation.lean[Separation] (headlines, rivals): `p : ℤ[X]` of degree `d`, every
+coefficient of absolute value `≤ 2^τ`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `Separation.exists_squarefree_part`, `Separation.mahlerMeasure_le_of_dvd`
+| For `p ≠ 0` a divisor `g ∣ p` in `ℤ[X]` with distinct complex roots keeping every complex root
+of `p`; `g ∣ p` in `ℤ[X]` gives `M(g) ≤ M(p)`.
+
+| `Separation.one_le_gaps_height`
+| `p ≠ 0`, `S` upper roots of `p` with `2 #S ≤ d`:
+`1 ≤ ∏_{z ∈ S} 2 Im z · d^d · (√(d + 1) 2^τ)^(d - 1)`. No square-free or positivity hypothesis.
+
+| `Separation.sum_level_height`, `Separation.sum_level_height_of_roots`
+| `d ≥ 1`: the levels of the charged roots sum to at most
+`#roots + d log₂ d + (d - 1)(τ + log₂ (d + 1) / 2)`; also for the charged roots of any `q : ℝ[X]`
+that are roots of `p`, at most `d / 2` of them.
+
+| `certificate_height`
+| `d ≥ 1`, `p > 0` on `[0, 1]`: a valid native `Positive` certificate for `p` over `ℚ` with at
+most `1 + d/2 + d log₂ d + (d - 1)(τ + log₂ (d + 1) / 2)` leaves.
+
+| `certificate_height_simple`
+| `d ≥ 2`, `τ ≥ 1`, `p > 0` on `[0, 1]`: a valid native `Positive` certificate with at most
+`2 d (τ + ⌈log₂ d⌉)` leaves.
+
+| `certificate_height_nonneg`
+| `d ≥ 1`, `p ≥ 0` on `[0, 1]`: a valid certificate for `p` over `ℚ`, cofactor from
+`factorization_complete` at its native degree, with the same leaf bound.
+
+| `Separation.valid_of_C_mul`
+| A valid certificate for `a p`, `a > 0`, is valid for `p` with scale times `a`; leaves,
+degree and cofactor unchanged. Rational inputs reduce to their primitive integer form.
+|===
+
+Chain. The square-free part is the primitive integer form of the radical of `p` in `ℚ[X]`
+(separable over the perfect field `ℚ`); it divides `p` in `ℤ[X]` by Gauss's lemma and keeps the
+roots of `p` because the minimal polynomial of a root is an irreducible factor. Its Mahler
+measure needs no coefficient bound on the factor: `M(g) ≤ M(p) ≤ √(d + 1) 2^τ` (Landau).
+`one_le_conj_gaps` with `s ≤ t^3`, `t ≤ d`, `2 #S ≤ d` gives `one_le_gaps_height`, and
+`sum_level_le` the charge sum.
+
+Constants. With `log₂ (d + 1) ≤ log₂ d + 1`, `certificate_height` gives at most
+`d + 1/2 + (d - 1) τ + ((3d - 1)/2) log₂ d` leaves, one below the report's `d + 3/2 + ...`. The
+height corollary spends `s ≤ t^3` where `s ≤ t^3 / 3` holds, about `0.79` per charged root.
+
+[cols="1,4,4,3",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| S1
+| The discriminant bound applies to the input as given.
+| refuted: `(X^2 + 1)^2` is positive on `[0, 1]`, has discriminant `0` (a common root of `p` and
+`p'` kills the integer discriminant) and a one-leaf native certificate
+| `Separation.s1_refuted`, `Separation.discr_eq_zero_of_double_root`
+
+| S2
+| The order `d (τ + log d)` is sharp up to a constant.
+| the `d τ` part is: for `m ≥ 3` and `A = 2^k + 1` the dip `X^m + (A X - 1)^2` has every
+coefficient of absolute value `≤ 2^(2k + 2)`, and for `k ≥ 1` every valid native certificate
+has `(k - 1) m ≤ 2 (leaves - 1)`, so at height `2^τ`, `τ = 2k + 2`, at least
+`m (τ - 4)/4 + 1` leaves against `certificate_height`'s `≈ d τ`; the `log d` part is S4
+| `Separation.s2_dip_height`, `Separation.s2_dip_leaves`
+
+| S3
+| One pair's separation bound, summed over pairs, already gives order `d τ`.
+| refuted: one charged root of the dip has `2 A^m ≤ 2^(m + 2 level)`, so every function `s`
+bounding all levels by degree and height has `(k - 1) m ≤ 2 s(m, 2k + 2)`; counting the up to
+`d / 2` charged roots at that cap (`leafCount_degree`) certifies no better than order `d^2 τ`,
+the product `sum_level_height` gives order `d (τ + log d)`; for `K > 0` at most the charge-sum
+bound of `sum_level_height` over `K` charged roots reach level `K`
+| `Separation.s3_dip_level`, `Separation.s3_single_pair`, `Separation.s3_deep_roots`
+
+| S4
+| The `log d` term is necessary.
+| undecided
+| none
+|===
+
+S4. At fixed height the dip with `A = 3` forces `Ω(d)` leaves (`dip_certificate_native`), and
+`certificate_height` gives `O(d log d)`. The discriminant route keeps the `log d`: its Hadamard
+factor `t^(t/2)` is attained, `|disc (X^t - 1)| = t^t` with `M = 1` (not formalized). A matching
+lower bound needs a bounded-height family whose charged levels sum to `Ω(d log d)`; one pair
+reaches `Ω(d)` (the dip, `A = 3`), and no family with more is known here.
+
+Scope. All modules are fully proved, `#guard_msgs` on `#print axioms` for every headline, all
+`[propext, Classical.choice, Quot.sound]`. For `p > 0` the certificate is
+`certificate_charges` (scale `1`, cofactor `p`); for `p ≥ 0` it carries the cofactor of
+`factorization_complete`; both use the greedy tiling of the cofactor at its native degree. S2 and
+S3 concern native-degree certificates, as `dip_certificate_native` does. Every proof is written
+for this tree; none is copied from another development. With it the H7 paragraph and ledger row
+are theorems for `d ≥ 1`.
+
+== Dyadic search evidence
+
+link:Decision/Search.lean[Search] (headlines), helpers in `Decision/Search/`:
+link:Decision/Search/Radical.lean[Radical] ·
+link:Decision/Search/Dyadic.lean[Dyadic] ·
+link:Decision/Search/Variants.lean[Variants]
+
+Division-free search restricts the D4 refutations to what a division-free search enumerates at stage `N`. A
+dyadic point is `n / 2^N` with `n ≤ 2^N` and refutes as in D4. A dyadic bracket is `a < b ≤ 2^N`
+with `f (a / 2^N) * f (b / 2^N) < 0` for the fixed sign factor `f = radical p`
+(`UniqueFactorizationMonoid.radical`), cofactor `p / radical p`; it never refutes `Nonnegative`.
+Restricted evidence is D4 evidence, so soundness is inherited. Rival hypotheses are in namespace
+`Decision.Search`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `Search.radical_associated_quotient`
+| For `p ≠ 0`, `p / gcd p p'` and `radical p` differ by a nonzero constant factor.
+
+| `Search.gcd_rootMultiplicity`
+| Over every characteristic-zero field reached from `ℚ`, at a root of multiplicity `m` of
+`p ≠ 0`, `gcd p p'` has multiplicity `m - 1` (it divides `p'`; Bezout).
+
+| `Search.radical_rootMultiplicity`, `Search.radical_aeval_eq_zero_iff`,
+`Search.radical_derivative_ne_zero`
+| For `p ≠ 0` the radical has multiplicity one at each root of `p` and no other root: the same
+real roots, each simple.
+
+| `nonnegative_dyadic_iff`, `positive_dyadic_iff`, `firstContact_dyadic_iff`
+| For every `p : ℚ[X]`, `0` included, each claim is false iff restricted evidence exists at some
+`N`.
+
+| `Search.refutes_mono`, `Search.Witness.Refutes.lift`
+| Evidence at `N` is evidence at every `M ≥ N`, indices times `2^(M - N)`.
+
+| `int_dyadic_iff`, `Search.int_bracket_of_identity`
+| Integer form for `P : ℤ[X]`: point values `homogeneous P n (2^N)`, bracket signs
+`homogeneous F a (2^N) * homogeneous F b (2^N)`, for every `F : ℤ[X]` associated over `ℚ` to
+the radical of `P`. Given `C k * P = F * G` with `k > 0`, an integer bracket is a D4 integer
+bracket, sound without trusting `F`.
+|===
+
+[cols="1,5,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| T2
+| Dyadic points alone end the search when `p` is squarefree.
+| proved for `Positive` and `FirstContact`: real roots of a squarefree `p` are simple, so `p`
+changes sign; `Nonnegative` needs points only, for every `p`; without squarefreeness false (D1)
+| `Search.positive_points_of_squarefree`, `Search.firstContact_points_of_squarefree`,
+`nonnegative_dyadic_iff`, `positive_points_incomplete`, `firstContact_points_incomplete`
+
+| T3
+| The bracket's left end can be fixed at `0`.
+| proved, at the same `N`: if `f 0 ≠ 0`, `f 0 ^ 2 * f a * f b < 0` makes `(0, a)` or `(0, b)` a
+bracket; if `f 0 = 0` then `p 0 = 0` (`f` divides `p`) and the point `0` refutes
+| `Search.bracket_zero_left`, `Search.positive_zeroLeft_iff`, `Search.firstContact_zeroLeft_iff`
+
+| T4
+| The radical is needed: `f = p` fails, and every other fixed squarefree part fails.
+| first half landed (D3); second half refuted: brackets by `gcd p p'` itself, and by its radical,
+a squarefree divisor that is `1` at `X + 2`, are complete; one gcd suffices to refute and Yun's
+decomposition is never needed there
+| `positive_selfBrackets_incomplete`, `Search.positive_gcd_iff`, `Search.firstContact_gcd_iff`,
+`Search.positive_gcdRadical_iff`, `Search.gcdRadical_ne_radical`
+|===
+
+Why one gcd suffices. A failing strict claim has a refuting dyadic point or an interior zero
+(`Search.strict_cases`). At an interior zero of odd multiplicity `p` changes sign and a dyadic
+point refutes (`Search.odd_sign_local`); at even multiplicity `m`, `gcd p p'` has the odd
+multiplicity `m - 1` and changes sign. Odd-multiplicity parts alone are incomplete in general:
+for `(2X^2 - 1)^2` the odd-multiplicity part is a constant, so its brackets are empty, and no
+dyadic point refutes, the zero `√2 / 2` being irrational (D1). A dyadic point still refutes at an
+even-multiplicity zero that is itself dyadic, such as `1/2` for `(X - 1/2)^2`.
+
+=== Stages and totality
+
+link:Decision/Search/Stage.lean[Stage] ·
+link:Decision/Search/Families.lean[Families]
+
+The search is specified, not implemented: `Search.Stage N c p` for `N = 0, 1, ...` is a `Prop`
+given by the definitions `Search.Stage`, `Search.Accept`, `Search.Accepts`, `Search.cofactor`,
+`Search.contactCofactor`, `Search.nonnegCofactor`, `Search.Refute` in
+link:Decision/Search/Stage.lean[Stage] and `Search.Witness.Refutes` in
+link:Decision/Search/Dyadic.lean[Dyadic]; no stage evaluator is defined here. If `F` is
+associated over `ℚ` to the radical of `P`, the integer checks `Search.Witness.IntRefutes N P F`
+agree with `Search.Witness.Refutes N (P.map (algebraMap ℤ ℚ))` (`Search.Witness.intRefutes_iff`).
+
+Throughout, `c : Search.Claim`, `p : ℚ[X]`, `N : ℕ`; `c.Holds p` is the claim's statement on
+`[0, 1]` (`Search.Claim.Holds`).
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `Search.search_total c p`
+| `(∃ N, Stage N c p) ∧ (∀ N M, ¬ (Accept N c p ∧ Refute M c p)) ∧`
+`(∀ N M, N ≤ M → Stage N c p → Stage M c p) ∧`
+`(c.Holds p ↔ Accept (leastStage c p) c p) ∧ (¬ c.Holds p ↔ Refute (leastStage c p) c p)`.
+
+| `Search.Accept.certificate`
+| `Accept N c p → ∃ cert : Certificate, cert.Valid p ∧ cert.scale = 1 ∧`
+`cert.leaves = uniform N ∧ cert.degree = cert.cofactor.natDegree ∧`
+`(c = .positive → cert.PositiveShape) ∧ (c = .firstContact → cert.FirstContactShape)`.
+
+| `Search.decomposition_cofactor_pos`
+| `p ≠ 0`, `d : Decomposition p`, `∀ u ∈ [0, 1], 0 ≤ aeval u p` give
+`∀ u ∈ [0, 1], 0 < aeval u d.cofactor`.
+
+| `Search.stage_iff_leastStage_le c p N`
+| `Stage N c p ↔ leastStage c p ≤ N`; `leastStage` is `Nat.find` on classically decided stages
+and does not reduce.
+
+| `Search.stage_of_floor`
+| `c.Holds p`, `∀ u ∈ [0, 1], δ ≤ aeval u (cofactor c p)` and, with `h = cofactor c p`,
+`∑ j ∈ range (h.natDegree + 1), \|(h.coeff j : ℝ)\| * 2^j < 2^N * δ` give `Stage N c p`.
+
+| `Search.stage_of_im`
+| `c.Holds p` and
+`∀ z : ℂ, aeval z (cofactor c p) = 0 → z.im ≠ 0 → 1 ≤ 2^(N+1) * \|z.im\|` give
+`Stage N c p`.
+
+| `Search.stage_of_neg_gap`
+| `u ∈ [0, 1)`, `aeval u p < 0`, `∀ t ∈ (u - g, u], aeval t p ≠ 0`, `1 < 2^N * g` give
+`Stage N c p` for every `c`.
+
+| `Search.stage_of_root_gap`
+| `p ≠ 0`, `z ∈ (0, 1)`, `aeval z p = 0`,
+`∀ t, t ≠ z → \|t - z\| < g → aeval t p ≠ 0`, `1 < 2^N * g`, `c ≠ .nonnegative` give
+`Stage N c p`.
+
+| `Search.square_rootMultiplicity`
+| `p ≠ 0`, `cert.Valid p`, `z ∈ (0, 1)` give
+`rootMultiplicity z (p.map ℝ) = 2 * rootMultiplicity z (cert.square.map ℝ)`.
+
+| `Search.stage_depth_unbounded D`
+| For each claim, a polynomial where it holds with `natDegree ≤ 3` (`≤ 2` for `Positive`) and
+`D < leastStage`, and one where it fails with `natDegree ≤ 2`, `≤ 4`, `≤ 5` (`Nonnegative`,
+`Positive`, `FirstContact`) and `D < leastStage`.
+|===
+
+[cols="1,5,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| T1
+| The dovetailed search is total for all three claims.
+| proved for every `p : ℚ[X]`, `0` included, with exclusion at any pair of depths and
+monotonicity
+| `Search.search_total`, `Search.stage_total`, `Search.stage_exclusive`
+
+| T5
+| For `Nonnegative` the accept side needs the full squarefree decomposition by repeated gcds,
+while the refute side needs none.
+| refute side proved (dyadic points, every `p`); accept side corrected, for `p ≠ 0`: every valid
+certificate carries exactly half the multiplicity of each interior zero in its square, so the
+square of `(2X - 1)^4` is never associated to its radical; for `p ≥ 0` on `[0, 1]` every
+squarefree decomposition with `h 0 ≠ 0`, `h 1 ≠ 0` has `h > 0` there (sufficient); `(X + 2)^2`
+has a certificate with square `1` and non-squarefree cofactor (not necessary)
+| `nonnegative_dyadic_iff`, `Search.square_rootMultiplicity`, `Search.fourth_power_square`,
+`Search.decomposition_cofactor_pos`, `Search.exterior_square_certificate`
+
+| T6
+| Stage depth is not bounded by the degree alone, on either side.
+| proved for each claim and side. Accept: `4^D (3X - 1)^2 + 1` (`Positive`), `(1 - X)` times it
+(`FirstContact`), `X^3 + (A X - 1)^2` with `A = 4^(D+1) + 1` (`Nonnegative`). Refute, with
+`q = 4 * 2^D`: `s_q = (qX - 2)^2 - 2` (`Nonnegative`), `s_q^2` (`Positive`), `(1 - X) s_q^2`
+(`FirstContact`)
+| `Search.stage_depth_unbounded`, `Search.positive_accept_unbounded`,
+`Search.firstContact_accept_unbounded`, `Search.nonnegative_accept_unbounded`,
+`Search.nonnegative_refute_unbounded`, `Search.positive_refute_unbounded`,
+`Search.firstContact_refute_unbounded`
+|===
+
+== Tangent-disc root counts
+
+link:RootCount.lean[RootCount] · link:RootCount/Jensen.lean[Jensen] ·
+link:RootCount/Tangent.lean[Tangent] · link:RootCount/Count.lean[Count] ·
+link:RootCount/Families.lean[Families]
+
+Disc root-count bounds: how many roots of a bounded-height polynomial lie in the open disc
+`T = {z : |z - 1/2| < 1/2} = {z : |z|^2 < Re z}` on `[0, 1]`. Rows J1 to J4: `p : ℂ[X]`,
+`d = p.natDegree`, `∀ i, |p.coeff i| ≤ H`, roots counted with multiplicity (`p.roots`),
+`A = (9/2) log(6H/|p(0)|)`, `B = log(H(d + 1)/|p(1)|)`. `S(p) = Charge.roots p` for `p : ℝ[X]`:
+distinct roots in `T` with `Im z > 0`.
+
+[cols="1,3,3,3",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| J1
+| `p(0) ≠ 0`: `∑_{z ∈ T} (1 - Re z) ≤ A`.
+| proved as stated; every constant checks
+| `tangent_weighted_count`
+
+| J2
+| `p(1) ≠ 0`, `ρ > 0`: the roots with `\|1 - z\| ≤ ρ` number at most
+`log(H (d + 1) e^(2dρ) / \|p(1)\|) / log 2`.
+| proved as stated
+| `tangent_near_count`
+
+| J3
+| `p(0) ≠ 0`, `p(1) ≠ 0`, `ρ > 0`: `n_T ≤ A/ρ^2 + (B + 2dρ)/log 2`. For `p : ℤ[X]` with
+`1 ≤ d`, `∀ i, \|p.coeff i\| ≤ 2^τ`, `p(0) ≠ 0`, `p(1) ≠ 0`:
+`\|S(p)\| ≤ C_H d^(2/3)`.
+| proved; the integer bound with `C_H = τ + 5`, and `5 d^(2/3)` when `∀ i, \|p.coeff i\| ≤ 1`.
+The integer hypothesis matters: a real polynomial scaled to height one keeps its roots, so over
+`ℝ` only the form with `\|p(0)\|`, `\|p(1)\|` holds
+| `tangent_count`, `charge_card_le_height`, `charge_card_le_height_one`,
+`RootCount.two_mul_charge_card_le` (`2 \|S(p)\| ≤ n_T`)
+
+| J4
+| `p(0) ≠ 0`, `p(1) ≠ 0`, `η ≥ 0`, `1 ≤ d`: the roots in `T` with `\|Im z\| ≤ η` number at
+most `2 √(2Ad/log 2) + (B + 2dη)/log 2`.
+| proved; also `+A/s + (B + 2d(s + η))/log 2+` for every `s > 0` (no `1 ≤ d` needed)
+| `tangent_strip_count_sqrt`, `tangent_strip_count`
+
+| J5
+| `p : ℝ[X]`, `∀ i, \|p.coeff i\| ≤ H`, `p(0) ≠ 0`, `0 < c < 1/2`, `+λ = ((1 - 2c)/(1 - c))^2+`:
+`+∑_{z ∈ S(p)} log(1/\|z\|) ≤ (1/(2λ)) log(2H(1 - c)/(c p(0)))+`.
+| proved with `\|p(0)\|` in place of `p(0)`; over `ℂ`, `λ ∑_{z ∈ T} log(1/\|z\|)` with
+multiplicity is at most the same logarithm
+| `charge_radial_sum`, `RootCount.tangent_radial_sum`
+
+| J7
+| `\|S(p)\|` bounded in `d` at fixed height.
+| refuted at height one: for `110 K^2 ≤ m`, `1 + X^m - X^(2m) : ℤ[X]` (coefficients in
+`{-1, 0, 1}`, positive on `[0, 1]`) has at least `K` charged roots; at least `⌊√(m/110)⌋` of
+them for every `m`, more than `√(d/220) - 1` at `d = 2m`; exact roots, no Erdős-Turán
+| `charge_card_unbounded`, `charge_card_unbounded_sqrt`
+
+| J8
+| is `1 - Re z` the right weight; a root at bounded `1 - Re z` with tiny `Im z`?
+| J1 and J5 bound the number of roots in `T` far from `1` or deep in the unit disc, never
+`Im z`. Such roots exist: for `18 ≤ k`, `1 - X - X^2 + X^4 - X^5 + X^7 + X^8 + X^(2k)`
+(height one, positive on `ℝ`) has a charged root with `Im z < (4/5)^k`, `1 - Re z > 1/10`; for
+`2 ≤ k`, `X^(2k) + (3X - 1)^2` (height `9`) one within `(2/3) 3^(-k)` of `1/3`. J1 is sharp in
+`log H`: `(3X^2 - 3X + 1)^k` has every coefficient `≤ 12^k` in absolute value, `p(0) = 1`, and
+left side `k`. `p(0) ≠ 0`, `δ > 0`: at most `A/δ` roots of `T` have `1 - Re z ≥ δ`
+| `well_deep_root`, `dip_deep_root`, `tangent_weighted_sharp`, `tangent_far_count`
+|===
+
+Proof. `RootCount.mahlerMeasure_le_of_norm_le`: `|g| ≤ |h|` on the unit circle gives
+`M(g) ≤ M(h)`; zeros of `g` on the circle are absorbed by a constant factor. A substitution
+`z = μ(w)` with `f a w + g a = D(w)(μ(w) - a)` for every root `a` turns `F` into
+`G = lead F ∏ (f a X + g a)` with `+G(w) = D(w)^N F(μ(w))+` and
+`M(G) = |lead F| ∏ max(|f a|, |g a|)` (`RootCount.jensen_linear`). On `|z - c| = 1 - c`,
+`c |1 - z|^2 = (1 - c)(1 - |z|^2)`, so `|(z - 1)^2 p(z)| ≤ 2H(1 - c)/c`
+(`RootCount.tangent_circle_bound`); `w = (1 - c) z/(1 - 2c + cz)` gives
+`+∏ max(1, |1 - 2c + ca|/((1 - c)|a|)) ≤ 2H(1 - c)/(c |p(0)|)+` (`RootCount.jensen_tangent`). At
+`c = 1/4` each root of `T` contributes at least `+exp((2/9)(1 - Re a))+`; for general `c`, at
+least `|a|^(-λ)` by concavity of `log`. J2 is Jensen on `|z - 1| = 2ρ`; J3 and J4 split `T` at
+`|1 - z| = ρ` or at `1 - Re z = s`, using `|1 - z|^2 ≤ 1 - Re z` on `T`. Deep roots come from
+`RootCount.exists_root_of_le_norm` (`|F(c)| < m ≤ |F|` on a circle puts a root inside), on a
+circle around `1/3` for the dip and around the double zero of
+`+(1 - x + x^2)(1 - x^2 - x^3)^2+` for the height-one family. The pinned Mathlib has Jensen's
+formula for meromorphic functions; the polynomial route through
+`Polynomial.logMahlerMeasure_eq_log_leadingCoeff_add_sum_log_roots` avoids divisors.
+
+== Certificate height with the pair count kept
+
+link:RootCount/Certificate.lean[Certificate] · link:Separation/Height.lean[Height]
+
+Separation bound (J6). `p : ℤ[X]`, `d = p.natDegree`, `∀ i, |p.coeff i| ≤ 2^τ`; `S` is
+`Charge.roots` of `p` over `ℝ`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `Separation.one_le_gaps_height_count`
+| `p ≠ 0`, `S` any finite set of complex roots of `p` with `Im z > 0`:
+`+1 ≤ ∏_{z ∈ S} 2 Im z · √d^d · (d/√3)^#S · (√(d + 1) 2^τ)^(d - 1)+`. No bound on `+#S+`; the
+landed `one_le_gaps_height` (`+2 #S ≤ d+`, factor `d^d`) is now proved from it, statement unchanged.
+
+| `Separation.sum_level_height_count`
+| `1 ≤ d`, `q : ℝ[X]` whose charged roots are complex roots of `p`:
+`+∑ level z ≤ #S + ((d/2) log₂ d + #S log₂ (d/√3) + (d - 1)(τ + log₂ (d + 1)/2))+`, `S` the
+charged roots of `q`.
+
+| `certificate_height_count`
+| `1 ≤ d`, `p > 0` on `[0, 1]`, `+#S ≤ s+` (`s : ℝ`): a valid native `Positive` certificate for `p`
+over `ℚ` with at most `1 + s + (d - 1)(τ + log₂ (d + 1)/2) + (d/2) log₂ d + s log₂ (d/√3)`
+leaves.
+
+| `certificate_height_sharp`
+| `1 ≤ d`, `p > 0` on `[0, 1]`: at most
+`1 + d/2 + d log₂ d - (d/4) log₂ 3 + (d - 1)(τ + log₂ (d + 1)/2)` leaves, the landed
+`certificate_height` less `(d/4) log₂ 3`.
+
+| `certificate_height_tangent`
+| `1 ≤ d`, `p > 0` on `[0, 1]`: the bound of `certificate_height_count` at
+`s = (τ + 5) d^(2/3)` (`charge_card_le_height`). The determinant contribution becomes
+`(d/2) log₂ d + O_τ(d^(2/3) log d)`; with Landau's `(d - 1) log₂ (d + 1)/2` the whole bound is
+`d log₂ d + O_τ(d)` at fixed `τ`, against `(3/2) d log₂ d + O_τ(d)` for the landed one.
+|===
+
+Proof. `one_le_conj_gaps` already replaces rows only for the chosen pairs; the landed proof
+bounded `+√(∑ j^2)^#S √t^(t - #S)+` by `d^d`. Keeping `+#S+` and `+∑_{j < t} j^2 ≤ t^3/3+`
+(`Separation.sum_sq_le_div_three`) gives `+√t^t (t/√3)^#S ≤ √d^d (d/√3)^#S+`. In the leaf count
+`+#S (1 + log₂ (d/√3))+` is monotone in `+#S+` since `1 + log₂ (d/√3) ≥ 0` for `d ≥ 1`.
+
+== Linear certificates above a monomial floor
+
+link:RootCount/Floor.lean[Floor]
+
+Disc root count (J9). `p : ℝ[X]`, `d = p.natDegree`, `1 ≤ H`, `∀ i, |p.coeff i| ≤ H`,
+`∀ x ∈ [0, 1], x^d ≤ p(x)`; `S = Charge.roots p`, `+s = #S+`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `RootCount.norm_pow_sub_taylor_le`
+| `\|a\| ≤ 1`, `\|b\| ≤ 1`: `\|a^j - b^j - j b^(j - 1)(a - b)\| ≤ \|a - b\|^2 j(j - 1)/2`.
+
+| `RootCount.eval_re_le_of_isRoot`
+| `∀ i, \|p.coeff i\| ≤ H`, `z` a complex root of `p`, `\|z\| ≤ 1`:
+`p(Re z) ≤ (Im z)^2 H (d + 1)^3/2`; no floor needed.
+
+| `floor_root_gap`
+| every `z ∈ S`: `1/(2 Im z) ≤ √(H (d + 1)^3 / \|z\|^d)`.
+
+| `floor_gap_log`
+| also `0 < c < 1/2`, `p(0) ≠ 0`, `+λ = ((1 - 2c)/(1 - c))^2+`:
+`+log₂ (1/∏_{z ∈ S} 2 Im z) ≤ s log₂ √(H (d + 1)^3) + (d/(4λ)) log₂ (2H(1 - c)/(c \|p(0)\|))+`.
+
+| `certificate_floor_param`
+| `p : ℤ[X]`, `∀ i, \|p.coeff i\| ≤ 2^τ`, `p > 0` on `[0, 1]`, `∀ u ∈ [0, 1], u^d ≤ p(u)`,
+`0 < c < 1/2`: a valid native `Positive` certificate for `p` over `ℚ` with at most
+`+1 + s (1 + log₂ √(2^τ (d + 1)^3)) + (d/(4λ)) log₂ (2 · 2^τ (1 - c)/(c \|p(0)\|))+` leaves.
+
+| `certificate_floor`
+| the same with `1 ≤ d`, at `c = 1/4` and `s ≤ (τ + 5) d^(2/3)`: at most
+`+1 + (τ + 5) d^(2/3) (1 + τ/2 + (3/2) log₂ (d + 1)) + (9d/16)(τ + log₂ 6)+` leaves.
+
+| `certificate_floor_linear`
+| the same hypotheses: at most `(τ + 7)^2 d` leaves.
+
+| `floorless_root`, `floorless_not_floor`
+| `6 ≤ m`, `V = (X^(m+2) - 4X + 1)^2 + X^(2m+2)(4X - 1)^2 : ℤ[X]` (degree `2m + 4`, height
+`17`, positive on `ℝ`): some `z ∈ Charge.roots V` has
+`+√(17 (2m + 5)^3 / \|z\|^(2m+4)) < 1/(2 Im z)+`, so `x^(2m+4) ≤ V(x)` fails on `[0, 1]`: the
+floor hypothesis is needed for the per-root bound `floor_root_gap`. No leaf lower bound for `V`
+is claimed.
+|===
+
+Proof. `+D_(j + 1) = a D_j + j b^(j - 1)(a - b)^2+` bounds the second-order remainder without
+derivatives; at `z = x + iy` the linear term `∑ a_j j x^(j - 1)(iy)` is imaginary, so
+`p(x) = -Re ∑ a_j D_j(z, x)`. The floor at `x` gives `x^d ≥ r^d/2` when `y ≤ r/d` (Bernoulli),
+`r = |z|`; otherwise `1/(2y) < d/(2r)` directly. J5 (`charge_radial_sum`) bounds
+`∑ log(1/|z|)`, and `Separation.sum_level_le` with `+δ = ∏_{z ∈ S} 2 Im z+` turns the logarithm
+into leaves. For `V`: the zero `+x0 ∈ (1/4, 1/4 + 4^(-(m+2))/2]+` of `x^(m+2) - 4x + 1` gives
+`V(x0) = q^2`, `+q = x0^(m+1)(4x0 - 1) ≤ 4^(-(2m+2))+`, and `|V| ≥ (9/4) q^2` on `|z - x0| = q`,
+so `RootCount.exists_root_of_le_norm` puts a root within `q` of `x0`.
+
+== Curvature by value and root-free lower families
+
+link:Curvature.lean[Curvature] · link:LowerFamilies.lean[LowerFamilies] (umbrella), in
+`LowerFamilies/`: link:LowerFamilies/Corrections.lean[Corrections]
+
+Root-free side. On a cell `[l, l + w]` whose degree-`R` coefficients are all `≥ 0`,
+`η = min (a - l) (l + w - a)` for an interior point `a`. W1 and W2 hold at every formal degree
+`R ≥ natDegree p`; their tiling statements let each leaf pass at its own degree in
+`[natDegree p, R]` (`passes_mono` reduces that to the single degree `R`). The landed
+`dip_leaf_native` cited in W3 (iii) assumes acceptance at `R = m`; `dip_leaf_curvature` covers
+every `R ≥ m` and implies the native bound whenever `R (R - 1) ≤ 2^m`. Hypotheses are quoted
+for this slice; the verdict states what is proved and at which formal degree.
+
+[cols="1,5,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| W1
+| On a cell `[l, r]` accepted at formal degree `R`, for every interior point `a` with
+`eta = min(a - l, r - a)`: `\|P''(a)\| <= R(R-1) P(a) / eta^2`. Prove for real polynomials;
+check the constant; find the best constant you can and an example showing the order
+`R^2/eta^2` is attained.
+| proved for real polynomials from nonnegative coefficients alone (no end condition), as
+`\|p''(a)\| η^2 ≤ R (R - 1) p(a)`; the constant `R (R - 1)` is best: for every `R ≥ 2` and
+every cell, `(l + w - X)^R + (X - l)^R` passes and attains equality at the midpoint
+| `curvature_le`, `curvature_le_of_passes`, `curvature_sharp`
+
+| W2
+| Consequence: if `P(a)` is tiny and `P''(a) >= 1` the accepted cell containing `a` is short on
+one side: a depth lower bound for the leaf containing `a` in terms of the distance from `a` to
+the dyadic grid.
+| proved: `min (a - l) (l + w - a)^2 ≤ R (R - 1) p(a)` where `\|p''(a)\| ≥ 1`; gap `g` to
+`2^(-D) ℤ` gives `\|p''(a)\| g^2 ≤ R (R - 1) p(a)` on the depth-`D` leaf; `c / v`, `v` odd,
+`v ∤ c`, is at distance at least `1 / (v 2^D)` from that grid, so
+`\|p''\| ≤ R (R - 1) p v^2 4^D` on every leaf holding it, and the tiling has `D + 1` leaves or
+more; formal degrees chosen per leaf in `[natDegree p, R]`
+| `cell_short`, `curvature_grid`, `odd_grid_gap`, `curvature_odd`, `tiling_curvature_odd`
+
+| W3 (i)
+| `q = 5u^2 - 5u + 2`, `g = 1 + u`: `q g^3` is accepted on `[0,1]` at degree `5` and `q^2 g` is
+not, with the same root set and degree (the optimum is not a function of the root set).
+| proved: same complex roots, degree `5`, both positive on `[0, 1]`; at the native degree `5`
+the least leaf count is `1` for `q g^3` and `2` for `q^2 g` (its halves pass); at degree `6`
+`q^2 g` passes on `[0, 1]`, so both have one leaf there and the example needs the native degree
+| `multiplicity_matters`
+
+| W3 (ii)
+| `A^2 (2u-1)^2 + 1` has exactly two leaves for every integer `A > 1` (a deep root pair need not
+cost leaves).
+| proved at the native degree `2`, for every real `A > 1`: root `1/2 + i / (2A)`, `[0, 1]`
+fails, the halves pass, every tiling accepted at degree `2` has `≥ 2` leaves. Not at elevated
+degrees: for `A = 2` the interval `[0, 1]` passes at degree `5` (`curvature_elevated 1`), one
+leaf. The landed F5 covers `A = 2^k` at degree `2`
+| `deep_pair_two_leaves`, `curvature_elevated`, `halves_certify`
+
+| W3 (iii)
+| For `u^m + (4u-1)^2`, `m >= 3`, both depth-two cells adjacent to `1/4` are accepted (the
+endpoint exception), and for odd `A >= 3` the repaired bound `A^(-m) >= 2^(1-m-2D)` for an
+accepted cell of depth `D` containing `1/A`.
+| proved for `R ≥ m ≥ 2`: the three-leaf tiling `[0, 1/4], [1/4, 1/2], [1/2, 1]` is accepted at
+degree `R`. The repaired bound is the landed `dip_leaf_native` (`2 A^m ≤ 2^(m + 2D)`), for cells
+accepted at the native degree `R = m`; at every `R ≥ m`, W1 gives `2 A^m ≤ R (R - 1) 4^D`, a
+factor `6 R / (R - 1)` below the landed `A^m ≤ 3 R^2 4^D`
+| `dyadic_anchor_cells`, `dip_leaf_native`, `dip_leaf_curvature`, `dip_leaf_elevated`
+
+| H1
+| The curvature bound W1 holds with `R(R-1)` replaced by `d(d-1)` when the input has degree
+`d < R` (does elevation weaken the bound?).
+| refuted: `4^k (2X - 1)^2 + 1`, degree `2`, passes on `[0, 1]` at `R = 4^k + 1` with
+`\|p''(1/2)\| (1/2)^2 = 2 (R - 1) p(1/2)`; elevation weakens the native law. Whether the sharp
+constant at fixed `d` is `O(d R)` is not decided
+| `curvature_elevated`, `curvature_native_refuted`
+
+| H2
+| The depth bound in W2 needs the anchor to be non-dyadic (exhibit the failure at a dyadic
+anchor).
+| proved: the odd-anchor law fails for `v = 4`; at `m = R = 3` the cell `[0, 1/4]` of
+`X^3 + (4X - 1)^2` violates it, and for every `m ≥ 2` the dyadic anchor `1/4` has value
+`4^(-m)` and `p'' ≥ 32` yet a three-leaf tiling of depth `2` is accepted at every `R ≥ m`
+| `dyadic_anchor_refuted`, `dyadic_anchor_cells`
+|===
+
+Scope. W1 needs no positivity of the end coefficients and no information on roots. The
+witness of `curvature_sharp` has natural degree `R` for even `R` and `R - 1` for odd `R` (the
+leading terms cancel), so at odd `R` an input of degree `d = R - 1` reaches the ratio `(d + 1) d`;
+H1 shows the constant must grow with `R` at fixed degree, at least linearly for `d = 2`. The leaf
+counts of W3 (i) and (ii) are native-degree statements: for `A = 2^k` the interval `[0, 1]`
+passes for `A^2 (2X - 1)^2 + 1` exactly from degree `4^k + 1` on (landed F5).
+
+=== Linear size at height one, rational wells and the quarter constant
+
+link:LowerFamilies/HeightOne.lean[HeightOne] · link:LowerFamilies/Wells.lean[Wells] ·
+link:LowerFamilies/Quarter.lean[Quarter] · link:LowerFamilies/Shared.lean[Shared]
+
+Lower-family hypotheses: Wells family (`LowerFamilies.wellsPZ`, over `ℝ`
+`LowerFamilies.wellsP`): `n = d / 2 ≥ 2`, `b = 4n + 1`, odd `A ≥ 8b`,
+`Q = (A X - 1) ∏_{1 ≤ j < n} (b X - (n + j))`, `P = Q^2 + X^d`.
+
+[cols="1,5,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| W4
+| `G = (1 - x + x^2)(1 - x^2 - x^3)^2 = 1 - x - x^2 + x^4 - x^5 + x^7 + x^8`, `P_d = G + x^d`,
+`d >= 9`: coefficients in `{-1,0,1}`, positive on `[0,1]`, and every dyadic certificate at formal
+degree at most `R` has a leaf of depth `D` with `25 R(R-1) 2^(6D) alpha^d >= 1`, hence at least
+`(d log2(5/4) - 2 log2 R - log2 25)/6 + 1` leaves, `alpha` the root of `1 - x^2 - x^3` in
+`(2/3, 4/5)`.
+| proved for tilings whose leaves pass at formal degrees chosen per leaf in `[d, R]`, and for
+valid `Positive`-shape certificates of formal degree `≤ R` (certificates of other shapes may
+carry a nonconstant square and are not covered); the leaf count holds strictly; integer form
+`5^d < 25 R (R - 1) 64^D 4^d`
+| `heightOne_family`, `heightOne_leaf_root`, `heightOne_leaf`, `heightOne_leaves_log`,
+`heightOne_certificate`, `LowerFamilies.root_grid_gap`
+
+| W5
+| The wells family: `n = floor(d/2) >= 2`, `b = 4n + 1`, odd `A >= 8b`,
+`Q = (A x - 1) prod_{j=1}^{n-1} (b x - (n + j))`, `P = Q^2 + x^d`. Prove the height bound,
+positivity, the anchor depths, and the leaf lower bound `1 + sum_j max(0, D_j - C)`. Then the
+headline: an explicit sequence with leaves `>= (1/2 - epsilon) d tau`; this refutes hypothesis
+T7 (no bound `leaves <= c d tau + K d log d` with `c < 1/2`).
+| proved for every `d ≥ 4`: `\|P_i\| ≤ 1 + (A + 1)^2 (2b)^(2(n - 1))`, degree exactly `d`,
+`P > 0` on `[0, 1]`; for a cell of depth `D` with coefficients `≥ 0` at a degree `R ≥ d`, anchor
+laws `2 A^d ≤ R (R - 1) 4^D` at `1/A` and `A^2 2^d ≤ 32 R (R - 1) 4^D` at `(n + j) / b`; leaves
+`≥ 1 + (E₀ + 1 - C) + (n - 1)(E₁ + 1 - C)` for depths `E₀`, `E₁` at which those laws fail, formal
+degrees chosen per leaf in `[d, R]`; for `A = 2^s + 1` every coefficient is at most `2^τ`,
+`τ = 2s + 3 + 2C(n - 1)` (the exponent of that height bound), and an explicit count. Headline: no
+`leaves ≤ c d τ + f(d)` with `c < 1/2`, for any `f`, any formal degree cap `g(d)` and any degree
+threshold, so for every `ε > 0` and every cap `g(d)` some member needs more than
+`(1/2 - ε) d τ` leaves at formal degrees in `[d, g(d)]`; T7 (`c = 1/4`, `f(d) = K d log d`) is
+refuted
+| `LowerFamilies.wellsPZ_height`, `LowerFamilies.wellsPZ_natDegree`, `LowerFamilies.wellsPZ_pos`,
+`LowerFamilies.wells_cell_zero`, `LowerFamilies.wells_cell_well`, `LowerFamilies.wells_leaves`,
+`LowerFamilies.wells_explicit`, `LowerFamilies.wells_height_pow`, `quarter_constant_refuted`,
+`quarter_constant_refuted_certificates`
+
+| W6
+| Compare with the landed upper bound `certificate_height`: state the sandwich the tree now
+proves for this family.
+| proved for `A = 2^s + 1` under `2b ≤ 2^C`, `8b ≤ 2^s`, `γ + C + 3 ≤ s`, `d ≤ 2^γ`, with
+`2^τ`, `τ = 2s + 3 + 2C(n - 1)`, bounding every coefficient: a `Positive` certificate of native
+formal degree `d ≤ 2^γ` with at most `1 + d/2 + d log₂ d + (d - 1)(τ + log₂ (d + 1) / 2)` leaves,
+and every `Positive` certificate of formal degree `≤ 2^γ` has at least
+`1 + (⌊s d / 2⌋ - γ + 1 - C) + (n - 1)(s - γ - 2 - C)`;
+as `s → ∞` with `d`, `C`, `γ` fixed they grow like `(d - 1) τ` and, for even `d`, `(d - 1) τ / 2`
+| `wells_sandwich`
+
+| H3
+| In W5 the wells cost independently (the leaf bound is additive over anchors) only below the
+common depth `C`: exhibit two anchors sharing ancestors so that the naive sum overcounts.
+| proved: in `((3 · 2^m X - 1)(3 · 2^m X - 2))^2 + 1` both wells force depth `≥ m + 1` at degree
+`4`, so `1 + D₁ + D₂ ≥ 2m + 3`, yet an accepted tiling has `m + 2` leaves
+| `shared_ancestors`
+|===
+
+Scope. W4: `|α - n / 2^D| ≥ 2^(-3D) / 5` for every integer `n`, because
+`2^(3D) - n^2 2^D - n^3` is never `0`. The certificate forms need `Positive` shape: a certificate
+under another claim may carry a nonconstant square and test a different cofactor. The
+coefficient `log₂ (5/4) / 6` is the report's; exact trees are larger (exact replay: 11 leaves at
+`d = 64`, where the bound gives 2). W5: the rational wells lie below `1/2`, so their law carries
+`2^d`, which the report's `A^2 ≤ 32 R^2 4^D` drops. The refutation fixes an even `d` with
+`d (1 - 2c) > 2` and lets `s` grow with `d` and the cap `g(d)` fixed; the count then grows like
+`(d - 1) s` against `c d τ ≈ 2 c d s`. It is stated for tilings with per-leaf formal degrees up
+to `g(d)`, which implies the certificate form; the joint regime `d log d = o(τ)` with both
+growing is not formalized beyond this. H3 is at the native degree `4`.
+
+== Weighted obstruction: one square per group
+
+link:WeightedObstruction.lean[WeightedObstruction] (headlines), helpers in
+`WeightedObstruction/`: link:WeightedObstruction/Cubic.lean[Cubic] ·
+link:WeightedObstruction/Reduction.lean[Reduction] ·
+link:WeightedObstruction/Curve.lean[Curve]
+
+Weighted-square obstruction, the arithmetic reason one square per group is not enough. `p = 32X^3 - 80X^2 + 42X + 7`,
+`cubic d = 32X^3 - 80X^2 + 42X + d`. A group is a single square when its list sums to `a f^2`,
+`a ≥ 0` (`WeightedObstruction.OneSquare`); for nonnegative weights, as `Valid` requires, at most
+one square of positive weight (`OneActive`, the filter-length form of W1) is a special case, and
+zero-weight, repeated or proportional entries are free. `hE` is the plain proposition that the
+affine rational points of `Y^2 = X^3 + 1` are `(-1, 0)`, `(0, ±1)`, `(2, ±3)`
+(`WeightedObstruction.MordellPoints`, written out in each headline). It is a hypothesis, not an
+axiom, and it is not proved in this section; only `0 < X → X = 2` is used.
+
+Relation to W1. Row W1 of section Weighted-square certificates leaves a positive witness open
+(degree `2` excluded). This section gives one conditionally: under `hE` the strictly positive
+cubic `p` has no valid certificate with at most one active square per group
+(`weighted_w1_cubic_of_mordell`). The W1 row is kept as landed (this README is append-only).
+
+Reduction. For `d ≠ 0, 6` a valid certificate of `cubic d` has `α = β = 0` and a constant square
+`s` (nonzero end values, squarefree), so with `λ = K / s^2 > 0` it reads
+`λ cubic d = E + X ∑ C F² + (1 - X) ∑ D G²`, every square of degree `≤ 1`. If each group sums to
+one weighted square, `∑ C F² = a F^2` and `∑ D G² = b G^2` with `deg F, deg G ≤ 1`. Then, with
+`V = b g₁^2 / (32 λ)`: `V = 0` forces `E = λ (d - 8)`; `V > 0` gives `y = -g₀ / g₁` with
+`4 V y^2 + 4 V (V - 1/2) y = V^2 - V/4 + 1` and `E = λ (d - 32 V y^2)`. The curve does not depend
+on `d`; `(V, y) ↦ (1 / V, (2 V y + V^2 - V/2) / V^2)` carries it to `Y^2 = X^3 + 1`. Under `hE`
+its points with `V > 0` are `(1/2, ±3/4)`, where `32 V y^2 = 9`, so one square per group leaves a
+reserve at most `λ (d - 8)` at the certificate's own `λ = K / s^2`
+(`WeightedObstruction.offset_le`), while the minimum of `cubic d` on `[0, 1]` is `d - 6`.
+
+[cols="1,5,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| O1
+| `p - 1 = 2 (1 - X)(3 + 24X - 16X^2)`, so `p ≥ 1` on `[0, 1]` with equality only at `1`; `p` is
+squarefree.
+| proved; every translate `cubic d` is squarefree over `ℚ` (a repeated factor of a cubic is
+linear and `p' = 96X^2 - 160X + 42` has no rational root)
+| `weighted_obstruction_cubic`, `WeightedObstruction.cubic_min`,
+`WeightedObstruction.squarefree_cubic`
+
+| O2
+| Two squares in one group suffice.
+| proved: flat `Positive` certificate `p = 1 + X * 48 (1 - X)^2 + (1 - X)(6 + 16X^2)`, one
+square in the group of `X`, two in the group of `1 - X`
+| `weighted_obstruction_two_squares`
+
+| O3
+| One square per group yields a rational point of an explicit plane curve with sign conditions.
+| proved for every valid certificate of `p` whose groups each sum to one weighted square:
+`α = β = 0`, `S = s` constant, and some `V > 0`, `y` with
+`4 V y^2 + 4 V (V - 1/2) y = V^2 - V/4 + 1`, `E = (K / s^2)(7 - 32 V y^2)`, `32 V y^2 ≤ 7`; the
+stratum `V = 0` has `E = -K / s^2`
+| `weighted_obstruction_curve_point`, `WeightedObstruction.coeff_reduction`,
+`WeightedObstruction.flat_identity`, `WeightedObstruction.shape`
+
+| O4
+| The curve is birational over `ℚ` to `Y^2 = X^3 + 1`.
+| proved: the maps above and `(X, Y) ↦ (1 / X, (Y - 1) / (2X) + 1/4)` are inverse off `V = 0`,
+`X = 0` and carry each curve onto the other
+| `weighted_obstruction_birational`
+
+| O4a
+| Under `hE` no certificate of the kind in O3 exists.
+| proved
+| `weighted_obstruction_of_mordell`, `weighted_w1_cubic_of_mordell`
+
+| O5
+| One square per group suffices exactly through degree `2`.
+| proved under `hE`: every positive `p` with `deg p ≤ 2` has a `Positive` certificate with at
+most one active square per group; the strictly positive cubic `p` has none
+| `weighted_one_square_threshold_of_mordell`
+
+| O6
+| Reserve zero and endpoint exponents do not help.
+| proved: O3 (unconditional) and O4a (under `hE`) cover every valid certificate (any claim, `K`,
+`α`, `β`, `S`, `E ≥ 0` including `E = 0`) whose groups each sum to one weighted square
+| `weighted_obstruction_curve_point`, `weighted_obstruction_of_mordell`
+
+| O8
+| Counter-hypothesis: the obstruction is an artifact of integrality or of the scale; rational
+weights and any `K > 0` remove it.
+| false under `hE`: the language already has rational weights and every `K > 0`; no identity
+`K p = E + X a F^2 + (1 - X) b G^2` with rationals `K > 0`, `E, a, b ≥ 0`, `deg F, deg G ≤ 1`,
+and no integer certificate with one weighted integer square per group
+| `weighted_obstruction_rational_of_mordell`
+|===
+
+Scope. The degree caps of `Valid` are used: without them `X F^2 + (1 - X) G^2` can cancel its top
+terms and the reduction does not apply. `hE` is the rank-zero, torsion-six datum of Cremona 36A1
+cited for higher degree; it is not proved in this section.
+
+=== Rational points of Y^2 = X^3 + 1, four multipliers, translates
+
+link:WeightedObstruction/MordellQuartic.lean[MordellQuartic] ·
+link:WeightedObstruction/MordellDescent.lean[MordellDescent] ·
+link:WeightedObstruction/MordellPoints.lean[MordellPoints] ·
+link:WeightedObstruction/FourMultiplier.lean[FourMultiplier] ·
+link:WeightedObstruction/Translates.lean[Translates]
+
+`hE` is proved, so the section above holds without it; in particular `p` is the positive
+witness that row W1 leaves open (`weighted_w1_cubic`). Proof of `hE`: a rational point is
+`x = a / d^2`, `y = b / d^3`, `d > 0`, `a` and `d` coprime, so `b^2 = a^3 + d^6` and
+`(a + d^2)(a^2 - a d^2 + d^4) = b^2` with the second factor positive and the gcd dividing `3`.
+Either `a = -d^2`, or `a + d^2 = l^2` and `F(l, d)` is a square, or `a + d^2 = 3 l^2` and
+`F(d, l)` is a square, where `F(s, t) = s^4 - 3 s^2 t^2 + 3 t^4` and
+`G(u, v) = u^4 + 6 u^2 v^2 - 3 v^4` are the quartic coverings of the 2-isogeny descent for
+`Y^2 = X (X^2 - 3X + 3)` (the curve shifted by one) and for its 2-isogenous curve
+`Y^2 = X (X^2 + 6X - 3)`, each of degree two. Fermat's descent: a
+primitive solution of `n^2 = F(s, t)`, `t ≠ 0`, factors `(2|n| + A)(2|n| - A) = 3 t^4`, both
+factors positive, with `A = 2 s^2 - 3 t^2`, as `u^4 · 3 v^4`, times `4 · 4` when `t` is even (the
+order `3 u^4 · v^4` fails mod `3`), and gives `w^2 = G(u, v)` with `|t| = |u v|` or `2 |u v|`; a
+primitive solution of `w^2 = G(u, v)`, `v ≠ 0`, factors `(B + |w|)(B - |w|) = 12 v^4`, both
+factors positive, with `B = u^2 + 3 v^2`, as `2 α · 2 β`, `α β = 3 v^4`, and `B = α + β` gives
+`n^2 = F(s, t)` or `F(t, s)` with `|v| = |s t|`. The second argument of `F` does not grow and
+shrinks unless `|u| = 1`. Base cases: `|t| = 1` forces `s^2 = 1` (`F(±1, ±1) = 1`,
+`F(0, ±1) = 3`, and for `|s| ≥ 2` the value `F(s, ±1)` lies strictly between consecutive
+squares); `|v| = 1` forces `u^2 = 1` (`G(±1, ±1) = 4`, `G(0, ±1) = -3`, and for `|u| ≥ 2` the
+value `G(u, ±1)` lies strictly between consecutive squares); `|t| = 2` with `s` odd has no
+solution; and `|u| = 1` makes `G` negative for `|v| ≥ 2`. Only signs, parity and the prime `3`
+are used: no Mordell-Weil theorem, height, table or L-function.
+
+The four-multiplier form (`FourCertificate`) tags each square with `1`, `X`, `1 - X` or
+`X (1 - X)`, caps each term at the core degree (`2 deg F`, `2 deg F + 1`, `2 deg F + 1`,
+`2 deg F + 2 ≤ n`) and keeps everything else of `WeightedCertificate`, `S ≠ 0` included. The
+The weighted-form audit records one difference from the Rust weighted form being added: it accepts a zero
+root for `Nonnegative`, which both Lean forms forbid. Both are sound; the difference is recorded,
+not resolved here.
+
+[cols="1,5,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| O4b
+| `hE`: the rational points of `Y^2 = X^3 + 1` are `∞`, `(-1, 0)`, `(0, ±1)`, `(2, ±3)`.
+| proved for the affine points by the descent above; every primitive solution of
+`n^2 = F(σ, τ)` with `τ ≠ 0` has `σ^2 = τ^2 = 1`
+| `mordell_points`, `WeightedObstruction.mordellPoints`, `WeightedObstruction.int_points`,
+`WeightedObstruction.quartic_descent`, `WeightedObstruction.descent_one`,
+`WeightedObstruction.descent_two`
+
+| O5
+| One square per group does not suffice for a strictly positive rational cubic; with
+`weighted_w1_quadratic` the threshold degree is exactly three.
+| proved: every positive `p` with `deg p ≤ 2` has a `Positive` certificate with at most one
+active square per group; `32X^3 - 80X^2 + 42X + 7` (positive, degree `3`) has no valid
+certificate with at most one active square per group, under any claim
+| `weighted_one_square_threshold`, `weighted_obstruction`, `weighted_w1_cubic`
+
+| O6, O8
+| Unconditional forms.
+| proved: no valid certificate of `p` whose groups each sum to one weighted square; no rational
+identity `K p = E + X a F^2 + (1 - X) b G^2` with `K > 0`, `E, a, b ≥ 0`, `deg F, deg G ≤ 1`;
+no integer certificate of that kind
+| `weighted_obstruction`, `weighted_obstruction_rational`
+
+| O7
+| With the four multipliers `1, X, 1 - X, X (1 - X)` one square each suffices for `p`.
+| proved: `p = 1 + (1 - X)^2 + 37 X (1 - X)^2 + 5 (1 - X)(1 + X)^2 + 2 X (1 - X)`, each term of
+degree `≤ 3`, positive integer weights and offset, valid and `Positive`. At odd core degree the
+landed lists carry only the multipliers `X` and `1 - X`, so a multiplier-`1` or `X (1 - X)` term
+is not one landed entry; it becomes two, one per group, within the caps
+(`F^2 = X F^2 + (1 - X) F^2`, `X (1 - X) G^2 = X ((1 - X) G)^2 + (1 - X) (X G)^2`).
+`FourCertificate` is sound for the three claims through that split, and every valid landed
+certificate is a valid four-multiplier one with the same scalars, shape and lists. Not
+formalized: one square per multiplier in every degree (via the quaternion argument)
+| `weighted_four_multipliers`, `FourCertificate.Valid.nonneg`, `FourCertificate.Valid.pos`,
+`FourCertificate.Valid.firstContact`, `WeightedCertificate.Valid.toFour`,
+`WeightedObstruction.fourCore_eq_core`, `WeightedObstruction.plain_split`,
+`WeightedObstruction.both_split`
+
+| O9
+| Counter-hypothesis: one square per group suffices for cubics with minimum bounded away from
+the reserve, generically.
+| refuted along the translates `cubic d = 32X^3 - 80X^2 + 42X + d`: positive on `[0, 1]` iff
+`d > 6`; a valid certificate with one weighted square per group exists iff `d = 6` or `d ≥ 8`,
+a `Positive` one iff `d > 8`. The minimum is `d - 6`; for `d ≠ 0, 6` one square per group
+leaves `E / λ ≤ d - 8` (`λ = K / s^2`), attained for `d ≥ 8`, so in the normalized units `E / λ`
+the deficit is the fixed `2` and every `6 < d < 8` (an open interval, e.g. `d = 13/2`, not a
+multiple of `p`) is obstructed. `d = 6` is separate: `p - 1` vanishes at `1` and its certificate
+uses the endpoint power. Certificates: `cubic 9 = p + 2` flat with `E = 1`, squares `4X - 5`
+(weight `2`, group `X`) and `1` (weight `8`, group `1 - X`); `cubic 6 = p - 1` with `β = 1` and
+even core `6 + 16 X^2 + 48 X (1 - X)`, `FirstContact`
+| `weighted_translates`, `weighted_translate_certificates`
+|===
+
+What a change of the landed structure to four tagged lists would touch: `Weighted.lean`
+(`WeightedCertificate`, `core`, `Caps`, `Valid`, the three soundness theorems,
+`IntWeightedCertificate` and its replay), `WeightedBridge.lean` (`Cone`, flat and Bernstein
+certificates, W1 theorems, separations, all by parity lists), `WeightedComplete.lean`
+(completeness through `Cone`), the README sections on weighted certificates, and the Rust
+weighted identity and its capture. Soundness would carry over through `fourCore_eq_core`.
+
+Scope. O4b covers the affine points; the point at infinity is outside `ℚ × ℚ`. O9 decides the
+translate line only; other directions in the coefficient space change the curve.
+
+== Weighted-square sizes
+
+link:WeightedSizes.lean[WeightedSizes] (headline Z3), helpers in `WeightedSizes/`:
+link:WeightedSizes/Basic.lean[Basic] ·
+link:WeightedSizes/Tangent.lean[Tangent] ·
+link:WeightedSizes/TangentReplay.lean[TangentReplay] ·
+link:WeightedSizes/Scale.lean[Scale] ·
+link:WeightedSizes/Replay.lean[Replay] ·
+link:WeightedSizes/Endpoint.lean[Endpoint] ·
+link:WeightedSizes/EndpointExact.lean[EndpointExact] ·
+link:WeightedSizes/Count.lean[Count] ·
+link:WeightedSizes/Corrections.lean[Corrections]
+
+Weighted-square identity costs and what it saves. Rows Z1 to Z7 are the work
+order's S1 to S7. Size notions on `IntWeightedCertificate`, read off power-basis coefficient
+vectors as an integer verifier stores them: `WeightedSizes.normSq F = ∑_{i ≤ deg F} F_i²`
+(any dense vector covering the support gives the same sum); `WeightedSizes.trace l = ∑ C normSq F`
+over a list; `IntWeightedCertificate.trace` adds both groups; `IntWeightedCertificate.height` is
+the largest absolute value among the scale, the offset, the outer-square coefficients, the
+weights and the square-polynomial coefficients (its bit length is the report's magnitude
+height; the exponents `α`, `β` are not counted), unfolded by `height_le_iff`. Replay:
+`WeightedSizes.replayTerms n E first second k` lists the schoolbook products of the core at
+index `k` (the offset at `k = 0`, then `σ C F_i F_(j - i)` for each monomial `σ X^s` of the
+multiplier, `j = k - s`). Every accumulation order forms prefix sums of a permutation, every
+summation tree sums disjoint sub-multisets, so `List.Subperm` covers both. The dip is
+`h = X^n + (a X - 1)^2`, `Y = a X - 1`; `h_A = (A X - 1)^2 + 1`.
+
+[cols="1,4,5,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| Z1
+| The tangent identity
+`2 a^n h = 1 + (1 + n Y)² + (2 a^n - n²) Y² + 2 ∑_{j ≤ n - 2} (n - 1 - j) a^j X^j Y²`, with
+`2 a^n ≥ n²`, gives a valid `Positive` certificate in the parity form for all `n ≥ 2`, `a ≥ 2`.
+| proved. The identity holds in `ℤ[X]` for all `n`, `a`; `n² ≤ 2 a^n` for `a ≥ 2`. The
+certificate has scale `2 a^n`, `α = β = 0`, square `1`, offset `1`; `3n/2` weighted squares for
+even `n` and `(3n + 5)/2` for odd `n` (report: `12`, `24`, `48` at `n = 8, 16, 32`), each square
+polynomial `c₀ X^i + c₁ X^(i+1)`, height exactly `2 a^n`. Its rational image is `Valid` with
+`PositiveShape`. Replay (`n ≥ 2`, `a ≥ 2`): `trace first + 2 trace second ≤ 12 a^n (a² + 1)`, so
+every partial sum of the replay of its core, in any order, has absolute value
+`≤ 1 + 12 a^n (a² + 1)`; the left side forms `2 a^n (a² + 1)` (`n = 2`) or `2 a^(n+2)` (`n ≥ 3`),
+so the identity stage costs at most about three bits more.
+| `tangent_identity`, `weighted_dip_tangent`, `WeightedSizes.tangentCertificate_valid`,
+`weighted_dip_replay`
+
+| Z2
+| Every integral certificate with `PositiveShape` has `K > a^n`; is `K = a^n + 1` attainable?
+| proved for `n ≥ 2`, `a ≥ 2`. Exact form, any `p : ℤ[X]`: an integral certificate with
+`0 < E`, `α = 0`, `β = 0` and a constant square has `⌈1 / p(u)⌉ ≤ K` at every `u ∈ [0, 1]`, so
+`K ≥ ⌈1 / min p⌉` (integer `E ≥ 1`, nonzero integer `s`, `1 ≤ s² E ≤ K p(u)`). `K = a^n + 1`
+decided for all such `(n, a)`: attained for `n = 2` and every `a`, by
+`(a² + 1) h = ((a² + 1) X - a)² + 1`; refuted for every `n ≥ 3`: `K ≥ a^n + 2`, since
+`(a^n + 1) h((1 - x) / a) < 1` for `x = a^(-n)`. Least scale exactly `11` at `(n, a) = (3, 2)`
+(`E = 1`, four squares) and `20` at `(4, 2)` (`E = 1`, three squares), the values the audit
+computes numerically for `⌈1 / min h⌉`. The tangent scale `2 a^n` is below twice the least
+scale.
+| `weighted_dip_scale_lower`, `weighted_scale_ceil`, `weighted_dip_scale_two`,
+`weighted_dip_scale_refuted`, `weighted_dip_scale_three_two`, `weighted_dip_scale_four_two`
+
+| Z3
+| Two-sided comparison with dyadic certificates on the dip.
+| proved for `n ≥ 3`, `a ≥ 3` odd (the landed depth laws need odd `a`): an integral `Positive`
+certificate with `3n/2` or `(3n + 5)/2` two-term squares, height `2 a^n` and replay partial sums
+`≤ 1 + 12 a^n (a² + 1)`, and every integral `PositiveShape` certificate has scale `> a^n`; every
+valid dyadic certificate with `L` leaves at formal degree `R` has `a^n ≤ 3 R² 4^(L - 1)`, and
+`2 a^n ≤ 2^(n + 2 (L - 1))` when `R` is the cofactor degree.
+| `weighted_dip_separation`
+
+| Z4
+| Every partial sum along an antidiagonal of `f fᵀ` is at most `‖f‖²`; for a certificate with
+trace `V` every coefficient and partial sum of the expanded core is at most `2 V + E`.
+| proved, in the sub-multiset form: for `F : ℤ[X]` the products `F_i F_(j - i)` sum to the
+coefficient `j` of `F²` and every sub-multiset sum is at most `normSq F` in absolute value. With
+`E ≥ 0` and nonnegative weights, at every index the listed products sum to the coefficient of the
+core and every sub-multiset sum is at most `E + trace first + 2 trace second ≤ E + 2 V` in
+absolute value: the first multiplier (`1` or `X`) has one monomial, the second (`X (1 - X)` or
+`1 - X`) two. Every individual product is such a sum. The left side `K p` is not covered.
+| `sq_antidiagonal_bound`, `weighted_replay_bound`, `IntWeightedCertificate.Valid.replay_bound`
+
+| Z5
+| For `h_A` and `h_A + X^n`, `A ≥ 1`, `n ≥ 3`, every integral certificate (any number of terms,
+any scale, constant square) has a square of positive weight whose coefficient of `X` has absolute
+value `≥ A/2` (even form) or `≥ (A - 1)/2` (odd form).
+| proved in general: `p : ℤ[X]` with `0 < p₀`, `p₁ < 0`, `p(1) ≠ 0` and a constant square forces a
+square of positive weight with `-p₁ ≤ 2 \|b\| p₀` (even core, first group) or
+`-p₁ ≤ (2 \|b\| + 1) p₀` (odd core, second group), `b` its coefficient of `X`, strictly when
+`E > 0`. For `h_A`, `A ≥ 1`: `A ≤ 2 \|b\|`, `A ≤ 2 \|b\| + 1`. Exact for strict claims, for
+`h_A` and for `h_A + X^n` with `n ≥ 3`, every `A ≥ 1`: least bound on `\|b\|` is `A / 2 + 1`
+(even core: `h_A`, and `n` even) and `(A + 1) / 2` (odd core: `n` odd), natural division,
+attained with every square coefficient of absolute value at most that bound: even core by
+`B h_A = (2B - A) + A (B X - 1)² + A B (A - B) X²`, `B = A / 2 + 1`, plus `B (X^(n/2))²` for
+`h_A + X^n`; odd core and odd `A` by the same squares in both groups plus `B (X^((n-1)/2))²` with
+multiplier `X`; odd core and even `A = 2b` by scale `2b + 1`, offset `2`, squares `X`,
+`X^((n-1)/2)` (multiplier `X`), `1 - b X`, `X` (multiplier `1 - X`).
+| `weighted_endpoint_slope`, `weighted_endpoint_obstruction`, `weighted_endpoint_exact`,
+`weighted_endpoint_exact_even`, `weighted_endpoint_exact_odd`
+
+| Z6
+| (i) `(3X - 1)^2 (1 + X^2)` has the one-square certificate `S = 3X - 1`, `E = 1`, `F = X`.
+(ii) Dropping the constant-square guard on a strict claim, with no other check on `S`, is
+unsound. (iii) A Bernstein vector with all coefficients `≥ c > 0` gives a certificate with reserve
+`e` for `0 < e < c`; a zero coefficient need not admit a positive reserve subtraction.
+| proved. (i) `K = 1`, `α = β = 0`, first `[(1, X)]`: `Valid`, not `PositiveShape`;
+`weighted_w1_refuted` is about `α = 0`, `β = 0`, `square = 1` only; the W1 row and the
+WeightedBridge docstrings now say so. (ii) `K = E = 1`, `S = 2X - 1`, empty lists certify
+`(2X - 1)^2` (`β = 0`) and `(1 - X)(2X - 1)^2` (`β = 1`), both zero at `1/2`: neither strict
+soundness theorem survives dropping `S` constant with no other check on `S`. (iii) for `0 < e ≤ c`
+at the natural degree, flat, weights `(b_k - e) C(N, k)`, proved here. The landed strict bridge
+`bernstein_leaf_weighted_pos` has offset `min(h 0, h 1) (1/2)^(2N - 1)` (natural subtraction), fixed
+by the end values alone. Instance `(1 - X)^2 + X^2`: degree-2 vector `(1, 0, 1)`, and the middle
+coefficient of `(1 - X)^2 + X^2 - e` is `-e`; the one-square certificate `E = 1/2`, `(1/2)(1 - 2X)²`
+carries the whole minimum.
+| `weighted_w1_square`, `weighted_square_degree_necessary`, `weighted_bernstein_reserve`,
+`weighted_bernstein_zero_reserve`
+
+| Z7
+| Does one square per group force more height than an unrestricted count, on one instance?
+| decided, yes, on `p_k = 1 + 8^k X^2`: every valid integral certificate with at most `r`
+first-group squares of positive weight has `8^k ≤ r H³`, `H` its height. The least height with
+at most one square of positive weight per group is `2^k` (witness `K = E = 1`, `(2^k, 2^k X)`);
+with no count limit it is `1` (`8^k` copies of `(1, X)`). Instance `k = 1`: `1 + 8 X^2`, `2`
+against `1`. Both witnesses have trace `8^k`, so the Z4 replay bound is the same for both.
+| `weighted_count_bound`, `weighted_count_height`, `weighted_count_height_eight`,
+`weighted_count_trace`
+|===
+
+Scope. The weighted term count does not depend on `a`. At the native degree the least dyadic leaf
+count is `Θ(n log₂ a)` for `n ≥ 3` and odd `a ≥ 3`: the Z3 lower bound, and the landed
+`dip_certificate_exists` (`D + 1` leaves once `a^(n+2) ≤ 4^D` and `2 a n ≤ 2^D`). At formal degree
+`R` the landed bound `a^n ≤ 3 R² 4^(L - 1)` weakens as `R` grows; unrestricted elevation is not
+bounded by it. Z2 and Z5 concern integral data with a constant square; rational certificates
+rescale freely. The audit's numerical least scale `≈ a^n + n²/4` is not proved here
+beyond `(3, 2)`, `(4, 2)` and the general `⌈1 / min h⌉`.
+
+== Lens rejection and the price of elevation
+
+link:Lens.lean[Lens] (headline), helpers in `Lens/`:
+link:Lens/Sector.lean[Sector] ·
+link:Lens/Reject.lean[Reject];
+link:ElevationBound.lean[ElevationBound] and link:ElevationSharp.lean[ElevationSharp]
+(headlines), helpers in `ElevationBound/`:
+link:ElevationBound/Functional.lean[Functional] ·
+link:ElevationBound/Descent.lean[Descent] ·
+link:ElevationBound/Instance.lean[Instance] ·
+link:ElevationBound/Quadratic.lean[Quadratic] ·
+link:ElevationBound/Family.lean[Family] ·
+link:ElevationBound/Quintic.lean[Quintic]
+
+The additive tree-size decomposition ("What the sign test reads from the roots" and "An additive theorem
+for degree elevation"). The cell coordinate of `z` on `[a, b]` is `V = (z - a) / (b - z)`; the
+lens of angle `π / N` is `\|arg V\| < π / N`. The ray transform `F(T) = ∑ C(N, k) b_k T^k` of the
+degree-`N` Bernstein coefficients satisfies `F(V) = ((b - a) / (b - z))^N p(z)` for complex
+`z ≠ b`, so a root `z ≠ b` in the lens is a zero of `F`, which the sector lemma excludes on a
+passing cell; a root at `b` fails the strict right-end test instead. For `p > 0` on `[0, 1]` and
+`natDegree p ≤ N`, `L_N = #Rejected N p + 1` is the least leaf count at formal degree `N`
+(`greedy_length_isLeast`); `S = Charge.roots p`, the distinct roots with `Im z > 0`
+in the open disc on `[0, 1]`; `Nat.clog 2 n = ⌈log₂ n⌉`.
+
+[cols="2,5",options="header"]
+|===
+| Lean | Statement
+
+| `sector_root_free`
+| `natDegree Q ≤ R`, every coefficient `≥ 0`, `Q.coeff 0 > 0`: `aeval v Q ≠ 0` for every `v : ℂ`
+with `\|arg v\| < π / R`. The leading coefficient may vanish.
+
+| `sector_sharp`
+| `R ≥ 1`: `1 + X^R` has degree `R`, nonnegative coefficients, constant and leading coefficient
+`1`, and the zero `e^{i π / R}` of argument exactly `π / R`; every sector `\|arg v\| < φ` with
+`φ > π / R` holds a zero.
+
+| `lens_rejects`
+| `natDegree p ≤ N`, `aeval z p = 0`, `\|arg ((z - a) / (b - z))\| < π / N`:
+`¬ Passes N p a (b - a)`. No hypothesis on `a < b` or on `z`; for `N ≥ 1` an end root lies in
+the lens.
+
+| `lens_rejects_of_lt`, `lens_rejects_of_lt_three`
+| The same conclusion from `natDegree p ≤ N`, `aeval z p = 0`, `a < Re z < b`, `Im z > 0`,
+`π₀ ≤ π` and `Im z (1 / (Re z - a) + 1 / (b - Re z)) < π₀ / N`; the second takes `π₀ = 3`.
+
+| `lens_rejected`
+| `natDegree p ≤ N`, a cell `c` of `[0, 1]`: a root of `p` in the lens of `[c.low, c.high]` puts
+`c` in `Rejected N p`.
+
+| `Lens.cell_arg`
+| `a < Re z < b`, `Im z > 0`:
+`arg ((z - a) / (b - z)) = arctan (y / (x - a)) + arctan (y / (b - x))`, `z = x + i y`.
+
+| `lens_two_iff_disc`, `passes_two_iff_lens_free`
+| `a < b`, `z ∉ {a, b}`: `\|arg V\| < π / 2` iff `z` is in the open diameter disc of `[a, b]`; with
+`passes_two_iff_disc_free`, for `natDegree p ≤ 2` and positive ends, `Passes 2 p a (b - a)` iff no
+root lies in the lens of angle `π / 2`.
+
+| `leafCount_lens`
+| `p > 0` on `[0, 1]`, `natDegree p ≤ N`; `V` the cells with a root in their lens of angle `π / N`,
+`F` the cells with a descendant-or-self in `V`, `U` the cells whose open diameter disc holds a
+root with `Im z > 0`: `L_N` is least (`IsLeast`), `V ⊆ F ⊆ Rejected ⊆ U` and
+`1 + #V ≤ 1 + #F ≤ L_N ≤ 1 + #U ≤ 1 + ∑ level z`.
+
+| `elevation_descent`, `elevation_descent_interval`
+| `natDegree p ≤ d ≤ R`, a cell (or `[l, l + w]`) passing at formal degree `R`: every dyadic
+descendant at relative depth `≥ Nat.clog 2 (2 R)` passes at degree `d`. Helpers: `passes_descend`
+(any piece `[l + w s, l + w (s + μ)]` with `0 ≤ s`, `0 ≤ μ`, `s + μ ≤ 1` and `R μ ≤ 1 - s` or
+`R μ ≤ s + μ`), `passes_raise` (degree elevation), `bernstein_eq_control` and
+`control_basis_nonneg` (the extended functional).
+
+| `elevation_saving`
+| `p > 0` on `[0, 1]`, `natDegree p ≤ d ≤ R`: `L_d`, `L_R` least; least count `L_R` also when each
+leaf picks its degree in `[d, R]`; `L_R ≤ L_d ≤ L_R + #S · Nat.clog 2 (2 R)`. Counting form for
+any proved descent depth: `ElevationBound.rejected_card_le_of_descent`.
+
+| `elevation_ratio_refuted`, `elevation_ratio_hypothesis_refuted`
+| `7 + 750000 X - 3750000 X^2 + 7500000 X^3`: positive, `#S = 1`, `L_3 = 3`, `L_6 = 1`,
+`⌈log₂ (6 / 3)⌉ = 1`; `[0, 1]` passes at degree `6`, `[0, 1/2]` fails at degree `3`. Neither the
+count bound with `⌈log₂ (R / d)⌉` nor the cell lemma at that depth holds for all inputs.
+
+| `elevation_descent_sharp`, `elevation_saving_two`
+| `1 ≤ d ≤ 2`, `d ≤ R`, `natDegree p ≤ d`, a cell passing at formal degree `R`: its descendants
+with `2 R ≤ d 2^(relative depth)` pass at degree `d`; at `d = 2` every subinterval of relative
+width `≤ 1 / R` of an interval passing at degree `R` passes (`ElevationBound.passes_descend_two`).
+For `p > 0` on `[0, 1]`, `natDegree p ≤ 2 ≤ R`: `L_2 ≤ L_R + #S · Nat.clog 2 R`.
+
+| `elevation_sharp_depth_refuted`
+| `P = 1 + 27360 X^3 - 465120 X^4 + 3720960 X^5`: degree-`20` coefficients on `[0, 1]` are
+`2 m (m - 1) (m - 2) (m - 4) (m - 5) + 1`, so `[0, 1]` passes at degree `20`; `[0, 1/8]`, at
+relative depth `3` with `2 · 20 ≤ 5 · 2^3`, has degree-`5` coefficient `-43/128`. The statement
+of `elevation_descent_sharp` fails for `d = 5`.
+
+| `elevation_log_family`, `elevation_log_necessary`
+| `k ≥ 1`, `2^(k+1) ≤ R`, `2 R ≤ 2^(3k)`: `(2^(3k) X - 1)^2 + 2^(2k)` is positive, `#S = 1`,
+`L_2 = k + 1`, `L_R = 1`. For every `R ≥ 8` some positive quadratic with `#S = 1` has
+`L_2 = L_R + ⌊log₂ R⌋ - 1`, and `⌊log₂ R⌋ ≤ 2 (⌊log₂ R⌋ - 1)`.
+|===
+
+[cols="1,5,4,4",options="header"]
+|===
+| H | Hypothesis | Verdict | Lean
+
+| L1
+| Sector lemma: a real polynomial of degree R with nonnegative coefficients and positive constant
+and leading coefficients has no zero v with \|arg v\| < pi/R. Is the open sector sharp (a zero on
+the boundary ray exists: 1 + v^R)?
+| proved, without the leading coefficient (formal degree `R ≥ natDegree`); sharp: `1 + X^R`
+vanishes on the boundary ray
+| `sector_root_free`, `sector_sharp`
+
+| L2
+| Lens rejection: with v = (x - a)/(b - x) [a map of x, applied to the root: v(z) =
+(z - a)/(b - z)], a root z of p with arg of its image strictly inside
+the sector forces the cell [a,b] to be rejected at formal degree R. Rational sufficient form:
+y (1/(x - a) + 1/(b - x)) < pi_low / R for z = x + i y, a < x < b, y > 0, with a rational lower
+bound for pi. State it against the landed leaf acceptance predicate.
+| proved against `Passes` and `Rejected`, with the coordinate map applied to the complex root:
+`V = (z - a) / (b - z)`; in the rational form `x = Re z`, `y = Im z`; `π₀` any real `≤ π`
+| `lens_rejects`, `lens_rejects_of_lt`, `lens_rejects_of_lt_three`, `lens_rejected`
+
+| L3
+| Lower sandwich: leaves >= 1 + number of dyadic cells that have a lens-forced
+descendant-or-self (count each cell once). State against the landed greedy leaf count, joined
+with the landed upper charge so the tree shows both sides in one statement.
+| proved, with the disc-occupied cells as an intermediate upper bound
+| `leafCount_lens`
+
+| L4
+| At degree two the lens and the diameter disc coincide (the tree has the exact degree-two
+statement in OneCircle; connect, do not reprove).
+| proved off the two ends of the cell (an end root fails the end test anyway)
+| `lens_two_iff_disc`, `passes_two_iff_lens_free`
+
+| L5
+| Elevation descent: p of degree <= d accepted on a cell at formal degree R >= d >= 1 implies
+every dyadic descendant at relative depth h = ceil(log2(2R)) is accepted at degree d. Works
+over any ordered field; prove it there if the landed definitions allow, else over the reals.
+| proved over `ℝ` (the landed predicates are real), for every `d ≤ R` and every relative depth
+`≥ h`; on intervals, any piece `[l + w s, l + w (s + μ)]` with `0 ≤ s`, `0 ≤ μ`, `s + μ ≤ 1` and
+`R μ ≤ max (1 - s, s + μ)`
+| `elevation_descent`, `elevation_descent_interval`, `ElevationBound.passes_descend`
+
+| L6
+| Additive bound: 0 <= L_d(p) - L_R(p) <= \|S(p)\| ceil(log2(2R)), S(p) the distinct roots in the
+open diameter disc of [0,1] with positive imaginary part, for p positive on [0,1]. Also when the
+degree is chosen per leaf in [d, R]. If the landed leaf count is only defined at native degree,
+define the count at formal degree R minimally and consistently with how the kernel sees
+elevation (padded coefficient vectors).
+| proved; the per-leaf choice has least count `L_R`; `L_R` is the landed count at formal degree
+`R` (`powers R` pads with zeros)
+| `elevation_saving`
+
+| L7
+| The relative depth can be improved to ceil(log2(2R/d)). Open; the audit's linear-programming
+search agrees for d <= 4. Decide for small d, or prove, or refute.
+| proved for `d ≤ 2`; refuted for `d = 5` (`R = 20`); other degrees not decided here
+| `elevation_descent_sharp`, `elevation_saving_two`, `elevation_sharp_depth_refuted`
+
+| L8
+| The saving is at most \|S\| ceil(log2(R/d)). False: p = 7 + 750000 x - 3750000 x^2 +
+7500000 x^3 needs 3 leaves at degree 3 and 1 at degree 6.
+| refuted with that instance, both as a count and as a cell lemma
+| `elevation_ratio_refuted`, `elevation_ratio_hypothesis_refuted`
+
+| L9
+| The logarithm in L6 is necessary: exhibit a family where elevation to degree R saves a number
+of leaves growing with log R for a single root pair (the audit saw 11 saved at R = 4096 against
+the bound 13, for a pair near a cell endpoint). A proved lower bound c log R for an explicit
+family, any c > 0.
+| proved: saving `⌊log₂ R⌋ - 1 ≥ ⌊log₂ R⌋ / 2` for every `R ≥ 8`, against `⌈log₂ R⌉` at `d = 2`
+| `elevation_log_family`, `elevation_log_necessary`
+
+| L10
+| Multiplicity: the leaf count is not a function of the root set (a sibling agent proves the
+instance q g^3 against q^2 g; do not duplicate; if your sandwich has a multiplicity-blind side,
+say which side and why that is consistent).
+| not formalized here; consistent with this tree: both sides of `leafCount_lens` and the bound
+of `elevation_saving` depend on the root set only, and they are inequalities. Worked example
+(report section 2.2, not formalized): `q = 5X^2 - 5X + 2`, `g = 1 + X`, roots `1/2 ± i √15/10`
+and `-1`; at `N = 5`, `V = ∅` and `U = {[0, 1]}` for both `q g^3` and `q^2 g`, so the sandwich
+reads `1 ≤ L ≤ 2` for both, while the report gives `L = 1`, resp. `2`
+| none
+|===
+
+Scope. Every set in `leafCount_lens` counts cells once, whatever the number or multiplicity of
+roots in its lens or disc. The report's pointwise optimality of the open sector (every `v`
+with `π / R < \|arg v\| ≤ π` is a zero of a polynomial of formal degree `R` with all coefficients
+positive) is not formalized; only the boundary example, with nonnegative coefficients and
+positive constant and leading coefficients, is. The `d = 5` refutation is of the cell lemma;
+the count bound `L_d ≤ L_R + #S ⌈log₂ (2 R / d)⌉` is not decided here for `d ≥ 3`.

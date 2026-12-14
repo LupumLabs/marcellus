@@ -1,0 +1,23 @@
+= Stokes3 native problem ID freeze
+
+The unchanged `Encoder::finish` and `ProblemId::new` emitted from the full
+original `identity.rs`. The proof uses the standard checked range-to slice
+and `copy_from_slice` models. `frozen_copy` retains the exact prefix and
+logical length, with fresh zeros in the unused buffer. An oversized range
+fails before the copy. `native_id_written_of_freeze` reduces the same
+problem's writer equation to its exact encoder prefix, and
+`native_compare_frozen` uses that retained identity in the emitted owner
+comparison.
+
+The original LLBC also emitted the former `Encoder::byte` body, whose
+mutable slot passed through `Option::ok_or` and `Try::branch`. The
+explicit branch now retains the same checked lookup and `Capacity`
+refusal and has a checked append in
+`../Stokes3ProblemIdByteCapture/Source.adoc`. Its refreshed capture
+retains the freeze bodies and their emitted definitions, with updated
+source spans. The complete writer still has to supply the encoder prefix
+and bind the frozen ID to the original constructor's returned owner.
+
+The selected source, raw images, exact diagnostics and direct strict
+verification are under
+an archived verification run outside Git.

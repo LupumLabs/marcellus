@@ -1,0 +1,25 @@
+[package]
+name = "navier-action"
+description = "Exact rational dual-arc and primal-path action certificate checker and producer for Navier"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.98"
+license = "AGPL-3.0-only"
+repository = "https://github.com/LupumLabs/marcellus"
+readme = "README.md"
+keywords = ["optimal-control", "verification", "certificates", "exact-arithmetic"]
+categories = ["mathematics", "science"]
+# The licence test reads the root licence, which lies outside the package.
+exclude = ["/tests/licence.rs"]
+
+[dependencies]
+navier-arith = { path = "../navier-arith", version = "0.1.0" }
+navier-core = { path = "../navier-core", version = "0.1.0" }
+num-bigint = "0.4"
+num-integer = "0.1"
+num-rational = "0.4"
+num-traits = "0.2"
+thiserror = "2.0"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }

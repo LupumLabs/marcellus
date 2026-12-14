@@ -1,0 +1,356 @@
+{
+ "what": "Historical native executions for the tube of the support-32 reference and the admission of its rows: checkConversion of TubeVerdict.lean at L_0 = 68 (C(L_0) <= 82) and N = 100 (C(N) <= 249), checkTube of TubeReplay.lean on propagate R 82 with the handoff entry entryOk, and rowsOk of RecordRows.lean (every row in Lambda_K with |kappa| <= 32), by the compiled Lean executable tubecheck. At the pinned snapshot, they supply evidence for h_conv : checkConversion 68 105414 82 = true and h_tube : checkTube R (propagate R 82) = true of tube_production_datum (TubeReplaySound.lean), for h_conv100 and h_entry of fixture_global (FixtureGlobal.lean), and for h_rows : rowsOk R = true of fixture_global_datum (FixtureDatum.lean). Status: these are scalar verdicts, outside the adopted policy (scalar records stay in the kernel; the 8 November addendum covers coercivity witnesses only). Their native discharge is a proposed extension pending the owner's explicit adoption; until then the hypotheses stay open and these runs are evidence, not discharge. The trusted base of the proposal adds the pinned Lean compiler, the C compiler and the runtime; the record is bound to the bytes by the SHA-256 below, not in Lean. Every run below is of the binary below.",
+ "parent_commit": "28bbbfeacfe8bef748f192b4267ce11031600526",
+ "source_commit": "e4139655997015218a99a350627428690e322a9f",
+ "receipt_scope": "historical",
+ "note": "The source_commit snapshot matches every sources_sha256 entry. Build it with `lake build tubecheck` in proofs/. The binary, input and output digests below belong to that historical execution. Any integrated replay uses its own receipt. The Rust tube export (tubes.json, navier.stokes3.tube-record.v1) had not arrived; the replayed record is propagate R 82, the node values Lean propagates from the record's eps_c with zero initial error, rounded up at 2^-128. All runs were repeated on 2026-11-11 with the binary that adds `rows`; the verdicts, counts, sums, slacks and node values agree with the 8 November runs, only the timings differ. cells_sha256 and rows_sha256 are the SHA-256 of the per-cell or per-row lines with their newlines (the cell lines carry their nanoseconds); cell_check_s sums the cells' nanoseconds. The negative rows controls patch row 0 of a scratch copy of the record (deleted after the run); decode does not read the trailer, so the copy decodes. Load averages (1, 5, 15 min) before the first and after the last run: [31.31, 15.29, 14.02] / [31.99, 16.3, 14.4].",
+ "toolchain": "leanprover/lean4:v4.31.0",
+ "lean": "Lean (version 4.31.0, arm64-apple-darwin24.6.0, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)",
+ "build": {
+  "lake_build_type": "release (Lake default; no buildType in lakefile.toml)",
+  "c_compiler": "clang version 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20)",
+  "c_flags": "-fstack-clash-protection -fdata-sections -ffunction-sections -fvisibility=hidden -O3 -DNDEBUG -DLEAN_EXPORTING, --sysroot and -nostdinc on the toolchain",
+  "linker": "LLD 22.1.4 (https://github.com/llvm/llvm-project 35990504507d79e0b9deb809c8ee5e1b34ceef20) (clang -fuse-ld=lld)",
+  "link_libraries": "-lleancpp -lInit -lStd -lLean -lleanrt -lc++ -lLake -lgmp -luv, -Wl,-dead_strip, all from the toolchain",
+  "allocator": "mimalloc (LEAN_MIMALLOC in the toolchain include/lean/config.h)",
+  "gmp": "6.3.0, static libgmp.a of the toolchain, sha256 a41cc2b25b6b7d261aa43b80f9d0674ccfd90a583d74d79fd28bcfa596a816cd"
+ },
+ "machine": {
+  "cpu": "Apple M3 Max",
+  "cores": 16,
+  "performance_cores": 12,
+  "memory_bytes": 137438953472,
+  "os": "macOS 26.7.2 (25G332)",
+  "kernel": "Darwin 25.6.0",
+  "arch": "arm64"
+ },
+ "sources_sha256": {
+  "proofs/Navier/Stokes3Analytic/SchurSparseDef.lean": "af396f4bc6ea706f25ca189983ed39da8702f492cdb63e38c996d0914217d571",
+  "proofs/Navier/Stokes3Analytic/DefectRecord.lean": "7d0b8ddde1a2a8a80e29d65115e8f0b3a7fce3c9a92b7ef65748af1ad4e89f87",
+  "proofs/Navier/Stokes3Analytic/DefectRef.lean": "23a854620ab1c5508fa14e12c8231cdac732ebcd61ea5fa5cb4f42c014373f9f",
+  "proofs/Navier/Stokes3Analytic/DefectLimb.lean": "3447bec157678ee6fcd81035cab7d573c23ad50ea7086dbfd924971979527249",
+  "proofs/Navier/Stokes3Analytic/DefectFast.lean": "0acba706740cd304698d6a9cab36e88e5e2eb360454adedb8cad6096813bd4c7",
+  "proofs/Navier/Stokes3Analytic/DefectBounds.lean": "2065c2e8702eb58f82f17d302f4bd4fb22309e419016983e04419b4e5d7a6dc6",
+  "proofs/Navier/Stokes3Analytic/TubeVerdict.lean": "2a57425e6b9a9574c5687c623eda2dc3bcb5796618f72ba5512618baaadd1308",
+  "proofs/Navier/Stokes3Analytic/TubeReplay.lean": "e2ac9b9c634425161cdcf09d0f461da877fa7701b4946e75098f52366fc2718e",
+  "proofs/Navier/Stokes3Analytic/RecordRows.lean": "9920d3466c4ae66eca3640715815aa86829695e99a8184d14ad53beec8e80027",
+  "proofs/TubeCheck.lean": "a3d53195b8c83b367c26b077d5228360954e71655f672917a0c39143d03313b9",
+  "proofs/lakefile.toml": "1b7b8c250f16d5ef97780388f7e1f05036c2876f785bf9a20ee4fff9123c9875",
+  "proofs/lean-toolchain": "efac0b94923b2d8b6840cd35be9177ad0fc5ab2332f4f4311c98712cee92fdee"
+ },
+ "binaries": {
+  "tubecheck": {
+   "path": "proofs/.lake/build/bin/tubecheck",
+   "sha256": "098e79b7be9a773d0e84d43f5bde38300c5d5f8754ca15388c3582d6b9be4069",
+   "bytes": 2462816
+  }
+ },
+ "record": {
+  "bytes": 136746568,
+  "sha256": "2c194b3bf26cd33b4340956c3a13455bed53c5b2aec9dfb808f29584389429ab",
+  "sha256_without_trailer": "830076cd81852b3505d3b746d5139fbeab2e5672b073abedcee758ba8bee141d",
+  "trailer_hex": "830076cd81852b3505d3b746d5139fbeab2e5672b073abedcee758ba8bee141d",
+  "trailer_equals_sha256_without_trailer": true,
+  "producer_digest": "830076cd81852b3505d3b746d5139fbeab2e5672b073abedcee758ba8bee141d",
+  "trailer_equals_producer_digest": true,
+  "path": "/private/tmp/claude-501/-Users-alp--claude-spares-spare-tIf6A6/5abe75d5-8969-4b71-91a5-631fbd3034ec/scratchpad/route-b/support32.bin",
+  "producer": "tests/stokes3/terminal_bernstein/produce.rs, produce_the_support_32 (target/bernstein/support32.bin of the energy worktree, copied); digest pinned in docs/periodic-terminal-bernstein.adoc, section Production run",
+  "digest_commands": [
+   "shasum -a 256 support32.bin",
+   "head -c 136746536 support32.bin | shasum -a 256",
+   "tail -c 32 support32.bin | xxd -p -c 32"
+  ]
+ },
+ "conversion_runs": [
+  {
+   "command": "tubecheck conversion 68 105414 82",
+   "exit": 0,
+   "output": {
+    "lean": "4.31.0",
+    "conversion": true,
+    "Lc": 68,
+    "F": 105414,
+    "Cq": "82/1",
+    "box": [
+     21,
+     32,
+     54
+    ],
+    "counted": 22744,
+    "sum_over_wD": 67003081825368989894358574132344785739212068,
+    "upper": "81.015300",
+    "ns": 1432743625
+   },
+   "wall_s": 2.68,
+   "peak_resident_bytes": 4308992,
+   "load_before": [
+    31.31,
+    15.29,
+    14.02
+   ],
+   "load_after": [
+    31.31,
+    15.29,
+    14.02
+   ]
+  },
+  {
+   "command": "tubecheck conversion 100 227972 249",
+   "exit": 0,
+   "output": {
+    "lean": "4.31.0",
+    "conversion": true,
+    "Lc": 100,
+    "F": 227972,
+    "Cq": "249/1",
+    "box": [
+     31,
+     47,
+     79
+    ],
+    "counted": 72388,
+    "sum_over_wD": 628277068711136886191596462365744484923393510,
+    "upper": "248.082001",
+    "ns": 4662320084
+   },
+   "wall_s": 7.56,
+   "peak_resident_bytes": 4341760,
+   "load_before": [
+    31.31,
+    15.29,
+    14.02
+   ],
+   "load_after": [
+    33.82,
+    16.39,
+    14.43
+   ]
+  }
+ ],
+ "tube_run": {
+  "command": "tubecheck /private/tmp/claude-501/-Users-alp--claude-spares-spare-tIf6A6/5abe75d5-8969-4b71-91a5-631fbd3034ec/scratchpad/route-b/support32.bin propagate 82",
+  "exit": 0,
+  "footer": {
+   "tube": true,
+   "shape": true,
+   "cells_ok": true,
+   "cells": 800,
+   "least_guard_slack_num": 427039176375381085535098093146239439533843,
+   "least_guard_slack_den": 40275608272282950948985353926494440652800000,
+   "least_guard_cell": 799,
+   "D_b": "2.10144e-5",
+   "W_b": "1.67345e-3",
+   "entry": true
+  },
+  "cells_failed": 0,
+  "largest_load": "3.39708e-3",
+  "largest_load_cell": 799,
+  "least_guard_slack_decimal": "1.060292e-02",
+  "cell_check_s": 0.192,
+  "cells_sha256": "27f5b3e593e18807488d505317b48ba6159f9e6a5eee5982c27e2b7f32e3b024",
+  "stdout_sha256": "e969ec6d2ceddca8a83a947860fb3f9885f74d870e2c9cd66d6420e381e0db20",
+  "wall_s": 1.45,
+  "peak_resident_bytes": 142311424,
+  "load_before": [
+   33.82,
+   16.39,
+   14.43
+  ],
+  "load_after": [
+   33.82,
+   16.39,
+   14.43
+  ]
+ },
+ "rows_run": {
+  "command": "tubecheck /private/tmp/claude-501/-Users-alp--claude-spares-spare-tIf6A6/5abe75d5-8969-4b71-91a5-631fbd3034ec/scratchpad/route-b/support32.bin rows",
+  "exit": 0,
+  "footer": {
+   "rows": true,
+   "R": 1186,
+   "failed": 0,
+   "max_nn": 23281,
+   "max_nn_row": 1185,
+   "slack": "6.25740e2",
+   "ns": 1358875
+  },
+  "row_lines": 1186,
+  "refused_rows": 0,
+  "rows_sha256": "06989d0af79b77c797e5daee12cc2acd732c28ba8d5f65432978018436ac66e7",
+  "stdout_sha256": "d3fdf227962730cf9cd464d538a76ef9f6e916b6155c6b48aca81d529320ea56",
+  "wall_s": 0.02,
+  "peak_resident_bytes": 141262848,
+  "load_before": [
+   33.82,
+   16.39,
+   14.43
+  ],
+  "load_after": [
+   33.82,
+   16.39,
+   14.43
+  ]
+ },
+ "negative_controls": [
+  {
+   "command": "tubecheck conversion 68 105414 81",
+   "exit": 1,
+   "output": {
+    "lean": "4.31.0",
+    "conversion": false,
+    "Lc": 68,
+    "F": 105414,
+    "Cq": "81/1",
+    "box": [
+     21,
+     32,
+     54
+    ],
+    "counted": 22744,
+    "sum_over_wD": 67003081825368989894358574132344785739212068,
+    "upper": "81.015300",
+    "ns": 933270292
+   },
+   "wall_s": 1.73,
+   "peak_resident_bytes": 4308992,
+   "load_before": [
+    33.82,
+    16.39,
+    14.43
+   ],
+   "load_after": [
+    33.82,
+    16.39,
+    14.43
+   ]
+  },
+  {
+   "command": "tubecheck /private/tmp/claude-501/-Users-alp--claude-spares-spare-tIf6A6/5abe75d5-8969-4b71-91a5-631fbd3034ec/scratchpad/route-b/support32.bin propagate 2000",
+   "exit": 1,
+   "footer": {
+    "tube": false,
+    "shape": true,
+    "cells_ok": false,
+    "cells": 800,
+    "least_guard_slack_num": -111233476728957970675500933370060803838043,
+    "least_guard_slack_den": 1678150344678456289541056413603935027200000,
+    "least_guard_cell": 799,
+    "D_b": "2.10144e-5",
+    "W_b": "3.82437e-2",
+    "entry": true
+   },
+   "cells_failed": 701,
+   "largest_load": "8.02834e-2",
+   "largest_load_cell": 799,
+   "least_guard_slack_decimal": "-6.628338e-02",
+   "cell_check_s": 0.193,
+   "cells_sha256": "c8128456fd48835765a683966759129bc5388dbca4f97a601c6d31179d9dabf2",
+   "stdout_sha256": "7700a49f39fbf634842d58de38133c70ca8401b36a4628cf7079ea7e0bf5f066",
+   "wall_s": 1.33,
+   "peak_resident_bytes": 142344192,
+   "load_before": [
+    33.82,
+    16.39,
+    14.43
+   ],
+   "load_after": [
+    31.99,
+    16.3,
+    14.4
+   ]
+  },
+  {
+   "command": "tubecheck /private/tmp/claude-501/-Users-alp--claude-spares-spare-tIf6A6/5abe75d5-8969-4b71-91a5-631fbd3034ec/scratchpad/route-b/support32.bin propagate x",
+   "exit": 2
+  },
+  {
+   "command": "tubecheck /private/tmp/claude-501/-Users-alp-navier/04ad035a-6891-47ea-91d8-c3bff72a55a6/scratchpad/runs/patched.bin rows",
+   "exit": 1,
+   "footer": {
+    "rows": false,
+    "R": 1186,
+    "failed": 1,
+    "max_nn": 23281,
+    "max_nn_row": 1185,
+    "slack": "6.25740e2",
+    "ns": 14959
+   },
+   "row_lines": 1186,
+   "refused_rows": [
+    {
+     "row": 0,
+     "l": [
+      1,
+      0,
+      0
+     ],
+     "inK": false,
+     "nn": 225,
+     "ok": false
+    }
+   ],
+   "rows_sha256": "c8131dc01d2e9c40f1e94defb0d80abae8c919f6a2289024fedf3c1985be9330",
+   "stdout_sha256": "1ffcc171fe877af1b75139917bc7dd71638227857251bc776d1a270ff871c5bc",
+   "wall_s": 0.02,
+   "peak_resident_bytes": 141230080,
+   "load_before": [
+    31.99,
+    16.3,
+    14.4
+   ],
+   "load_after": [
+    31.99,
+    16.3,
+    14.4
+   ],
+   "record": "support32.bin with row 0 (1, 1, 1) replaced by (1, 0, 0) at byte 346 (trailer not updated), sha256 d55684ef882557c0d95a70f4651eac17d590863ff066fac4d3ffa86c6dc5b75b"
+  },
+  {
+   "command": "tubecheck /private/tmp/claude-501/-Users-alp-navier/04ad035a-6891-47ea-91d8-c3bff72a55a6/scratchpad/runs/patched.bin rows",
+   "exit": 1,
+   "footer": {
+    "rows": false,
+    "R": 1186,
+    "failed": 1,
+    "max_nn": 30625,
+    "max_nn_row": 0,
+    "slack": "-7.18567e4",
+    "ns": 21291
+   },
+   "row_lines": 1186,
+   "refused_rows": [
+    {
+     "row": 0,
+     "l": [
+      7,
+      14,
+      0
+     ],
+     "inK": true,
+     "nn": 30625,
+     "ok": false
+    }
+   ],
+   "rows_sha256": "a7a8ff92aeada778ba9da94298ccb8ea3aded3f87d8abd010c3ffdd80cb7039f",
+   "stdout_sha256": "e54df6bdacdee57ad586817cf80331f41eea50f6654e462945450adec6411f03",
+   "wall_s": 0.02,
+   "peak_resident_bytes": 141279232,
+   "load_before": [
+    31.99,
+    16.3,
+    14.4
+   ],
+   "load_after": [
+    31.99,
+    16.3,
+    14.4
+   ],
+   "record": "support32.bin with row 0 (1, 1, 1) replaced by (7, 14, 0) at byte 346 (trailer not updated), sha256 9b9349022cbed99e4532f763f41d7e5340dcedbc1b3350945c830b876bc78f22"
+  }
+ ],
+ "rust_reference": {
+  "conversion": "tests/stokes3/terminal_tube.rs, the_computed_conversion_constants_fit_the_design: Base 22744 signed, 81.0153; Child 72388, 248.0820",
+  "design": "tests/stokes3/terminal_tube.rs, adopted: 800 cells, width 1/100, sigma 1/50, rate 1/4, L_0 68, N 100, velocity 11/10, derivative 176/5, guard 7/500, conversion base 82, child 249; handoff delta_z 3/4000, eps_z 1/4000, alpha 7/20, S_z 11/10, R_z 9/10, j 1/2500"
+ },
+ "verdict": "conversion 68 and 100 accepted, tube accepted with entry, rows accepted (1186 rows, none refused, largest |n|^2 = 23281 at row 1185 with slack 625.74 in 230400 - piHi^2 |n|^2), the five negative controls refused or exit 2"
+}

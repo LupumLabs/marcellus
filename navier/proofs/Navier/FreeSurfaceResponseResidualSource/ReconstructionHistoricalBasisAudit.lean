@@ -1,0 +1,15 @@
+import Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis
+
+/-! Independent comparison with the historical qualified source basis. -/
+set_option warningAsError true
+
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.poloidal_same
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.transverse_same
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.poloidalDescriptor
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.transverseDescriptor
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.poloidal_call
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.transverse_call
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.poloidal_value
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.transverse_value
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.poloidal_bounds
+#print axioms Navier.FreeSurfaceResponseResidualSource.ReconstructionBasis.transverse_bounds

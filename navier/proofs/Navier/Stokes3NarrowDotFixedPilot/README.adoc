@@ -1,0 +1,96 @@
+= Checked narrow reference dot product
+
+`NarrowDot.narrow_dot_spec` classifies every return of the emitted
+`narrow_dot` under positive stored denominators. It returns `ok none`
+exactly when any of the following checks fails. A returned `some` implies
+all checks passed and gives the exact signed integer numerator over the
+common denominator.
+
+* Both stored magnitudes of each of the three rationals fit two 64-bit limbs.
+* The least common multiple of the three denominators fits `u128`.
+* At each visited term, the numerator and scale casts, the two products, the
+  signed term and the prefix sum fit `i128`.
+
+Narrowing and the LCM use all three rationals even with empty weights.
+The sum uses the common prefix of the weights and the three rationals.
+`Euclid`,
+`NarrowParts` and `NarrowTerm` prove the corresponding emitted helper laws.
+`NarrowTerm.add_narrow_term_spec` also characterizes overflow and the modeled
+division-by-zero failure for that helper. The outer `orthogonal` call, its
+wide arithmetic fallback and the connection to a runtime certificate are
+outside this proof's scope.
+
+== Build
+
+With the pinned sibling Minerva checkout described in the repository README,
+run the ordinary Lake build from a source checkout.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.Arithmetic.Square Navier.Stokes3NarrowDotFixedPilot.NarrowDot Navier.Stokes3NarrowDotFixedPilot.Smoke
+----
+
+`Smoke` checks the four external signatures and binding equations.
+`FunsExternal.lean` registers the checked `u128` to `i128` cast and checked
+negation using Aeneas's `IScalar.tryMkOpt`. Minerva's `OptionModel` registers
+the `Option` branch and residual operations. `NarrowParts` uses
+`Navier.Arithmetic.Limbs` for generic array lemmas and the same
+`Inventory.value` little-endian denotation as the other register proofs.
+The checked Lean guards permit only `propext`, `Classical.choice` and `Quot.sound`.
+The Rust and standard-library correspondence of the pinned Charon and Aeneas
+translation remains a trusted boundary.
+
+Use `Navier.Stokes3NarrowDotFixedPilot.FunsExternal` as the extraction model
+import for the pinned `Aeneas.Extract.writeToFile` exporter. Both that import
+and the combined `NarrowDot` and `Smoke` consumer imports export each of the
+four required descriptors exactly once.
+
+The repository's `warningAsError` applies to these modules. The pinned Aeneas
+and Minerva dependencies emit existing warnings, so Lake's global `--wfail`
+flag rejects the dependency logs even when these module checks succeed.
+
+== Source capture and replay
+
+`Types.lean` and `Funs.lean` are the exact Aeneas outputs for Navier commit
+`5a34a73f5d263d527c5aa590874cffdb0fd2098f`, Git tree
+`14d9858034ccba5d992e55cb9df4218a8711e752`. The retained capture selects the
+Rust `cartesian::stokes3::certificate::reference::narrow_dot` root on
+`aarch64-apple-darwin` with the pinned compiler profile and `simulation`
+feature. The raw external template remains in the external capture. The
+focused Lake build uses only the checked-in Lean sources and pinned Lake
+dependencies.
+
+[cols="2,3",options="header"]
+|===
+|Retained artifact |SHA-256
+
+|Charon capture receipt
+|`5fe0048c1be834fc068def41e0bd1c2698928cf23cc9a64c1f6f3677df799ca9`
+|Charon LLBC and Aeneas input
+|`1425ed08d092ba81ea8bf7e5be6757436f61d9ce34af7dc03aa0810e258d96ce`
+|Aeneas emission receipt
+|`8d40eff63a26c0f7eada33bb0a82433400b6b36307abdb5fb3943d1c36829858`
+|Types.lean
+|`516a8be5f552f2977973456019ca2543d716faec78133d80b39a904d6df2e966`
+|Funs.lean
+|`2d6b729370b0c51a28e118f6d2ff2d2b16d0d7c967a48a09b2ea9cee2e4237cd`
+|FunsExternal_Template.lean
+|`7b5fdd24d808ebe304211356e423434464501a428ac200b754d763bc66adec92`
+|Historical strict Lean replay receipt
+|`b2980a167ca2ed7d9d6e6e11e67c75cf8af08b230e76743bb0310deea7187c84`
+|Strict Lean replay receipt after descriptor repair
+|`46a752d3cf75bc3489436f2d718f31fe1e2174bbb0e7cba9127d6c05841e6d4e`
+|===
+
+The Charon and Aeneas receipts are `attempts/charon-01/complete.json` and
+`attempts/aeneas-01/complete.json` under
+`$SCRATCH_ROOT/verif/navier-stokes3-narrow-dot-current-capture-20261114-01`.
+The historical replay receipt is `replay01/result.json` under
+`$SCRATCH_ROOT/verif/navier-stokes3-narrow-dot-private-root-20261114-01`.
+It records eight warnings-as-errors Lean checks using the original scalar
+bindings. The repaired `strict-repair/result.json` under
+`$SCRATCH_ROOT/verif/navier-narrow-dot-descriptor-review.FautZK` records
+nine fresh checks, including the shared limb lemmas, against the same emitted
+source. The descriptor exports and logs are in that directory. The broader
+`lake build Navier.Verification` checks the existing square consumers.

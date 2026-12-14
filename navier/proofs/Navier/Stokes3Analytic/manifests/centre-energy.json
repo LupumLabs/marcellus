@@ -1,0 +1,82 @@
+{
+  "what": "Native executions of gatesOkFast and sectorOkFast (SchurSparseDef.lean) on the datum and centre records by the compiled Lean executable schurcheck. They discharge the hypotheses of centre_coercive_of_fast (CentreEnergy.lean) by recorded execution, not by the kernel: the form adopted for the defect premise, extended to coercivity witnesses that do not fit the kernel (accepted 8 November 2026); the trusted base of those two hypotheses adds the pinned Lean compiler, the C compiler and the runtime.",
+  "parent_commit": "c7b86e089db165137d07efa24ec5f2ba75c2a8f5",
+  "source_commit": "d27aed58b991822af52bd0aff84896c983bf2e25",
+  "receipt_scope": "historical",
+  "note": "The original source snapshot contains the pinned sources and record blocks. Build with `lake build schurcheck` in that snapshot's proofs/ directory.",
+  "toolchain": "leanprover/lean4:v4.31.0",
+  "lean": "Lean (version 4.31.0, arm64-apple-darwin24.6.0, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)",
+  "machine": {
+    "cpu": "Apple M3 Max",
+    "memory_bytes": 137438953472,
+    "os": "macOS 26.7.2",
+    "arch": "arm64"
+  },
+  "sources_sha256": {
+    "proofs/Navier/Stokes3Analytic/SchurSparseDef.lean": "af396f4bc6ea706f25ca189983ed39da8702f492cdb63e38c996d0914217d571",
+    "proofs/Navier/Stokes3Analytic/DatumRecord.lean": "eeae6bdce8c4278823c9b58ce9426c7bd5966f1202e5caf48e0c29c2a298752d",
+    "proofs/Navier/Stokes3Analytic/CentreRecord.lean": "85fe93f44fedf99c9f4d2a336bbc8413f8d89b17bb5847b4f6e5ccefd242789b",
+    "proofs/SchurCheck.lean": "a226a3789307d372b641d9974ba450dc29f869dad2961e8c478034d66fb1aa57",
+    "proofs/lakefile.toml": "c9e8be408b03f6943c0d7c4ca829a353c925eee2850f1679d15b32680a3cd297",
+    "proofs/lean-toolchain": "efac0b94923b2d8b6840cd35be9177ad0fc5ab2332f4f4311c98712cee92fdee"
+  },
+  "record_blocks_sha256": {
+    "datum": "8a9f69eec05efe8e7ac481f7b59fc2d5260d1f2dad1c8b418bbd7127549c62fa",
+    "centre": "4e595e9eeb122b1531dfd511b1a0dd1774e21b42784b6b1edbe1d194191b1d63"
+  },
+  "binary": {
+    "path": "proofs/.lake/build/bin/schurcheck",
+    "sha256": "520211f5f05294fd6d7e54cb82290f7d6660e5d229faed6c69455c21d126d490",
+    "bytes": 23068256
+  },
+  "runs": [
+    {
+      "command": "proofs/.lake/build/bin/schurcheck datum gates",
+      "stdout": "datum gates true 1 ms",
+      "exit": 0,
+      "real_s": 0.12,
+      "max_rss_bytes": 20037632,
+      "peak_footprint_bytes": 6668768
+    },
+    {
+      "command": "proofs/.lake/build/bin/schurcheck datum cosine",
+      "stdout": "datum cosine true 4004 ms",
+      "exit": 0,
+      "real_s": 4.01,
+      "max_rss_bytes": 24625152,
+      "peak_footprint_bytes": 11239928
+    },
+    {
+      "command": "proofs/.lake/build/bin/schurcheck datum sine",
+      "stdout": "datum sine true 3974 ms",
+      "exit": 0,
+      "real_s": 3.99,
+      "max_rss_bytes": 24641536,
+      "peak_footprint_bytes": 11256312
+    },
+    {
+      "command": "proofs/.lake/build/bin/schurcheck centre gates",
+      "stdout": "centre gates true 405 ms",
+      "exit": 0,
+      "real_s": 0.42,
+      "max_rss_bytes": 21544960,
+      "peak_footprint_bytes": 8208912
+    },
+    {
+      "command": "proofs/.lake/build/bin/schurcheck centre cosine",
+      "stdout": "centre cosine true 8196 ms",
+      "exit": 0,
+      "real_s": 8.21,
+      "max_rss_bytes": 117882880,
+      "peak_footprint_bytes": 104546928
+    },
+    {
+      "command": "proofs/.lake/build/bin/schurcheck centre sine",
+      "stdout": "centre sine true 8018 ms",
+      "exit": 0,
+      "real_s": 8.08,
+      "max_rss_bytes": 117932032,
+      "peak_footprint_bytes": 104563264
+    }
+  ]
+}

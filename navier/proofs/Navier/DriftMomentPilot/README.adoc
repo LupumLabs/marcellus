@@ -1,0 +1,72 @@
+= Checked drift moment comparison
+
+`Meaning.evaluate_moment_successful` interprets the successful emitted
+comparison. The impulse and moment words are canonical and nonnegative.
+The output retains the exact proposed moment, with
+`Q_hi^2 <= pi_lo * M_b` for the pinned Q48 lower bound on pi.
+The arithmetic proof identifies the selected decoder and comparison calls
+with the checked charge arithmetic.
+
+The live affine caller separately checks the accumulated impulse of the
+original base-stress window. This module proves the moment comparison
+under a supplied physical impulse upper. The depth-monotone solution
+theorems supply its meaning on a matching slab.
+
+[source,sh]
+----
+cd proofs
+lake build Navier.DriftMomentPilot.Meaning
+----
+
+== Captured source
+
+The accepted standalone capture is under
+the external moment-word capture archive.
+It starts from commit `bc25cd76a462050eb8dc55a150ee819996931a94`, tree
+`322dae1fdd9b6ac2ac37f50c0c13a5ed5b555ad5`. The saved `moment-word.patch`
+adds the standalone comparison and its tests. `include-module.patch`
+removes its outer `cfg(test)` so Charon can select `evaluate_moment`.
+The resulting captured `moment.rs` has SHA-256
+`8ea030ca8cd68866cd0b020da92dd87842e037c8ce2ed2be881575ebdab27a81`.
+`navier-sha256.txt` records all 3,382 Navier inputs, including `Cargo.lock`,
+with manifest SHA-256
+`54699a135cdb2c5855bf44d005694ed8bcd3356294348aad0d2639de6cc8bc1b`.
+The retained `attempts/{charon-01,aeneas-01}/invocation.json` records the
+exact commands, tool hashes and Minerva, registry and sysroot manifest hashes.
+
+The emitted locations refer to captured lines 61–69 for `decode_word` and
+74–96 for `evaluate_moment`. The production file adds the affine module and
+public re-exports, changes the visibility of the proposal and refusal types,
+implements `Error`, and documents the depth coordinate. Both selected Rust
+definitions remain byte-identical. From the repository root, reconstruct the
+captured tree and compare the definitions and raw emission with this candidate.
+
+[source,sh]
+----
+(
+    set -eu
+    capture=/path/to/moment-word-capture
+    replay=$(mktemp -d)
+    moment=src/free_surface/response/piecewise_flow/charge/radius/kernel/drift/moment.rs
+    git archive -o "$replay/origin.tar" bc25cd76a462050eb8dc55a150ee819996931a94
+    mkdir "$replay/source"
+    tar -xf "$replay/origin.tar" -C "$replay/source"
+    (
+        cd "$replay/source"
+        git apply "$capture/moment-word.patch"
+        git apply "$capture/include-module.patch"
+        shasum -a 256 --check --quiet "$capture/navier-sha256.txt"
+    )
+    sed -n '61,69p;74,96p' "$replay/source/$moment" > "$replay/captured.rs"
+    sed -n '/^fn decode_word(/,/^}/p; /^pub(super) fn evaluate_moment(/,/^}/p' \
+        "$moment" > "$replay/candidate.rs"
+    cmp "$replay/captured.rs" "$replay/candidate.rs"
+    cmp "$capture/attempts/aeneas-01/raw/Navier/DriftMomentPilot/Funs.lean" \
+        proofs/Navier/DriftMomentPilot/Funs.lean
+)
+----
+
+The reversible type overlay reuses the checked charge and register layouts.
+The external bindings alias the existing Option and Result models.
+The parent directory retains the strict replay at `check08/result.json`,
+SHA-256 `5869d4bae59e6181510d6cd283a465f79847dc27a5e22d848916cae75115af93`.

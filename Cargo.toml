@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = [
+    "max",
+    "max/crates/max-arith",
+    "navier",
+    "navier/crates/navier-action",
+    "navier/crates/navier-arith",
+    "navier/crates/navier-core",
+    "navier/crates/navier-rounding",
+    "navier/crates/stokes",
+    "mhd",
+]
+default-members = ["max", "navier", "mhd"]
+exclude = [
+    "marci",
+    "max/proofs/native",
+    "navier/crates/navier-tunnel",
+    "navier/proofs/native",
+    "navier/py",
+    "navier/ts",
+    "mhd/py",
+]
+
+[profile.test]
+# Numerical regression sweeps are expensive without optimization.
+opt-level = 1
+debug-assertions = true
+overflow-checks = true
+
+[profile.release]
+# Keep checked integer arithmetic enabled for release builds rooted in this workspace
+# so workspace release binaries match the checked-arithmetic Lean captures.
+# Downstream registry or external-workspace consumers do not inherit this profile and
+# must also enable `[profile.release] overflow-checks = true` (with `panic = "unwind"`)
+# to preserve the same checked-arithmetic behavior.
+overflow-checks = true

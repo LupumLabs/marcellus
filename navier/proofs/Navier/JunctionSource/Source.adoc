@@ -1,0 +1,44 @@
+= Source-checked edge junction classification
+
+The executed Rust link:../../../crates/navier-tunnel/src/probe/transfer/junction_words.rs[edge classifier]
+accepts four canonical shared normal intervals. It checks the endpoints are
+ordered and prove a nonzero sign on each face, then returns all four sector
+membership bits. The
+link:../../../crates/navier-tunnel/src/probe/transfer/junction.rs[public edge checker]
+constructs the complete incident square, checks both views of each face against
+one domain and primal, intersects the resulting bounds, and calls this classifier
+with four signed binary64 magnitudes.
+
+The Lean theorem +check_edge_sound_complete+ uses the emitted return value.
+Given finite decoded bounds enclosing the four normals of one square, success
+certifies every normal is nonzero and every returned bit is true exactly when
+the corresponding sector has a strictly inward trace on both planes.
+link:Soundness.lean[Soundness.lean]
+
+The Rust adapter checks the outgoing hold and the strict geometric margins of
+a supplied live edge location and absolute time interval. The caller supplies
+first arrival and containment in these intervals. Its decoding, geometry,
+field-provider enclosures and shared face identity are premises of the captured
+theorem. The affine trajectory and held-potential theorems connect the same
+emitted result to existence and exhaustiveness of the local named-trace germs.
+link:Continuation.lean[Continuation.lean]
+A first finish or gate verdict requires a checked trajectory prefix and
+continued coverage.
+
+== Replay
+
+[source,sh]
+----
+proofs/Navier/JunctionSource/replay.sh
+----
+
+Replay uses the pinned +nightly-2026-06-01+ compiler and driver and the
+Charon and Aeneas binaries from Aeneas package
++673e3f68a0c73b1347f62c0ac4c209d37b37573b+ on +aarch64-apple-darwin+.
++JUNCTION_TOOL_DIR+ can locate the same binary bytes elsewhere.
++JUNCTION_SCRATCH_ROOT+ selects the scratch parent, which defaults to
++$SCRATCH_ROOT/tmp+. The script stages and checks the tool and source bytes,
+extracts +check_edge+ and its helper from the executed Rust source, and
+compares the emitted link:Generated.lean[Generated.lean] byte for byte.
+It compares fresh and retained LLBC after sorting only Charon's +short_names+
+entries, and leaves the staged files and both outputs in scratch.

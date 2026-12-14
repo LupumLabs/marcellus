@@ -1,0 +1,79 @@
+= Signed reciprocal-graph decision
+
+The ramp example supplies an outward interval of signed full-minus-projected
+elevations on the integer femtometre grid. An interval contained in the
+closed 100 nm band passes. An interval strictly separated from the band
+exceeds tolerance. An interval that partly overlaps the band is inconclusive.
+The total classifier rejects reversed endpoints and negative tolerances.
+The same module supplies the exact integer numerators and denominators for
+the inverse Radau tableau and the Radau weights used in the candidate and
+residual calculations.
+link:../../../examples/ramped_wind_stress/reciprocal_graph/decision.rs[Executed Rust source]
+
+link:Decision.lean[Decision.lean] is the unmodified Aeneas emission.
+link:Meaning.lean[Meaning.lean] verifies total classification on all signed
+64-bit inputs, the inverse of the Radau tableau and the exact tolerance
+in metres.
+
+Each B5 branch advances the same finite dyadic state with the same slab
+and prescribed following load. The assembly match identifies its exact
+trace matrix with the normalized Cartesian graph flux on the complete
+height space. The projected chart uses only the three retained wave pairs
+in its frozen geometry. The pressure transpose uses the full height space
+and the same trace as the kinematics in each branch.
+link:../FreeSurfaceResponseCurl/ReciprocalGraph/GeometryContact.lean[Graph and source matches]
+
+The finite decision theorem derives the signed physical observer interval
+from matched approximate stage words, exact slab factors, shared pressure
+and height trace envelopes, triangular interval substitution, the captured
+wave descriptor and each checked radius. Its exact finite stage solves
+exist and are unique by passivity. Exact rational Fourier assembly,
+candidate generation, multiword arithmetic and report emission execute
+in Rust. The proof takes the stated trace enclosures and numerical
+operand matches as input.
+link:../FreeSurfaceResponseCurl/ReciprocalGraph/Certificate.lean[Finite observer theorem]
+
+== Reproduce
+
+Run from the repository root with the pinned Charon and Aeneas binaries
+available as `CHARON` and `AENEAS`. Keep `charon-driver` beside `CHARON`.
+The tested macOS ARM64 Aeneas build uses revision
+`daa85d7e89400fa978be83fedbc7e475a83f0889` and its Charon revision is
+`340b1af4df92608d0911fc2ba26eef3fd3a30ab4`. The Rust toolchain is
+`nightly-2026-06-01`. Lean uses the repository's `v4.31.0` pin.
+
+The byte-for-byte replay used these SHA-256 digests.
+
+|===
+|File |SHA-256
+
+|`charon`
+|`01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803`
+
+|`charon-driver`
+|`e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c`
+
+|`aeneas`
+|`7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f`
+
+|`Decision.lean`
+|`b4582b539c6b987bd4a06a325f0d3a0670426fa79971b874f7fdc770ee603393`
+|===
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$CHARON" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/decision.llbc" -- \
+  --crate-type lib --crate-name decision --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/reciprocal_graph/decision.rs
+"$AENEAS" -backend lean -sequential -no-progress-bar -warnings-as-errors \
+  -namespace NavierReciprocalGraphDecisionSource -subdir Navier/ReciprocalGraphDecisionSource \
+  -dest "$out/raw" "$out/decision.llbc"
+cmp "$out/raw/Navier/ReciprocalGraphDecisionSource/Decision.lean" \
+  proofs/Navier/ReciprocalGraphDecisionSource/Decision.lean
+cd proofs
+lake build Navier.FreeSurfaceResponseCurl.Audit
+----

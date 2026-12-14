@@ -1,0 +1,164 @@
+= Local velocity checker source
+
+`navier_tunnel::certify_local_velocity` encloses one signed Cartesian component
+of the exact finite-volume solution in a voxel trace. It takes a constructed
+`Domain`, an explicit active cell and three in-cell fractions, a primal
+correction, an optional trial dual and a proposed radius. The same domain
+face law supplies the shared, inlet, outlet and sealed faces to the floating
+solver and to the exact residual evaluation. An interior conductance is one
+and an outlet ground conductance is two.
+
+The checker assembles the affine observation `q` and evaluates `r = b - A c`
+and `s = ell - A z` on the outlet-connected graph. Its centre is the signed
+sum `q(c) + zᵀ r`. A forest rooted at all outlet cells routes `r` toward the
+ground. Every subtree sum is an outgoing parent current. Subtracting its
+child currents gives the original load, so the current is feasible. The
+dual energy uses the smaller available bound from the same forest routing
+on `s` and the observation face current minus the trial dual gradient
+current. Each has divergence `s`. A zero residual on either side gives
+the exact centre as a singleton.
+
+The paired Rust call additionally checks equality of the physical probe
+coordinates and combines the signed intervals as
+`[coarse.lower - fine.upper, coarse.upper - fine.lower]`. It uses the same
+Cartesian component and a common positive inlet speed. The point is exact
+for the supplied named traces and the grids' stored binary64 origins and
+steps. The comparison adds the four signed origin and offset terms in order
+of increasing binary exponent. A carry with a nonzero bit below the next
+term's exponent proves the points differ. Otherwise the checker shifts the
+carry right by the exponent gap. This works across the admitted binary64
+exponent range without forming either absolute coordinate. An interior face
+can have two distinct tangential traces.
+
+At the internal plane in the native regression, the half-open convention
+selects the higher-index cell with fraction zero on that axis.
+`Flow::sample_velocity_m_s` refuses the sample because that cell is solid.
+The certificate can instead use the explicitly named active lower cell at
+fraction one on that axis.
+
+== Captured boundary
+
+Let `D = 50,331,648`. Candidate corrections, fractions and the radius use
+denominator `D`. The signed centre and endpoints use `D²`. Doubled current
+energy words use denominator `2D²`, so a grounded edge contributes the
+square of the current word and an interior edge contributes twice that square.
+For energies `primal` and `dual` and a proposed radius word `rho`, the emitted
+interval checker tests `primal * dual <= (2D rho)²` by quotient comparison
+with a zero-divisor branch. The quotient avoids multiplying two unrestricted
+`u128` words. The extent fits in `u128`, and the widened `i64` centre plus or
+minus that extent fits in `i128`. The output endpoints are exact integer
+numerators in units of the common inlet speed.
+
+Charon starts from the four production helpers in
+link:../../../crates/navier-tunnel/src/local_velocity_interval.rs[local_velocity_interval.rs].
+It captures the radius check and interval construction, one-edge current
+energy, singleton endpoint construction, and the paired endpoint subtraction.
+Each input to the production subtraction is a checked single-observation
+endpoint of magnitude below `2^64`. Their differences have magnitude below
+`2^65` and fit in `i128`. Domain and trace selection, operator and dot-product
+evaluation, forest construction, energy fold, and point equality remain
+outside the translated slice.
+The signed finite-graph theorem supplies the mathematical justification for
+the residual and current premises needed by the arithmetic result.
+See link:../LocalVelocity/Source.lean[the execution-to-observation theorems].
+
+The public Rust path checks candidate lengths and fraction ranges. It refuses
+an inactive trace, an unmatched paired point, an unrepresentable centre or
+energy, or an insufficient radius. A feasible alternative whose energy fits
+can still certify when the other dual energy exceeds its representation.
+The graph visit and scratch sizes are bounded by the existing `MAX_CELLS`
+domain cap. A certificate covers the discrete finite-volume solution at the
+requested trace. Any continuum or sampling-coordinate uncertainty requires
+its own bound.
+
+== Replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and packaged Aeneas
+`673e3f68a0c73b1347f62c0ac4c209d37b37573b` run natively on `aarch64-apple-darwin`
+with `nightly-2026-06-01` Rust at `14210df0e27ccd7d9e6a05b8085cbd438e4bbc65`.
+The Lean dependencies are pinned by the proof workspace. Both Lean files
+are byte-identical to the extractor output. `source.llbc.gz` retains the raw
+LLBC using `gzip -n -9`. Replay compares the LLBC bytes after sorting
+`translated.short_names` by their compact UTF-8 JSON key serialization.
+It verifies that serialization changes no bytes before the sort.
+
+`replay.sh` records this capture's Charon roots, Aeneas namespace and LLBC
+digests. The tunnel source captures use
+link:../replay-tunnel-source.sh[the same extraction and byte-comparison script].
+
+The shared primal, prepared impedance, first-event and probe APIs add
+reexports in the crate root. The junction slice adds the public edge junction exports.
+The zero-normal face slice adds the local zero-normal face checker.
+The refreshed local-velocity LLBC embeds that Rust crate root and contains shifted
+Charon type indices. The four start functions and their Rust
+source match the original capture, and Aeneas reproduces the retained Lean
+files byte for byte. The original local-velocity archive had SHA-256
+`95f1c98137ea1cbef9f6086bac2ca8a0d8ca9914f8582c15201bbbb6c48b33cf`.
+The shared-primal refresh had SHA-256
+`bc4bd1ba63c9326ef9e66c3a0ea724e3666783a53e12a0e4166c5c6d31805db2`.
+The probe-impedance refresh had SHA-256
+`56b73a485f4633c74d6505b0ab33572f97b599e6ec2b4df7194f5e14cbb8deba`.
+The first-gate-transfer refresh had SHA-256
+`10cbd935c2b3c4a85aa83d398b3adf23bb6990109cf97f163a78aac5a3cc1656`.
+The junction refresh had SHA-256
+`3cc28c873a27467fa8122c03b1bf76edc07f8d7fbed914341a0aff0ba7066210`.
+The zero-normal-face refresh had SHA-256
+`98b8972039bb913af4d0364b254e1d15330a2afdf0cd85233edd0c95f3f5f099`.
+
+The grounded-potential refresh updated the crate root for the
+link:../GroundedPotentialSource/Source.adoc[grounded field replay].
+The grounded-potential capture had SHA-256
+`dcf1ea6e1693c347574225f53a9f27c4bbf5ee208d61a7eeaefd67e7e9d46b09`.
+
+The stationary-face-limits refresh updated the embedded crate root for the
+link:../StationaryFaceLimitsSource/Source.adoc[stationary-face replay].
+
+The current capture embeds the crate root with the integrated first-finish, stationary-face, corridor and grounded residual sign checkers.
+
+[source,sh]
+----
+LOCAL_VELOCITY_TOOL_DIR=/path/to/aeneas-673e3f68/bin \
+  LOCAL_VELOCITY_SCRATCH_ROOT=/path/to/existing/scratch \
+  sh proofs/Navier/LocalVelocitySource/replay.sh
+----
+
+This invocation was tested with the native macOS tools and an external
+scratch volume. Set `LOCAL_VELOCITY_TOOL_DIR` to the pinned binaries directory.
+Scratch defaults to `TMPDIR` or `/tmp`. The script reports the scratch path
+and keeps the replay artifacts there.
+
+[source,text]
+----
+SHA-256 (current capture)
+local_velocity_interval.rs ae1c455df3df4f634cfb420b0e6c9a744e4f67be468b172bb9653a30b57c59fa
+lib.rs                    d57e30fb0f6adb0017cb8740d2ffc33e45ee17e26638f1bfeeab4f4d5ca4c0c9
+charon                    01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803
+charon-driver             e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c
+aeneas                    1eee72142c5113e5876cdc5deb012cbcc307d9031361af2a60006a87ce21ae50
+rustc                     04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677
+librustc_driver           8c1a33c3195c77d750bcf74b8fa674db876eb0628527b69c88c65a13db704b83
+Funs.lean                 8b150cf8392b34b6e7ec2ec54688ef6c1dc53d85cd5658eb574c9159d5d39e96
+Types.lean                3f74e1c17ac181c002a3deb84d5be8644ca4bae76f9550f1bfba6655d67b2e30
+source.llbc.gz            65853867169aefaba54b0166b2972e7386029f0ece86d3d8d8febb88c47efecc
+source.llbc               d3805349b8d34c22eff230399d78eb7cdf008247e3ab4ad8d889a0716d182580
+source.llbc normalized    a475e526b8c3f8974bec6f7128537aafc65f0188cf1ab8b51f9e4d2a4c72cd36
+----
+
+== Native regressions
+
+The nine certificate regressions cover exact duals with opposite corrections,
+nonzero primal and dual residuals, a cheaper direct dual current, trace
+identity, a half-open sample that refuses a solid and an explicit lower
+trace that certifies, translated grids with coincident and nearby probes,
+subnormal shifts and cancellation of large signed coordinates, refusal and
+arithmetic limits, and both small-block probes.
+The two probe checks quantize native `Flow` values and cross-multiply against
+the independent Bareiss oracle's exact rational differences. Their enclosures
+determine a negative axial sign and a positive lateral sign.
+The subtraction unit test uses both extreme signed centres and unequal
+radii in both operand orders.
+
+[source,sh]
+----
+rustup run 1.98.0 cargo test --locked --manifest-path crates/navier-tunnel/Cargo.toml
+----

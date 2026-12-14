@@ -1,0 +1,101 @@
+= The action ledger: a first reading
+
+This directory asks one physical question and answers it with checked mathematics. A ledger
+prescribes signed amounts to move across the faces of cells. What does it cost, in action, to
+carry them out, and how can a claimed cost or a claimed optimum be checked by something
+smaller than the computation that found it?
+
+The intended use is the pattern Navier aims at everywhere: an untrusted producer proposes
+evidence, a small exact check accepts or refuses it, and a Lean theorem says what acceptance
+means. In this directory only the last part exists. The modules are Lean theorems: meaning
+statements such as `Verified`, a proposition over its premises, together with the structure
+theory of minimizers that tells a producer what evidence can exist. No native checker replays
+them yet. Native replay is still owed for phase admission and for the exact optimum brackets,
+which are established here by Lean proofs alone.
+
+Read this page for orientation. Read link:Statements.adoc[the statement ledger] for the
+theorems. It is organized in sections, named below by title. The grouping here is by topic
+and is not the order of the ledger, which follows the order in which the work was done.
+
+== Three questions
+
+*What does a transfer cost?* Upper bounds by construction: phases in which every side shares
+one clock, so that matching normals stay matched, wet states at contact, and explicit prices.
+In a two-leg example of unit duration, receipts from separate legal clocks underprice every
+common clock for the same ordered legs (`independent_receipts_underprice` in
+link:ClockBinding.lean[ClockBinding]). Sections "Finite action for signed face transfers",
+"Wet affine pricing and compact clocks", "Wet polynomial panels and scope of prices", "Cubic
+panels in physical time" and "Active-constraint controls".
+link:PhaseLift.lean[Phase lift] · link:WetStates.lean[Wet states] ·
+link:AffinePricing.lean[Affine pricing] · link:CubicGap.lean[Cubic panels] ·
+link:Controls.lean[Controls]
+
+*Is a route optimal, and what certifies a lower bound?* Sections "Global corner optimality",
+"Calibrated stops and lost smoothness", "Metrics displayed by landed cells", "Time-only dual
+certificates", "Separable diagonal metrics", "When dual arc evidence is exact" and "Guard,
+slab values and attainment of the time-only dual".
+link:CornerDominance.lean[Corner dominance] · link:StopCalibration.lean[Stops] ·
+link:DualArc.lean[Dual certificates] · link:Separable.lean[Separable metrics] ·
+link:Guard.lean[Guard]
+
+*What do minimizers look like?* Regularity, necessary conditions, counts of pieces, and how a
+minimizer moves when its endpoint moves. Sections "Slab regularity", "Oblique mass symmetry
+and piece counts", "Comparison for a family of minimizing chords", "Junction count from
+residual marks", "Face-free necessity by transfer of rate mass", "How minimizers move with
+their endpoints", "Canonical Lipschitz costate", "Existence of weak minimizers", "The clamped
+momentum from minimality", "Cut points by elimination" and "Order and exchange of minimizing
+graphs".
+link:SlabRegularity.lean[Slab regularity] · link:ObliqueCount.lean[Oblique counts] ·
+link:Comparison.lean[Comparison] · link:JunctionCount.lean[Junction count] ·
+link:Threshold.lean[Thresholds] · link:Stability.lean[Stability] ·
+link:Costate.lean[Costate] · link:Existence.lean[Existence] · link:Join.lean[Join]
+
+== How to read a statement
+
+An entry for a formalized result names its Lean declarations and summarizes their
+hypotheses. The ledger also records open questions, candidate examples and cases that are not
+formalized, and says so. The status words mean:
+
+* _proved_: a theorem with the hypotheses listed and nothing else;
+* _proved conditionally_ or _from named premises_: a theorem whose hypotheses include a
+  mathematical fact not yet proved here, written out so that a later slice can discharge it;
+* _refuted_: the claim is false and a counterexample is a theorem;
+* _open_ or _not formalized_: no Lean statement decides it.
+
+A conditional theorem is not a weaker kind of result. It is an exact record of what is owed.
+
+== What is still owed
+
+The largest debts known when this page was written. The ledger is authoritative; this list is
+not exhaustive.
+
+* *Native replay.* Phase admission still has to bind its operands and replay its checks, and
+  the exact optimum brackets have no verifier replay. The ledger says where.
+* *The mark bound of the general piece count.* `slab_pieces` of `JunctionCount/Capacity.lean`
+  takes it as a hypothesis. The
+  count of cut points is proved by elimination (`cut_points_le`, on top of
+  link:../../../Semantics/PlaneElimination/README.adoc[plane elimination]). Applying it to the
+  concrete tests, the count of retained branches and the comparison theorem are not formalized.
+* *Uniqueness in the ordering of minimizing graphs.* `graphMinimal_non_crossing` takes it as
+  the hypothesis `UniqueBetween`.
+* *Quadratic growth.* `exchange` takes two growth inequalities as hypotheses. Deriving them
+  for the minimizers of this ledger is open.
+* *A general Lipschitz bound for position in the endpoint.* Open. `position_gap` is the
+  proved physical-time special case: the exact two-cell family against the reference endpoint
+  `(1, 0)`. `height_gap` bounds calibrated graphs, with minimizer identification only at unit
+  rise. `translation_lipschitz` is a conditional bound for minimizing graphs at equal
+  progress; its hypotheses are in the ledger under S7 and S8. Toward the general case, proved:
+  the lattice
+  identity, the exchange of slopes given growth, convexity of a square-root sum with positive
+  affine denominators (`sqrt_sum_div_convexOn`), and interpolation from `L¹`. Not proved: that
+  the progress density of a perspective metric is such a sum, and the steps that join these
+  results.
+
+== Working here
+
+* A new result adds its entry to link:Statements.adoc[the statement ledger], under its
+  section, with the hypotheses of the Lean declaration and no others.
+* A new module is added to the list in link:../../Audit.lean[the axiom audit], which checks
+  the axioms of every declaration in the listed modules and reports modules of these
+  namespaces that it finds unlisted.
+* No `sorry`, no new axiom. A step that cannot be proved becomes a named hypothesis.

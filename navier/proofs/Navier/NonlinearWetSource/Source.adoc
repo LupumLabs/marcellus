@@ -1,0 +1,32 @@
+= Frozen wet nonlinear admission
+
+The live wet stage solve calls link:../../../examples/ramped_wind_stress/reciprocal_graph/nonlinear_decision.rs[the native Q48 admission check] first on the replay center and again on the returned stage pair. The three unsigned words round up the gain, first defect divided by radius, and candidate displacement divided by radius. The membership operand takes the interval square root after dividing the squared displacement by the squared radius.
+
+link:NonlinearDecision.lean[NonlinearDecision.lean] is the unmodified Aeneas emission.
+link:Meaning.lean[Meaning.lean] proves the word test is total and gives the strict contraction margin, the first ball's invariant margin, and later membership after rounding. The posterior radius uses the recorded exact rational gain before Q48 rounding.
+
+The real certificate uses the actual Cartesian weak convection at each stage's own decoded velocity. The signed classifier comes from the existing link:../KineticPowerSource/Meaning.lean[power decision capture]. It receives widened signed endpoints and a separate product of root omission RMS bounds. The admitted mask's zero bound uses complete normal support for all velocity columns.
+
+link:../FreeSurfaceResponseCurl/NonlinearWetStage/Grounded.lean[Grounded.lean] connects the admission and the physical root to the signed power decisions on both masks. It uses the matched native basis, original receipt, exact graph and trace rows, interval and LDL operands, global normal support by trial column, and continuous velocity and gradient caps. The native polynomial hulls, exact Fourier array matches and interval arithmetic are supplied as operands to the Lean statements. The candidate generation may use floating point. Its exact dyadic rows enter the certificate through a separately checked residual and a displacement enclosure.
+
+== Reproduce
+
+Use Charon revision `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas revision `daa85d7e89400fa978be83fedbc7e475a83f0889` as in the link:../ReciprocalGraphDecisionSource/Source.adoc[reciprocal graph decision]. The captured Rust file has SHA-256 `a3845adbfdcf4b79f51b6f34567912fa4d5ca4b7b5810a1d9a13cd110e442ab7`. The unmodified Lean emission has SHA-256 `85af372971cee485326ba0173e3323e02ce16d095a0ea3eed5757a63eceecc26`.
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$CHARON" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/nonlinear_decision.llbc" -- \
+  --crate-type lib --crate-name nonlinear_decision --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/reciprocal_graph/nonlinear_decision.rs
+"$AENEAS" -backend lean -sequential -no-progress-bar -warnings-as-errors \
+  -namespace NavierNonlinearWetSource -subdir Navier/NonlinearWetSource \
+  -dest "$out/raw" "$out/nonlinear_decision.llbc"
+cmp "$out/raw/Navier/NonlinearWetSource/NonlinearDecision.lean" \
+  proofs/Navier/NonlinearWetSource/NonlinearDecision.lean
+cd proofs
+lake build Navier.FreeSurfaceResponseCurl.NonlinearWetStage.Audit Navier.FreeSurfaceResponseCurl.Audit
+----

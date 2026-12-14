@@ -1,0 +1,37 @@
+= Admission for moving wet Radau stages
+
+The B5 moving wet solve calls link:../../../examples/ramped_wind_stress/reciprocal_graph/moving_decision.rs[the native admission predicate] with outward Q48 bounds on the center gain, the gain variation over the ball, and the center defect divided by the radius. The first two words must sum to less than 2^48. All three together may sum to 2^48. Guarded unsigned subtraction makes the comparison total on all three input words.
+
+link:MovingDecision.lean[MovingDecision.lean] is the unmodified Aeneas emission. link:Meaning.lean[Meaning.lean] proves totality and the exact accepted inequalities. The sum of the two decoded gain words is the contraction bound used in the posterior.
+
+The link:../FreeSurfaceResponseCurl/MovingWetStage/Residual.lean[moving residual] places the mass, strain, projected trace, and Cartesian convection at each stage's own elevation. The mass derivative acts on the full inverse-tableau velocity difference from the carried B4 state. The derivative of the trace enters both the kinematic row and the restoring adjoint. link:../FreeSurfaceResponseCurl/MovingWetStage/Shape.lean[Column and trace identities] give the normalized top-value formulas. link:../FreeSurfaceResponseCurl/MovingWetStage/Physical.lean[Physical contacts] identify the tested rows and their shape derivatives on the full height band, and bind the paired solves to the joined receipt and stored B4 endpoint.
+
+The link:../FreeSurfaceResponseCurl/MovingWetStage/Enclosure.lean[closed-ball theorem] uses one fixed set of state and residual factors throughout the solve. These can be the exact dyadic stage scales, triangular mass factor, and diagonal height factor used by the link:../../../examples/ramped_wind_stress/reciprocal_graph/wet_volume/moving/certificate/coordinates.rs[native replay]. With the checked center and whole-ball derivative bounds, the successful word call encloses one root in the stated ball. A later candidate in that ball can use an independently bounded preconditioned residual for its error estimate. The second Radau stage is the endpoint.
+
+The link:../FreeSurfaceResponseCurl/MovingWetStage/Observations.lean[readout theorems] compare the witnessed coordinate factors to the physical incoming mass and restoring stiffness. The signed origin and centered quarter-square interval evaluates the exact difference of decoded terminal words and pays both branch radii before outward conversion to femtometres. The velocity comparison uses the common incoming wet volume. The link:../FreeSurfaceResponseCurl/WetVolume/Readout.lean[mid-depth curl theorem] transports velocity error through the checked common derivative rows. The signed tolerance classifier has a separate link:../FreeSurfaceResponseCurl/ReciprocalGraph/Decision.lean[soundness theorem] for any interval meeting its input conditions.
+
+== Native operands
+
+The analytic implications take the exact Cartesian assembly and its differentiability, the matching dyadic words and receipt data, and the outward enclosure of the residual, Jacobian, whole-ball derivative variation, wet depth, and endpoint transfers as premises. The live Rust assembly and interval arithmetic provide these numerical contacts. The extracted comparison checks the three word inequalities. The conditional root and readout statements concern the stated finite spaces and the same stored dyadic B4 endpoint.
+
+== Reproduce
+
+Use the pinned Charon and Aeneas binaries in the link:../ReciprocalGraphDecisionSource/Source.adoc[reciprocal graph capture]. Charon is at revision `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and Aeneas is at revision `daa85d7e89400fa978be83fedbc7e475a83f0889`. The Rust input SHA-256 is `c8d02ab63836cfe18a063d561a7d05c2ce9e83d865f64a6b3677784a04531af1`. The unmodified Lean emission SHA-256 is `ea482fd22c08277dbdde16c216c3d899ab02813d1c2f4080deb6e694bf13abbf`.
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$CHARON" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/moving_decision.llbc" -- \
+  --crate-type lib --crate-name moving_decision --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/reciprocal_graph/moving_decision.rs
+"$AENEAS" -backend lean -sequential -no-progress-bar -warnings-as-errors \
+  -namespace NavierMovingWetSource -subdir Navier/MovingWetSource \
+  -dest "$out/raw" "$out/moving_decision.llbc"
+cmp "$out/raw/Navier/MovingWetSource/MovingDecision.lean" \
+  proofs/Navier/MovingWetSource/MovingDecision.lean
+cd proofs
+lake build Navier.FreeSurfaceResponseCurl.MovingWetStage.Audit Navier.FreeSurfaceResponseCurl.Audit
+----

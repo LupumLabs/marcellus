@@ -1,0 +1,233 @@
+= Integrated first-finish checker source
+
+`navier_tunnel::check_integrated_first_event` checks the swept affine tube
+in a common open corridor, using one displacement radius per axis. It
+requires a nonzero `time_denominator` and `earliest_tick <= latest_tick <= horizon_tick`.
+The entire nominal X tube must lie strictly below `finish` from zero through
+`earliest_tick`. Its lower X bound at `latest_tick` must reach or exceed
+`finish`. Starting above the plane and approaching from downstream fails
+this bracket with `UnbracketedFinish`.
+The swept tube must stay strictly inside the open corridor through `latest_tick`.
+The first finish is the first contact with the X finish plane. The actual
+trajectory may reverse, and a tangency counts as contact. Contact at the
+horizon takes priority over timeout. A hit requires the full bracket Y
+interval to lie in the closed gate `gate_lower <= Y <= gate_upper`. A miss
+requires the full interval strictly to one side. A refusal leaves the
+physical outcome undecided.
+
+The checker compares numerators in a common nonzero `u32` time denominator.
+Each signed position or velocity product has magnitude below `2^95`, and
+each `u64` radius product is below `2^96`. Every operand is widened before
+arithmetic, so the partial sums and endpoints below `2^97` fit in `i128`.
+
+The arithmetic theorem covers every accepted execution of the emitted checker
+at any positive length scale. The physical conclusion also requires coverage of
+the open corridor, the actual path's integral law, and availability or
+continuation to a physical event. On each axis, the velocity error cap must
+be integrable on `[0, latest_tick / time_denominator]` and nonnegative almost
+everywhere there, including times outside the corridor or after the trajectory
+stops. Its integral over this full interval must be at most the axis's radius.
+Nonnegativity lets the total bound each prefix integral. The cap must bound
+the absolute deviation from nominal velocity almost everywhere in time on the
+running trace inside the corridor during that interval.
+See link:Soundness.lean[Soundness.lean].
+
+== Reference transfer fixture
+
+The reference corridor's combined displacement bound of `0.00379259060762617841`
+metre rounds up to `3,792,591` nanometres per axis. The start, corridor,
+nominal velocity, finish, and gate are exact on that grid. With a denominator
+of `1000`, the bracket `[176, 180]` and horizon `400` encode milliseconds.
+The emitted checker returns `GateHit`, with terminal Y bounds of
+`±3,992,591` nanometres in the closed `±4,000,000` nanometre gate.
+The rounding preserves at least `7,409` nanometres of lateral clearance.
+The source tests exercise gate equality, a one-word overlap and strict miss,
+early finish contact, corridor contact and an exact-deadline finish.
+The Lean regression `early_touch_precedes_later_hit` checks a tangency,
+reversal, and later deadline contact in
+link:../Tunnel/FirstEvent/IntRegressions.lean[IntRegressions.lean]. The
+fixture and exact budget are in link:Principal.lean[Principal.lean] and
+link:../Tunnel/FirstEvent/ReferenceTransfer.lean[ReferenceTransfer.lean].
+
+== Capture and replay
+
+Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4` and the `FirstEventSource` capture's
+packaged Aeneas `673e3f68a0c73b1347f62c0ac4c209d37b37573b` translate the
+public Rust implementation in the tunnel crate. Rust is `nightly-2026-06-01`
+at `14210df0e27ccd7d9e6a05b8085cbd438e4bbc65` on `aarch64-apple-darwin`.
+The LLBC embeds the three local source files listed below. The six
+reachable functions have bodies, and its only external declaration is
+`core::result::Result`, which Aeneas supplies from its standard library.
+The proof uses the repository's pinned Aeneas Lean dependency
+`daa85d7e89400fa978be83fedbc7e475a83f0889`.
+
+The two captures use the same Rust outcome enums. The Lean extraction emits
+the same global discriminant instance names for both copies, so the compiled
+types file aliases the enums and exports their constructors from the `FirstEventSource`
+capture. The replay checks the raw types and both canonical declarations
+before applying those bindings. `Funs.lean` is byte-identical to the extractor
+output for the public call. See link:../FirstEventSource/Generated.lean[the
+shared enum declarations] and link:../FreeSurfaceResponseDetailSource/adapt.mjs[the
+existing capture type binding].
+
+[source,text]
+----
+SHA-256
+integrated_first_event.rs 0f5fd02ba6b67724976013bf8119969c0be4cc173a48c9aa61d94d5c674d19e8
+first_event.rs            854c084d66ad6d0c191e508a0de5f7a3c88cbec1100b30855c23223ddcc23c75
+lib.rs                    d57e30fb0f6adb0017cb8740d2ffc33e45ee17e26638f1bfeeab4f4d5ca4c0c9
+charon                    01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803
+charon-driver             e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c
+aeneas                    1eee72142c5113e5876cdc5deb012cbcc307d9031361af2a60006a87ce21ae50
+rustc                     04088540fd121c2e83ba99d00050127bc6087f9bbe3776934982b69dbd11f677
+librustc_driver           8c1a33c3195c77d750bcf74b8fa674db876eb0628527b69c88c65a13db704b83
+source.llbc               209e231a1c29f28df97c351a32dcaa06d1d8a38ab9a8b7b64230d082be685ab7
+source.llbc.gz            434d2d03e3ac194ec944d00564a7bb77f1a050962bd1cfc9be6007606306895e
+Funs.lean                 4f065f4fedc2c16c06a5c7f64fffefc83c572491490d148cf2ee51499e92eabc
+Types.lean (raw)          487508a7578aeed7ec916602d60bfeb4730057ee555dfde51bdd2a88e3d8f090
+Types.lean (bound)        76125a55fcbc59b2c1390165e75454a858472291741cebeeceb93dcc1f1fade2
+FirstEventSource Gen.lean 14b4d31f778d84c10e96d1ff3c5e8d9538a50fb43c12af2f60a2c2086262bb68
+----
+
+`source.llbc.gz` preserves the combined tunnel crate's exact LLBC bytes with
+`gzip -n -9`. The original integrated-first-event archive had SHA-256
+`998724e85a7699a8b904c4be8ec00ecdfa4f9b9d1f97f95eae726558316d12cf`.
+With the same relative destination in two private directories,
+the replay changed only the order of `translated.short_names`. Sorting those
+entries by the compact UTF-8 JSON serialization of their `key` gave SHA-256
+`6afdbf617d76cdbf00f0404632f8f0f1073e0c2e00c3293dce699a379ddfb72b` for both.
+The raw Lean files matched byte for byte.
+The recipe checks the retained compressed and raw hashes and requires both
+LLBC files to round-trip byte for byte as compact UTF-8 JSON before sorting.
+It compares the normalized bytes.
+
+Run from the repository root on `aarch64-apple-darwin` with the pinned tools
+installed. The recipe trusts the installed tool binaries, nightly sysroot,
+and host libraries. Set `INTEGRATED_FIRST_EVENT_TOOL_DIR` to the directory of the pinned
+binaries if relocated. Relative paths resolve from the repository root.
+The recipe invokes `charon` and `aeneas` from that directory. Charon runs
+the adjacent `charon-driver`. All three files must be executable. The recipe
+prints the retained scratch path to stderr when it allocates the directory.
+
+[source,sh]
+----
+(
+  set -eu
+  INTEGRATED_FIRST_EVENT_REPO=$(pwd -P)
+  INTEGRATED_FIRST_EVENT_TOOL_DIR=${INTEGRATED_FIRST_EVENT_TOOL_DIR:-$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68/bin}
+  case "$INTEGRATED_FIRST_EVENT_TOOL_DIR" in
+    /*) ;;
+    *) INTEGRATED_FIRST_EVENT_TOOL_DIR="$INTEGRATED_FIRST_EVENT_REPO/$INTEGRATED_FIRST_EVENT_TOOL_DIR" ;;
+  esac
+  INTEGRATED_FIRST_EVENT_TOOL_DIR=$(CDPATH= cd -P "$INTEGRATED_FIRST_EVENT_TOOL_DIR" && pwd -P)
+  for INTEGRATED_FIRST_EVENT_TOOL in charon charon-driver aeneas; do
+    INTEGRATED_FIRST_EVENT_BINARY="$INTEGRATED_FIRST_EVENT_TOOL_DIR/$INTEGRATED_FIRST_EVENT_TOOL"
+    if [ ! -f "$INTEGRATED_FIRST_EVENT_BINARY" ] || [ ! -x "$INTEGRATED_FIRST_EVENT_BINARY" ]; then
+      printf 'Missing executable capture tool at %s\n' "$INTEGRATED_FIRST_EVENT_BINARY" >&2
+      exit 1
+    fi
+  done
+  INTEGRATED_FIRST_EVENT_CAPTURE=$(mktemp -d)
+  printf 'Replay scratch retained at %s\n' "$INTEGRATED_FIRST_EVENT_CAPTURE" >&2
+  INTEGRATED_FIRST_EVENT_SYSROOT=$(rustup run nightly-2026-06-01 rustc --print sysroot)
+  export DYLD_FALLBACK_LIBRARY_PATH="$INTEGRATED_FIRST_EVENT_SYSROOT/lib"
+  export RUSTUP_TOOLCHAIN=nightly-2026-06-01 CHARON_TOOLCHAIN_IS_IN_PATH=1 LC_ALL=C
+  mkdir -p "$INTEGRATED_FIRST_EVENT_CAPTURE/crates/navier-tunnel" "$INTEGRATED_FIRST_EVENT_CAPTURE/capture"
+  cp -R crates/navier-tunnel/src "$INTEGRATED_FIRST_EVENT_CAPTURE/crates/navier-tunnel/"
+  cd "$INTEGRATED_FIRST_EVENT_CAPTURE"
+  "$INTEGRATED_FIRST_EVENT_TOOL_DIR/charon" rustc --preset=aeneas --error-on-warnings --abort-on-error \
+    --sysroot default --start-from crate::integrated_first_event::check_integrated_first_event \
+    --dest-file capture/source.llbc -- \
+    --crate-type lib --crate-name navier_tunnel --edition=2024 --out-dir capture \
+    crates/navier-tunnel/src/lib.rs
+  "$INTEGRATED_FIRST_EVENT_TOOL_DIR/aeneas" -backend lean -split-files -sequential -warnings-as-errors \
+    -abort-on-error -checks -no-progress-bar -namespace NavierIntegratedFirstEventSource \
+    -subdir Navier/IntegratedFirstEventSource -dest capture/raw capture/source.llbc
+  INTEGRATED_FIRST_EVENT_RAW=capture/raw/Navier/IntegratedFirstEventSource
+  INTEGRATED_FIRST_EVENT_RETAINED="$INTEGRATED_FIRST_EVENT_REPO/proofs/Navier/IntegratedFirstEventSource"
+  cmp "$INTEGRATED_FIRST_EVENT_RAW/Funs.lean" "$INTEGRATED_FIRST_EVENT_RETAINED/Funs.lean"
+  python3 - capture/source.llbc "$INTEGRATED_FIRST_EVENT_RETAINED/source.llbc.gz" "$INTEGRATED_FIRST_EVENT_RAW/Types.lean" \
+    "$INTEGRATED_FIRST_EVENT_REPO/proofs/Navier/FirstEventSource/Generated.lean" capture/Types.lean <<'PY'
+from gzip import decompress
+from hashlib import sha256
+from pathlib import Path
+import json
+import sys
+
+def check_hash(label, data, expected):
+    actual = sha256(data).hexdigest()
+    if actual != expected:
+        raise SystemExit(f"{label} changed (SHA-256 {actual})")
+
+def json_bytes(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+def normalize_llbc(label, data):
+    parsed = json.loads(data)
+    if json_bytes(parsed) != data:
+        raise SystemExit(f"{label} does not round-trip as compact UTF-8 JSON")
+    parsed["translated"]["short_names"].sort(key=lambda entry: json_bytes(entry["key"]))
+    return json_bytes(parsed)
+
+fresh, archive, raw, canonical, output = map(Path, sys.argv[1:])
+compressed = archive.read_bytes()
+check_hash("Retained LLBC gzip", compressed,
+           "434d2d03e3ac194ec944d00564a7bb77f1a050962bd1cfc9be6007606306895e")
+retained = decompress(compressed)
+check_hash("Retained LLBC", retained,
+           "209e231a1c29f28df97c351a32dcaa06d1d8a38ab9a8b7b64230d082be685ab7")
+normalized = normalize_llbc("Retained LLBC", retained)
+normalized_hash = "6afdbf617d76cdbf00f0404632f8f0f1073e0c2e00c3293dce699a379ddfb72b"
+check_hash("Normalized retained LLBC", normalized, normalized_hash)
+replayed = normalize_llbc("Fresh LLBC", fresh.read_bytes())
+if replayed != normalized:
+    raise SystemExit(f"Fresh LLBC differs after normalization (SHA-256 {sha256(replayed).hexdigest()})")
+print(f"Fresh LLBC matches normalized retained LLBC (SHA-256 {normalized_hash})")
+
+types = raw.read_bytes()
+check_hash("Raw type translation", types,
+           "487508a7578aeed7ec916602d60bfeb4730057ee555dfde51bdd2a88e3d8f090")
+canonical = canonical.read_bytes()
+check_hash("Canonical FirstEventSource Lean module", canonical,
+           "14b4d31f778d84c10e96d1ff3c5e8d9538a50fb43c12af2f60a2c2086262bb68")
+
+def replace_once(text, source, replacement):
+    if text.count(source) != 1:
+        raise SystemExit(f"Missing or ambiguous binding: {source[:80]!r}")
+    return text.replace(source, replacement)
+
+def enum_block(name, variants):
+    return (b"@[discriminant isize]\ninductive " + name + b" where\n" +
+            b"".join(b"| " + variant + b" : " + name + b"\n" for variant in variants.split()))
+
+types = replace_once(types, b"import Aeneas\n",
+                     b"import Aeneas\nimport Navier.FirstEventSource.Generated\n")
+for name, variants in [
+    (b"FirstFinishClass", b"GateHit GateMiss"),
+    (b"FirstEventRefusal",
+     b"NonpositiveTimeDenominator InvalidTimeWindow InvalidForwardVelocity InvalidVelocityBounds\n"
+     b"    UnbracketedFinish UncertifiedCorridor InvalidGateBounds UncertifiedGate"),
+]:
+    local = b"first_event." + name
+    shared = b"NavierFirstEventSource." + name
+    if canonical.count(enum_block(name, variants)) != 1:
+        raise SystemExit(f"Canonical enum changed: {name!r}")
+    separator = b"\n  " if b"\n" in variants else b" "
+    types = replace_once(types, enum_block(local, variants),
+                         b"abbrev " + local + b" := " + shared + b"\nnamespace " + local + b"\n" +
+                         b"export " + shared + separator + b"(" + variants + b")\nend " + local + b"\n")
+output.write_bytes(types)
+PY
+  cmp capture/Types.lean "$INTEGRATED_FIRST_EVENT_RETAINED/Types.lean"
+)
+----
+
+Build and check the proof from `proofs` with Lean 4.31.0.
+
+[source,sh]
+----
+lake build Navier.IntegratedFirstEventSource.Principal
+lake env lean -t0 -j1 -M4096 -DwarningAsError=true -Dpp.unicode.fun=true \
+  -DrelaxedAutoImplicit=false -DmaxSynthPendingDepth=3 \
+  Navier/IntegratedFirstEventSource/Principal.lean
+----

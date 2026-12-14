@@ -1,0 +1,33 @@
+= Wet chart handoff moment
+
+The affine sweep uses the signed difference between the later nonlinear B4 terminal graph and the incoming B4 graph with the terminal Cartesian velocity held fixed. At each phase node the native reduction expands the squared Cartesian velocity along this affine path. For temporal degree k the integral weight is 1/(k+1). The excess weight is the positive two-node Radau quadrature moment minus that integral weight. The physical mass-per-area factor is included once.
+
+link:../../../examples/ramped_wind_stress/reciprocal_graph/chart_moment.rs[The executed Rust descriptor] supplies the exact excess weight through temporal degree ten and refuses higher degrees. link:ChartMoment.lean[ChartMoment.lean] is the unmodified Aeneas emission. link:Meaning.lean[Meaning.lean] proves the bounded multiplication loop, successful return and exact real value of the two words, including a positive divisor. The excess is zero in degrees zero through two and 1/36 in degree three.
+
+link:../FreeSurfaceResponseCurl/WetChartHandoff/StoredCell.lean[The B4 source contact] decodes the same stored terminal velocity into its physical Cartesian polynomial and synthesizes the entire carried graph in its signed height band. link:../FreeSurfaceResponseCurl/WetChartHandoff/NativeSweep.lean[The sweep certificate] combines the descriptor, full temporal expansion, signed strip identity and exact periodic grid mean. Its sample intervals must enclose the corresponding exact real coefficients. The per-axis velocity and chart widths give the required harmonic bound, twice the velocity width plus 2d+1 times the chart width for depth degree d. Every nonconstant character is resolved when the grid counts exceed these bounds. The native radical and floating interval arithmetic, phase root construction, Horner recurrence and accumulation provide the outward operand enclosures used in the theorem. The proof of the maximal temporal degree applies to the full affine polynomial.
+
+link:../FreeSurfaceResponseCurl/WetChartHandoff/Slab.lean[The B4 slab reconstruction] interpolates the incoming and both stored Radau states and applies the physical Reynolds derivative with both the velocity derivative and the moving-boundary term. The affine frozen-field sweep and this time-varying reconstruction have different work integrands.
+
+The link:../FreeSurfaceResponseCurl/WetChartHandoff/PrimitiveTail.lean[finite binomial tail] bounds the equality to the full graph depth power when the B5 native operator retains only a prefix. The link:../FreeSurfaceResponseCurl/WetChartHandoff/Successor.lean[B5 balance] uses each frozen chart's exact wet mass, strain, projected trace and nonlinear convection. The same trace appears in the kinematics and restoring transpose. The link:../FreeSurfaceResponseCurl/WetChartHandoff/SuccessorAdmission.lean[B5 admission] reuses the extracted Q48 check to prove local uniqueness and a posteriori endpoint error from the later residual. The branches share the stored B4 source and original B5 time and wind. The Lean statements take exact physical assembly matches, interval residual operands, positive factors and velocity caps as input. Their certificates are conditional on the chosen dyadic B4 endpoint.
+
+== Reproduce
+
+Use the pinned Charon and Aeneas binaries in the link:../ReciprocalGraphDecisionSource/Source.adoc[reciprocal graph capture]. Charon is at revision '340b1af4df92608d0911fc2ba26eef3fd3a30ab4' and Aeneas is at revision 'daa85d7e89400fa978be83fedbc7e475a83f0889'. The Rust source SHA-256 is '0ed09d9fa4f579b86771a0c712bd8f7e2d822b72fec80ff646cf9ad804055b50'. The Lean emission SHA-256 is '2c2ede6aa2b70217c03bbfdf8a0468e8e3bc9376b941af6d6fbc575644404379'.
+
+[source,sh]
+----
+out=$(mktemp -d)
+RUSTUP_TOOLCHAIN=nightly-2026-06-01 "$CHARON" rustc \
+  --preset=aeneas --sysroot default --error-on-warnings --abort-on-error \
+  --dest-file "$out/chart_moment.llbc" -- \
+  --crate-type lib --crate-name chart_moment --edition=2024 \
+  -A dead-code --out-dir "$out" \
+  examples/ramped_wind_stress/reciprocal_graph/chart_moment.rs
+"$AENEAS" -backend lean -sequential -no-progress-bar -warnings-as-errors \
+  -namespace NavierWetChartSource -subdir Navier/WetChartSource \
+  -dest "$out/raw" "$out/chart_moment.llbc"
+cmp "$out/raw/Navier/WetChartSource/ChartMoment.lean" \
+  proofs/Navier/WetChartSource/ChartMoment.lean
+cd proofs
+lake build Navier.FreeSurfaceResponseCurl.WetChartHandoff.Audit Navier.FreeSurfaceResponseCurl.Audit
+----

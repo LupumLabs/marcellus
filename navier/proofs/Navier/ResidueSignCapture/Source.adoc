@@ -1,0 +1,84 @@
+= Native bounded residue signs
+
+`navier::residue_sign::certify_sign` is available with `surface`.
+The checker borrows the full ordered rational source and takes the
+candidate by value. The adapter derives an unsigned magnitude bound
+and every residue for the same selected positive scale. Product scale
+uses the denominator-product fold. Common scale checks exact division
+for every denominator, including the candidate's, before modular replay.
+Neither route accepts external residue words or a magnitude claim.
+
+The schedule contains canonical inverses of the actual cofactors.
+Verifying these identities implies pairwise coprimality, including for
+composite and even moduli. Coverage requires a product strictly greater
+than twice the magnitude bound. The floor-log lower bound can close
+coverage without forming the product. The exact fallback uses the fixed
+register and stops as soon as its partial product gives strict coverage.
+
+Admission permits 4,096 terms and 1 to 64 moduli. Its unsigned arithmetic
+has 4,096 bits. Replay reserves two words per lane for its modulus and
+canonical weighted residue. Each round reads those words once, computes
+the directed anchor, and doubles the lane in place. Midpoint recentering
+toggles the sign orientation. The theorem limit is the sum of the
+modulus bit lengths plus two completed evaluations.
+
+One logical read word is one 64-bit field in the source or schedule,
+or one word in a retained replay row. Admissions, cofactor lookups,
+fallback coverage scans, and source rescans for each modulus all charge
+the cap. A full fractional pass reserves its reads and round before it
+starts. A covered zero uses no fractional rounds. A refusal contains no
+sign. The arithmetic inside the fixed register and kernel is outside
+the read measure.
+
+== Correspondence
+
+link:Refinement.lean[The four word refinements] prove exact success and
+guard rejection for binary quotient steps, modular addition and
+multiplication, and directed branch classification. The branch proof
+connects the emitted branch to the half-open enclosure and oriented
+doubling argument. The wider multiplication and narrowing are checked
+against their mathematical remainder.
+
+link:../Arithmetic/ResidueSign/NativeReplay.lean[The native replay model]
+proves the two unsigned bounds and identifies retained doubling with the
+original round anchor. The source traversal, fixed-register operations,
+cofactor loops, and resource accounting are native adapter code. The
+capture does not translate those outer loops.
+
+== Replay
+
+The recorded capture used Charon `340b1af4df92608d0911fc2ba26eef3fd3a30ab4`,
+Rust `nightly-2026-06-01-aarch64-apple-darwin`, and Aeneas
+`daa85d7e89400fa978be83fedbc7e475a83f0889`. Lean uses
+`leanprover/lean4:v4.31.0`.
+
+link:regenerate.sh[Regeneration] snapshots the production kernel at its
+original repository-relative path. It checks reported tool versions
+and compares both emitted modules byte for byte. It refuses external
+stubs and compares the snapshot against the live source before
+reporting its digest.
+
+[cols="1,2",options="header"]
+|===
+|Artifact | SHA-256
+|Charon launcher
+|`01fcfbd1992682f9630481f1197f347c9807dc0793002b6a6506754962ff4803`
+|Charon driver
+|`e67ae13134fe4910773fad87282538addcb1bec62161fb32eb75a11beb0c832c`
+|Aeneas
+|`7aeaec510f3a5406c75e42433184e14b1c9932332fd93ab58e6263132be5970f`
+|`kernel.rs`
+|`e3e0e4d63a2d0433c6cd87faf71dcb8a0acf8c65c7045534943720ada9288869`
+|`Types.lean`
+|`6328913994104786934dc39914cf4a118d85bb57b110bf7e36a3270bb779e410`
+|`Funs.lean`
+|`58fbe54b444fbb343ce7c81ea72c320013f571ec6f31712d5faa03b5111fb861`
+|===
+
+[source,sh]
+----
+proofs/Navier/ResidueSignCapture/regenerate.sh
+cargo test --locked --no-default-features --features surface --lib residue_sign
+cd proofs
+lake build Navier.ResidueSignCapture.Refinement Navier.Arithmetic.ResidueSign.NativeReplay
+----

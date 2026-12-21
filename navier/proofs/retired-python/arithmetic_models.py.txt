@@ -1,0 +1,57 @@
+"""Share identical stored-word types across the two checked extraction graphs."""
+
+import re
+
+
+STORED_FLOAT_MODEL = '''import Span.TypesExternal
+
+/-! Nonzero words and stored binary64 bits. Native Rust correspondence remains external. -/
+
+namespace NavierSource
+
+/-- Stored binary64 representation, with no floating arithmetic or numeric equality model. -/
+structure F64 where
+  bits : Aeneas.Std.U64
+deriving Inhabited
+
+end NavierSource
+'''
+
+
+def share_word_types(source: str, canonical: str, *, stored_float: str | None = None) -> str:
+    uses_float = re.search(r"\bF64\b", source) is not None
+    if uses_float:
+        if stored_float != STORED_FLOAT_MODEL:
+            raise ValueError("stored binary64 payload model differs from the reviewed word representation")
+        if re.search(r"(?m)^(?:structure|inductive|def|abbrev|axiom) F64\b", source):
+            raise ValueError("generated arithmetic source declares a different binary64 representation")
+        if source.count("namespace NavierArithmeticSource\n") != 1:
+            raise ValueError("unexpected arithmetic namespace for stored binary64 payloads")
+    for name, kind in (("Nonnegative", "structure"), ("InvalidWord", "inductive")):
+        declaration = rf"(?m)^{kind} binary64\.{name} where\n(?:[^\n]+\n)+?(?=\n)"
+        expected = re.findall(declaration, canonical)
+        actual = list(re.finditer(declaration, source))
+        if len(expected) != 1 or len(actual) != 1 or actual[0][0] != expected[0]:
+            raise ValueError(f"shared binary64 {name} differs from its canonical declaration")
+        attribute = "@[discriminant isize]\n" if kind == "inductive" else ""
+        pattern = (rf"(?m)^/-- \[navier::binary64::{name}\]\n"
+                   r"    Source: 'src/binary64\.rs', lines [0-9]+:[0-9]+-[0-9]+:[0-9]+ -/\n"
+                   + re.escape(attribute + expected[0]))
+        alias = f"abbrev binary64.{name} := NavierSource.binary64.{name}\n"
+        if name == "InvalidWord":
+            alias += ("namespace binary64.InvalidWord\n"
+                      "export NavierSource.binary64.InvalidWord (Nonfinite Negative)\n"
+                      "end binary64.InvalidWord\n")
+        source, count = re.subn(pattern, alias, source)
+        if count != 1:
+            raise ValueError(f"unexpected shared binary64 {name} metadata")
+    if source.count("import Aeneas\n") != 1:
+        raise ValueError("unexpected arithmetic imports")
+    if uses_float:
+        source = source.replace("namespace NavierArithmeticSource\n",
+            "namespace NavierArithmeticSource\n\nabbrev F64 := NavierSource.F64\n")
+    source = source.replace("import Aeneas\n", "import Aeneas\nimport Navier.Source.Types\n")
+    if re.search(r"(?m)^structure hybrid.State where$", source):
+        from episode_producer_models import share_owner_types
+        source = share_owner_types(source, canonical)
+    return source

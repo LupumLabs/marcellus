@@ -1,0 +1,105 @@
+"""Parse emitted declaration order without losing singleton recursive groups.
+
+Order is structural evidence, not permission to add recursion to a proof seam.
+Each source guard separately requires its reviewed function closure to be
+nonrecursive; the polygon caller additionally checks its one actual SCC.
+Foreign iterator metadata is admitted only by the complete fixed-probe guard.
+"""
+
+from __future__ import annotations
+
+_TABLES = {
+    "Fun": "fun_decls", "Type": "type_decls", "Global": "global_decls",
+    "TraitDecl": "trait_decls", "TraitImpl": "trait_impls",
+}
+
+
+def declaration_order(translated: dict) -> tuple[dict[str, dict[int, int]], frozenset[int]]:
+    """Retain original positions, checking the complete readout when present."""
+    entries = translated.get("ordered_decls")
+    functions = translated.get("fun_decls")
+    if not isinstance(entries, list) or not isinstance(functions, list):
+        raise ValueError("malformed source declaration order or function table")
+    readout = [{"Ident": [name, 0]} for name in
+               ("navier", "reference", "observation", "probe", "evaluate")]
+    has_readout = any(isinstance(item, dict) and isinstance(item.get("item_meta"), dict) and
+                      item.get("item_meta", {}).get("name") == readout for item in functions)
+    foreign_recursive = frozenset()
+    if has_readout or any(isinstance(entry, dict) and isinstance(entry.get("TraitImpl"), dict)
+                          and "Rec" in entry["TraitImpl"] for entry in entries):
+        from fixed_probe_models import guard_data
+        try:
+            receipt = guard_data({"has_errors": False, "translated": translated})
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+            raise ValueError("unreviewed recursive source declaration group") from error
+        foreign_recursive = frozenset(receipt["recursive_foreign_trait_implementation_ids"])
+    return _parse_order(translated, foreign_recursive)
+
+
+def strict_declaration_order(translated: dict) -> tuple[dict[str, dict[int, int]], frozenset[int]]:
+    """Parse the child's checked projection without recursive trait metadata."""
+    return _parse_order(translated, frozenset())
+
+
+def _parse_order(translated, foreign_recursive):
+    retained = {}
+    for kind, table in _TABLES.items():
+        items = translated.get(table)
+        if not isinstance(items, list):
+            raise ValueError("malformed source declaration table: " + table)
+        identities = set()
+        for item in items:
+            if item is None:
+                continue
+            identity = item.get("def_id") if isinstance(item, dict) else None
+            if type(identity) is not int or identity < 0:
+                raise ValueError("malformed source declaration identity: " + table)
+            if identity in identities:
+                raise ValueError("duplicate source declaration identity: " + table)
+            identities.add(identity)
+        retained[kind] = identities
+    entries = translated.get("ordered_decls")
+    if not isinstance(entries, list):
+        raise ValueError("malformed source declaration order")
+    positions = {kind: {} for kind in _TABLES}
+    recursive = set()
+    for position, entry in enumerate(entries):
+        if not isinstance(entry, dict) or len(entry) != 1 or next(iter(entry)) not in _TABLES:
+            raise ValueError("malformed source declaration order kind")
+        kind, declaration = next(iter(entry.items()))
+        if not isinstance(declaration, dict):
+            raise ValueError("malformed source declaration order group")
+        if set(declaration) == {"NonRec"}:
+            identity = declaration["NonRec"]
+        elif set(declaration) == {"Rec"}:
+            members = declaration["Rec"]
+            if not isinstance(members, list) or len(members) != 1:
+                raise ValueError("unsupported recursive source declaration group")
+            identity = members[0]
+            if kind != "Fun" and not (kind == "TraitImpl" and type(identity) is int
+                                       and identity in foreign_recursive):
+                raise ValueError("unsupported recursive source declaration group")
+        else:
+            raise ValueError("malformed source declaration order group")
+        if type(identity) is not int or identity < 0:
+            raise ValueError("malformed source declaration order identity")
+        if identity in positions[kind]:
+            raise ValueError("duplicated source declaration order membership")
+        if identity not in retained[kind]:
+            raise ValueError("source ordered declaration has no retained definition")
+        positions[kind][identity] = position
+        if kind == "Fun" and "Rec" in declaration:
+            recursive.add(identity)
+    return positions, frozenset(recursive)
+
+
+def require_nonrecursive_functions(positions, recursive, identities, boundary: str) -> None:
+    """Require all reviewed functions, including emitted witnesses/initializers."""
+    members = tuple(identities)
+    if any(type(identity) is not int or identity < 0 for identity in members):
+        raise ValueError("malformed " + boundary + " owned function identity")
+    owned = set(members)
+    if owned.intersection(recursive):
+        raise ValueError("recursive " + boundary + " owned function declaration")
+    if not owned.issubset(positions["Fun"]):
+        raise ValueError("discarded " + boundary + " owned function declaration")

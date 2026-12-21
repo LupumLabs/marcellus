@@ -1,0 +1,123 @@
+"""Close the public release caller's native effects and shared owner types."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import SHARED as AUDITED_SHARED, block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/ReleaseCallerSource"
+NAMESPACE = "NavierReleaseCallerSource"
+SHARED = {
+    **AUDITED_SHARED,
+    "Source": (*AUDITED_SHARED["Source"], "periodic.PeriodicTransport", "hybrid.MassTolerance",
+               "hybrid.DelayBudget", "hybrid.Simulation"),
+    "ReleaseSource": (*AUDITED_SHARED["ReleaseSource"], "hybrid.release.PreparationError", "hybrid.PreparedRelease.commit.closure"),
+    "AuditedSource": ("hybrid.audit.AuditedReleaseError", "hybrid.audit.Snapshot",
+                      "hybrid.audit.ReleaseAudit", "hybrid.audit.PreparedAuditedRelease"),
+}
+LOCAL = {
+    "hybrid.Simulation.prepare_release.closure_1":
+        "def hybrid.Simulation.prepare_release.closure_1 :=\n"
+        "  periodic.PeriodicTransport × F64 × hybrid.MassTolerance",
+    "hybrid.Simulation.prepare_release.closure":
+        "@[reducible]\ndef hybrid.Simulation.prepare_release.closure := periodic.PeriodicTransport",
+}
+EXTERNALS = {
+    "TypesExternal_Template.lean": "import Aeneas\n" + PRELUDE + '''
+@[rust_type "minerva::metis::petri::execution::PetriExecution"]
+axiom minerva.metis.petri.execution.PetriExecution (X : Type) : Type
+@[rust_type "minerva::metis::petri::execution::PetriFiring" (mutRegions := #[0])]
+axiom minerva.metis.petri.execution.PetriFiring (X : Type) : Type
+axiom periodic.TransformPlans : Type
+''',
+    "FunsExternal_Template.lean": f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.Types\n"
+    + PRELUDE + f"open {NAMESPACE}\n" + '''
+@[rust_fun "core::f64::{f64}::to_bits"]
+axiom core.f64.F64.to_bits : F64 → Result Std.U64
+@[rust_fun "minerva::metis::petri::execution::{minerva::metis::petri::execution::PetriExecution<'0, @X>}::prepare"]
+axiom minerva.metis.petri.execution.PetriExecution.prepare {X : Type} :
+  minerva.metis.petri.execution.PetriExecution X → Std.Usize → Result
+  ((core.result.Result (minerva.metis.petri.execution.PetriFiring X)
+  minerva.metis.petri.execution.PetriSelectionError) × (core.result.Result
+  (minerva.metis.petri.execution.PetriFiring X)
+  minerva.metis.petri.execution.PetriSelectionError →
+  minerva.metis.petri.execution.PetriExecution X))
+@[rust_fun "minerva::metis::petri::execution::{minerva::metis::petri::execution::PetriFiring<'0, @X>}::apply"]
+axiom minerva.metis.petri.execution.PetriFiring.apply
+  {X : Type} {E : Type} {T3 : Type}
+  (coreopsfunctionFnOnceT3TupleShared0SliceU64SharedXUsizeResultInst :
+  core.ops.function.FnOnce T3 ((Slice Std.U64) × X × Std.Usize)
+  (core.result.Result X E)) :
+  minerva.metis.petri.execution.PetriFiring X → T3 → Result
+    ((core.result.Result X E) × (minerva.metis.petri.execution.PetriFiring X))
+axiom hybrid.Simulation.check_state :
+  periodic.PeriodicTransport → F64 → hybrid.MassTolerance → hybrid.State →
+  hybrid.Occurrence → Result (core.result.Result hybrid.Acceptance hybrid.HybridError)
+axiom hybrid.release.deposit :
+  periodic.PeriodicTransport → Slice F64 → hybrid.Particle → Result (alloc.vec.Vec F64)
+''',
+}
+
+
+def bind_caller(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected release caller files")
+    for name, expected in EXTERNALS.items():
+        if surface(raw[name]) != surface(expected):
+            raise ValueError(f"unreviewed release caller external surface: {name}")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = set(LOCAL) | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected release caller type surface")
+    starts = list(re.finditer(rf"(?m)^namespace {NAMESPACE}$", source))
+    ends = list(re.finditer(rf"(?m)^end {NAMESPACE}$", source))
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError("unexpected release caller namespace")
+    replacements = []
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual, expected = block(source, name), block(canonical[module], name)
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"shared declaration differs from {module}: {name}")
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            declaration = actual["declaration"]
+            constructors = (["mk"] if declaration.startswith("structure ") else
+                            re.findall(r"(?m)^\| (\w+) :", declaration)
+                            if declaration.startswith("inductive ") else [])
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            replacements.append((actual.start(), actual.end(), alias))
+    for name, expected in LOCAL.items():
+        rust_name = "navier::hybrid::{navier::hybrid::Simulation}::prepare_release::closure"
+        if name.endswith("_1"):
+            rust_name += "#1"
+        pattern = (r"(?m)^/-- \[" + re.escape(rust_name) + r"\]\n"
+                   + r"    Source: 'src/hybrid\.rs', lines [0-9]+:[0-9]+-[0-9]+:[0-9]+ -/\n"
+                   + re.escape(expected) + r"(?=\n\n)")
+        matches = list(re.finditer(pattern, source))
+        if len(matches) != 1:
+            raise ValueError(f"unexpected release caller closure: {name}")
+        actual = matches[0]
+        replacements.append((actual.start(), actual.end(), actual[0]))
+    if any(not starts[0].end() < start < end < ends[0].start() for start, end, _ in replacements):
+        raise ValueError("declaration outside release caller namespace")
+    remainder, bound = source, source
+    for start, end, alias in sorted(replacements, reverse=True):
+        remainder = remainder[:start] + remainder[end:]
+        bound = bound[:start] + alias + bound[end:]
+    context = (f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.TypesExternal\n{PRELUDE}"
+               f"namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(context):
+        raise ValueError("unexpected release caller type context")
+    functions = raw["Funs.lean"]
+    opening = f"namespace {NAMESPACE}\n"
+    if functions.count(opening) != 1:
+        raise ValueError("unexpected release caller function namespace")
+    return {
+        "Types.lean": bound.replace(opening, opening + "\nvariable [NavierSource.PublicTypes]\n"),
+        "Funs.lean": functions.replace(opening, opening + "\nvariable [NavierSource.PublicTypes] [Operations]\n"),
+    }

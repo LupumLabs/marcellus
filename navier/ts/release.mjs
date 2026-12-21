@@ -50,7 +50,7 @@ function checkCompanion() {
 
 function snapshot() {
   // Exclude other staged and untracked workspace changes from the published binaries and source.
-  const crates = ["navier-action", "navier-arith", "navier-core", "navier-rounding", "stokes"];
+  const crates = ["navier-action", "navier-arith", "navier-core", "navier-env", "navier-rounding", "stokes"];
   const files = ["Cargo.toml", "LICENSE", "README.md", "src"];
   mkdirSync(ts, { recursive: true });
   const archive = join(temp, "workspace.tar");

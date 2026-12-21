@@ -60,7 +60,9 @@ the squared dual norm at every nonnegative time and every real A.
 
 ## Reproduce
 
-From the repository root, run
+For the linear benchmark alone, run the following from the repository root.
+The [combined check](../../Verification.md#verify-the-shear-bounds) also covers
+the nonlinear trials, captures and cross-language tests.
 
 ```sh
 (cd proofs && lake build +Navier.CyclicTail.AnalysisAudit +Navier.UnitSignCapture.Shear)
@@ -1173,6 +1175,1179 @@ test can use 1.093 at the target slope. In particular a weight of 0.0137
 of general columns among pure rolls is allowed regardless of the energy
 split, provided mean total energy stays at most four.
 
+#### Unresolved velocity launches
+
+Project only the initial transverse velocity, keeping the mean. Both
+responses evolve the full equations. Write F for the forced reading
+plus ‖p(0)‖²/0.768 and J for F minus 0.192 times transverse spend.
+The following analytic estimates use half the normalized spatial
+average as measure, including in L⁴. Lean checks the indicated
+implications from energy and work inequalities. It does not construct
+the general two-dimensional energy solutions.
+
+**A uniform estimate and its price.** For two launches in the radius R
+ball with equal mean, let δ be the velocity difference, M their
+midpoint with the mean removed, ψ = (−Δ)⁻¹δ, P = ‖δ‖², E = ‖∇ψ‖²,
+D(t) = ∫₀ᵗ P, and g = ‖∇M‖. The common constant drift is skew.
+Test against ψ. Put G = ∇M and A = ∇ψ, with rows indexing
+components. Two integrations by parts give the convection pairing
+
+    ∫ G : (AAᵀ − AᵀA − A²).
+
+Midpoint transport contributes −AᵀA. The other two terms come from
+differentiating M along δ. The [trace-free calculation](ShearColumnLaunchStrain.lean)
+kills A², which is isotropic. The symmetric commutator has squared
+Frobenius norm 2|A|⁴ − 8(det A)². The two is sharp for a simple shear.
+In particular, dropping this factor pointwise fails for G = diag(1,−1)
+and A with just an upper off-diagonal one. Instead, ∫ G:Gᵀ = 0 by
+periodicity and incompressibility, so ‖sym G‖² = g²/2.
+
+[Ilyin, Laptev and Zelik, Corollary 1.1](https://arxiv.org/pdf/2009.00527#page=2)
+gives ‖v‖₄⁴ ≤ κ ‖v‖² ‖∇v‖² for mean-free scalars, with
+κ = (8π²)(3π/32) in this measure. Sum the squared entries of A in
+L² and use Cauchy on their individual bounds. Their summed second
+moments and gradient moments are E and P respectively. Thus the
+absolute work is at most √(κ g² E P). For 0 < θ < 2,
+
+    E′ + (2−θ)P ≤ (κ/θ) g² E,
+    D(T) ≤ C² E(0),    C² = exp(κ R²/(2θ))/(2−θ).
+
+[Negative-norm stability](ShearColumnLaunchStability.lean) integrates
+this inequality with the midpoint energy budget ∫g² ≤ R²/2. This
+replaces an exponent in R⁴ from estimating transport before moving
+the derivative. Lean takes the integrated-by-parts test, null integral,
+scalar interpolation and energy budget as inputs. The test needs
+derivatives only inside the time interval. Smooth approximation in
+the energy class justifies the rough limit analytically. The same
+interpolation estimate controls the products in space-time L².
+
+For the reverse difference, put the derivative on the difference
+and use the reference detector maximum principle bound two. Its
+squared norm derivative is at most −2x² + 4√P x ≤ 2P, where x is its
+gradient norm and P is evaluated at forward time. Thus z = √(2D(T))
+bounds the difference throughout. Pairing with the total scalar
+background and maintained source costs 6(1+T)z. Both passive norms
+are at most exp(−T), hence |ΔF| ≤ 11.26 z. For h = Q_N v this gives
+
+    J(v) − J(P_N v) ≤ 331 C² / (N²+1).
+
+Indeed every omitted squared length exceeds the integer N² by at
+least one. Lean proves the gap estimate for summable Fourier masses
+and optimizes the linear loss against the orthogonal price. The
+rounded 331 comes from 2(11.26)²/0.768 rounded up. At R = 5 and
+θ = 1.986 this still needs a cutoff of order 10³⁵ for a 0.005
+allowance. The obstruction is velocity stability, before pricing.
+
+For bounded weakly convergent launches, match the means first.
+The mean-free differences converge in H⁻¹ by finite projection.
+A change of constant mean translates the velocity by its displacement
+and adds that constant, giving L² space-time convergence by continuity
+of translations. The reverse estimate therefore gives continuity of F.
+Weak lower semicontinuity of spend yields attainment on a closed ball.
+A violating maximizer must be interior to radius five by the elementary
+large-spend bound. At any ball maximizer shrink finitely many nonzero
+Fourier coefficients by 1 − t|k|² for sufficiently small t > 0.
+If their enstrophy is A, this costs at most 11.26√2 C t√A
+in F and saves 0.192(2tA − t²∑ |k|⁴ mₖ) in price, where mₖ is launch
+mass. The finite comparison in `enstrophy` implies
+0.384√A ≤ 11.26√2 C uniformly over finite sets. This proves
+an H¹ bound without assuming differentiability at a rough maximizer.
+It inherits the same large constant.
+
+**Keep signed work.** For a resolved launch w let U be its total
+scalar at its optimal launch, p its detector and B its velocity.
+Let δ now denote the change induced by h and u the scalar difference
+with that scalar launch frozen. Use the mean-retaining Leray projection
+Π in the velocity adjoint
+
+    −λ_s = Δλ + Π[(B·∇)λ − (∇B)ᵀλ − p∇U],    λ(T) = 0.
+
+Testing the exact difference equations gives the frozen change
+
+    ⟨Q_N λ(0), h⟩ + ∫ (⟨δ,(δ·∇)λ⟩ + ⟨u,δ·∇p⟩).
+
+The first remainder is the nonlinear velocity stress. The second
+comes from integrating −δ·∇u against p. With smooth resolved data
+one sufficient work bound is B₀ D(T) with B₀ the sum of the supremum
+of the largest strain eigenvalue of λ and ‖U‖∞ ‖∇p‖∞. Indeed the
+energy test against u and the mean-zero gap give ∫‖u‖² ≤ ‖U‖∞² D(T).
+The [signed comparison](ShearColumnLaunchTail.lean) adds exactly
+‖Δp(0)‖²/0.768 for reoptimization. Thus if D(T) ≤ K ‖h‖² the
+one-sided remainder coefficient is γ = (B₀ + 2/0.768) K.
+For γ < 0.192 the maximum improvement is at most
+‖Q_N λ(0)‖² / (4(0.192−γ)). The [captured benchmark](../HomPolyCapture/Meaning/ShearLaunchTail.lean)
+checks K ≤ 1/625, B₀ ≤ 57.395 and missed gradient ≤ 0.043817 against
+a hypothetical core bound of 1.675. Both last tolerances fail at the
+next grid tick with the chosen split γ ≤ 0.096. Actual uniform bounds
+on these inputs throughout the competitive region remain open.
+
+**One reverse test for both scalar costs.** Let r be the full
+detector minus p. The equations for u and r use the same perturbed
+drift B+δ, with sources −δ·∇U and δ·∇p respectively. Their zero
+endpoints at launch and readout give
+
+    ∫ ⟨u,δ·∇p⟩ = −∫ ⟨r,δ·∇U⟩ = ⟨Uδ,∇r⟩.
+
+Use the space-time energy pairing on the right. Put Y = ∇r, P = pδ,
+Z = Uδ and z = ‖r(0)‖. Testing the reverse equation against r gives
+z² + 2‖Y‖² ≤ −2⟨P,Y⟩. For a ≥ 2/0.768, [joint work](ShearColumnLaunchWork.lean)
+bounds the transport and the exact reoptimization prize together,
+
+    ⟨Z,Y⟩ + z²/0.768 ≤ ⟨Z−aP,Y⟩ − a‖Y‖² ≤ ‖Z−aP‖²/(4a).
+
+The threshold is necessary under this energy hypothesis alone. For
+every smaller positive a there is a scalar equality case with Z = aP
+and strictly positive gain. The maximum principles give |p| ≤ 2 and
+|U| ≤ 12(1+T)+2/0.384 < 25. At a = 12.5 the triangle bound therefore
+costs 50 D(T), saving 2 D(T)/0.768 over separate maxima. Opposite
+signs can saturate 50 in the relaxed problem. A verified trajectory
+can instead exploit cancellation in (U−ap)δ. Lean assumes the work
+and reverse identities and bounds on these products. It does not
+derive the fields from a numerical trajectory.
+
+**Localize before refining.** The [conditional test](../HomPolyCapture/Meaning/ShearLaunchWork.lean)
+uses the same hypothetical core price 1.675, missed gradient ≤ 0.044,
+D(T) ≤ t²/625 for t = ‖h‖, and velocity stress ≤ 10 D(T). These
+bounds must hold on the original region. The resulting excess over
+the core is at most 0.044t − 0.096t². Its endpoint values and slope
+signs exclude t ≤ 0.20 and t ≥ 0.26. Only in the surviving interval
+is a second estimate needed. Require stress plus centered work at
+some admissible weight to be at most 0.072t² + 0.000999 there.
+After subtracting the price this bound is decreasing from 0.004999
+at 0.20. Neither estimate works alone, as witnessed by 0.23 and 0.18
+respectively. These are failures of estimates, not violating launches.
+
+The [Rust replay](../../../crates/navier-arith/tests/shear_tangent/launch_work.rs)
+puts the net quadratic charge on the positive side of each strict
+ratio. The existing captured product checker verifies all three
+endpoints. Lean checks slope signs, coverage, and the reduction for
+`ShearColumn.mixture`. One more millionth of additive loss reaches
+equality and fails the strict check. The core price must already
+include its velocity evolution and scalar evaluation errors.
+The remaining allowance pays only for launch projection.
+
+**A cutoff obstruction for this test.** At the zero core a single
+divergence-free wave and its conjugate advect themselves trivially.
+For squared length m the path cost per spend is ∫₀ᵀ exp(−2ms) ds.
+[The heat test](ShearColumnPacket.lean) meets 1/625 for every omitted
+wave exactly when the integer cutoff is at least 18. The wave (17,1)
+witnesses every smaller failure. This neither proves the full path
+bound at 18 nor excludes better tests at smaller cutoffs. In particular
+the zero core need not be competitive.
+
+**A neighborhood with an explicit reference.** Take
+B = (0,−(10/3) exp(−s) cos y), detector 2 cos(y+z) and the linear
+peak bracket 0.64829497290 ≤ T ≤ 0.64829497291. Let w and h be
+divergence-free additions to the launch on |k| ≤ N and |k| > N,
+with norms b and r. The former includes both means. Use a single
+reference for the whole comparison. All modes evolve, including
+those generated after launch. Write P = ‖δ‖² for the squared
+velocity difference and D = ∫₀ᵀ P.
+
+[The price comparison](ShearColumnNeighborhood.lean) gives
+
+    J ≤ 1.55725 + 0.346 b + 0.00001 r − 0.192(b²+r²) + 23.11 D.
+
+Ordinary relative energy gives P′ ≤ ((10/3) exp(−s)−2) P + 2b².
+Here twice the largest absolute strain is at most (10/3) exp(−s).
+Poincaré loses only the conserved mean. Multiply by exp(s²−4s/3)
+and use exp(−s) ≤ 1−3s/5 to get D ≤ 2.4b² + 1.04r².
+Thus J ≤ 1.673 for b ≤ 0.02 and r ≤ 0.06 at all four cutoffs
+below. For zero mean the 1.04 applies to the entire initial energy.
+The stronger test below allows r ≤ 0.104 at N = 18 for b ≤ 0.0001
+and equal means, giving J ≤ 1.55730 − 0.099r². Both are local
+estimates. Neither assumes a bound on the enstrophy of h.
+
+**Center before estimating.** The [vertical heat test](ShearColumnNeighborhoodScalar.lean)
+uses the first vertical harmonic. Its horizontal evolution has a
+purely imaginary potential and damping one. For U = u + 12 sin z
+at the optimal scalar launch the maintained source is 12 sin z.
+Hence |p| ≤ 2 exp(s−T) and |U| ≤ 12 + 2 exp(−s−T)/0.384.
+These alone give 26.849 D at weight 6.715. Opposite terminal signs
+in this relaxation defeat any constant below 26.848.
+
+The [interval replay](../../../crates/navier-arith/tests/shear_tangent/neighborhood.rs)
+retains the actual phases. At (j,1) strip i^(j−1) from the coefficients.
+In reverse time the detector shifts are (5/3) exp(−s) (p_{j+1}−p_{j−1}).
+In forward time U has opposite shifts and source 6 at j = 0. Both
+equations have heat rate j²+1. Start U with the background plus
+the detector trace divided by 0.384.
+
+Use 192 equal time cells. Propose degree eight polynomials with
+coefficients on a grid of step 10⁻¹⁴. Their endpoints match exactly.
+Evaluate the residual in the cell fraction, including both exterior
+neighbors, every power through degree sixteen and a geometric remainder
+for the exponential multiplier bounded by its last retained term.
+The scalar support is |j| ≤ 10 and the adjoint support |j| ≤ 20.
+Reflect forward polynomials by substitution before multiplying them
+with the reverse rows. All defects below sum absolute coefficients
+over the cells and the full signed lattice. For scalars weight each
+coefficient by 1+|j|. The two trial norms are bounded by 4.1 and 33.
+The weighted propagation factor 13 gives
+
+    e_p ≤ 13 × 1.6·10⁻⁸ = 2.08·10⁻⁷,
+    e_U ≤ 13 (2·10⁻⁸ + e_p/0.384) ≤ 0.00000731.
+
+The second residual includes rounding the initial total field.
+Subtract ‖p_trial(0)‖²/0.768 and 0.192 × 25/9 from the trial
+reading to obtain at most 1.55724. The detector norm contracts to
+at most exp(−T), so its sum with the trial norm at launch is below
+1.047. Correcting the squared norm and reading gives 1.55725.
+
+For U−5p, maximize over z by taking twice the complex modulus. The
+remaining angular variable absorbs the phase i^j. Real coefficients
+give reflection symmetry. On [0,π] use 128 chords at each time
+endpoint with half-angle enclosures for the roots of unity. Add
+10/(8 × 128²) times the sum of j²-weighted absolute coefficients
+for spatial interpolation. In time charge every coefficient of
+degree k ≥ 2 once, since |x^k−x| ≤ 1 on the cell. The trial maximum
+is at most 20.012. Adding e_U + 5 e_p gives 20.013, so the joint
+scalar work costs at most 20.013² D/20 < 20.027 D.
+
+**Velocity adjoint.** For m = (j,l) with l = 0 or 2 store
+(−l,j)·λ_m = i^(j+1) X_{j,l}. Multiply by i to obtain its curl.
+The remaining rows follow by reality or vanish. In the zero sector
+there is no shift. At l = 2 the incoming shift from k = j−d,
+d = ±1, is −2d (5/3) exp(−s) (j²+3)/(k²+4).
+The two sources from U∇p are
+
+    l = 0: j Σ_k (U_{−k} p_{j−k} − U_k p_{k−j}),
+    l = 2: Σ_k (j−2k) U_k p_{j−k}.
+
+The [curl comparison](ShearColumnNeighborhoodStress.lean) cancels
+pressure and adds both outgoing weights before estimating. Their
+sum is (20/3) exp(−s) against heat of at least four. The separate
+ratios can be 1.5 and 0.5. The forcing determinant costs at most
+the product of the two weighted scalar norms. Thus the absolute
+curl error is at most
+
+    2.5 (7·10⁻⁹ + T (e_U (4.1+e_p) + 33 e_p)) ≤ 0.00006.
+
+The trial curl mass is at most 6.162. Each incompressible wave's
+symmetric strain costs half its curl, so absolute stress costs
+at most 3.082 D. At launch the omitted trial masses are at most
+3.9·10⁻⁶, 4·10⁻¹², 10⁻¹³ and 5·10⁻¹⁴ in cutoff order. Add the
+curl error and divide by N for an omitted gradient norm below 10⁻⁵.
+
+Curl misses constant velocity. Reflection (y,z) ↦ (π−y,−z) negates
+B, U and p, so uniqueness gives an odd adjoint and zero mean.
+For the paid gradient subtract 0.64 in the stored (±1,0) rows.
+Sum half the squared magnitudes divided by |m|² off the origin.
+The trial sum is at most 0.1194, giving norm at most 0.346 after
+correction. In the real unit direction (2,−1)/√5 at (1,2) and its
+conjugate the signed trial derivative is X_{1,2}/√5 ≥ 0.1564.
+It remains at least 0.1563. At amplitude 0.002, transport is bounded
+below by −30 D using |U| ≤ 15 and ‖Y‖ ≤ 2√D. Dropping the positive
+trace prize gives a price gain of at least 0.00017. Thus the cosine
+reference admits a strictly improving nonvertical perturbation.
+
+**A cheaper path for mean-free launches.** Write E and F for the
+squared homogeneous norms of orders −1 and −2, G for enstrophy and
+x = exp(−s). [The weighted test](ShearColumnNeighborhoodPath.lean)
+uses c = 51 exp(5.5(x−1)) ≥ (20/3)x and V = E+cF+εP. Its inputs are
+
+    P′ + 2G ≤ (10/3)P,
+    E′ + 2P ≤ (20/3)x E + H,       H² ≤ κ G E P,
+    F′ + E ≤ 5.5x F + 2W,          (cW)² ≤ 51² (E+cF) P².
+
+The first negative test separates the reference shear in the
+midpoint commutator above. For the second, use vorticity amplitudes
+divided by |k|³. The shear couples adjacent horizontal labels with
+factor 1−1/|k|² from the first-shell base vorticity. For vertical
+magnitude n ≥ 1 and horizontal magnitudes j,j+1 put m = n²+j²,
+l = n²+(j+1)², A = n(2j+1), d = j(j+1)−n². Pair the two directed
+contributions before taking absolute values. The edge coefficient is
+
+    (5/3)n √(ml) ((l−1)/m² − (m−1)/l²) = (5/3) A (3+2d/(ml))/√(ml).
+
+Use A²+d² = ml. The coefficient is at most 2.375 for j = 0 and
+5.125 otherwise. The edge n = j = 1 exceeds five. The incident
+sum is at most 5.5+m, so the extra term costs xE ≤ E.
+For the nonlinear work each Fourier coefficient of δ⊗δ has norm
+at most 2P. The contribution W_k therefore satisfies m W_k² ≤
+2P² a_k with a_k the mass in F. Weighted Cauchy uses the square
+shell bound Σ_{n≥1} 8/(n(n²+51)) ≤ 1/2. From n = 6 onward use
+4/(n−1)²−4/n².
+
+While V ≤ ρ², Young's inequality absorbs H and the clock derivative
+cancels the linear growth in F. This gives V′+qP ≤ 0. First contact
+is excluded if, with m = N²+1,
+
+    V(0) ≤ (52+ε)b² + (1/m+51/m²+ε)r² < ρ².
+
+The narrow parameters (ρ,ε,q) = (0.003,0.000216,1.56) give
+D ≤ 33.34b² + K r². The wide choice (0.007,0.0009,1.119) gives
+D ≤ 46.48b² + K r². Each radius below is the last passing multiple
+of 0.001 at b = 0.0001 for that sufficient test.
+
+| N | narrow K | narrow r | wide K | wide r |
+|---|---:|---:|---:|---:|
+| 8 | 0.01774 | 0.017 | 0.02535 | 0.041 |
+| 12 | 0.00612 | 0.029 | 0.00914 | 0.068 |
+| 16 | 0.00313 | 0.041 | 0.00498 | 0.093 |
+| 18 | 0.00243 | 0.047 | 0.00399 | 0.104 |
+
+Only the last wide row pays 23.11 K from half the price. This
+criterion differs from requiring the path coefficient 1/625.
+
+**Verification boundary.** [The captured checker](../HomPolyCapture/Meaning/ShearNeighborhood.lean)
+checks fourteen strict endpoint comparisons. Lean propagates
+conditional differential and Fourier estimates, bounds the work
+and checks the price implications. The continuum equations, parity,
+integration by parts, Parseval inputs, differentiability or comparison
+of norm errors and passage from smooth launches remain analytic
+inputs. The Rust polynomial residuals and interpolation bounds still
+need kernel reconstruction. No neighborhood of a different reference
+or global cover follows from this calculation.
+
+**Two nonvertical launches.** Keep the linear peak bracket and β = 0.192.
+In normalized Fourier synthesis write the velocity coefficient at k = (j,l)
+as x_k (l,−j)/|k|. Use its vector conjugate at −k. The first launch has
+zero mean and the following eight nonzero representatives.
+
+| k | x_k | k | x_k |
+|---|---:|---|---:|
+| (1,0) | 1.71 | (2,0) | −0.53i |
+| (1,2) | 0.34 | (2,2) | −0.24i |
+| (1,−2) | −0.12 | (3,2) | −0.08 |
+| (3,0) | −0.07 | (2,−2) | −0.025i |
+
+The [Rust trials](../../../crates/navier-arith/tests/shear_tangent/branch.rs)
+give the complete second launch as 61 signed integers after translation.
+Both have support inside the circular launch cutoff 18. The following
+intervals are outward bounds under the analytic inputs below, uniform
+over the peak time bracket. The scalar is optimized separately in each
+column. The last column uses spend exactly four.
+
+| Pairs | Velocity spend | Price J | Reading at four |
+|---:|---:|---|---|
+| 8 | 3.404525 | [1.676929401, 1.676930403] | [2.444928626, 2.444929663] |
+| 61 | 3.3997531320670501 | [1.677025997, 1.677026999] | [2.4450208, 2.445022] |
+
+[Separation](ShearColumnNonvertical.lean) gives improvements above
+0.000095 in price and 0.000091 in fixed-spend reading. Either launch
+defeats the hypothetical universal core price 1.675. The second gives
+a feasible reading above 2.44502. This still leaves the 2.448 question open.
+
+**Four polynomial trajectories.** Translate y by −π/2, including in the
+detector. The maintained profile is unchanged. Write Rk = (l,−j).
+Each stream row a_k stores i Rk a_k and each scalar row u_k stores
+i u_k. Thus at launch a_k = (−i)^j x_k/(i |k|). The detector row
+at (1,1) is −1 and the maintained row at (0,1) is −6. Stream
+coefficients are real and even in k with even l. Scalar coefficients
+are real and odd in k with odd l. In physical space all four fields
+are odd under inversion. Products with a derivative preserve these
+rules and have zero mean. No such restriction is placed on a perturbation.
+
+For m = k+l with l now a wave vector, let d = Rk·l. Add heat
+−|m|² in each direction of integration. The nonlinear terms in the
+four trial equations are sums of the following ordered products.
+
+    B forward:     d |l|² a_k a_l / |m|²
+    p reverse:    −d a_k p_l
+    U forward:     d a_k U_l
+    λ reverse:    (d (|k|²−|m|²) a_k λ_l − d U_k p_l) / |m|².
+
+The total scalar has the additional maintained source. The velocity
+denominators are used only off zero. The projection identities in
+Lean pair the two velocity orders and remove pressure. The transpose
+includes stretching. Dropping it changes the last multiplier.
+
+Use 120 equal time cells, degree seven and the disk |m| ≤ 16.
+The endpoints match by integer addition. Reverse a cell by exact
+Horner substitution. Quantize coefficients in units of 10⁻¹⁴.
+The candidate derivative on an interior row is chosen from the
+rounded equation. The checked quantity is its difference from the
+entire outward interval. Accumulate each convolution before division
+using checked integers. Retain all powers through 14 and frequencies
+through 32 when testing the residual. For example (15,4) and (14,−4)
+force (29,0) even though both inputs are in the disk. An equal-length
+pair cancels in the vorticity product.
+
+For each cell of physical duration h sum absolute residual coefficients
+in the cell fraction separately in each row. Sum their squares over
+one representative per pair, weighting stream rows by |m|². The upward
+square root e bounds h times the spatial norm throughout the cell.
+Use Σ e for the integrated norm and Σ e²/h for its squared space-time
+norm, with the lower time endpoint in the denominator. In particular
+the error estimates do not assume that generated modes remain resolved.
+
+**A complete cell in the kernel.** The [two-pair replay](ShearColumnReplay.lean)
+starts from stream coefficients 0.01 on (13,0) and (0,12) and their
+conjugates. The [signed convolution](ShearColumnReplayLattice.lean)
+has opposite exterior rows at (13,12) and (13,−12), each of squared
+frequency 313. [Outward rounding](ShearColumnReplayRow.lean) bounds
+the polynomial on the whole cell. The two heat charges are 95806401
+and 26619572 ticks. Each exterior charge is 3651634541 ticks. The
+weighted norm rounds up to 91372914286 ticks. Clipping gives only
+1285794333 ticks and fails even at the left endpoint. Lean proves the
+integrated and squared space-time estimates for this cell. The exporter
+compares both degree-seven polynomials, both signed exterior forcing
+rows and all four squared charges with the independent Rust checker.
+This adversarial cell is separate from the two production trajectories.
+
+**Enclosing the two prices.** Let q be the trial detector trace, y the
+trial terminal reading and v the exact center. Freeze the scalar at
+q/0.384. [The energy comparison](ShearColumnBranchPrice.lean) uses
+the following common budgets for both centers.
+
+| Trial | Initial mismatch in solve direction | Integrated residual norm | Space-time residual norm |
+|---|---:|---:|---:|
+| Velocity | 10⁻¹² | 3.5·10⁻⁹ | 10⁻⁸ |
+| Detector | 0 | 10⁻⁹ | 4·10⁻⁹ |
+| Total scalar | 10⁻¹² | 4.6·10⁻⁹ | 6·10⁻⁸ |
+| Velocity adjoint | 0 | unused | 3.1·10⁻⁸ |
+
+The velocity mismatch includes the rounding of all square roots in
+the polarizations. The scalar mismatch charges rounding q/0.384.
+Relative velocity energy uses the trial strain, whose time integral
+is at most two. Its exponential is at most eight, giving a uniform
+velocity error below 2.9·10⁻⁸. Testing either scalar error against
+itself and moving the transport derivative onto the error adds at
+most M² ‖δ‖²/2 to the squared norm derivative after heat absorption.
+Use M = 2 for the exact detector by the maximum principle and M = 21
+for the trial total scalar by summing its coefficients. The resulting
+detector trace and frozen reading errors are at most 10⁻⁷ and 5·10⁻⁷.
+
+    J_trial = y − ‖q‖²/0.768 − 0.192 ‖v‖²
+    J − J_trial = frozen reading error + ‖p_exact(0)−q‖²/0.768
+    J + 0.768 − reading at four = (0.384 √(4−‖v‖²) − ‖p_exact(0)‖)²/0.768.
+
+The first correction is signed except for the square. The second
+identity explains why adding 0.768 to the price overstates what a
+single column can achieve. The fixed-spend optimum is attained by
+scaling the nonzero exact detector trace.
+
+**Work against approximate fields.** Add w on |k| ≤ 18 and h on
+|k| > 18, with norms b,r. Both means belong to w. Now δ is the
+full perturbed velocity minus the trial B, and D = ∫ ‖δ‖².
+[The weak balances](ShearColumnBranchWork.lean) retain the signed
+residuals in all four equations. In particular the velocity adjoint
+is itself a trial with zero terminal value. Its residual costs at
+most 3.1·10⁻⁸ √D. There is no need to estimate a derivative of the
+exact adjoint error. Use the ordinary detector contraction and
+Poincaré on its mean-free difference from the trial detector. At
+weight five, the scalar work with reoptimization is bounded by
+
+    (19.34 √D + 5 ‖R_p‖)² / 20
+
+in addition to the launch mismatch and forward residual. The centered
+coefficient bound sums the absolute coefficients of U−5p after matching
+the clocks. The remaining adjoint work costs at most 2.90 D by the
+strain estimate. Both the endpoint and space-time adjoint norms are
+at most 0.81. The gradient λ(0)−0.384 v of the trial comparison is
+supported inside the launch cut, so only w incurs linear cost. This
+support statement says nothing about the exact gradient. Write L for
+the computed norm bound, 0.0088 or 0.0000046 respectively, and C for
+the upper trial price, 1.676929902 or 1.677026498. Then
+
+    J_full ≤ C + 9.8·10⁻⁸ + L b − 0.192(b²+r²) + 21.61 D.
+
+A heat example in Lean shows why a squared forward residual alone
+cannot replace the signed first-order correction.
+
+**A weighted velocity test for both centers.** Put P = ‖δ‖² and let
+a_k now denote the modal contributions to P on the full signed lattice.
+The [integer comparison](../../../crates/navier-arith/tests/shear_tangent/branch/path.rs)
+constructs a fresh set of piecewise affine weights for each trajectory.
+Write m = |k|², w_k = 1/m + c_k, with 1/m omitted at zero, and
+W = Σ (ε+w_k)a_k. Only the nonnegative correction c is truncated.
+
+For a base mode q and neighbor p = k+q put n = |p|², l = |q|².
+Pair the two transfers of the linearized vorticity equation. In
+square roots of modal energy their absolute edge coefficient is
+
+    |ω_q| |k×q| |(n−l)w_k − (m−l)w_p| / (l √(mn)).
+
+Here |ω_q| is bounded by the cell sum of absolute vorticity
+coefficients. For an edge involving the mean, only transport of
+the base by the mean remains. Use |ω_q| times the nonzero endpoint
+weight. Charge 10/17 of that coefficient at zero and 17/10 at the
+other end by weighted Young. All other edges use equal factors.
+The row test is c′_k + 1.5 + incident sum ≤ 2m w_k.
+
+Start c at zero at the final time. Propose left values backward
+on |k| ≤ 9. Check both endpoints with one common slope on each slab.
+Convexity of the absolute values covers the interior. Verify every
+remaining row through |k| = 25 directly. Farther out both endpoints
+have c = 0 and the coefficient is at most |ω_q|(1/m+1/n).
+The full vorticity sum is at most 11, so the exterior incident sum
+is at most 22/81. The check also gives c = 0 for |k| > 8,
+max(ε+w_k) ≤ 2.79 and Σ 2(m c_k)²/(1+m c_k) ≤ 7.3² at launch.
+The corrections are nonincreasing, hence these bounds persist.
+
+[The path theorem](ShearColumnBranchPath.lean) uses the mean-free
+commutator for the inverse Laplacian part. Constant advection is skew.
+With G the enstrophy, the nonlinear term there has square at most
+κ G W P. The correction work is at most 2 × 7.3 √W P by weighted
+Cauchy and the coefficient bound 2P for δ⊗δ. Ordinary energy costs
+11 ε P and the velocity defect costs at most 0.004 P + 2000 ‖R_B‖².
+Young absorption and first contact now give
+
+    A = 2.79(b+10⁻¹²)² + (ε+1/325)r² + 2·10⁻¹³,
+    A < ρ²  implies  q D ≤ A.
+
+The wide parameters (ε,ρ,q) are (0.004,0.0155,1.045). The narrow
+ones are (0.001,0.01,1.036). Substitution yields the following
+[conditional neighborhoods](ShearColumnNonvertical.lean).
+
+| Center | Test | b at most | r at most | Upper price |
+|---|---|---:|---:|---:|
+| Eight | Wide | 0.00723 | 0.115 | 1.6799996 − 0.0456 r² |
+| Eight | Narrow | 0.0046 | 0.10 | 1.678198 − 0.1069 r² |
+| Challenger | Wide | 0.00719 | 0.116 | 1.6799996 − 0.0456 r² |
+
+The wide test already fails at b = 0.01 and r = 0. This is an
+obstruction to the estimate. A pair straddling the launch cutoff,
+a fully omitted pair and a coherent packet all generate low modes
+in the replay. The path bound charges these modes throughout time.
+
+**Trust boundary.** [Aeneas](../HomPolyCapture/Meaning/ShearNonvertical.lean)
+verifies the 38 strict endpoint comparisons through the captured
+product checker. The Rust and Lean operands are compared by the
+exporter test. Lean verifies the conditional energy, work, path and
+price implications. For both production trials, the polynomial
+computations, Fourier sums and backward weight construction still
+require kernel reconstruction. Application to the continuum uses
+the periodic energy solution, the spatial interpolation inequality above,
+Fourier and weak testing identities, and the identification of
+the trial bounds with the measured norms. For rough launches use
+smooth divergence-free approximation preserving the low and high
+split, continuous dependence in the energy class and the integrated
+bounds. The trial fields stay fixed in this limit. No optimality,
+coverage of other centers or global upper bound is inferred.
+
+#### An independent eight-pair panel enclosure
+
+The independent proposal uses the midpoint of the time bracket.
+It has 64 equal panels and may jump at joins. The
+[energy comparison](ShearColumnPanel.lean) bounds squared error
+without dividing by the error norm. A panel of width h with rate a
+and forcing cap r propagates x to at most
+
+    exp(a h) x + (exp(a h)−1) r/a.
+
+Use the strain for velocity, including the means, and rate −1 for
+each scalar. Reserve velocity jumps before amplifying the launch
+error. Charge scalar jumps without damping. A unit jump between
+two equal panels with zero initial error and pure decay leaves
+exp(−h) at the end, strictly above exp(−2h). Both scalar estimates
+use the same velocity envelope, indexed in physical order. The
+detector runs backward through it.
+
+The [numeric replay](ShearColumnPanelData.lean) keeps the six
+original decimal columns in units of 10⁻³². Kernel arithmetic
+checks the Taylor enclosures and both the base and displacement
+recurrences. The [captured comparisons](../HomPolyCapture/Meaning/ShearPanel.lean)
+test the 384 individual caps and bracket the frozen price between
+1.6769299013024158575 and 1.6769299013024158576. For a target j,
+compare detector mass to 0.768 times (reading − 0.6536688 − j).
+All operands fit 256 bits. A smaller mass gives a larger price.
+Reoptimizing restores the squared detector error divided by 0.768.
+The time allowance is 52 times half the bracket width.
+
+Under the panel tests and endpoint and time identifications this gives
+
+    1.676929858404074318 ≤ J₈ ≤ 1.676929944200757961.
+
+With b ≤ 0.000008 and r ≤ 0.00008 the separate panel comparison
+gives 1.679821635630080238. At r = 10 b the sufficient grid bound
+passes through b = 8493·10⁻⁹ and fails on the next tick. This
+is a limit of the estimate. The larger finite-weight rectangle
+uses a different trial and its own weak tests.
+
+**Fixture provenance.** The [Rust replay](../../../crates/navier-arith/tests/shear_tangent/panel.rs)
+reads the exact decimals in physical order from the six columns
+sigma, Gp, GU, rhoB, rhop, rhoU in `certificate/center_bounds.json`.
+Use the original rows because some summary maxima round down.
+The endpoint fixture is a slice of certificate/center_proposal.bin.gz
+(SHA-256 44caece6fef2cf211d9cfd175ea2b722eede4982c56dccb2488e8384c0044799).
+After decompression the 16-byte header holds four little-endian u32
+values (0x52513437, 12, 6, 64). The remaining binary64 shape is
+[64,4,7,25,25,2] in panel, field, degree, j+12, l+12, real/imaginary
+order. Concatenate field 2 of panel 0 with the real parts of field 3
+of panel 63 at (1,1) and (−1,−1), degree first. The result is 70,112
+bytes (SHA-256 4049e18729a4e43cce95d9f0365e685e20416ecdc4e9d976861eaa59c5a14bce).
+The Rust test restores conjugate symmetry, omits the mean, evaluates
+the two Chebyshev endpoints exactly and compares every operand with
+Lean. These data cannot establish the full polynomial residuals,
+the jump estimates, or the passage to the energy solution.
+
+#### Signed curvature near the 61-pair launch
+
+**Center.** Specialize the wide work and comparison tests to zero
+perturbation. Retain the trial cost lower bound 1.677026497.
+Use both signs of the strain cap and the total scalar
+bound ‖Z‖ ≤ 21‖δ‖. [The resulting enclosure](ShearColumnCurvatureChallenger.lean)
+uses ‖δ‖ ≤ 4.4·10⁻⁷ in space-time and the signed adjoint balance.
+Under these additional inputs the price lies in
+[1.6770264288, 1.6770265662]. With the original detector trace,
+mass and spend bounds, the reading at four lies in
+[2.44502126, 2.44502151]. Both earlier enclosures still hold.
+
+**A two-parameter test.** Translate the center horizontally by θ and
+add horizontal mean d. Galilean covariance gives terminal phase θ+Td.
+The maintained profile is unchanged. Inversion parity makes the two
+passive quadratures orthogonal. They may have different norms. Given
+these identities, the linear peak bracket and the detector contraction,
+[the orbit comparison](ShearColumnCurvatureDrift.lean) gives
+
+    J_moved + 0.722 (θ+Td)² + 0.096 d² ≤ J_center    for |θ+Td| ≤ 1.
+
+The second horizontal moment is 4.5014898918658875. The loss is at
+least 0.032 times the squared launch distance on this orbit. Even when
+the phase cancels, drift consumes energy.
+
+**General directions.** Perturb the four trial paths by linear maps of
+the resolved launch change w. [The corrected trial price](ShearColumnCurvature.lean)
+is exactly cubic under the two linearized integration by parts identities.
+Its linear part includes base residuals. Its quadratic part includes
+the velocity penalty. [The symmetric matrix test](ShearColumnCurvatureMatrix.lean)
+checks a proposed integer matrix by Schur elimination and charges
+the remaining signed diagonal and absolute off-diagonal errors by row.
+The coordinate expansion must preserve the energy norm, including both
+phases and both means. This controls the quadratic coefficient of the
+corrected trial. Further estimates transfer it to the exact response.
+
+For the [shifted comparison](ShearColumnCurvatureBound.lean) charge
+the unresolved part of the tangent adjoint trace by μ‖w‖. Let τ, κ, ν
+bound the squared linear residual cost, signed cubic and squared
+quadratic residual cost after removing powers two, three and four of
+‖w‖ respectively. If the matrix gives a loss γ, the net resolved loss
+coefficient can be taken as
+
+    λ = γ − 5μ² − 3τ − κ‖w‖ − 3ν‖w‖².
+
+The [direction test](ShearColumnCurvatureValidation.lean) requires the
+shifted narrow path comparison, work identities and tangent norm caps.
+With B₀ and R_B now taken at the shifted trial, the first-contact
+test requires
+
+    2.79 ‖v_shift − B₀‖² + (0.001 + 1/325) r² + 2000 ‖R_B‖² < 0.01².
+
+The old weights alone do not supply the shifted estimates. Under the
+test, with b = ‖w‖ and r = ‖h‖,
+
+    J_full ≤ J_center + 5.5·10⁻¹¹ + 0.000005 b − λ b² − 0.043 r².
+
+Two different targets follow. For b ≤ 0.01, even λ = −29.7 suffices
+for an upper price of 1.679996617 − 0.043 r² wherever the shifted tests
+hold. For a stationary point, λ = 0.024 on the whole sphere of radius
+0.00025 gives a strict loss of at least 1.95·10⁻¹⁰. Weak upper
+semicontinuity on the closed ball then puts a maximizer in its interior.
+[Exact local work tests](ShearColumnCurvatureStationary.lean) identify
+its derivative and give the adjoint trace equality. Neither target has
+a verified full matrix or a cover of shifted paths. The stationary point
+and the general upper bound remain open.
+
+**A unit tangent on (1,0).** The [principal pair replay](../../../crates/navier-arith/tests/shear_tangent/branch/tangent.rs)
+takes unit stream amplitude on this conjugate pair, in the same real
+phase as the center. All four tangent paths use the product rule.
+For the independent replay let F be the inhomogeneous right hand side
+before heat, with X the base and Y the variation. The linear coefficient
+is F(X+Y)−F(X)−(F(Y)−F(0)), and the quadratic coefficient is F(Y)−F(0).
+Only the total scalar has a constant source. Project neither coefficient
+back to the trial disk. The space-time norm bounds at unit amplitude are
+
+| Equation | Linear residual | Quadratic residual |
+|---|---:|---:|
+| Velocity | 5·10⁻⁹ | 0.085 |
+| Reverse detector | 4·10⁻⁹ | 0.153 |
+| Total scalar | 6·10⁻⁸ | 1.4 |
+| Velocity adjoint | 8·10⁻⁸ | 0.195 |
+
+The squared detector trace variation lies in [0.03364,0.03365].
+Contract the quadratic forcing with each base adjoint in physical
+time. Reverse the adjoint clock and integrate each monomial through
+degree 21 with outward integer division. The curl divisor cancels
+the velocity mass. The combined signed contribution to the quadratic
+coefficient lies in [−0.43869,−0.43868]. Using the two tangent adjoints
+instead gives absolute cubic coefficient at most 0.036. The tangent
+adjoint trace has support through radius 16, so its pairing with the
+unresolved launch vanishes.
+
+For every |s| ≤ 0.01 bound the velocity trial B+s t by the sum of
+the individual coefficient bounds for B and 0.01 t. Maximize each
+affine part at the two endpoints before charging higher powers.
+Fresh narrow weights for this envelope meet the original caps. The
+adjoint strain variation is at most 2.2 and the centered scalar
+variation is bounded by 13. All these measurements use external
+integer arithmetic.
+
+**Signed principal comparison.** Under the center, duality and
+shifted weak tests the [unit data](ShearColumnPrincipal.lean)
+give a trial quadratic coefficient at most −0.674. The squared
+linear and quadratic residual costs at unit amplitude are at most
+1.22·10⁻¹² and 354 respectively. The shifted velocity residual is
+at most 0.00000852 for |s| ≤ 0.01. The shifted narrow comparison
+therefore satisfies first contact for r ≤ 0.10. Charging the cubic
+and the quartic term retains a resolved loss of 0.56 per unit s².
+
+    J_full ≤ J_center + 5.5·10⁻¹¹ + 0.000005 |s| − 0.56 s² − 0.093 r²
+           ≤ 1.677026566267 − 0.093 r².
+
+This includes either sign and s = 0. The unresolved launch may
+have arbitrary phases. The signed loss concerns one resolved axis.
+It gives no curvature information about the other resolved modes.
+
+#### A competitive rectangle in all resolved directions
+
+The [finite correction](ShearColumnCompetitive.lean) gives two
+bounds for b ≤ 0.01 and r ≤ 0.10.
+
+    Eight pairs   J_full ≤ 1.679764 − 0.0325 r²
+    Challenger    J_full ≤ 1.679772 − 0.0325 r²
+
+Here b is the norm of the perturbation through radius 18, including
+both drifts, and r is the remaining launch norm. The argument covers
+all phases. It keeps the original work bound with coefficient 21.61
+and uses each unshifted trajectory separately. The eight-pair
+proposal pads a required weight rise by 1/400 and the challenger
+by 1/250, plus one tick. The acceptance tests and limits coincide.
+The signed principal
+estimate is stronger along its axis and is independent of this proof.
+
+**Weights.** Take w_k = ε+c_k with ε = 0.006. The nonnegative
+piecewise affine correction vanishes outside radius ten and at
+terminal time. The ordinary part cancels nonlinear transport.
+Use the linear edge formula above with the entire weight w. Charge
+the edge from k to p with the reciprocal Schur factors σ(m)/σ(n)
+and σ(n)/σ(m), where σ(0) = 9 and σ(m) = 20+10 min(m−1,4) for
+positive m. This includes the nonzero endpoint weight at a mean edge.
+
+The [backward integer calculation](../../../crates/navier-arith/tests/shear_tangent/branch/competitive.rs)
+checks c′_k + 1 + incident sum ≤ 2m w_k at both ends of each slab.
+For two exterior endpoints the edge costs at most ε |ω_q|. Indeed,
+with j = k·p and d = k×p,
+
+    d²(n−m)² + (2mn−(m+n)j)² = mn l².
+
+Check every exterior row through radius 26 by charging 11ε and
+adding every edge back into the disk. There are no such edges
+farther out. The maximum weight is at most 1.039092889. The sum
+of 2m c_k²/w_k over both signs is at most 204.494497502. Each
+summand is nondecreasing in c_k, so launch bounds suffice. The
+exporter compares both caps, ε and the integer scale with Lean.
+
+**Nonlinear work.** Resolve the error velocity along a wave and
+its perpendicular. The product of the two components has magnitude
+at most half their squared length. With P = ‖δ‖² the projected
+stress coefficient is therefore at most P. The undoubled work
+at k has square at most m a_k P²/2, including arbitrary phases.
+For W = Σ w_k a_k the doubled nonlinear work costs at most
+14.31 √W P by weighted Cauchy. Residual work costs at most
+1.04² P/2000 + 2000 ‖R_B‖².
+
+The [slab comparison](ShearColumnCompetitivePath.lean) absorbs these
+charges while W ≤ 0.013². The corrected modes all lie below the
+launch cutoff, so only ε is paid on the tail. First contact closes
+on the entire rectangle because
+
+    W(0) + 2000 ∫ ‖R_B‖² ≤ 1.04 (b+10⁻¹²)² + 0.006 r² + 2·10⁻¹³
+                          < 0.013².
+
+The right side of the weak inequality also bounds 0.813 D.
+Substitute it before dropping the high launch penalty. This preserves
+the negative coefficient on r². No pointwise enstrophy at launch
+is needed. The conclusion assumes the trial enclosures, the Fourier
+and weak energy identities and the backward row data. The integer
+construction of the multipliers remains outside the kernel.
+
+#### Four coupled directions with a resolved complement
+
+Use the real phases of the four largest launch pairs, in the order
+(1,0), (2,0), (1,2), (2,2). Write the launch change as w+y+h,
+where w is in this span, y is the orthogonal complement through
+radius 18 (including both means), and h is the tail. Put
+s = ‖w‖, a = ‖y‖ and r = ‖h‖. Under the same center hypotheses
+and the shifted tests below, the [coupled comparison](ShearColumnCoupled.lean)
+gives, simultaneously for s ≤ 0.02, a ≤ 0.0085 and r ≤ 0.10,
+
+    J_full ≤ J_center + 5·10⁻¹¹ + 0.000005 s − 0.04 s²
+             + (0.0000046 + 1.01 s) a + 36.81 a² − 0.051 r²
+           ≤ 1.679858 − 0.051 r².
+
+For a = 0 the upper bound is 1.67702656641 − 0.051 r². The
+complement can include the other phases of the same four pairs.
+This region and the full resolved rectangle overlap. Neither
+contains the other.
+
+The [integer matrix](ShearColumnBlockMatrix.lean) encloses the
+negative of the main symmetric form in millionths. It contains
+the launch price, detector trace and work of both base adjoints.
+The [polynomial replay](../../../crates/navier-arith/tests/shear_tangent/branch/tangent/block.rs)
+adds the two orders of each mixed product before halving. It checks
+the ten independent entries to one tick each. The kernel verifies
+a Schur test after subtracting 160010 ticks on the diagonal. Each
+row spends at most four ticks on measurement error. Six more cover
+the four tangent residual pairings, leaving 0.16 s² of loss.
+The [lift](ShearColumnBlockLift.lean) uses the sum of squared column
+norms and counts each off-diagonal product twice. In particular
+the cubic charge is at most 1.1 s³. The adjoint traces vanish
+against h by support. Their pairing with y still costs 1.01 s a.
+
+The reference is the challenger plus the tangent at w. On each slab,
+Cauchy in the four coordinates encloses the shifted vorticity.
+The finite weight correction now ends at radius 12. Its ordinary
+part is 0.004, its maximum total weight is 1.05 and its nonlinear
+budget is at most 16.2. The shifted residual is quadratic to leading
+order, so the price of its square matters. Choose 10, giving
+
+    0.71 + 16.2·0.011 + 1.05²/10 < 1,
+    0.71 D ≤ 1.05 (a+2·10⁻¹²)² + 0.004 r² + 10 (1.1·10⁻⁸+0.73 s²)²
+           < 0.011².
+
+The shifted strain and centered scalar tests cost at most
+2.90 + 2.63 s and 19.34 + 13.4 s respectively. After paying for
+the remaining defects the quartic charge is at most 245 s⁴.
+The matrix and multiplier limits are compared across languages.
+The correspondence of the measured fields, the weak tests, and
+the numerical construction of the row bounds remain external inputs.
+
+#### Curvature without stationarity
+
+A [segment test](ShearColumnCurvatureWindow.lean) bounds a paid
+comparison price J on the product of the two launch balls. Pay the
+launch penalty exactly once. A bound on the slope and its increase
+along each segment suffices. The differentiable version tests the
+resolved, mixed and exterior Hessian blocks throughout the region.
+Take center 1.67693, reserve 0.0001 and linear caps 0.009 and 0.0001.
+For nonnegative Hessian caps a, χ and c, the exact upper budget is
+
+    1.67713 + 0.00005 a + 0.001 χ + 0.005 c.
+
+The uniform isotropic gate passes exactly up to 287/505. At 0.5
+it gives 1.679655. The anisotropic triple (39.616, 0.2, 0.056)
+gives 1.6795908 despite failing every sufficient isotropic cap.
+The mixed cap can reach 0.6092 at these diagonal caps. These are
+hypothetical allocations. A polynomial response can match the price,
+first derivative and negative second derivative of a safe quadratic
+at any finite grid, including both endpoints, yet exceed 1.68005
+or attain it between samples. No flow realization is asserted.
+
+For a [stationary point](ShearColumnCurvatureInverse.lean) of a C²
+real Hilbert objective, a full defect ‖I−A H‖ < 1 at the center
+forces the preconditioner A to be injective. Self-adjointness of
+the Hessian H turns a left inverse into a right inverse by adjunction.
+A ball variation bound and a small step then give a unique critical
+point in the ball. A projected defect alone can vanish along with
+the projected step for the objective −‖x−e‖²/2, with a missed unit
+direction e. Its unique critical point lies outside the radius-0.1
+ball. Neither existence nor local maximality of the shear challenger
+is established by the finite probes.
+
+#### Selecting a possible violation and removing both drifts
+
+The [time-shift test](ShearColumnAuxiliaryShift.lean) requires a
+maximum along just one orbit of launch shifts, with the observation
+horizon T fixed. At shift s translate the evolving velocity by
+evaluating it at y+(mean_y+mean_z)s. The maintained source is unchanged.
+For each s optimize the initial scalar again. At a maximum, compare
+to transporting this particular scalar disturbance a short time h.
+The new optimal price dominates this frozen comparison.
+
+For velocity spend S, fluctuating norm B, best scalar norm A and
+reading Y, let W be the terminal scalar norm perpendicular to the
+detector. For any finite set of modes let E be their combined excess
+enstrophy, the sum of (|k|²−1)₊ times velocity and scalar launch mass.
+The heat test keeps rate one on all nonconstant modes and the extra
+rate on this finite set. The one-sided derivative gives
+
+    0.384 (B² + A² + E) ≤ 0.384 f − y,
+    f ≤ 12 √S A,   −y ≤ 2Y + 2√2 exp(−T) B W.
+
+Here f is launch work against −12 B_z cos z and y is the terminal
+reading derivative. Translation cancels the means in that derivative.
+With the total scalar norm bound and J > 1.68, three choices of
+Young's inequality give, now for the infinite sum,
+
+    E ≤ min(142, 117 + 1.57 S, 51.2 + 9.81 S).
+
+The last shift at s = 4 cannot win by decay. A scalar tuple with
+E = 141.5 passes the bare rate inequalities. It violates the diagonal
+spend test and supplies no PDE trajectory. At any cutoff N the
+unresolved squared norm costs at least N² per unit against the
+remaining excess after deducting resolved modes.
+
+For the [drift comparison](ShearColumnReductionDrift.lean), translate
+a mean-free shape by ((0.13−T)d−Tc, −0.13d) and add means (c,d).
+Here translation by a uses the old field at argument minus a.
+The terminal detector stays fixed. Write m(s,x) for the pairing
+of the reverse detector with 2 sin(z+x). At phase (s−0.13)d,
+six times the launch atom plus the integral gives the forced
+reading. The [scalar tests](ShearColumnReduction.lean) imply
+
+    |m(s,x)| ≤ min(exp(s−T), 2 R exp(−T) (1−exp(s−T)))
+
+for mean-free launch norm R. The phase second derivative is −m.
+For any competitive shape at price at least 1.677, R < 4.68
+and there is a unique maximizing vertical drift. Horizontal drift
+costs 0.096 c². For R ≤ 2 the price gain above any trial vertical
+drift is at most the squared slope divided by 0.092.
+
+The [combined cover](ShearColumnReductionCover.lean) applies the
+diagonal test at the selected launch. Only roll > 0.723 and S < 14.45
+remain, giving tail norm ≤ 0.0994 at N = 119, or ≤ 0.10 at N = 92
+if S ≤ 3.4. On the entire remaining domain it suffices to bound
+one trial drift price plus squared slope divided by 0.0344.
+The spectrum is that of the selected launch. This argument does
+not move a maximizer between the two tests. It still requires
+a cover of the surviving shapes, including the band above 18.
+
+A [second orbit](ShearColumnReductionOrbit.lean) translates by
+(−Tc,−Td) before adding the means. For the 61-pair center, assuming
+inversion parity, passive contraction, the stated spend, base price
+at least 1.677 and |Td| ≤ 1, the loss is at least 0.037 times
+the squared launch distance. The [signed pairs](ShearColumnChallengerPairs.lean)
+give horizontal and vertical second moments 4.5014898918658875 and
+0.7777371921943528. The comparisons require Galilean covariance,
+scalar duality, Fourier identification and the stated energy tests.
+Neither translation family controls general shape changes.
+
+#### An all-state quadratic cannot pay the target
+
+Use total scalar U, so the source is 6 times the unit sine at (0,1).
+At every time the storage is a quadratic plus a linear term and a
+constant. The [comparison contract](ShearColumnEnsemble.lean) requires
+the drift inequality for all smooth amplitudes of either sign at
+almost every time, with a common exceptional set and absolutely
+continuous traces along the indicated coordinate paths. D is the
+primitive of a state-independent defect. Only the launch and terminal
+tests on the constant-vertical-velocity slice are used.
+
+The [Fourier probes](ShearColumnEnsembleBlock.lean) exploit scaling
+to kill the cubic drift coefficient. Translations remove the coupling
+of vertical mean to cosine rows and the cross terms between different
+rows. A vertical shear at frequency one forces the two relevant
+cosine weights to agree. Keep both sidebands in this test. These
+advection identities and the physical field on the slice are inputs.
+There is no assumption of a diagonal quadratic or a finite cutoff.
+
+Take velocities ±18/5 in the vertical direction. The scalar has
+coefficients s,r at the unit sines of z and y+z and ±A(c,d) at their
+cosines. The [moment path](ShearColumnEnsembleExistence.lean) starts
+at (6.93,0.19,0.17). Its two directions are (−60,25)/65 and
+(−39,52)/65. The amplitudes are continuous. The storage average
+does not see the switch, including when the drift bound has an
+exceptional time there. The sensor-band energy jumps by more than
+11.91. In contrast a physical path with either constant velocity
+has sensor energy derivative −4 times that energy.
+
+The [integer replay](ShearColumnEnsembleReplay.lean) tests every
+residual coefficient on both ends of the clock bracket. The bound
+extends to the interval by affinity, then to the entire normalized
+slab by the coefficient sum. Each component costs less than 2·10⁻¹⁰.
+The [squared error](ShearColumnEnsembleError.lean) uses cancellation
+of the skew coupling. It accumulates at most 6 times the squared
+component allowance on each slab. The degree-19 trial endpoints
+agree exactly at the switch. [Rust](../../../crates/navier-arith/tests/shear_tangent/ensemble.rs)
+regenerates all 120 signed coefficients, both directions and the six
+[captured comparisons](../HomPolyCapture/Meaning/ShearEnsemble.lean).
+The kernel also checks the numbers independently.
+
+The launch costs 1.4227008. Uniformly on the time bracket, the
+[family floor](ShearColumnEnsemblePrice.lean) is
+
+    C + D(T) − D(0) > 1.7431988743.
+
+This excludes the price 1.68 within the stated class. The witness
+is a moment path. It cannot raise the physical lower bound. Conditioning
+on the conserved mean allows different scalar linear terms for the
+two atoms. Restricting the drift test to a proved reachable region
+removes the all-amplitude scaling premise.
+
+#### Paying only for the omitted transfers
+
+The [positive-time test](ShearColumnReachable.lean) uses fluctuation
+energy e, gradient energy w and Laplacian energy z. Assume e′ = −2w
+and w′ = −2z, with the corresponding signed Fourier sums at positive
+times. Start a multiplier at a positive time and take the starting
+time to zero. Only energy needs a trace there. Supporting the backward
+heat multiplier by tangents gives 2Tw(T) ≤ e(T) log(e(0)/e(T)) when
+e(T) > 0. On the lattice the chord across consecutive integers also
+works because (λ−n)(λ−n−1) ≥ 0 on every squared frequency λ.
+
+The chord from one to two gives, with q = exp(2T),
+
+    q e(T) + (q²−q) (w(T)−e(T)) ≤ e(0).
+
+Thus the velocity tail beyond disk 18 has norm below 0.0891 at
+T ≥ 0.64829 for e(0) ≤ 25. This controls the terminal section only.
+The earlier launch and the scalar history still have to be priced.
+
+For the [drift correction](ShearColumnReachableTail.lean), L is the
+largest allowed squared output frequency and K the first omitted
+squared input frequency. Retain a pair exactly when both inputs
+have squared frequency below K. For j = k+l and velocity coefficient
+v(k), replace l·v(k) by j·v(k) or any affine combination. Use the
+combination proportional to |l|²j−|j|²l when l is omitted. When k
+is omitted use the projection of j perpendicular to k. This gives
+
+    (K−L)² |l·v(k)|² ≤ |j|² |k|² |v(k)|² |l|².
+
+The [sharp edge](ShearColumnReachableEdge.lean) j = (5,0), l = (8,6)
+attains equality at L = 25, K = 100. At L = 100, K = 10817, the edge
+j = (10,0), l = (25,101) rules out even 10741 in place of 10717.
+The full omitted sum converges absolutely. Both signs contribute to
+each test coefficient sum, weighted by frequency length.
+
+Let M and N bound these sums for velocity and scalar respectively.
+With active radius ten, unit weights and gross dissipation allowances,
+evaluation through 115 costs less than 0.00295. Retaining terminal
+scalar energy in a prospective violation suffices for radius 104 with
+finite intercept 1.677027. At the linear peak the [diagonal comparison](ShearColumnReachablePrice.lean)
+also restricts velocity spend to less than 14.45. For total scalar
+reading Y, scalar launch norm a and velocity spend B, failure requires
+Y > 1.68 + 0.192(B+a²). Charge at least Y² against the final scalar
+energy. Young's inequality with parameter 2.44 gives an exterior cost
+
+    (7.225 M + 17.579 N) / (R² + 1 − 100)
+
+for evaluation radius R. With M = 1 the [captured arithmetic](../HomPolyCapture/Meaning/ShearReachable.lean)
+passes at R = 92 for N = 1, and R = 139 for N = 2.83. Each previous
+integer radius fails the same budget of 0.002973. The terminal sensor
+pair alone contributes 2√2 to the scalar sum if the correction carries
+both coefficients at unit magnitude. A unit cap then cannot persist
+continuously to that endpoint. A different terminal majorant might
+have a different coefficient cost.
+
+The [Rust tests](../../../crates/navier-arith/tests/shear_tangent/reachable.rs)
+compare the four cutoff rows and check the multiplier on signed waves.
+A complete proof still needs a finite comparison on the surviving
+region with the prescribed launch, terminal and generator inequalities.
+In particular, these budgets do not construct that comparison.
+
+#### An obstruction to the strong residual test
+
+The [resolved launch](../../../crates/navier-arith/tests/shear_tangent/branch/ellipse.rs)
+has 242 conjugate pairs with j > 0 and j² + 4l² ≤ 324. The common
+stream coefficient is 1/√25029, so its energy is one. Use both
+vertical parities. On [0,1/256], propose the challenger B and its
+linear tangent Z on the disk of radius 28 through degree twelve.
+The proposal uses vorticity. Replay differentiates the finished
+polynomials and projects the momentum flux on the full sumset
+through degree 24. The derivative is on the output. Each launch
+rounding costs at most √25029 / 10¹⁴ in norm.
+
+For each q through radius 32, integrate the projected self-force
+of Z in normalized time, rounding the signed curl toward an interval.
+Square the distance of that interval to zero and divide by |q|².
+The sum over representatives exceeds 248.8. This lower bound may
+discard outputs. Neither residual upper bound can discard them.
+The [captured comparisons](../HomPolyCapture/Meaning/ShearEllipse.lean)
+also check both defect caps, the base strain, and the tangent energy
+norm and supremum. The polynomial calculations remain Rust inputs.
+
+Here are the [energy and observation tests](ShearColumnEllipse.lean).
+D and E are the maximum base and tangent errors. G and g are the
+space-time gradient norms of the errors, G on the cell and g up
+to the tangent maximum. Test the base equation at the base maximum
+and the right endpoint separately. The larger of D² and 2G² is
+bounded by the same right side. For the tangent, the trial strain
+costs at most 6. Both mixed products with the base error cost at
+most 2‖Z‖∞ D g / 16 before doubling. Integrate by parts onto the
+tangent error. Its self-stress against the base error costs at most
+10 G E g under the mean-free L⁴ test. The resulting E is at most
+5·10⁻⁷. Each projected force coefficient changes by at most
+2|q| E (2 sup‖Z‖+E) by Cauchy. Use the 65 by 65 square and bound the
+exact time mean by 16 times the space-time norm. These continuum
+tests and Fourier identifications are explicit premises.
+
+Thus the exact quadratic force norm exceeds 0.985 under the tests.
+Allow 0.005 quadratic-force error and 10⁻⁸ base residual. Averaging
+the vectors for opposite shifts cancels any common linear coefficient.
+At least one sign violates the test
+
+    2000 ‖R‖² + (0.001 + 1/325) r² ≤ 0.01²
+
+at b ≥ 0.016 even without a tail, or b ≥ 0.014 with r = 0.10.
+This concerns a specific affine construction and sufficient test.
+The four-direction theorem uses penalty 10 and different weights.
+There is no implication of positive price curvature.
+
+The [rough launches](ShearColumnRoughTail.lean) give an independent
+kernel counterexample at zero base. Two boxes and their conjugates
+drive a coherent output box for time 1/(512n²). At fixed norm r the
+squared strong cost is at least n²r⁴/(512·1600²). For arbitrarily
+large n the input lies beyond any prescribed disk, yet the squared
+[weak cost](ShearColumnRoughScale.lean) stays below 200r⁴ for these
+same launches. The weak bound here is specific to the construction.
+
+#### Adverse high-frequency launches
+
+**An adverse pair.** The [signed launch](ShearColumnHighHigh.lean)
+uses k = (n,n), l = (1−n,−n) with coefficients A(−1,1) and
+i C(−1,1−1/n) plus conjugates. Take 0 ≤ A,C ≤ 1 and n ≥ 512.
+Both convection orders survive at m = k+l. Projection retains
+the vertical component. At k−l even the unprojected magnitude
+is only AC/n. Put H equal to the two heat waves, and M equal to
+the real vertical m pair with coefficient
+
+    −AC (exp(−s) − exp(−(4n²−2n+1)s)) / (2n²).
+
+Here is how to supply the [remainder tests](ShearColumnHighHighPrice.lean)
+for smooth solutions. Integrate each heat exponential to bound
+∫‖H‖ and ∫‖∇H‖∞. The k−l residual costs at most AC/(3n³)
+since its rate is at least 3n². M has zero self-advection.
+Charge mixed terms by ‖M‖ ≤ AC/(2n²), ‖∇M‖∞ ≤ AC/n².
+Testing the error against itself leaves only the strain of H+M
+and the defect, giving the stated exponential bound by Gronwall.
+Freeze the free optimal launch. Its free evolution is
+exp(−2T−2s) g/0.384 with g = 2 cos(y+z). Its advection paired
+against the free reverse detector integrates to zero by divergence.
+The scalar error costs 12‖B‖ + 1.44‖B_y+B_z‖ per unit time.
+In the reading, H misses both source shifts, M supplies the explicit
+low response, and the velocity error costs at most 12 times its norm.
+Move the remaining derivative onto the free detector, paying at most
+twice the directional velocity norm times the scalar error norm.
+The reverse energy test pays twice the integrated directional norm.
+These estimates control all generated modes.
+
+* If both waves are omitted and A = C, F increases by between
+  0.66 C²/n² and 0.83 C²/n² while J drops by at least 0.57 C².
+* If only l is retained and A = C/n², J increases by at least
+  0.17 C²/n⁴. For the [single wave](ShearColumnHighHighCore.lean)
+  heat and transport preserve the cosets of ±(0,1) for the forced
+  field and ±(1,1) for the passive field. Uniqueness gives this
+  support and the passive energy law gives the norm comparison.
+  The Pell relation 2n² = N²+1 realizes this split at arbitrarily
+  large integer cutoffs, for example (985,1393).
+
+This excludes a uniform exponential estimate of the best priced
+improvement at every resolved launch. Neither launch is a violation
+of the proposed global ceiling.
+
+**Packet control.** The [rational packet test](../../../crates/navier-arith/tests/shear_tangent/replay.rs)
+isolates the quadratic velocity return through (1,0). Take N = 1392
+and waves (985+j,985) with coefficients iʲ times the perpendicular
+wavevector and include conjugates. At equal energy, N² times the
+reading per unit spend lies in (0.37,0.38) for two successive waves
+and (0.71,0.72) for 32. Adjacent products add coherently.
+
+For a second test take 96 × 96 carriers (10000+j,8000+k) at N = 12806,
+with phases i^(j−k) and the same unnormalized polarizations.
+Differences (1,0) and (1,2) have opposite phases and both projected
+readings are positive. Their combined scaled return lies in
+(0.886,0.887), above the single-channel bound 6N²(q−q²)/(2N²−1)
+with q = exp(−T). Rust encloses each positive projected weight to
+10⁻¹², uses the full peak decay bracket and charges the fast transient
+by q²/(2N²−2). These finite sums are independent regression checks.
+
+[Packet control](ShearColumnPacket.lean) symmetrizes both orders of
+the projected convolution at m. Reflection k ↦ m−k preserves the
+completed finite support. The vertical source is bounded by |m_y|
+times the energy, half the full signed-lattice squared mass. Under
+free heat flow the energy decays at rate at least 2N². Integrating
+the velocity row and then the detector row bounds the absolute
+reading per spend, for 2N² > 5, by
+
+    6 [ H(2,1)/(2N²−1) + H(2,5)/(2N²−5) ],
+    H(d,r) = (exp(−dT)−exp(−rT))/(r−d).
+
+The estimate is independent of packet size. It covers only the
+quadratic velocity path. Direct scalar advection, passive variation
+and higher orders need their own estimates.
+
 ### Signed return on a common flow
 
 The [finite Fourier equations](ShearColumnGalerkin.lean) use one real
@@ -1370,6 +2545,82 @@ A [half-turn](ShearColumnPhaseFlip.lean) in y negates both a and the
 reading while preserving the two launch costs. Applying the signed
 estimate to both orientations gives the absolute bound.
 
+#### Free detector phase and uncapped mixtures
+
+The [phase-free replay](../../../crates/navier-arith/tests/shear_tangent/modulus.rs)
+gives a computer-assisted intercept below **1.63** for the same two
+harmonics, with no per-column cap. At mean cost four this gives
+**2.398**. [Lean's mixture theorem](ShearColumnModulusLine.lean)
+is conditional on `Covered`. The [captured comparisons](../HomPolyCapture/Meaning/ShearModulus.lean)
+verify the two final ratios. The Rust subdivision and residual
+calculation are outside the kernel.
+
+Translate y so the first wave is a cosine. Translation preserves both
+launch costs and rotates the reading. With q = exp(−T), start W at
+horizontal mode one, remove vertical heat and drift, and solve
+
+    W′ = W_yy + i (B_z(T−t) − d) W.
+
+This smooth bounded potential gives a classical detector by heat
+Duhamel iteration in every integer Sobolev space. On each fixed space
+the k-fold integral is bounded by (CT)ᵏ/k! and the equation gives the
+time derivative two orders lower. The [reverse pairing](ShearColumnModulus.lean)
+uses z exp(i d t) W for any unit z. With m = W₀, bound the modulus
+minus 0.192 times total spend by
+
+    6 (q |m(T)| + ∫ exp(−t) |m(t)| dt) + q² ‖W(T)‖² / 0.768
+      − 0.192 (a² + b² + c²).
+
+The omitted drift charge is favorable. At spend S ≥ 25 the total
+scalar energy estimate already gives 6 + q²/0.768 − 0.192 S < 1.63.
+Smooth scalar launches are dense in L² and differences contract, so
+the same estimate extends by completion.
+
+**Between vertices.** For one coordinate of half-width h the integrated
+multiplier norm per unit change is bounded by A = 2(1−q) for a and
+(1−q⁴)/2 for b or c. Indeed each Fourier shift is an isometry and
+the two shift coefficients have magnitude exp(−j(T−t)), j = 1 or 4.
+[Endpoint differences](ShearColumnModulusTransfer.lean) cost at most
+2h A(t), using the integral up to t. The chord with weights l,r
+has error at most lr (2h A)²/2. The [price](ShearColumnModulusChord.lean)
+charges at most 6.713 times this error, plus 0.192 lr (2h)² for the
+variance in spend. Apply the bound one axis at a time. Each leaf pays
+its largest vertex price plus 3.26 hₐ² + 0.92 (hᵦ² + h꜀²).
+
+The map Wⱼ ↦ (−1)^(j−1) Wⱼ flips a. Composing with conjugation flips
+c alone. Both preserve every modulus and the seed. Thus the two
+initial boxes cover [0,5] × [−5,5] × [0,5], split at a = 2.5.
+Only boxes with minimum squared radius at least 25 can be discarded.
+All other boxes pass all eight corners or split exactly into eight
+children. Running out of grid precision fails the test.
+
+**At vertices.** The replay uses units of 10⁻¹⁴, including the whole
+peak bracket. On each of 32 slabs of length H = T/32, the trial Q
+has degree ten in x = (t−t₀)/H and rows −10 through 10. Each next seed
+is the exact sum of the preceding coefficients. Contractivity bounds
+the uniform state error by the sum of the slab residual bounds for
+Qₓ − H Q_yy − i H (B_z − d) Q. The componentwise sum of absolute
+real and imaginary parts dominates the spatial L² norm.
+
+* For degrees k−1 solved by integer division, each component of the
+  derivative loses less than k ticks. Charge the interval radii of
+  H times the squared row index and both shifts of each wave.
+* For each Qₖ charge all multiplier terms from order 10−k onwards.
+  Successive absolute Taylor coefficients have ratio ≤ 4H ≤ 1/2.
+  Four times the first coefficient covers both shifts and the sum.
+  Also charge the last heat term and all outgoing shifts from the
+  two outer rows on each side. No residual reaches beyond row ±12.
+* The trial mean differs from its chord by at most the sum of
+  |Qₖ,₀| (x−xᵏ) for k ≥ 2. Integrate the product of the upper chords
+  of the endpoint moduli and exponential, weighting the error by the
+  left exponential. The endpoint atom and time integral together have
+  weight one. Add the uniform state error once here and again before
+  squaring the terminal norm for the passive prize.
+
+The 64-box pilot on [1.5,1.9] × [−0.8,−0.3] × [0,0.35] reaches
+1.64256950115415. The adaptive cover uses 2,030 accepted leaves and
+2,982 distinct evaluated vertices, reaching 1.62997014469849.
+
 #### Failures of symmetry-based reductions
 
 * At (a,b,c) = (1.65, −0.38, 0.56) and the linear peak, the
@@ -1431,8 +2682,9 @@ selective next estimate would price vertical drift separately in the
 adjoint stress and test it against pairs of chains separated by the
 detector wave.
 
+To run the combined [shear verification](../../Verification.md#verify-the-shear-bounds)
+from the repository root, use the pinned extraction bundle and run
+
 ```sh
-(cd proofs && lake build +Navier.CyclicTail.AnalysisAudit +Navier.HomPolyCapture.Meaning.ShearQuartic +Navier.HomPolyCapture.Meaning.ShearCrossover +Navier.HomPolyCapture.Meaning.ShearRetiming +Navier.HomPolyCapture.Meaning.ShearBranch +Navier.HomPolyCapture.Meaning.ShearSwitch +Navier.HomPolyCapture.Meaning.ShearChain +Navier.HomPolyCapture.Meaning.ShearColumn +Navier.HomPolyCapture.Meaning.ShearGalerkin +Navier.HomPolyCapture.Meaning.ShearResidualFrame +Navier.ShearSchurCapture.Certificate +Navier.ShearJetCapture.Certificate)
-merci capture check hom-poly-direct shear-jet shear-schur fourier-schur --repo-root "$PWD" --verify-profiles
-(cd proofs && lake env cargo test --locked -p navier-arith --test shear_tangent --test shear_residual --test shear_chain --test shear_storage -- --include-ignored)
+(cd proofs && lean --run VerifyShear.lean)
 ```

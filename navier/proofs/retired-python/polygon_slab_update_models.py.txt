@@ -1,0 +1,244 @@
+"""Retain the actual atomic polygon slab charge and history update boundary.
+
+The frozen traversal and delay guards remain mandatory. This checks source
+identity, immutable inputs, first-refusal order and complete output custody;
+fresh PolygonSlabUpdate Lean proofs establish mathematical correspondence.
+It covers neither whole-path admission nor budget/family/install authority.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+_MODULE = "navier.reference.transport.periodic.audit.polygon"
+ROOTS = ("crate::reference::transport::periodic::audit::polygon::advance_slab",)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/PolygonSlabUpdate", "Arithmetic/PolygonSlabUpdateRegressions")
+
+
+def _helpers():
+    # extract imports selector constants before its shared helpers finish loading.
+    import history_models as history
+    import history_delay_models as delay
+    import polygon_traversal_models as traversal
+    import release_time_models as shared
+    return history, delay, traversal, shared
+
+
+def _boundary(translated):
+    _, delay, traversal, shared = _helpers()
+    _, traversal_ids = traversal._type_ids(translated)
+    _, history_ids = delay._type_ids(translated)
+    # Explicit names avoid the independent boundaries' sum/magnitude/error keys.
+    ids = {key: traversal_ids[key] for key in ("register", "operand", "duration", "result", "control", "infallible")}
+    ids.update(amount=history_ids["amount"], elapsed=history_ids["elapsed"],
+        polygon_error=traversal_ids["error"], history_error=history_ids["error"])
+    struct = shared._named(delay._declarations(translated, "type_decls"), _MODULE + ".SlabUpdate")
+    ids["update"] = struct["def_id"]
+    a = lambda key: shared._adt(ids[key])
+    register = shared._adt(ids["register"], constants=(shared._const(132),))
+    fields = [("charge", register, False), ("radius", a("amount"), False), ("elapsed", a("elapsed"), False)]
+    meta = struct.get("item_meta", {})
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or meta.get("attr_info", {}).get("public") is not False or struct.get("src") != "TopLevel"
+            or set(struct.get("kind", {})) != {"Struct"}
+            or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                for field in struct["kind"]["Struct"]] != fields):
+        raise ValueError("changed polygon-slab-update private concrete fields, widths or ownership")
+    delay._parameters(struct)
+    traversal_functions, _ = traversal._select_functions(translated, traversal_ids)
+    history_functions, _ = delay._select_functions(translated, history_ids)
+    callees = {"slab_charge": traversal_functions["slab_charge"], "branch": traversal_functions["branch"],
+        "residual": traversal_functions["residual"], "amount_delay": history_functions["amount_delay"],
+        "elapsed_delay": history_functions["elapsed_delay"]}
+    return ids, struct, callees
+
+
+def _signature(ids):
+    _, _, _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    source = {"Slice": a("operand")}
+    return shared._signature([shared._ref(0, source), shared._ref(1, source),
+        {"Array": [{"Literal": {"UInt": "U64"}}, shared._const(2)]}, a("duration"),
+        {"Literal": {"UInt": "Usize"}}, shared._ref(2, a("amount")), shared._ref(3, a("elapsed"))],
+        shared._adt(ids["result"], (a("update"), a("polygon_error"))))
+
+
+def _local_types(ids):
+    _, _, _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = shared._adt(ids["register"], constants=(shared._const(132),))
+    result = lambda ty, error="polygon_error": shared._adt(ids["result"], (ty, a(error)))
+    residual = result(a("infallible"))
+    b = lambda region, ty: {"Ref": [{"Body": region}, ty, "Shared"]}
+    source = {"Slice": a("operand")}
+    rates = {"Array": [{"Literal": {"UInt": "U64"}}, shared._const(2)]}
+    usize = {"Literal": {"UInt": "Usize"}}
+    return [result(a("update")), b(1, source), b(2, source), rates, a("duration"), usize,
+        b(4, a("amount")), b(6, a("elapsed")), r, shared._adt(ids["control"], (residual, r)), result(r),
+        b(7, source), b(8, source), rates, a("duration"), usize, residual, residual, r,
+        a("amount"), result(a("amount"), "history_error"), b(9, a("amount")), b(11, r), b(12, r),
+        a("amount"), a("history_error"), a("polygon_error"), usize, a("history_error"),
+        a("elapsed"), result(a("elapsed"), "history_error"), b(13, a("elapsed")), a("duration"),
+        a("elapsed"), a("history_error"), a("polygon_error"), usize, a("history_error"),
+        a("update"), r, a("amount"), a("elapsed")]
+
+
+def _actions(ids):
+    """Exact compiler transport of the small helper, independent of arithmetic."""
+    _, _, _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    result = shared._adt(ids["result"], (a("update"), a("polygon_error")))
+    move = lambda place: ("Move", place)
+    copy = lambda place: ("Copy", place)
+    field = lambda place, owner, variant: ("field", place, ids[owner], variant, 0)
+    use = lambda local, operand: ("assign", local, ("use", operand))
+    ref = lambda local, source: ("assign", local, ("ref", "Shared", source))
+    aggregate = lambda local, ty, variant, operands: ("assign", local,
+        ("aggregate", {"Adt": [ty["Adt"], variant, None]}, tuple(operands)))
+    call = lambda name, local, operands: ("call", name, local, tuple(operands), ["UnwindResume"])
+    match = lambda place, ok, err: ("match", place, (((0,), ok), ((1,), err)))
+    complete = [use(33, move(field(30, "result", 0))), use(29, move(33)), use(39, move(8)),
+        use(40, move(19)), use(41, move(29)), aggregate(38, a("update"), None, tuple(move(i) for i in (39, 40, 41))),
+        aggregate(0, result, 0, (move(38),)), "Return"]
+    elapsed_error = [use(34, move(field(30, "result", 1))), use(36, copy(5)), use(37, move(34)),
+        aggregate(35, a("polygon_error"), 5, (move(36), move(37))), aggregate(0, result, 1, (move(35),))]
+    amount_ok = [use(24, move(field(20, "result", 0))), use(19, move(24)), ref(31, ("deref", 7)),
+        use(32, copy(4)), call("elapsed_delay", 30, (move(31), move(32))), match(30, complete, elapsed_error)]
+    amount_error = [use(25, move(field(20, "result", 1))), use(27, copy(5)), use(28, move(25)),
+        aggregate(26, a("polygon_error"), 5, (move(27), move(28))), aggregate(0, result, 1, (move(26),))]
+    charge_ok = [use(18, move(field(9, "control", 0))), use(8, move(18)), ref(21, ("deref", 6)),
+        ref(23, 8), ref(22, ("deref", 23)), call("amount_delay", 20, (move(21), move(22))),
+        match(20, amount_ok, amount_error)]
+    charge_error = [use(16, move(field(9, "control", 1))), use(17, move(16)), call("residual", 0, (move(17),))]
+    return [ref(11, ("deref", 1)), ref(12, ("deref", 2)), use(13, copy(3)), use(14, copy(4)), use(15, copy(5)),
+        call("slab_charge", 10, tuple(move(i) for i in range(11, 16))), call("branch", 9, (move(10),)),
+        match(9, charge_ok, charge_error), "Return"]
+
+
+def _call_generics(ids, from_trait, same_error):
+    _, delay, _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = shared._adt(ids["register"], constants=(shared._const(132),))
+    def bindings(regions=(), types=(), refs=()):
+        return {"regions": [{"Body": i} for i in regions], "types": list(types), "const_generics": [], "trait_refs": list(refs)}
+    return [bindings((16, 17)), bindings(types=(r, a("polygon_error"))), bindings((20, 21)), bindings((23,)),
+        bindings(types=(a("update"), a("polygon_error"), a("polygon_error")), refs=(
+            delay._trait_ref("TraitImpl", same_error, from_trait, [a("polygon_error")] * 2, types=(a("polygon_error"),)),))]
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    history, delay, traversal, shared = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete polygon-slab-update source graph")
+    # Keep both reviewed boundaries mandatory, without merging their schemas.
+    reports = (traversal.guard_data(data), delay.guard_data(data))
+    translated = expanded_types(data)["translated"]
+    ids, struct, callees = _boundary(translated)
+    functions = delay._declarations(translated, "fun_decls")
+    root = shared._named(functions, _MODULE + ".advance_slab")
+    meta = root.get("item_meta", {})
+    if (root.get("signature") != _signature(ids) or meta.get("is_local") is not True
+            or meta.get("opacity") != "Transparent" or meta.get("attr_info", {}).get("public") is not False
+            or root.get("src") != "TopLevel" or root.get("is_global_initializer") is not None):
+        raise ValueError("changed polygon-slab-update safe shared signature, ownership or effect")
+    delay._parameters(root, regions=4)
+    history._complete_local_body(root, 7)
+    positions, recursive = delay._positions(translated)
+    owned_functions = {root["def_id"]}
+    for report in reports:
+        owned_functions.update(report["reachable_function_ids"])
+        owned_functions.update(report["trait_witness_function_ids"])
+    require_nonrecursive_functions(positions, recursive, owned_functions, "polygon-slab-update")
+    if root["def_id"] not in positions["Fun"] or struct["def_id"] not in positions["Type"]:
+        raise ValueError("discarded polygon-slab-update actual root or output declaration")
+    body = root["body"]["Structured"]
+    if body.get("bound_body_regions") != 24 or [local.get("ty") for local in body["locals"]["locals"]] != _local_types(ids):
+        raise ValueError("changed polygon-slab-update generated locals, widths, lifetimes or custody")
+    type_ids = set().union(*(report["reachable_type_ids"] for report in reports), {struct["def_id"]})
+    declarations = {item["def_id"]: item for item in delay._declarations(translated, "type_decls") if item["def_id"] in type_ids}
+    globals_ = {item["def_id"]: item for item in delay._declarations(translated, "global_decls")}
+    traversal._check_locals(root, declarations, globals_)
+    delay._body_effects(root)
+    if traversal._global_references(root):
+        raise ValueError("unreviewed polygon-slab-update global dependency")
+    key_by_id = {item["def_id"]: key for key, item in callees.items()}
+    from_trait = shared._named(delay._declarations(translated, "trait_decls"), "core.convert.From")["def_id"]
+    # Both composed guards already validate the exact same-error owner/method.
+    witnesses = set(reports[0]["reachable_trait_implementation_ids"]) & set(reports[1]["reachable_trait_implementation_ids"])
+    same = [item for item in delay._declarations(translated, "trait_impls") if item["def_id"] in witnesses
+        and item.get("item_meta", {}).get("name", [])[:-1] == shared._path("core.convert")
+        and item.get("impl_trait", {}).get("id") == from_trait]
+    if len(same) != 1:
+        raise ValueError("missing polygon-slab-update exact error conversion witness")
+    same_error = same[0]["def_id"]
+    calls = shared._calls(root["body"])
+    expected_callees = ("slab_charge", "branch", "amount_delay", "elapsed_delay", "residual")
+    expected_generics = _call_generics(ids, from_trait, same_error)
+    if len(calls) != len(expected_callees):
+        raise ValueError("changed polygon-slab-update complete call inventory")
+    new_edges = []
+    for (reference, call), key, generics in zip(calls, expected_callees, expected_generics):
+        target = callees[key]["def_id"]
+        if reference != {"Regular": target} or target not in key_by_id:
+            raise ValueError("polygon-slab-update reaches substituted, builtin or unreviewed callee")
+        if target not in positions["Fun"] or positions["Fun"][target] >= positions["Fun"][root["def_id"]]:
+            raise ValueError("polygon-slab-update callee missing or out of order")
+        if (call["func"]["Regular"]["generics"] != generics
+                or len(call["args"]) != len(callees[key]["signature"]["inputs"])):
+            raise ValueError("changed polygon-slab-update exact call generics, witnesses or arity")
+        new_edges.append((root["def_id"], target))
+    if same_error not in positions["TraitImpl"] or positions["TraitImpl"][same_error] >= positions["Fun"][root["def_id"]]:
+        raise ValueError("polygon-slab-update error witness missing or out of order")
+    if traversal._actions(body["body"], key_by_id) != _actions(ids):
+        raise ValueError("changed polygon-slab-update charge/history order, input transport, error or complete-output wiring")
+    new_type_edges = []
+    for kind, item in (("Fun", root), ("Type", struct)):
+        for target in delay._type_references(item if kind == "Fun" else item["kind"]):
+            if target not in type_ids or positions["Type"][target] >= positions[kind][item["def_id"]]:
+                raise ValueError("polygon-slab-update reachable type missing or out of order")
+            new_type_edges.append((kind, item["def_id"], target))
+    result = {}
+    for key in reports[0]:
+        if key == "selected_function_ids":
+            continue
+        values = {tuple(value) if isinstance(value, list) else value for report in reports for value in report[key]}
+        result[key] = [list(value) if isinstance(value, tuple) else value for value in sorted(values)]
+    result["selected_function_ids"] = [root["def_id"]]
+    result["reachable_function_ids"] = sorted((*result["reachable_function_ids"], root["def_id"]))
+    result["reachable_local_function_ids"] = sorted((*result["reachable_local_function_ids"], root["def_id"]))
+    result["reachable_type_ids"] = sorted(type_ids)
+    result["call_edges"] = [list(edge) for edge in sorted({tuple(edge) for edge in result["call_edges"]} | set(new_edges))]
+    result["type_edges"] = [list(edge) for edge in sorted({tuple(edge) for edge in result["type_edges"]} | set(new_type_edges))]
+    result["trait_witness_edges"] = [list(edge) for edge in sorted({tuple(edge) for edge in result["trait_witness_edges"]}
+        | {(root["def_id"], same_error)})]
+    # Every retained arithmetic declaration must belong to this actual helper's
+    # call/global-initializer closure, rather than merely appear as a selection.
+    seen, seen_globals = set(), set()
+    def visit(identity):
+        if identity in seen:
+            return
+        seen.add(identity)
+        for caller, callee in result["call_edges"]:
+            if caller == identity:
+                visit(callee)
+        for kind, caller, global_id in result["global_edges"]:
+            if kind == "Fun" and caller == identity:
+                seen_globals.add(global_id)
+                initializer = next(target for owner, source, target in result["global_edges"] if owner == "Global" and source == global_id)
+                visit(initializer)
+    visit(root["def_id"])
+    if seen != set(result["reachable_function_ids"]) or seen_globals != set(result["reachable_global_ids"]):
+        raise ValueError("polygon-slab-update selected declarations outside the actual closed graph")
+    return result
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete polygon-slab-update LLBC graph") from error

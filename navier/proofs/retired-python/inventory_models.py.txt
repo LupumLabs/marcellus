@@ -1,0 +1,139 @@
+"""Closed external surfaces and exact normalization of generated declarations."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+
+from record_models import FUN_EXTERNALS as RECORD_FUNS, TYPE_EXTERNALS as RECORD_TYPES
+
+
+PRELUDE = """open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+set_option maxHeartbeats 1000000
+set_option maxRecDepth 2048
+"""
+PRELUDES = {
+    "TypesExternal_Template.lean": "import Aeneas\n" + PRELUDE,
+    "FunsExternal_Template.lean": "import Aeneas\nimport Navier.Source.Types\n" + PRELUDE +
+        "open NavierSource\n",
+}
+
+# Signatures and Rust names must match before any external model is supplied.
+EXTERNALS = {
+    "TypesExternal_Template.lean": (
+        '@[rust_type "core::num::niche_types::NonZeroU64Inner"] axiom core.num.niche_types.NonZeroU64Inner : Type',
+        '@[rust_type "core::num::nonzero::NonZero"] axiom core.num.nonzero.NonZero (T : Type) (Clause0_NonZeroInner : Type) : Type',
+    ),
+    "FunsExternal_Template.lean": (
+        '@[rust_fun "core::num::niche_types::{core::clone::Clone<core::num::niche_types::NonZeroU64Inner>}::clone"] axiom core.num.niche_types.NonZeroU64Inner.Insts.CoreCloneClone.clone : core.num.niche_types.NonZeroU64Inner → Result core.num.niche_types.NonZeroU64Inner',
+        '@[rust_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @Clause0_NonZeroInner>}::new"] axiom core.num.nonzero.NonZero.new {T : Type} {Clause0_NonZeroInner : Type} (ZeroablePrimitiveInst : core.num.nonzero.ZeroablePrimitive T Clause0_NonZeroInner) : T → Result (Option (core.num.nonzero.NonZero T Clause0_NonZeroInner))',
+        '@[rust_fun "core::num::nonzero::{core::num::nonzero::NonZero<@T, @Clause0_NonZeroInner>}::get"] axiom core.num.nonzero.NonZero.get {T : Type} {Clause0_NonZeroInner : Type} (ZeroablePrimitiveInst : core.num.nonzero.ZeroablePrimitive T Clause0_NonZeroInner) : core.num.nonzero.NonZero T Clause0_NonZeroInner → Result T',
+    ),
+}
+
+RENAMES = {
+    "Types.lean": (
+        (
+            '  (parentClauses := ["markerCopyInst", "privateSealedInst", "markerCopyInst"])]',
+            '  (parentClauses := ["markerCopyInst", "privateSealedInst", "markerCopyInst\'"])]',
+        ),
+        (
+            '  markerCopyInst : core.marker.Copy Self_NonZeroInner',
+            "  markerCopyInst' : core.marker.Copy Self_NonZeroInner",
+        ),
+    ),
+    "Funs.lean": (
+        (
+            '  markerCopyInst := core.num.niche_types.NonZeroU64Inner.Insts.CoreMarkerCopy',
+            "  markerCopyInst' := core.num.niche_types.NonZeroU64Inner.Insts.CoreMarkerCopy",
+        ),
+    ),
+}
+
+
+def bind_policy(raw: Mapping[str, str]) -> dict[str, str]:
+    return _bind(raw, EXTERNALS)
+
+
+ADAPTER_EXTERNALS = dict(EXTERNALS)
+ADAPTER_EXTERNALS["FunsExternal_Template.lean"] = (
+    '@[rust_fun "core::f64::{f64}::to_bits"] axiom core.f64.F64.to_bits : F64 → Result Std.U64',
+    *EXTERNALS["FunsExternal_Template.lean"],
+)
+PUBLIC_EXTERNALS = {
+    "TypesExternal_Template.lean": (
+        *EXTERNALS["TypesExternal_Template.lean"],
+        '@[rust_type "alloc::collections::TryReserveError"] axiom alloc.collections.TryReserveError : Type',
+        '@[rust_type "minerva::metis::petri::execution::PetriExecution"] axiom minerva.metis.petri.execution.PetriExecution (X : Type) : Type',
+        *RECORD_TYPES,
+        'axiom periodic.TransformPlans : Type',
+    ),
+    "FunsExternal_Template.lean": (
+        *ADAPTER_EXTERNALS["FunsExternal_Template.lean"],
+        '@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::try_reserve_exact"] axiom alloc.vec.Vec.try_reserve_exact {T : Type} (A : Type) : alloc.vec.Vec T → Std.Usize → Result ((core.result.Result Unit alloc.collections.TryReserveError) × (alloc.vec.Vec T))',
+        '@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::is_empty"] axiom alloc.vec.Vec.is_empty {T : Type} (A : Type) : alloc.vec.Vec T → Result Bool',
+        *RECORD_FUNS,
+        'axiom hybrid.delay.DelayBuilder.build : hybrid.delay.DelayBuilder → hybrid.State → Result (core.result.Result (hybrid.State × hybrid.Acceptance) hybrid.HybridError)',
+        'axiom hybrid.interval.duration_between : F64 → F64 → Result F64',
+    ),
+}
+PUBLIC_CONTEXT = {
+    "Types.lean": ("TypesExternal", "PublicTypes", "variable [PublicTypes]"),
+    "Funs.lean": ("FunsExternal", "PublicFuns", "variable [PublicTypes] [PublicOperations] [ProgramOperations]"),
+}
+
+
+def bind_adapter(raw: Mapping[str, str]) -> dict[str, str]:
+    return _bind(raw, ADAPTER_EXTERNALS)
+
+
+def bind_public(raw: Mapping[str, str]) -> dict[str, str]:
+    prepared = _bind(raw, PUBLIC_EXTERNALS, local=True)
+    for name, (before, after, variables) in PUBLIC_CONTEXT.items():
+        source = prepared[name]
+        old_import, new_import = f"import Navier.Source.{before}\n", f"import Navier.Source.{after}\n"
+        namespace = "namespace NavierSource\n"
+        if (source.count(old_import) != 1 or new_import in source
+                or source.count(namespace) != 1 or variables in source):
+            raise ValueError(f"unexpected public parameter context: {name}")
+        prepared[name] = source.replace(old_import, new_import).replace(
+            namespace, namespace + "\n" + variables + "\n")
+    return prepared
+
+
+def relative_minerva_locations(source: str, repository: str) -> str:
+    for path in ("src/metis/petri/execution.rs", "src/metis/petri.rs"):
+        pattern = rf"(?m)^    Source: '{re.escape(repository)}/{re.escape(path)}', lines ([0-9]+:[0-9]+-[0-9]+:[0-9]+)$"
+        source, count = re.subn(pattern, rf"    Source: '../minerva/{path}', lines \1", source)
+        if count != 1:
+            raise ValueError(f"unexpected Minerva source-comment location: {path}")
+    return source
+
+
+def _bind(raw: Mapping[str, str], external: Mapping[str, tuple[str, ...]],
+          *, local: bool = False) -> dict[str, str]:
+    if set(raw) != set(RENAMES) | set(EXTERNALS):
+        raise ValueError("unexpected inventory lowering files")
+    for name, expected in external.items():
+        declaration = r'(?ms)^@\[rust_(?:type|fun)\s+"[^"]+"\]\s*\naxiom\s+.*?(?=\n\n|\Z)'
+        if local:
+            declaration = r'(?ms)^(?:@\[rust_(?:type|fun)\s+"[^"]+"\]\s*\n)?axiom\s+.*?(?=\n\n|\Z)'
+        blocks = re.findall(declaration, raw[name])
+        declarations = tuple(" ".join(block.split()) for block in blocks)
+        remainder = re.sub(declaration, "", raw[name])
+        remainder = re.sub(r"(?s)/-.*?-/|(?m:--[^\n]*)", "", remainder)
+        if declarations != expected or " ".join(remainder.split()) != " ".join(PRELUDES[name].split()):
+            raise ValueError(f"unreviewed external-model surface: {name}")
+    prepared = {}
+    for name, renames in RENAMES.items():
+        lines = raw[name].splitlines(keepends=True)
+        for original, replacement in renames:
+            old, new = original + "\n", replacement + "\n"
+            if lines.count(old) != 1 or new in lines:
+                raise ValueError(f"unexpected NonZero identifier shape: {name}")
+            lines[lines.index(old)] = new
+        prepared[name] = "".join(lines)
+    return prepared

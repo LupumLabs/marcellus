@@ -44,6 +44,14 @@ impl Scalar {
         }
     }
 
+    pub const fn numerator(self) -> i64 {
+        self.numerator
+    }
+
+    pub const fn denominator(self) -> u64 {
+        self.denominator.get()
+    }
+
     pub fn ratio(numerator: i64, denominator: u64) -> Result<Self, InputError> {
         if denominator == 0 {
             return Err(InputError::Denominator);
@@ -104,7 +112,7 @@ pub enum InputError {
 }
 
 /// Coefficient `[i][j]` multiplies local time^i * local space^j.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Graph {
     coefficients: [[Scalar; 4]; 4],
 }
@@ -119,7 +127,7 @@ impl Graph {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mesh {
     breaks: Vec<Scalar>,
 }
@@ -142,7 +150,7 @@ impl Mesh {
 }
 
 /// Radius is affine from the previous endpoint.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slab {
     duration: Scalar,
     end_radius: Scalar,
@@ -180,7 +188,7 @@ impl Slab {
 }
 
 /// Mesh and time structure are admitted; differential inequalities remain proposals.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {
     initial_radius: Scalar,
     mesh: Mesh,
@@ -230,7 +238,7 @@ impl Proposal {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pair {
     pub upper_deficit: Proposal,
     pub lower_deficit: Proposal,

@@ -1,0 +1,68 @@
+"""Bind release lowering to the existing generated physical and firing owners."""
+
+from collections.abc import Mapping
+import re
+
+from inventory_models import PRELUDE
+
+
+EXTERNALS = {
+    "TypesExternal_Template.lean": '''
+import Aeneas
+''' + PRELUDE + '''
+@[rust_type "minerva::metis::petri::execution::PetriFiring" (mutRegions := #[0])]
+axiom minerva.metis.petri.execution.PetriFiring (X : Type) : Type
+''',
+    "FunsExternal_Template.lean": '''
+import Aeneas
+import Navier.ReleaseSource.Types
+''' + PRELUDE + '''
+open NavierReleaseSource
+@[rust_fun "minerva::metis::petri::execution::{minerva::metis::petri::execution::PetriFiring<'0, @X>}::apply"]
+axiom minerva.metis.petri.execution.PetriFiring.apply
+  {X : Type} {E : Type} {T3 : Type}
+  (coreopsfunctionFnOnceT3TupleShared0SliceU64SharedXUsizeResultInst :
+  core.ops.function.FnOnce T3 ((Slice Std.U64) × X × Std.Usize)
+  (core.result.Result X E)) :
+  minerva.metis.petri.execution.PetriFiring X → T3 → Result
+    ((core.result.Result X E) × (minerva.metis.petri.execution.PetriFiring X))
+''',
+}
+SHARED = ("Particle", "State", "Occurrence", "Acceptance")
+
+
+def bind_release(raw: Mapping[str, str], canonical_types: str) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected release lowering files")
+    for name, expected in EXTERNALS.items():
+        stripped = re.sub(r"(?s)/-.*?-/|(?m:--[^\n]*)", "", raw[name])
+        if " ".join(stripped.split()) != " ".join(expected.split()):
+            raise ValueError(f"unreviewed release external surface: {name}")
+    source = raw["Types.lean"]
+    for name in SHARED:
+        source = share_type(source, canonical_types, name)
+    return {"Types.lean": source, "Funs.lean": raw["Funs.lean"]}
+
+
+def share_type(source: str, canonical: str, name: str) -> str:
+    if name not in SHARED:
+        raise ValueError(f"unreviewed shared physical type: {name}")
+    kind = "inductive" if name == "Occurrence" else "structure"
+    attribute = r'@\[discriminant isize\]\n' if name == "Occurrence" else ""
+    declaration = rf'{kind} hybrid\.{name} where\n(?:(?:  |\| )[^\n]+\n)+'
+    pattern = (rf'(?m)^/-- \[navier::hybrid::{name}\]\n'
+               r"    Source: 'src/hybrid\.rs', lines [0-9]+:[0-9]+-[0-9]+:[0-9]+\n"
+               r'    Visibility: public -/\n' + attribute + declaration + r'\n')
+    blocks = list(re.finditer(pattern, source))
+    expected = list(re.finditer(pattern, canonical))
+    definition = rf'(?m)^(?:structure|inductive) hybrid\.{name}\b'
+    def without_coordinates(value: str) -> str:
+        return re.sub(r"(?m)^(    Source: 'src/hybrid\.rs', lines) [0-9]+:[0-9]+-[0-9]+:[0-9]+$",
+                      r"\1", value)
+
+    if (len(blocks) != 1 or len(expected) != 1
+            or len(re.findall(definition, source)) != 1
+            or len(re.findall(definition, canonical)) != 1
+            or without_coordinates(blocks[0][0]) != without_coordinates(expected[0][0])):
+        raise ValueError(f"shared physical type differs from its canonical source: {name}")
+    return source[:blocks[0].start()] + source[blocks[0].end():]

@@ -198,7 +198,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("scope", toJson "Raw finish_completion and exact copied/accessor fields, unconditional outer totality, ordered checked refusal, successful signed integrated center and full defect correction, separate kinematic wrapper, normalized time scaling and bound ordering. Named controls distinguish arbitrary helper seeds/conditional prefixes from public reachability. No physical residual meaning, evaluator terminal, native or runtime authority. Elaboration auditor is outside semantic roots; independent provider qualification is separate.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_FINISH_AUDIT") then
-      unless path.startsWith "/" do throwError "moment audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "moment audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_residual_finish

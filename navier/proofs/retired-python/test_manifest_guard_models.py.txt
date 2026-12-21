@@ -1,0 +1,628 @@
+"""Portable and configured actual-source mutations for the manifest helper.
+
+The portable fixture extends checked-in polygon cell fixtures and independently
+spells the manifest's typed records and transport. It never reads ignored probe
+files. The same mutations also run against the explicit actual LLBC variable.
+"""
+
+import copy
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from extract_grid3 import expanded_types
+import history_delay_models as delay
+import manifest_guard_models as models
+import polygon_cell_guard_models as cell
+import polygon_traversal_models as traversal
+import release_time_models as shared
+from mutation_source_copy import MutationSourceCopy
+from test_polygon_cell_guard_models import fixture as cell_fixture
+from test_source_declaration_order import add_unrelated_recursive_function, mark_recursive
+
+VARIABLE = "NAVIER_MANIFEST_GUARD_LLBC"
+MODULE = "navier.hybrid.reference_episode.guarded"
+USIZE = {"Literal": {"UInt": "Usize"}}
+BOOL = {"Literal": "Bool"}
+EMPTY = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+COUNTS = {"selected_function_ids": 1, "reachable_function_ids": 43,
+          "reachable_local_function_ids": 33, "recursive_function_ids": 2,
+          "reachable_type_ids": 28, "reachable_global_ids": 2,
+          "reachable_trait_declaration_ids": 4, "reachable_trait_implementation_ids": 7,
+          "trait_witness_function_ids": 2, "intrinsic_trait_declaration_ids": 3,
+          "intrinsic_trait_implementation_ids": 5, "standard_inherent_function_ids": 3,
+          "standard_owner_method_declaration_ids": 1, "intrinsic_owner_method_declaration_ids": 1,
+          "call_edges": 57, "global_edges": 4, "type_edges": 166,
+          "trait_witness_edges": 7, "trait_dependency_edges": 19}
+
+
+def parameters(regions=0, outlives=(), types=()):
+    return {"regions": [{"index": i, "name": None, "variance": "Covariant", "mutability": "Unknown"}
+                        for i in range(regions)],
+            "types": [{"index": i, "name": name, "variance": "Unknown"} for i, name in enumerate(types)],
+            "const_generics": [], "trait_clauses": [],
+            "regions_outlive": [{"regions": [], "skip_binder": [{"Var": {"Free": first}}, {"Var": {"Free": last}}]}
+                                for first, last in outlives], "types_outlive": [], "trait_type_constraints": []}
+
+
+def meta(name, public=False, local=True):
+    return {"name": name, "is_local": local, "opacity": "Transparent" if local else "Foreign",
+            "attr_info": {"public": public}}
+
+
+def _context(ids):
+    def a(key, *types, regions=()):
+        result = shared._adt(ids[key], types)
+        result["Adt"]["generics"]["regions"] = list(regions)
+        return result
+    return a, lambda i: {"Body": i}, lambda i: {"Var": {"Free": i}}, \
+        lambda region, ty, mut="Shared": {"Ref": [region, ty, mut]}, shared._tuple()
+
+
+def fixture_locals(ids, method):
+    a, b, _, ref, unit = _context(ids)
+    path = lambda x: a("polygon_bound", regions=(b(x), b(x + 1), b(x + 2)))
+    reading = lambda x: a("polygon_report", regions=(b(x), b(x + 1), b(x + 2), b(x + 3)))
+    result = a("result", unit, a("manifest_error"))
+    if method == "check_bound":
+        return [result, ref(b(1), a("manifest")), ref(b(9), path(10)), ref(b(14), a("budget"), "Mut"),
+                ref(b(15), a("manifest")), ref(b(16), path(17)), ref(b(20), a("budget"), "Mut")]
+    return [result, ref(b(1), a("manifest")), USIZE, ref(b(9), path(10)), ref(b(14), a("budget"), "Mut"),
+            BOOL, USIZE, USIZE, unit, a("boundary"), USIZE, reading(19), a("result", reading(27), a("error")),
+            ref(b(31), path(32)), USIZE, a("threshold"), ref(b(35), a("budget"), "Mut"), reading(36), a("error"),
+            a("manifest_error"), USIZE, a("error"), a("conclusion"), ref(b(45), reading(46)), a("manifest_error"),
+            USIZE, USIZE, a("option", USIZE), ref(b(50), reading(51)), ref(b(55), a("manifest")),
+            USIZE, USIZE, USIZE, ref(b(56), path(57)),
+            ref(b(60), a("budget"), "Mut"), ref("Erased", {"Array": [a("boundary"), shared._const(64)]}),
+            ref("Erased", a("boundary"))]
+
+
+class Builder:
+    def __init__(self, types, declarations, functions):
+        self.types, self.declarations, self.functions = types, declarations, functions
+
+    def place(self, index):
+        return {"kind": {"Local": index}, "ty": copy.deepcopy(self.types[index])} if type(index) is int else index
+
+    def move(self, place):
+        return {"Move": self.place(place)}
+
+    def copy(self, place):
+        return {"Copy": self.place(place)}
+
+    def deref(self, place, regions=None):
+        base = self.place(place)
+        ty = copy.deepcopy(base["ty"]["Ref"][1])
+        if regions is not None:
+            ty["Adt"]["generics"]["regions"] = [{"Body": i} for i in regions]
+        return {"kind": {"Projection": [base, "Deref"]}, "ty": ty}
+
+    def field(self, place, variant, index, regions=None):
+        base = self.place(place)
+        owner = base["ty"]["Adt"]
+        identity = owner["id"]["Adt"]
+        kind = self.declarations[identity]["kind"]
+        fields = kind["Struct"] if variant is None else kind["Enum"][variant]["fields"]
+        ty = copy.deepcopy(traversal._substitute(fields[index]["ty"], owner["generics"]))
+        if regions is not None:
+            ty["Adt"]["generics"]["regions"] = [{"Body": i} for i in regions]
+        return {"kind": {"Projection": [base, {"Field": [{"Adt": [identity, variant]}, index]}]}, "ty": ty}
+
+    def assign(self, index, expr):
+        return {"kind": {"Assign": [self.place(index), expr]}}
+
+    def use(self, index, operand):
+        return self.assign(index, {"Use": [operand, "Yes"]})
+
+    def borrow(self, index, place, kind="Shared"):
+        source = self.place(place)
+        metadata = {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}
+        return self.assign(index, {"Ref": {"place": source, "kind": kind, "ptr_metadata": metadata}})
+
+    def constant(self, value):
+        return {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", str(value)]}}}, "ty": USIZE}}
+
+    def binary(self, index, op, first, last):
+        return self.assign(index, {"BinaryOp": [op, first, last]})
+
+    def aggregate(self, index, ty, variant, operands):
+        return self.assign(index, {"Aggregate": [{"Adt": [copy.deepcopy(ty["Adt"]), variant, None]}, list(operands)]})
+
+    def call(self, key, index, args, regions=(), types=(), constants=(), abort=False):
+        target = {"Regular": self.functions[key]["def_id"]} if isinstance(key, str) else {"Builtin": key}
+        bindings = {"regions": list(regions), "types": list(types), "const_generics": list(constants), "trait_refs": []}
+        return {"kind": {"Call": {"call": {"func": {"Regular": {"kind": {"Fun": target}, "generics": bindings}},
+                                           "args": list(args), "dest": self.place(index)},
+                                  "on_unwind": block({"kind": {"Abort": "UndefinedBehavior"}}) if abort else block(RETURN_UNWIND)}}}
+
+    def match(self, place, first, last):
+        return {"kind": {"Switch": {"Match": [self.place(place), [[[0], block(*first)], [[1], block(*last)]], None]}}}
+
+
+RETURN = {"kind": "Return"}
+RETURN_UNWIND = {"kind": "UnwindResume"}
+
+
+def block(*statements):
+    return {"statements": list(statements)}
+
+
+def fixture_body(ids, declarations, functions, method):
+    types = fixture_locals(ids, method)
+    builder = Builder(types, declarations, functions)
+    a, b, _, _, unit = _context(ids)
+    m, cp, use = builder.move, builder.copy, builder.use
+    deref, field, borrow, call = builder.deref, builder.field, builder.borrow, builder.call
+    aggregate, constant = builder.aggregate, builder.constant
+    regions = lambda *values: [b(i) for i in values]
+    result = a("result", unit, a("manifest_error"))
+    if method == "check_bound":
+        statements = [borrow(4, deref(1)), borrow(5, deref(2, (21, 22, 23))), borrow(6, deref(3), "TwoPhaseMut"),
+                      call("check_from", 0, (m(4), constant(0), m(5), m(6)), regions(30, 31, 32, 33, 34, 35)), RETURN]
+    else:
+        recurse = [borrow(29, deref(1)), use(31, cp(2)), builder.binary(32, {"Add": "Panic"}, cp(31), constant(1)),
+                   use(30, m(32)), borrow(33, deref(3, (95, 96, 97))), borrow(34, deref(4), "TwoPhaseMut"),
+                   call("check_from", 0, (m(29), m(30), m(33), m(34)), regions(104, 105, 106, 107, 108, 109)), RETURN]
+        unresolved = [use(25, cp(2)), borrow(28, 11), call("unresolved_slab", 27, (m(28),), regions(89, 90, 91, 92, 94)),
+                      call("unwrap", 26, (m(27),), types=(USIZE,)),
+                      aggregate(24, a("manifest_error"), 1, (m(25), m(26))), aggregate(0, result, 1, (m(24),))]
+        success = [use(17, m(field(12, 0, 0, (79, 80, 81, 82)))), use(11, m(17)), borrow(23, 11),
+                   call("conclusion", 22, (m(23),), regions(83, 84, 85, 86, 88)), builder.match(22, recurse, unresolved)]
+        refused = [use(18, m(field(12, 1, 0))), use(20, cp(2)), use(21, m(18)),
+                   aggregate(19, a("manifest_error"), 0, (m(20), m(21))), aggregate(0, result, 1, (m(19),))]
+        attempt = [use(10, cp(2)), borrow(35, field(deref(1), None, 0)),
+                   call({"Index": {"is_array": True, "mutability": "Shared", "is_range": False}}, 36,
+                        (m(35), cp(10)), ("Erased",), (a("boundary"),), (shared._const(64),), True),
+                   use(9, cp(deref(36))), borrow(13, deref(3, (61, 62, 63))), use(14, cp(field(9, None, 0))),
+                   use(15, cp(field(9, None, 1))), borrow(16, deref(4), "TwoPhaseMut"),
+                   call("check_cell_guard", 12, (m(13), m(14), m(15), m(16)), regions(64, 65, 66, 69, 70)),
+                   builder.match(12, success, refused), RETURN]
+        statements = [use(6, cp(2)), use(7, cp(field(deref(1), None, 1))), builder.binary(5, "Ge", m(6), m(7)),
+                      {"kind": {"Switch": {"If": [m(5), block(), block(*attempt)]}}},
+                      aggregate(8, unit, None, ()), aggregate(0, result, 0, (m(8),)), RETURN]
+    return {"Structured": {"bound_body_regions": 36 if method == "check_bound" else 110,
+                           "locals": {"arg_count": 3 if method == "check_bound" else 4,
+                                      "locals": [{"index": i, "ty": copy.deepcopy(ty)} for i, ty in enumerate(types)]},
+                           "body": copy.deepcopy(block(*statements))}}
+
+
+@lru_cache(maxsize=1)
+def _fixture():
+    data = cell_fixture()
+    graph = data["translated"]
+    _, ids = cell._type_ids(graph)
+    next_type = max(item["def_id"] for item in graph["type_decls"]) + 1
+    ids.update(boundary=next_type, manifest=next_type + 1, manifest_error=next_type + 2)
+    a, _, f, ref, unit = _context(ids)
+    field = lambda name, ty: {"name": name, "ty": ty, "attr_info": {"public": False}}
+    for key, name, public, kind in (
+            ("boundary", "CellDelayBoundary", True, {"Struct": [field("cell", USIZE), field("threshold", a("threshold"))]}),
+            ("manifest", "Manifest", False, {"Struct": [field("entries", {"Array": [a("boundary"), shared._const(64)]}), field("count", USIZE)]}),
+            ("manifest_error", "ManifestCheckError", False, {"Enum": [{"id": i, "name": name_, "attr_info": {"public": False},
+                "fields": [field("entry", USIZE), field("error" if i == 0 else "slab", a("error") if i == 0 else USIZE)],
+                "discriminant": {"Scalar": {"Signed": ["Isize", str(i)]}}} for i, name_ in enumerate(("Guard", "Unresolved"))]})):
+        graph["type_decls"].append({"def_id": ids[key], "item_meta": meta(shared._path(MODULE + "." + name), public),
+                                    "src": "TopLevel", "generics": parameters(), "kind": kind})
+        graph["ordered_decls"].append({"Type": {"NonRec": ids[key]}})
+    functions = {key: value for key, value in cell._select_functions(graph, ids).items()
+                 if key in ("check_cell_guard", "conclusion", "unresolved_slab")}
+    next_function = max(item["def_id"] for item in graph["fun_decls"]) + 1
+    owner = {"Impl": {"Ty": {"params": parameters(), "skip_binder": a("manifest"), "kind": "InherentImplBlock"}}}
+    captures = [ref(f(0), a("manifest")), ref(f(1), a("polygon_bound", regions=(f(2), f(3), f(4)))), ref(f(5), a("budget"), "Mut")]
+    for i, method in enumerate(("check_from", "check_bound")):
+        functions[method] = {"def_id": next_function + i, "item_meta": meta(shared._path(MODULE) + [owner] + shared._path(method)),
+                             "src": "TopLevel", "is_global_initializer": None,
+                             "generics": parameters(6, ((2, 1), (3, 1), (4, 1))),
+                             "signature": shared._signature([captures[0], USIZE, *captures[1:]] if method == "check_from" else captures,
+                                                            a("result", unit, a("manifest_error")))}
+    unwrap_owner = {"Impl": {"Ty": {"params": parameters(types=("T",)),
+                                    "skip_binder": a("option", {"TypeVar": {"Bound": [0, 0]}}), "kind": "InherentImplBlock"}}}
+    typevar = {"TypeVar": {"Free": 0}}
+    functions["unwrap"] = {"def_id": next_function + 2,
+                           "item_meta": meta(shared._path("core.option") + [unwrap_owner] + shared._path("unwrap"), True, False),
+                           "src": "TopLevel", "is_global_initializer": None, "generics": parameters(types=("T",)),
+                           "signature": shared._signature([a("option", typevar)], typevar), "body": "Opaque"}
+    declarations = {item["def_id"]: item for item in graph["type_decls"]}
+    for method in ("check_bound", "check_from"):
+        functions[method]["body"] = fixture_body(ids, declarations, functions, method)
+    for method in ("unwrap", "check_from", "check_bound"):
+        graph["fun_decls"].append(functions[method])
+        group = {"Rec": [functions[method]["def_id"]]} if method == "check_from" else {"NonRec": functions[method]["def_id"]}
+        graph["ordered_decls"].append({"Fun": group})
+    return data
+
+
+def fixture():
+    return copy.deepcopy(_fixture())
+
+
+def methods(data):
+    graph = data["translated"]
+    manifest = shared._named(graph["type_decls"], MODULE + ".Manifest")["def_id"]
+    result = {}
+    for item in delay._declarations(graph, "fun_decls"):
+        name = item.get("item_meta", {}).get("name", [])
+        if name[:4] != shared._path(MODULE) or len(name) != 6:
+            continue
+        receiver = name[-2].get("Impl", {}).get("Ty", {}).get("skip_binder", {}).get("Adt", {}).get("id")
+        if receiver == {"Adt": manifest} and name[-1:] in (shared._path("check_bound"), shared._path("check_from")):
+            result[name[-1]["Ident"][0]] = item
+    return result
+
+
+def assignments(data, method, index):
+    return [node["Assign"] for node in delay._walk(methods(data)[method]["body"])
+            if "Assign" in node and node["Assign"][0]["kind"] == {"Local": index}]
+
+
+def call(data, method, target):
+    graph = data["translated"]
+    names = {item["def_id"]: item["item_meta"]["name"][-1:] for item in delay._declarations(graph, "fun_decls")}
+    return next(value for reference, value in shared._calls(methods(data)[method]["body"])
+                if (target == "index" and "Builtin" in reference) or
+                ("Regular" in reference and names[reference["Regular"]] == shared._path(target)))
+
+
+def match(data, local):
+    return next(node["Match"] for node in delay._walk(methods(data)["check_from"]["body"])
+                if "Match" in node and node["Match"][0]["kind"] == {"Local": local})
+
+
+def statement_for(data, local, method="check_from"):
+    return next(statement for node in delay._walk(methods(data)[method]["body"]) if "statements" in node
+                for statement in node["statements"] if isinstance(statement.get("kind"), dict)
+                and "Assign" in statement["kind"] and statement["kind"]["Assign"][0]["kind"] == {"Local": local})
+
+
+class _Mutations:
+    mutation_applications = 0
+
+    def reject(self, mutation):
+        data = self.copies.copy()
+        mutation(data)
+        self.copies.assert_changed(data)
+        type(self).mutation_applications += 1
+        with self.assertRaises(ValueError):
+            models.guard_data(data)
+
+    def test_positive_closed_actual_helper_graph(self):
+        report = models.guard_data(self.base)
+        self.assertEqual({key: len(value) for key, value in report.items()}, COUNTS)
+        functions = methods(self.base)
+        self.assertEqual(report["selected_function_ids"], [functions["check_bound"]["def_id"]])
+        old = next(item for item in self.base["translated"]["fun_decls"]
+                   if item and item["item_meta"]["name"][-1:] == shared._path("cell_guard_from"))
+        self.assertEqual(set(report["recursive_function_ids"]), {functions["check_from"]["def_id"], old["def_id"]})
+        self.assertIn([functions["check_from"]["def_id"]] * 2, report["call_edges"])
+        self.assertNotIn("caller", report)
+
+    def test_unrelated_singleton_recursion_does_not_change_helper_closure(self):
+        data = copy.deepcopy(self.base)
+        before = models.guard_data(data)
+        identity = add_unrelated_recursive_function(data)
+        self.assertEqual(models.guard_data(data), before)
+        self.assertNotIn(identity, before["reachable_function_ids"])
+
+    def test_incomplete_graphs(self):
+        for mutate in (lambda d: d.__setitem__("has_errors", True), lambda d: d.__setitem__("has_errors", 0),
+                       lambda d: d.pop("translated"), lambda d: d["translated"].__setitem__("fun_decls", {})):
+            self.reject(mutate)
+
+    def test_required_helper_is_not_optional_retention(self):
+        for name in ("check_bound", "check_from"):
+            self.reject(lambda d: d["translated"]["fun_decls"].remove(methods(d)[name]))
+            self.reject(lambda d: methods(d)[name].__setitem__("body", "Opaque"))
+
+    def test_mirrored_and_redirected_receiver_roots(self):
+        for name in ("check_bound", "check_from"):
+            def duplicate(d):
+                item = copy.deepcopy(methods(d)[name])
+                item["def_id"] = max(f["def_id"] for f in d["translated"]["fun_decls"] if f) + 1
+                d["translated"]["fun_decls"].append(item)
+                d["translated"]["ordered_decls"].append({"Fun": {"NonRec": item["def_id"]}})
+            self.reject(duplicate)
+            self.reject(lambda d: methods(d)[name]["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["id"].__setitem__("Adt", 999999))
+
+    def test_discarded_or_unordered_bodies(self):
+        for name in ("check_bound", "check_from"):
+            def discarded(d):
+                identity = methods(d)[name]["def_id"]
+                d["translated"]["ordered_decls"] = [e for e in d["translated"]["ordered_decls"]
+                    if e != {"Fun": {"NonRec": identity}} and e != {"Fun": {"Rec": [identity]}}]
+            self.reject(discarded)
+        def reversed_helpers(d):
+            entries = d["translated"]["ordered_decls"]
+            first = entries.index({"Fun": {"NonRec": methods(d)["check_bound"]["def_id"]}})
+            second = entries.index({"Fun": {"Rec": [methods(d)["check_from"]["def_id"]]}})
+            entries[first], entries[second] = entries[second], entries[first]
+        self.reject(reversed_helpers)
+
+    def test_private_manifest_width_count_and_field_order(self):
+        for mutate in (lambda item: item["kind"]["Struct"][0]["ty"]["Array"].__setitem__(1, shared._const(8)),
+                       lambda item: item["kind"]["Struct"].reverse(),
+                       lambda item: item["kind"]["Struct"][1].__setitem__("name", "slab_count"),
+                       lambda item: item["kind"]["Struct"][0]["attr_info"].__setitem__("public", True),
+                       lambda item: item["item_meta"]["attr_info"].__setitem__("public", True),
+                       lambda item: item["generics"]["regions"].append({"index": 0}),
+                       lambda item: item["item_meta"].__setitem__("opacity", "Opaque")):
+            self.reject(lambda d: mutate(shared._named(d["translated"]["type_decls"], MODULE + ".Manifest")))
+
+    def test_boundary_cell_threshold_and_private_payload_layout(self):
+        for label, mutate in (("CellDelayBoundary", lambda i: i["kind"]["Struct"].reverse()),
+                              ("CellDelayBoundary", lambda i: i["kind"]["Struct"][0].__setitem__("ty", {"Literal": {"UInt": "U64"}})),
+                              ("ManifestCheckError", lambda i: i["kind"]["Enum"].reverse()),
+                              ("ManifestCheckError", lambda i: i["kind"]["Enum"][0]["fields"].reverse()),
+                              ("ManifestCheckError", lambda i: i["kind"]["Enum"][1].__setitem__("name", "Guard")),
+                              ("ManifestCheckError", lambda i: i["kind"]["Enum"][1].__setitem__("discriminant", {"Scalar": {"Signed": ["Isize", "0"]}}))):
+            self.reject(lambda d: mutate(shared._named(d["translated"]["type_decls"], MODULE + "." + label)))
+
+    def test_signature_effect_flags_and_borrowed_lifetimes(self):
+        for method in ("check_bound", "check_from"):
+            for field, value in (("is_unsafe", True), ("is_unsafe", 0), ("abi", "C"), ("is_variadic", 0)):
+                self.reject(lambda d: methods(d)[method]["signature"].__setitem__(field, value))
+            self.reject(lambda d: methods(d)[method]["signature"]["inputs"][0]["Ref"].__setitem__(2, "Mut"))
+            self.reject(lambda d: methods(d)[method]["generics"]["regions_outlive"].pop())
+
+    def test_body_local_types_and_region_binders(self):
+        for method in ("check_bound", "check_from"):
+            for field, value in (("bound_body_regions", False), ("bound_body_regions", 999)):
+                self.reject(lambda d: methods(d)[method]["body"]["Structured"].__setitem__(field, value))
+            self.reject(lambda d: methods(d)[method]["body"]["Structured"]["locals"].__setitem__("arg_count", True))
+            self.reject(lambda d: methods(d)[method]["body"]["Structured"]["locals"]["locals"][1]["ty"]["Ref"].__setitem__(0, {"Body": 2}))
+
+    def test_root_starts_at_absolute_entry_zero(self):
+        self.reject(lambda d: call(d, "check_bound", "check_from")["args"][1]["Const"]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "1"))
+        self.reject(lambda d: call(d, "check_bound", "check_from")["args"].__setitem__(1, {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "64"]}}}, "ty": USIZE}}))
+
+    def test_root_threads_original_manifest_bound_and_budget(self):
+        for local in (4, 5, 6):
+            self.reject(lambda d: assignments(d, "check_bound", local)[0][1]["Ref"].__setitem__("kind", "Mut"))
+        self.reject(lambda d: call(d, "check_bound", "check_from")["args"].__setitem__(0, copy.deepcopy(call(d, "check_bound", "check_from")["args"][2])))
+
+    def test_terminal_entry_comparison_precedes_array_index(self):
+        for op in ("Gt", "Lt", "Eq"):
+            self.reject(lambda d: assignments(d, "check_from", 5)[0][1]["BinaryOp"].__setitem__(0, op))
+        def index_early(d):
+            body = methods(d)["check_from"]["body"]["Structured"]["body"]
+            switch = next(n["If"] for n in delay._walk(body) if "If" in n)
+            moved = [s for s in switch[2]["statements"] if isinstance(s["kind"], dict) and "Call" in s["kind"]][0]
+            switch[2]["statements"].remove(moved)
+            body["statements"].insert(0, moved)
+        self.reject(index_early)
+
+    def test_comparison_reads_original_count_and_current_entry(self):
+        self.reject(lambda d: assignments(d, "check_from", 6)[0][1]["Use"].__setitem__(0, {"Copy": copy.deepcopy(assignments(d, "check_from", 7)[0][0])}))
+        self.reject(lambda d: assignments(d, "check_from", 7)[0][1]["Use"][0]["Copy"]["kind"]["Projection"][1]["Field"].__setitem__(1, 0))
+
+    def test_array_index_uses_current_absolute_entry_and_original_entries(self):
+        self.reject(lambda d: assignments(d, "check_from", 10)[0][1]["Use"].__setitem__(0, {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "0"]}}}, "ty": USIZE}}))
+        self.reject(lambda d: call(d, "check_from", "index")["args"].__setitem__(1, {"Copy": copy.deepcopy(assignments(d, "check_from", 6)[0][0])}))
+        self.reject(lambda d: assignments(d, "check_from", 35)[0][1]["Ref"]["place"]["kind"]["Projection"][1]["Field"].__setitem__(1, 1))
+
+    def test_exact_array_index_width_and_mutability(self):
+        for field, value in (("is_array", False), ("is_array", 1), ("is_range", 0), ("mutability", "Mut")):
+            self.reject(lambda d: call(d, "check_from", "index")["func"]["Regular"]["kind"]["Fun"]["Builtin"]["Index"].__setitem__(field, value))
+        self.reject(lambda d: call(d, "check_from", "index")["func"]["Regular"]["generics"]["const_generics"].__setitem__(0, shared._const(8)))
+
+    def test_exactly_one_paid_cell_check_per_entry(self):
+        def change_count(d, duplicate):
+            body = next(n["If"][2] for n in delay._walk(methods(d)["check_from"]["body"]) if "If" in n)
+            statement = next(s for s in body["statements"] if isinstance(s["kind"], dict) and "Call" in s["kind"]
+                             and s["kind"]["Call"]["call"]["dest"]["kind"] == {"Local": 12})
+            body["statements"].append(copy.deepcopy(statement)) if duplicate else body["statements"].remove(statement)
+        for extra in (False, True):
+            self.reject(lambda d: change_count(d, extra))
+
+    def test_unpaid_replacement_of_actual_cell_checker_is_rejected(self):
+        def replace(d):
+            item = next(f for f in d["translated"]["fun_decls"] if f and f["item_meta"]["name"][-1:] == shared._path("cell_guard_decision"))
+            call(d, "check_from", "check_cell_guard")["func"]["Regular"]["kind"]["Fun"]["Regular"] = item["def_id"]
+        self.reject(replace)
+
+    def test_actual_check_gets_original_cell_threshold_and_paid_budget(self):
+        self.reject(lambda d: assignments(d, "check_from", 14)[0][1]["Use"].__setitem__(0, {"Copy": {"kind": {"Local": 2}, "ty": USIZE}}))
+        self.reject(lambda d: assignments(d, "check_from", 15)[0][1]["Use"][0]["Copy"]["kind"]["Projection"][1]["Field"].__setitem__(1, 0))
+        self.reject(lambda d: assignments(d, "check_from", 16)[0][1]["Ref"].__setitem__("kind", "Shared"))
+        self.reject(lambda d: call(d, "check_from", "check_cell_guard")["args"].__setitem__(3, copy.deepcopy(call(d, "check_from", "check_from")["args"][3])))
+
+    def test_original_bound_and_exact_projected_regions(self):
+        for method, local in (("check_bound", 5), ("check_from", 13), ("check_from", 33)):
+            self.reject(lambda d: assignments(d, method, local)[0][1]["Ref"]["place"]["ty"]["Adt"]["generics"]["regions"][0].__setitem__("Body", 0))
+        self.reject(lambda d: assignments(d, "check_from", 13)[0][1]["Ref"].__setitem__("kind", "Mut"))
+
+    def test_result_transport_covers_exact_ok_and_error_variants(self):
+        for local in (12, 22):
+            self.reject(lambda d: match(d, local)[1].reverse())
+            self.reject(lambda d: match(d, local)[1][0][0].__setitem__(0, False))
+            self.reject(lambda d: match(d, local)[1][1][0].__setitem__(0, True))
+            self.reject(lambda d: match(d, local).__setitem__(2, block(RETURN)))
+            self.reject(lambda d: match(d, local)[1].pop())
+
+    def test_recursion_occurs_only_for_strictly_below(self):
+        def swapped(d):
+            branches = match(d, 22)[1]
+            branches[0][1], branches[1][1] = branches[1][1], branches[0][1]
+        self.reject(swapped)
+        self.reject(lambda d: match(d, 22)[1][0].__setitem__(1, block(RETURN)))
+
+    def test_actual_reading_observers_cannot_be_discarded_or_redirected(self):
+        for getter in ("conclusion", "unresolved_slab"):
+            def redirect(d):
+                reading = next(f for f in d["translated"]["fun_decls"] if f and f["item_meta"]["name"][-1:] == shared._path("threshold")
+                               and f["item_meta"]["name"][:6] == shared._path(cell._MODULE))
+                call(d, "check_from", getter)["func"]["Regular"]["kind"]["Fun"]["Regular"] = reading["def_id"]
+            self.reject(redirect)
+            self.reject(lambda d: call(d, "check_from", getter)["args"].__setitem__(0, {"Move": copy.deepcopy(assignments(d, "check_from", 13)[0][0])}))
+
+    def test_guard_error_retains_original_entry_and_error(self):
+        self.reject(lambda d: assignments(d, "check_from", 20)[0][1]["Use"].__setitem__(0, {"Copy": copy.deepcopy(assignments(d, "check_from", 10)[0][0])}))
+        self.reject(lambda d: assignments(d, "check_from", 21)[0][1]["Use"][0].__setitem__("Move", copy.deepcopy(assignments(d, "check_from", 21)[0][0])))
+        self.reject(lambda d: assignments(d, "check_from", 19)[0][1]["Aggregate"][0]["Adt"].__setitem__(1, 1))
+
+    def test_unresolved_retains_original_entry_and_observed_earliest_slab(self):
+        self.reject(lambda d: assignments(d, "check_from", 25)[0][1]["Use"].__setitem__(0, {"Copy": copy.deepcopy(assignments(d, "check_from", 30)[0][0])}))
+        self.reject(lambda d: assignments(d, "check_from", 24)[0][1]["Aggregate"][1].__setitem__(1, copy.deepcopy(assignments(d, "check_from", 24)[0][1]["Aggregate"][1][0])))
+        self.reject(lambda d: assignments(d, "check_from", 24)[0][1]["Aggregate"][0]["Adt"].__setitem__(1, 0))
+
+    def test_recursion_increments_once_without_reset_or_extra_step(self):
+        for op in ({"Sub": "Panic"}, "Eq"):
+            self.reject(lambda d: assignments(d, "check_from", 32)[0][1]["BinaryOp"].__setitem__(0, op))
+        for value in ("0", "2", "64"):
+            self.reject(lambda d: assignments(d, "check_from", 32)[0][1]["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, value))
+        self.reject(lambda d: call(d, "check_from", "check_from")["args"].__setitem__(1, copy.deepcopy(call(d, "check_bound", "check_from")["args"][1])))
+
+    def test_recursion_threads_original_manifest_bound_and_budget(self):
+        for local in (29, 33, 34):
+            self.reject(lambda d: assignments(d, "check_from", local)[0][1]["Ref"].__setitem__("kind", "Shared" if local == 34 else "Mut"))
+        self.reject(lambda d: call(d, "check_from", "check_from")["args"].__setitem__(2, copy.deepcopy(call(d, "check_from", "check_cell_guard")["args"][0])))
+
+    def test_no_early_or_late_success_and_exact_terminal_result(self):
+        def early(d):
+            methods(d)["check_from"]["body"]["Structured"]["body"]["statements"].insert(0, copy.deepcopy(RETURN))
+        self.reject(early)
+        self.reject(lambda d: assignments(d, "check_from", 0)[-1][1]["Aggregate"][0]["Adt"].__setitem__(1, 1))
+        self.reject(lambda d: assignments(d, "check_from", 0)[0][1]["Aggregate"][0]["Adt"].__setitem__(1, 0))
+
+    def test_aggregate_and_declared_variants_are_strict_integers(self):
+        for local, value in ((19, False), (24, True), (0, True)):
+            self.reject(lambda d: assignments(d, "check_from", local)[0][1]["Aggregate"][0]["Adt"].__setitem__(1, value))
+        self.reject(lambda d: assignments(d, "check_from", 0)[-1][1]["Aggregate"][0]["Adt"].__setitem__(1, False))
+        for index, value in ((0, False), (1, True)):
+            self.reject(lambda d: shared._named(d["translated"]["type_decls"], MODULE + ".ManifestCheckError")["kind"]["Enum"][index].__setitem__("id", value))
+
+    def test_source_place_field_and_region_indices_reject_booleans(self):
+        self.reject(lambda d: assignments(d, "check_from", 0)[0][0]["kind"].__setitem__("Local", False))
+        self.reject(lambda d: assignments(d, "check_from", 14)[0][1]["Use"][0]["Copy"]["kind"]["Projection"][1]["Field"].__setitem__(1, False))
+        self.reject(lambda d: assignments(d, "check_from", 17)[0][1]["Use"][0]["Move"]["kind"]["Projection"][1]["Field"][0]["Adt"].__setitem__(1, False))
+        self.reject(lambda d: methods(d)["check_from"]["signature"]["inputs"][0]["Ref"][0]["Var"].__setitem__("Free", False))
+        self.reject(lambda d: methods(d)["check_from"]["item_meta"]["name"][0]["Ident"].__setitem__(1, False))
+
+    def test_type_interning_cannot_hide_noninteger_identities(self):
+        def intern(d, identity, reference=None):
+            item = methods(d)["check_bound"]
+            original = copy.deepcopy(item["signature"]["output"])
+            item["signature"]["output"] = {"HashConsedValue": [identity, original]}
+            if reference is not None:
+                item["body"]["Structured"]["locals"]["locals"][0]["ty"] = {"Deduplicated": reference}
+        for identity in (False, True, -1, "0"):
+            self.reject(lambda d: intern(d, identity))
+        for reference in (False, True):
+            self.reject(lambda d: intern(d, int(reference), reference))
+        data = copy.deepcopy(self.base)
+        expected = models.guard_data(data)
+        intern(data, 0, 0)
+        self.assertEqual(models.guard_data(data), expected)
+
+    def test_standard_option_unwrap_owner_signature_and_body(self):
+        for mutate in (lambda f: f.__setitem__("body", {"Structured": {}}),
+                       lambda f: f["item_meta"].__setitem__("is_local", True),
+                       lambda f: f["signature"].__setitem__("output", USIZE),
+                       lambda f: f["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["generics"]["types"][0]["TypeVar"]["Bound"].__setitem__(1, False)):
+            self.reject(lambda d: mutate(next(f for f in d["translated"]["fun_decls"] if f and f["item_meta"]["name"][-1:] == shared._path("unwrap"))))
+        self.reject(lambda d: call(d, "check_from", "unwrap")["func"]["Regular"]["generics"].__setitem__("types", [BOOL]))
+
+    def test_original_borrow_pointer_metadata_cannot_change(self):
+        for method, local in (("check_bound", 4), ("check_bound", 5), ("check_bound", 6),
+                              ("check_from", 13), ("check_from", 16), ("check_from", 23),
+                              ("check_from", 28), ("check_from", 29), ("check_from", 33),
+                              ("check_from", 34), ("check_from", 35)):
+            self.reject(lambda d: assignments(d, method, local)[0][1]["Ref"].__setitem__("ptr_metadata",
+                {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "0"]}}}, "ty": USIZE}}))
+
+    def test_required_singleton_recursion_and_nonrecursive_wrapper(self):
+        def not_recursive(d):
+            identity = methods(d)["check_from"]["def_id"]
+            order = d["translated"]["ordered_decls"]
+            order[order.index({"Fun": {"Rec": [identity]}})] = {"Fun": {"NonRec": identity}}
+        self.reject(not_recursive)
+        self.reject(lambda d: mark_recursive(d, methods(d)["check_bound"]["def_id"]))
+        self.reject(lambda d: d["translated"]["ordered_decls"].append({"Fun": {"Rec": [methods(d)["check_from"]["def_id"]]}}))
+        self.reject(lambda d: d["translated"]["ordered_decls"].append({"TraitImpl": {"Rec": [0]}}))
+
+    def test_established_nonrecursive_dependencies_are_not_relaxed(self):
+        for tail in ("slab_cell_below", "unwrap"):
+            self.reject(lambda d: mark_recursive(d, next(f["def_id"] for f in d["translated"]["fun_decls"] if f and f["item_meta"]["name"][-1:] == shared._path(tail))))
+        def escaping(d):
+            identity = add_unrelated_recursive_function(d)
+            call(d, "check_from", "check_from")["func"]["Regular"]["kind"]["Fun"]["Regular"] = identity
+        self.reject(escaping)
+
+    def test_new_calls_dynamic_effects_and_unwind_are_rejected(self):
+        self.reject(lambda d: call(d, "check_from", "check_cell_guard").__setitem__("func", {"Move": {}}))
+        self.reject(lambda d: methods(d)["check_from"]["body"]["Structured"]["body"]["statements"].insert(0, {"kind": {"Drop": {}}}))
+        self.reject(lambda d: call(d, "check_from", "check_cell_guard")["func"]["Regular"]["generics"]["trait_refs"].append({"kind": {"TraitImpl": {"id": 999999}}}))
+        self.reject(lambda d: next(n["Call"] for n in delay._walk(methods(d)["check_from"]["body"])
+                                   if "Call" in n and n["Call"]["call"]["dest"]["kind"] == {"Local": 12}).__setitem__("on_unwind", block(RETURN)))
+
+    def test_paid_callee_debit_and_earliest_slab_cannot_change(self):
+        def paid(d):
+            item = next(f for f in d["translated"]["fun_decls"] if f and f["item_meta"]["name"][-1:] == shared._path("check_cell_guard")
+                        and f["item_meta"]["name"][:6] == shared._path(cell._MODULE))
+            body = item["body"]["Structured"]["body"]
+            target = next(s for s in body["statements"] if isinstance(s["kind"], dict) and "Call" in s["kind"])
+            body["statements"].remove(target)
+        self.reject(paid)
+        def slab(d):
+            item = next(f for f in d["translated"]["fun_decls"] if f and f["item_meta"]["name"][-1:] == shared._path("cell_guard_from"))
+            next(n["BinaryOp"] for n in delay._walk(item["body"]) if "BinaryOp" in n and n["BinaryOp"][0] == "Ge")[0] = "Gt"
+        self.reject(slab)
+
+    def test_reachable_witness_and_initializer_cannot_escape(self):
+        def witness(d):
+            report = models.guard_data(d)
+            owner = next(i for i in d["translated"]["trait_impls"] if i and i["def_id"] in report["reachable_trait_implementation_ids"]
+                         and any(m is not None for m in i["methods"]))
+            next(m for m in owner["methods"] if m is not None)["skip_binder"]["id"] = 999999
+        self.reject(witness)
+        def initializer(d):
+            report = models.guard_data(d)
+            item = next(i for i in d["translated"]["global_decls"] if i and i["def_id"] in report["reachable_global_ids"])
+            item["value"]["kind"]["Call"][0]["kind"]["Fun"]["Regular"] = 999999
+        self.reject(initializer)
+
+
+class PortableManifestGuardTests(_Mutations, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = fixture()
+        cls.copies = MutationSourceCopy(cls.base, models.guard_data)
+        cls.report = cls.copies.report
+
+
+class ActualManifestGuardTests(_Mutations, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        value = os.environ.get(VARIABLE)
+        if value is None:
+            raise unittest.SkipTest(VARIABLE + " is unset; optional actual-source replay")
+        path = Path(value)
+        if not value or not path.is_file():
+            raise ValueError("configured manifest LLBC must be an existing nonempty file path")
+        cls.base = expanded_types(json.loads(path.read_text()))
+        cls.raw_report = models.guard_llbc(path)
+        cls.copies = MutationSourceCopy(cls.base, models.guard_data, report=cls.raw_report)
+        cls.report = cls.copies.report
+
+
+class ManifestFileBoundaryTests(unittest.TestCase):
+    def test_selectors_proofs_and_scope(self):
+        self.assertEqual(models.ROOTS, ("crate::hybrid::reference_episode::guarded::Manifest::check_bound",))
+        self.assertEqual(models.ROOTS_IF_EXISTS, ("crate::hybrid::reference_episode::guarded::_::check_bound",))
+        self.assertEqual(models.PROOFS, ("Arithmetic/ManifestGuard", "Arithmetic/ManifestGuardRegressions"))
+
+    def test_unreadable_and_malformed_file_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.llbc"
+            with self.assertRaises(ValueError):
+                models.guard_llbc(path)
+            for value in ("{", "[]", "null", '{"has_errors":false,"translated":{}}'):
+                path.write_text(value)
+                with self.assertRaises(ValueError):
+                    models.guard_llbc(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

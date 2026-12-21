@@ -1,0 +1,339 @@
+"""Actual-root diagnostics fail closed and cannot become source assurance."""
+
+import copy
+from contextlib import redirect_stdout
+import hashlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import probe_amount_release as native
+
+
+def graph(mode):
+    names = [native.SIMULATION, native.BUDGET, native.DECISION, native.ACTION,
+        "core.result.Result", "navier.hybrid.State", "navier.hybrid.Acceptance",
+        "navier.hybrid.audit.ReleaseAudit", "navier.hybrid.audit.AuditedReleaseError",
+        "navier.periodic.PeriodicTransport", "navier.hybrid.DelayBudget", "navier.hybrid.MassTolerance",
+        "minerva.metis.petri.execution.PetriExecution"]
+    if mode == "composed":
+        names += [native.MODULE + ".AmountReleaseRequest", native.MODULE + ".AmountReleaseOutcome",
+            native.MODULE + ".AmountReleaseError", "navier.hybrid.observation.amount.CellObservationError",
+            "navier.hybrid.endpoint.AuditedDelayError", "navier.hybrid.horizon.Horizon", native.LIMIT,
+            native.REPORT, native.ENDPOINT, "navier.reference.rhs.AuditBudget", "navier.reference.observation.Threshold",
+            "navier.binary64.Finite", "navier.reference.Register", "navier.hybrid.delay.DelayBuilder",
+            "navier.reference.transport.periodic.Periodic", "navier.hybrid.HybridError",
+            "navier.reference.duration.Duration", "navier.reference.transport.periodic.audit.endpoint.EndpointAuditError"]
+    indices = {name: index for index, name in enumerate(names)}
+    adt = lambda name: native._adt(indices[name])
+    wide, word, floating = {"Literal": {"UInt": "U64"}}, {"Literal": {"UInt": "Usize"}}, {"Literal": {"Float": "F64"}}
+    meta = lambda name, opacity="Transparent": {"name": native._path(name), "is_local": True, "opacity": opacity}
+    types = [{"def_id": index, "item_meta": meta(name), "kind": {"Struct": []}} for index, name in enumerate(names)]
+
+    def fields(name, values):
+        types[indices[name]]["kind"] = {"Struct": [{"name": field, "ty": ty,
+            "attr_info": {"public": public}} for field, ty, public in values]}
+
+    def enum(name, values):
+        types[indices[name]]["kind"] = {"Enum": [{"id": index, "name": variant,
+            "discriminant": {"Scalar": {"Signed": ["Isize", str(index)]}},
+            "fields": [{"ty": ty, "name": None, "attr_info": {"public": True}} for ty in values], "attr_info": {"public": True}}
+            for index, (variant, values) in enumerate(values)]}
+
+    result = lambda value, error: native._adt(indices["core.result.Result"], types=(value, error))
+    receipt = native._adt("Tuple", types=tuple(adt(name) for name in (
+        "navier.hybrid.State", "navier.hybrid.Acceptance", "navier.hybrid.audit.ReleaseAudit")))
+    released = result(receipt, adt("navier.hybrid.audit.AuditedReleaseError"))
+    fields(native.BUDGET, [("remaining", word, False)])
+    fields(native.SIMULATION, [("gate", native._adt(indices["minerva.metis.petri.execution.PetriExecution"],
+        regions=("Static",), types=(native._adt("Tuple"),)), False), ("model", adt("navier.periodic.PeriodicTransport"), False),
+        ("state", adt("navier.hybrid.State"), False), ("initial_inventory", floating, False),
+        ("tolerance", adt("navier.hybrid.MassTolerance"), False), ("budget", adt("navier.hybrid.DelayBudget"), False)])
+    enum(native.DECISION, [("Below", []), ("AtOrAbove", []), ("Unresolved", [])])
+    enum(native.ACTION, [("Below", []), ("Unresolved", []), ("Attempted", [released])])
+    functions = []
+
+    def function(name, signature, regions, *, method=None, receiver=None, receiver_regions=0, opaque=False, calls=(), outlives=()):
+        identity = len(functions)
+        item_meta = meta(name, "Opaque" if opaque else "Transparent")
+        if method is not None:
+            item_meta["name"] += [{"Impl": {"Ty": {"kind": "InherentImplBlock",
+                "params": {"regions": [{"index": index} for index in range(receiver_regions)], "types": []},
+                "skip_binder": native._adt(indices[receiver],
+                    regions=({"Var": {"Bound": [0, index]}} for index in range(receiver_regions)))}}}, {"Ident": [method, 0]}]
+        body = "Opaque" if opaque else {"Structured": {"locals": {"arg_count": len(signature["inputs"]), "locals": []},
+            "body": {"statements": [{"Call": {"call": {"func": {"Regular": {"kind": {"Fun": {"Regular": called}}}}}}}
+                                    for called in calls]}}}
+        functions.append({"def_id": identity, "item_meta": item_meta, "signature": signature, "body": body,
+            "generics": {"regions": [{"index": index} for index in range(regions)], "types": [], "const_generics": [],
+                         "trait_clauses": [], "regions_outlive": list(outlives), "types_outlive": [], "trait_type_constraints": []}})
+        return identity
+
+    function(native.MODULE + ".release_if_at_or_above", native._signature([
+        native._ref(indices[native.SIMULATION], 0), adt(native.DECISION), native._ref(indices[native.BUDGET], 1)], adt(native.ACTION)), 2, calls=(1,))
+    function("navier.hybrid.audit", native._signature([
+        native._ref(indices[native.SIMULATION], 0), native._ref(indices[native.BUDGET], 1)], released), 2,
+        method="release_audited", receiver=native.SIMULATION, opaque=True)
+    if mode == "composed":
+        request, outcome, error = (native.MODULE + ".AmountRelease" + suffix for suffix in ("Request", "Outcome", "Error"))
+        threshold = "navier.reference.observation.Threshold"
+        fields(threshold, [("bits", wide, False), ("decoded", adt("navier.binary64.Finite"), False)])
+        fields(request, [("horizon", adt("navier.hybrid.horizon.Horizon"), True), ("limit", adt(native.LIMIT), True),
+            ("cell", word, True), ("threshold", adt(threshold), True)])
+        fields(outcome, [("request", adt(request), False), ("retired", adt("navier.hybrid.State"), False),
+            ("receipt", adt("navier.hybrid.Acceptance"), False), ("assessment", adt(native.REPORT), False), ("action", adt(native.ACTION), False)])
+        enum(error, [("Observation", [adt("navier.hybrid.observation.amount.CellObservationError")]),
+                     ("Delay", [adt("navier.hybrid.endpoint.AuditedDelayError")])])
+        width = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "132"]}}}, "ty": word}
+        radius = native._adt(indices["navier.reference.Register"], const_generics=(width,))
+        fields(native.REPORT, [("numerator", radius, False)])
+        function("navier.reference.observation.classify", native._signature([adt("navier.binary64.Finite"),
+            {"Ref": [{"Var": {"Free": 0}}, radius, "Shared"]}, adt(threshold)], adt(native.DECISION)), 1)
+        function("navier.hybrid", native._signature([native._ref(indices[native.SIMULATION], 0)], adt(native.REPORT)), 1,
+            method="advance_until_audited", receiver=native.SIMULATION)
+        function(native.MODULE, native._signature([native._ref(indices[native.SIMULATION], 0), adt(request),
+            native._ref(indices["navier.reference.rhs.AuditBudget"], 1), native._ref(indices[native.ENDPOINT], 2),
+            native._ref(indices[native.BUDGET], 3)], result(adt(outcome), adt(error))), 4,
+            method="advance_then_release_if_amount", receiver=native.SIMULATION, calls=(3, 2, 0))
+        function("navier.hybrid.interval.duration_between", native._signature([floating, floating], floating), 0, opaque=True)
+        function("navier.hybrid.delay", native._signature([
+            native._adt(indices["navier.hybrid.delay.DelayBuilder"], regions=({"Var": {"Free": 0}},)),
+            native._ref(indices["navier.hybrid.State"], 1, "Shared")],
+            result(native._adt("Tuple", types=(adt("navier.hybrid.State"), adt("navier.hybrid.Acceptance"))),
+                   adt("navier.hybrid.HybridError"))), 2, opaque=True,
+            method="build", receiver="navier.hybrid.delay.DelayBuilder", receiver_regions=1)
+        function("navier.reference.transport.periodic", native._signature([
+            {"Ref": [{"Var": {"Free": 1}}, native._adt(indices["navier.reference.transport.periodic.Periodic"],
+                regions=({"Var": {"Free": 0}},)), "Shared"]},
+            {"Ref": [{"Var": {"Free": 2}}, {"Slice": wide}, "Shared"]},
+            adt("navier.reference.duration.Duration"), adt(native.LIMIT),
+            native._ref(indices["navier.reference.rhs.AuditBudget"], 3), native._ref(indices[native.ENDPOINT], 4)],
+            result(adt(native.REPORT), adt("navier.reference.transport.periodic.audit.endpoint.EndpointAuditError"))),
+            5, opaque=True, method="assess_endpoint", receiver="navier.reference.transport.periodic.Periodic", receiver_regions=1,
+            outlives=({"regions": [], "skip_binder": [{"Var": {"Free": 0}}, {"Var": {"Free": 1}}]},))
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+        "ordered_decls": [{"Fun": {"NonRec": item["def_id"]}} for item in functions]}}
+
+
+class AmountReleaseProbeTests(unittest.TestCase):
+    def inspect(self, data, mode="branch"):
+        with tempfile.TemporaryDirectory() as temporary:
+            llbc = Path(temporary) / "source.llbc"
+            llbc.write_text(json.dumps(data))
+            return native.graph_inventory(llbc, mode)
+
+    def test_actual_roots_and_one_call_site_are_selected(self):
+        for mode in native.ROOTS:
+            with self.subTest(mode=mode):
+                inventory = self.inspect(graph(mode), mode)
+                self.assertTrue(inventory["selected_bodies_sha256"])
+                self.assertEqual(len(inventory["opaque_project_operations"]), 1 if mode == "branch" else 4)
+                self.assertIn("no dynamic execution", inventory["limits"])
+
+    def test_incomplete_unsafe_unordered_and_duplicate_roots_are_rejected(self):
+        for mode in native.ROOTS:
+            for change in ("errors", "opaque", "empty", "unsafe", "unordered", "duplicate"):
+                with self.subTest(mode=mode, change=change):
+                    data = graph(mode)
+                    functions = data["translated"]["fun_decls"]
+                    if change == "errors": data["has_errors"] = True
+                    elif change == "opaque": functions[0]["body"] = "Opaque"
+                    elif change == "empty": functions[0]["body"]["Structured"]["body"] = {}
+                    elif change == "unsafe": functions[0]["signature"]["is_unsafe"] = True
+                    elif change == "unordered": data["translated"]["ordered_decls"] = []
+                    else: functions.append(copy.deepcopy(functions[0]))
+                    with self.assertRaises(ValueError): self.inspect(data, mode)
+
+    def test_owner_budget_loans_and_return_constructors_are_not_erased(self):
+        for change in ("shared-owner", "shared-budget", "region", "public-owner", "public-budget", "decision", "attempt", "release-output"):
+            with self.subTest(change=change):
+                data = graph("branch")
+                types, functions = data["translated"]["type_decls"], data["translated"]["fun_decls"]
+                if change == "shared-owner": functions[0]["signature"]["inputs"][0]["Ref"][2] = "Shared"
+                elif change == "shared-budget": functions[0]["signature"]["inputs"][2]["Ref"][2] = "Shared"
+                elif change == "region": functions[0]["generics"]["regions"] = []
+                elif change == "public-owner": types[0]["kind"]["Struct"][2]["attr_info"]["public"] = True
+                elif change == "public-budget": types[1]["kind"]["Struct"][0]["attr_info"]["public"] = True
+                elif change == "decision": types[2]["kind"]["Enum"][1]["name"] = "GuessAbove"
+                elif change == "attempt": types[3]["kind"]["Enum"][2]["fields"] = []
+                else: functions[1]["signature"]["output"] = {"Literal": {"Bool": None}}
+                with self.assertRaises(ValueError): self.inspect(data)
+
+    def test_missing_duplicate_or_foreign_release_call_site_is_rejected(self):
+        for change in ("missing", "duplicate", "wrong"):
+            with self.subTest(change=change):
+                data = graph("branch")
+                statements = data["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"]
+                if change == "missing": statements.clear()
+                elif change == "duplicate": statements.append(copy.deepcopy(statements[0]))
+                else: statements[0]["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]["Regular"] = 0
+                with self.assertRaises(ValueError): self.inspect(data)
+
+    def test_composed_threshold_radius_and_all_allowances_are_guarded(self):
+        for change in ("threshold-public", "radius-width", "radius-loan", "rhs-loan", "endpoint-loan", "result", "advance-call"):
+            with self.subTest(change=change):
+                data = graph("composed")
+                types, functions = data["translated"]["type_decls"], data["translated"]["fun_decls"]
+                named = {".".join(part["Ident"][0] for part in item["item_meta"]["name"]): item for item in types}
+                if change == "threshold-public": named["navier.reference.observation.Threshold"]["kind"]["Struct"][0]["attr_info"]["public"] = True
+                elif change == "radius-width": named[native.REPORT]["kind"]["Struct"][0]["ty"]["Adt"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "131"
+                elif change == "radius-loan": functions[2]["signature"]["inputs"][1]["Ref"][2] = "Mut"
+                elif change == "rhs-loan": functions[4]["signature"]["inputs"][2]["Ref"][2] = "Shared"
+                elif change == "endpoint-loan": functions[4]["signature"]["inputs"][3]["Ref"][2] = "Shared"
+                elif change == "result": functions[4]["signature"]["output"] = {"Literal": {"UInt": "U64"}}
+                else: functions[4]["body"]["Structured"]["body"]["statements"].pop(0)
+                with self.assertRaises(ValueError): self.inspect(data, "composed")
+
+    def test_unexpected_opaque_project_operation_is_rejected(self):
+        data = graph("composed")
+        item = copy.deepcopy(data["translated"]["fun_decls"][1])
+        item["def_id"] = 100
+        item["item_meta"]["name"] = native._path("navier.fabricated_effect")
+        data["translated"]["fun_decls"].append(item)
+        with self.assertRaisesRegex(ValueError, "opaque project operation"):
+            self.inspect(data, "composed")
+
+    def invoke(self, output, mode, *, failure=False, emitted=True, transform=lambda data: data):
+        def run(directory, label, command, **kwargs):
+            (directory / (label + ".log")).write_text("bounded diagnostic log\n")
+            if label == "charon":
+                self.assertIn("--locked", command)
+                self.assertEqual(command[command.index("--features") + 1], "simulation")
+                self.assertTrue(all(item in command for item in native.ROOTS[mode]))
+                (directory / "source.llbc").write_text(json.dumps(transform(graph(mode))))
+            else:
+                self.assertIn("-checks", command)
+                self.assertIn("-warnings-as-errors", command)
+                self.assertIn("-abort-on-error", command)
+                if failure: raise native.extract.CommandFailure(label, 2, "invariant failure")
+                generated = directory / native.DIRECTORY
+                generated.mkdir(parents=True)
+                name = "hybrid.amount_release." + ("release_if_at_or_above" if mode == "branch" else "Simulation.advance_then_release_if_amount")
+                (generated / "Funs.lean").write_text(f"def {name if emitted else 'other'} := ()\n")
+        with patch.object(native.extract, "run", side_effect=run) as calls:
+            return native.probe(output, mode, Path("aeneas"), Path("charon")), calls.call_count
+
+    def test_emission_and_translation_failure_remain_diagnostic_only(self):
+        for mode in native.ROOTS:
+            for failure in (False, True):
+                with self.subTest(mode=mode, failure=failure), tempfile.TemporaryDirectory() as temporary:
+                    result, count = self.invoke(Path(temporary) / "probe", mode, failure=failure)
+                    self.assertEqual(count, 2)
+                    self.assertEqual(result["translation"], "failed" if failure else "emitted")
+                    self.assertFalse(result["native_assurance"])
+                    self.assertFalse(result["lean_checked"])
+                    self.assertFalse(result["published"])
+                    self.assertEqual(result["logs_sha256"], {name: hashlib.sha256(
+                        (Path(temporary) / "probe" / name).read_bytes()).hexdigest() for name in ("charon.log", "aeneas.log")})
+                    if failure:
+                        self.assertIn("invariant failure", result["error"])
+
+    def test_stable_diagnose_retains_both_logs_without_publishing_assurance(self):
+        for failed_mode in native.ROOTS:
+            with self.subTest(failed_mode=failed_mode), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "diagnostic"
+                pins = (Path("aeneas"), Path("charon"), {"pin": "fixture"})
+
+                def run(directory, label, command):
+                    mode = directory.name.removeprefix("canonical-")
+                    (directory / (label + ".log")).write_text(f"{mode} {label}: retained test log\n")
+                    if label == "charon":
+                        (directory / "source.llbc").write_text(json.dumps(graph(mode)))
+                    else:
+                        self.assertTrue(all(flag in command for flag in ("-checks", "-warnings-as-errors", "-abort-on-error")))
+                        if mode == failed_mode:
+                            raise native.extract.CommandFailure(label, 2, "injected strict translation failure")
+                        generated = directory / native.DIRECTORY
+                        generated.mkdir(parents=True)
+                        name = "hybrid.amount_release." + ("release_if_at_or_above" if mode == "branch" else "Simulation.advance_then_release_if_amount")
+                        (generated / "Funs.lean").write_text(f"def {name} := ()\n")
+
+                with (patch.object(native.extract, "tool_pins", return_value=pins),
+                      patch.object(native, "snapshot", return_value={"stable": "hash"}),
+                      patch.object(native.extract, "capture", return_value=native.FROZEN_MINERVA),
+                      patch.object(native.extract, "run", side_effect=run), redirect_stdout(io.StringIO())):
+                    native.diagnose(output)
+                report = json.loads((output / "report.json").read_text())
+                self.assertEqual(report["status"], "diagnostic_complete")
+                self.assertEqual(report["source_files_sha256"], {"stable": "hash"})
+                self.assertTrue(report["translator_invariant_checks"])
+                for flag in ("native_assurance", "lean_checked", "published"):
+                    self.assertFalse(report[flag])
+                self.assertFalse(report["reviewed_compiler"]["used"])
+                for mode, result in report["results"]["canonical"].items():
+                    self.assertEqual(result["translation"], "failed" if mode == failed_mode else "emitted")
+                    for flag in ("native_assurance", "lean_checked", "published"):
+                        self.assertFalse(result[flag])
+                    for name in ("charon.log", "aeneas.log"):
+                        log = output / ("canonical-" + mode) / name
+                        self.assertEqual(result["logs_sha256"][name], hashlib.sha256(log.read_bytes()).hexdigest())
+                        self.assertEqual(result["logs_size_bytes"][name], log.stat().st_size)
+                self.assertIn("injected strict translation failure", report["results"]["canonical"][failed_mode]["error"])
+
+    def test_bad_shape_stops_before_translator_and_wrong_emission_is_rejected(self):
+        for mode in native.ROOTS:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                def unsafe(data):
+                    data["translated"]["fun_decls"][0]["signature"]["is_unsafe"] = True
+                    return data
+                with self.assertRaisesRegex(ValueError, "safe Rust"):
+                    self.invoke(root / "unsafe", mode, transform=unsafe)
+                self.assertFalse((root / "unsafe/aeneas.log").exists())
+                with self.assertRaisesRegex(ValueError, "matching definition"):
+                    self.invoke(root / "wrong", mode, emitted=False)
+
+    def test_frontend_timeout_cancellation_and_signals_prevent_complete_report(self):
+        errors = (native.extract.CommandFailure("charon", 1, "frontend failed"),
+                  native.extract.CommandFailure("aeneas", -15, "terminated"),
+                  subprocess.TimeoutExpired("aeneas", 300), KeyboardInterrupt())
+        for error in errors:
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "probe"
+                with patch.object(native.extract, "run", side_effect=error):
+                    with self.assertRaises(type(error)):
+                        native.probe(output, "branch", Path("aeneas"), Path("charon"))
+                self.assertFalse((output / "report.json").exists())
+
+    def test_changed_source_or_tool_pins_prevent_final_report(self):
+        for change in ("source", "pins", "provider"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "probe"
+                pins = (Path("aeneas"), Path("charon"), {})
+                after = (pins[0], pins[1], {"changed": "pin"}) if change == "pins" else pins
+                with (patch.object(native.extract, "tool_pins", side_effect=[pins, after]),
+                      patch.object(native, "snapshot", side_effect=[{"input": "before"}, {"input": "after" if change == "source" else "before"}]),
+                      patch.object(native.extract, "capture", side_effect=[native.FROZEN_MINERVA,
+                          "changed" if change == "provider" else native.FROZEN_MINERVA]),
+                      patch.object(native, "probe", return_value={"translation": "failed"})):
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        native.diagnose(output)
+                self.assertFalse((output / "report.json").exists())
+
+    def test_reviewed_compiler_requires_existing_clean_source_and_exact_binary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = root / "src/_build/default/main.exe"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"existing reviewed fixture")
+            digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+            with patch.object(native, "REVIEWED_BINARIES", {"endpoint": digest}), patch.object(native.extract, "capture", side_effect=[native.REVIEWED_COMMIT, ""]):
+                self.assertEqual(native.reviewed_compiler(root)[0], binary)
+            for values in (["later"], [native.REVIEWED_COMMIT, " M compiler.ml"], [native.REVIEWED_COMMIT, ""]):
+                with self.subTest(values=values), patch.object(native.extract, "capture", side_effect=values):
+                    with self.assertRaises(ValueError): native.reviewed_compiler(root)
+
+    def test_existing_output_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            (output / "report.json").write_text("retained\n")
+            with self.assertRaises(FileExistsError): native.diagnose(output)
+            self.assertEqual((output / "report.json").read_text(), "retained\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

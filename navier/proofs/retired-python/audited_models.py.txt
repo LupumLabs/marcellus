@@ -1,0 +1,161 @@
+"""Share checked owners and arithmetic types without rewriting generated functions."""
+
+from collections.abc import Mapping
+import re
+
+from inventory_models import PRELUDE
+from release_models import EXTERNALS as RELEASE_EXTERNALS
+
+DIRECTORY = "Navier/AuditedSource"
+NAMESPACE = "NavierAuditedSource"
+EXTERNALS = {
+    "TypesExternal_Template.lean": RELEASE_EXTERNALS["TypesExternal_Template.lean"],
+    "FunsExternal_Template.lean": RELEASE_EXTERNALS["FunsExternal_Template.lean"].replace(
+        "Navier.ReleaseSource", "Navier.AuditedSource"
+    ).replace("NavierReleaseSource", NAMESPACE).replace(
+        "open " + NAMESPACE + "\n",
+        "open " + NAMESPACE + '\n@[rust_fun "core::f64::{f64}::to_bits"]\n'
+        "axiom core.f64.F64.to_bits : F64 → Result Std.U64\n",
+    ),
+}
+SHARED = {
+    "Source": (
+        "minerva.metis.petri.execution.PetriSelectionError",
+        "minerva.metis.petri.PetriAllocationError", "binary64.Nonnegative",
+        "binary64.InvalidWord", "NumericalError", "inventory.InventorySide",
+        "inventory.InventoryError", "hybrid.HybridError", "hybrid.Particle",
+        "hybrid.Occurrence", "hybrid.Acceptance", "hybrid.State",
+    ),
+    "ArithmeticSource": (
+        "reference.Register", "reference.NonZeroRegister",
+        "reference.release.CoordinateError", "reference.release.Coordinate",
+        "reference.release.Geometry", "reference.release.audit.Component",
+        "reference.release.audit.AuditError", "reference.release.audit.Words",
+        "reference.release.audit.Difference", "reference.release.audit.Workspace",
+        "reference.release.audit.Residual", "reference.release.audit.AuditAttempt",
+        "reference.release.audit.AuditBudget",
+    ),
+    "ReleaseSource": ("hybrid.PreparedRelease",),
+}
+LOCAL = {
+    "hybrid.audit.AuditedReleaseError", "hybrid.audit.Snapshot",
+    "hybrid.audit.ReleaseAudit", "hybrid.audit.PreparedAuditedRelease",
+    "hybrid.PreparedRelease.commit.closure",
+}
+
+
+def surface(source: str) -> tuple[tuple[str, str], ...]:
+    """Ignore layout and comments while retaining string literals exactly."""
+    tokens = []
+    code = []
+    index = 0
+
+    def flush() -> None:
+        tokens.extend(("code", word) for word in "".join(code).split())
+        code.clear()
+
+    while index < len(source):
+        if source.startswith("--", index):
+            end = source.find("\n", index)
+            index = len(source) if end < 0 else end
+            code.append(" ")
+        elif source.startswith("/-", index):
+            depth = 1
+            index += 2
+            while depth and index < len(source):
+                if source.startswith("/-", index):
+                    depth += 1
+                    index += 2
+                elif source.startswith("-/", index):
+                    depth -= 1
+                    index += 2
+                else:
+                    index += 1
+            if depth:
+                raise ValueError("unterminated Lean comment")
+            code.append(" ")
+        elif source[index] == '"':
+            flush()
+            start = index
+            index += 1
+            while index < len(source) and source[index] != '"':
+                index += 2 if source[index] == "\\" else 1
+            if index >= len(source):
+                raise ValueError("unterminated Lean string")
+            index += 1
+            tokens.append(("string", source[start:index]))
+        else:
+            code.append(source[index])
+            index += 1
+    flush()
+    return tuple(tokens)
+
+
+def block(source: str, name: str) -> re.Match[str]:
+    pattern = (r"(?m)^/-- \[[^\n]+\]\n(?:    [^\n]+\n)+"
+               r"(?:@\[(?:(?!\n\n)[\s\S])*?\]\n)?"
+               + rf"(?P<declaration>(?:structure|inductive) {re.escape(name)}(?=[ \n])(?:[^\n]|\n  )*?where"
+               r"(?:\n(?:  |\| )[^\n]*)+"
+               + rf"|def {re.escape(name)} [^\n]+(?:\n  [^\n]+)*)(?=\n\n)")
+    matches = list(re.finditer(pattern, source))
+    declarations = re.findall(rf"(?m)^(?:structure|inductive|def) {re.escape(name)}(?: |$)", source)
+    if len(matches) != 1 or len(declarations) != 1:
+        raise ValueError(f"unexpected shared declaration: {name}")
+    return matches[0]
+
+
+def identity(value: re.Match[str]) -> str:
+    header = value[0][:value.start("declaration") - value.start()]
+    header = re.sub(r"(?m)^    Source: '(?:[^']*/)?(src/[^']+)', lines [0-9]+:[0-9]+-[0-9]+:[0-9]+( -/)?$",
+                    r"    Source: '\1'\2", header)
+    return header
+
+
+def bind_audited(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected audited release lowering files")
+    for name, expected in EXTERNALS.items():
+        if surface(raw[name]) != surface(expected):
+            raise ValueError(f"unreviewed audited release external surface: {name}")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = LOCAL | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected audited release type surface")
+    starts = list(re.finditer(rf"(?m)^namespace {NAMESPACE}$", source))
+    ends = list(re.finditer(rf"(?m)^end {NAMESPACE}$", source))
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError("unexpected audited release namespace")
+    for name in names:
+        declaration = block(source, name)
+        if not starts[0].end() < declaration.start() < declaration.end() < ends[0].start():
+            raise ValueError(f"declaration outside audited release namespace: {name}")
+    remainder = source
+    for name in names:
+        declaration = block(remainder, name)
+        remainder = remainder[:declaration.start()] + remainder[declaration.end():]
+    expected_context = (f"import Aeneas\nimport Navier.AuditedSource.TypesExternal\n{PRELUDE}"
+                        f"namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(expected_context):
+        raise ValueError("unexpected audited release type context")
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual = block(source, name)
+            expected = block(canonical[module], name)
+            # Source locations can move; the complete declaration must be identical.
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"shared declaration differs from {module}: {name}")
+            declaration = actual["declaration"]
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            if declaration.startswith("structure "):
+                constructors = ["mk"]
+            elif declaration.startswith("inductive "):
+                constructors = re.findall(r"(?m)^\| (\w+) :", declaration)
+            else:
+                constructors = []
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            source = source[:actual.start()] + alias + source[actual.end():]
+    return {"Types.lean": source, "Funs.lean": raw["Funs.lean"]}

@@ -1,0 +1,187 @@
+"""Narrow LLBC selection guard for the exact physical-observation core."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from extract_grid3 import expanded_types
+
+
+MODULE = ("navier", "reference", "observation")
+OBSERVATION_TYPES = ("Threshold", "ThresholdError", "ThresholdDecision")
+
+
+def _path(*names: str) -> list[dict]:
+    return [{"Ident": [name, 0]} for name in names]
+
+
+def _adt(identity: int, *, types: tuple[dict, ...] = (), const_generics: tuple[dict, ...] = (),
+         regions: tuple[dict, ...] = ()) -> dict:
+    return {"Adt": {"id": {"Adt": identity}, "generics": {
+        "regions": list(regions), "types": list(types),
+        "const_generics": list(const_generics), "trait_refs": []}}}
+
+
+def _empty_parameters(parameters: object) -> bool:
+    return isinstance(parameters, dict) and all(not value for value in parameters.values())
+
+
+def _declaration(translated: dict, names: tuple[str, ...], kind: str) -> dict:
+    declarations = translated.get(kind, [])
+    matches = [item for item in declarations if item and item.get("item_meta", {}).get("name") == _path(*names)]
+    if len(matches) != 1 or not isinstance(matches[0].get("def_id"), int):
+        raise ValueError(f"missing unique observation type: {'::'.join(names)}")
+    return matches[0]
+
+
+def _checked_type(translated: dict, names: tuple[str, ...]) -> dict:
+    declaration = _declaration(translated, names, "type_decls")
+    if (declaration.get("item_meta", {}).get("is_local") is not True
+            or declaration.get("item_meta", {}).get("opacity") != "Transparent"
+            or not _empty_parameters(declaration.get("generics"))):
+        raise ValueError(f"unexpected observation type declaration: {'::'.join(names)}")
+    return declaration
+
+
+def _unit_enum(declaration: dict, names: tuple[str, ...]) -> None:
+    variants = declaration.get("kind", {}).get("Enum")
+    if not isinstance(variants, list) or len(variants) != len(names):
+        raise ValueError("unexpected observation enum variants")
+    for index, (variant, name) in enumerate(zip(variants, names)):
+        if (variant.get("id") != index or variant.get("name") != name
+                or variant.get("fields") != []
+                or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}
+                or variant.get("attr_info", {}).get("public") is not True):
+            raise ValueError("unexpected observation enum variants")
+
+
+def _method_path(item: dict, method: str, threshold: dict) -> bool:
+    name = item.get("item_meta", {}).get("name", [])
+    if (len(name) != len(MODULE) + 2 or name[:len(MODULE)] != _path(*MODULE)
+            or name[-1:] != _path(method)):
+        return False
+    impl = name[-2].get("Impl", {}).get("Ty", {}) if isinstance(name[-2], dict) else {}
+    return (impl.get("kind") == "InherentImplBlock"
+            and _empty_parameters(impl.get("params"))
+            and impl.get("skip_binder") == _adt(threshold["def_id"]))
+
+
+def _function_generics(item: dict, *, one_shared_region: bool) -> bool:
+    generics = item.get("generics")
+    if not isinstance(generics, dict):
+        return False
+    regions = generics.get("regions", [])
+    if one_shared_region:
+        if len(regions) != 1 or regions[0].get("index") != 0:
+            return False
+    elif regions:
+        return False
+    return all(not value for key, value in generics.items() if key != "regions")
+
+
+def _safe_complete(item: dict, translated: dict, *, one_shared_region: bool = False) -> None:
+    meta = item.get("item_meta", {})
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or not _function_generics(item, one_shared_region=one_shared_region)):
+        raise ValueError("unexpected observation function declaration")
+    signature = item.get("signature", {})
+    if (signature.get("is_unsafe") is not False or signature.get("abi") != "Rust"
+            or signature.get("is_variadic") is not False):
+        raise ValueError("observation function is not a safe Rust function")
+    body = item.get("body")
+    if (not isinstance(body, dict) or set(body) != {"Structured"}
+            or not isinstance(body["Structured"], dict)
+            or not isinstance(body["Structured"].get("body"), dict)
+            or not body["Structured"]["body"]
+            or not isinstance(body["Structured"].get("locals"), dict)
+            or not isinstance(body["Structured"]["locals"].get("locals"), list)
+            or body["Structured"]["locals"].get("arg_count") != len(item.get("signature", {}).get("inputs", []))):
+        raise ValueError("observation function lacks a complete structured body")
+    occurrences = sum(entry == {"Fun": {"NonRec": item["def_id"]}}
+                      for entry in translated.get("ordered_decls", []))
+    if occurrences != 1:
+        raise ValueError("observation function is absent or duplicated in declaration order")
+
+
+def selected_observation_graph(llbc: Path) -> list[int]:
+    """Select the four complete exact-threshold observation bodies from LLBC."""
+    try:
+        data = json.loads(llbc.read_text())
+        if data.get("has_errors") is not False:
+            raise ValueError("Charon emitted an incomplete observation graph")
+        translated = expanded_types(data)["translated"]
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, RecursionError) as error:
+        raise ValueError("could not read a complete observation LLBC graph") from error
+
+    declarations = {name: _checked_type(translated, (*MODULE, name)) for name in OBSERVATION_TYPES}
+    threshold = declarations["Threshold"]
+    threshold_id = threshold["def_id"]
+    finite = _declaration(translated, ("navier", "binary64", "Finite"), "type_decls")["def_id"]
+    register = _declaration(translated, ("navier", "reference", "Register"), "type_decls")["def_id"]
+    result = _declaration(translated, ("core", "result", "Result"), "type_decls")["def_id"]
+    u64 = {"Literal": {"UInt": "U64"}}
+    usize_132 = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "132"]}}},
+                 "ty": {"Literal": {"UInt": "Usize"}}}
+    register_132 = _adt(register, const_generics=(usize_132,))
+    finite_value = _adt(finite)
+    threshold_value = _adt(threshold_id)
+    decision = declarations["ThresholdDecision"]
+    error = declarations["ThresholdError"]
+
+    fields = threshold.get("kind", {}).get("Struct")
+    if (not isinstance(fields, list) or len(fields) != 2
+            or threshold.get("item_meta", {}).get("attr_info", {}).get("public") is not True
+            or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                for field in fields] != [("bits", u64, False), ("decoded", finite_value, False)]):
+        raise ValueError("Threshold must retain private bits and decoded finite value fields")
+    _unit_enum(error, ("Nonfinite",))
+    _unit_enum(decision, ("Below", "AtOrAbove", "Unresolved"))
+
+    scoped = [item for item in translated.get("fun_decls", []) if item
+              and item.get("item_meta", {}).get("name", [])[:len(MODULE)] == _path(*MODULE)]
+    guarded_children = tuple(_path(*MODULE, child) for child in ("upper", "probe"))
+    children = [item for item in scoped if any(
+        item["item_meta"]["name"][:len(prefix)] == prefix for prefix in guarded_children)]
+    if children:
+        # Child bodies have an independent exact selection boundary. A prefix
+        # exclusion alone would admit arbitrary unreviewed observation code.
+        from fixed_probe_models import guard_data
+        guard_data(data)
+    functions = [item for item in scoped if item not in children]
+    if len(functions) != 4:
+        raise ValueError("observation parent must contain exactly four function bodies")
+    expected = {
+        "from_bits": lambda item: _method_path(item, "from_bits", threshold),
+        "to_bits": lambda item: _method_path(item, "to_bits", threshold),
+        "scaled_magnitude": lambda item: item.get("item_meta", {}).get("name") == _path(*MODULE, "scaled_magnitude"),
+        "classify": lambda item: item.get("item_meta", {}).get("name") == _path(*MODULE, "classify"),
+    }
+    selected = {}
+    for method, matches in expected.items():
+        candidates = [item for item in functions if matches(item)]
+        if len(candidates) != 1:
+            raise ValueError(f"missing unique observation body: {method}")
+        selected[method] = candidates[0]
+
+    for method, item in selected.items():
+        _safe_complete(item, translated, one_shared_region=(method == "classify"))
+
+    def signature(inputs: list[dict], output: dict) -> dict:
+        return {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                "inputs": inputs, "output": output}
+
+    result_value = _adt(result, types=(threshold_value, _adt(error["def_id"])))
+    expected_signatures = {
+        "from_bits": signature([u64], result_value),
+        "to_bits": signature([threshold_value], u64),
+        "scaled_magnitude": signature([finite_value], register_132),
+        "classify": signature([finite_value,
+            {"Ref": [{"Var": {"Free": 0}}, register_132, "Shared"]},
+            threshold_value], _adt(decision["def_id"])),
+    }
+    for method, item in selected.items():
+        if item.get("signature") != expected_signatures[method]:
+            raise ValueError(f"unexpected observation function signature: {method}")
+    return [selected[method]["def_id"] for method in
+            ("from_bits", "to_bits", "scaled_magnitude", "classify")]

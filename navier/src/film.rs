@@ -103,6 +103,22 @@ impl Rain {
             max_volume_nl,
         })
     }
+    /// Number of rain arrival attempts drawn per tick.
+    pub const fn attempts(self) -> u8 {
+        self.attempts
+    }
+    /// Arrival probability in thousandths per attempt.
+    pub const fn chance_permille(self) -> u16 {
+        self.chance_permille
+    }
+    /// Minimum drop volume (nanolitres).
+    pub const fn min_volume_nl(self) -> u32 {
+        self.min_volume_nl
+    }
+    /// Maximum drop volume (nanolitres).
+    pub const fn max_volume_nl(self) -> u32 {
+        self.max_volume_nl
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +161,26 @@ impl FilmLaw {
             evaporation_nl_per_tick,
             rain,
         })
+    }
+    /// Critical volume threshold (nanolitres) above which drops slide.
+    pub const fn critical_nl(self) -> u32 {
+        self.critical_nl
+    }
+    /// Ordered 8-band lookup table mapping volume to geometry and slide speed.
+    pub const fn bands(self) -> [VolumeBand; 8] {
+        self.bands
+    }
+    /// Coalescence radius measured in grid cells.
+    pub const fn coalesce_radius_cells(self) -> u16 {
+        self.coalesce_radius_cells
+    }
+    /// Per-tick evaporation volume loss (nanolitres).
+    pub const fn evaporation_nl_per_tick(self) -> u32 {
+        self.evaporation_nl_per_tick
+    }
+    /// Rain arrival distribution parameters.
+    pub const fn rain(self) -> Rain {
+        self.rain
     }
     fn band(self, volume: u32) -> VolumeBand {
         let mut index = 0;

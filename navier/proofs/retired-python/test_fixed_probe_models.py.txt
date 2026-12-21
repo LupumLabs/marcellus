@@ -1,0 +1,523 @@
+"""Mutation refusals for the actual reviewed fixed-probe LLBC source boundary.
+
+Set NAVIER_FIXED_PROBE_LLBC to a pinned actual selected or additive canonical
+Charon graph. A missing fixture fails qualification; no analogue or skipped
+positive control replaces its source bodies. Extraction is owned by the caller.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import fixed_probe_models as fixed
+from extract_grid3 import expanded_types
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+
+def _path(*names):
+    return [{"Ident": [name, 0]} for name in names]
+
+
+def _function(data, owner, name):
+    prefix = _path(*owner.split("."))
+    matches = [item for item in data["translated"]["fun_decls"] if item
+               and item["item_meta"]["name"][:len(prefix)] == prefix
+               and item["item_meta"]["name"][-1:] == _path(name)]
+    if len(matches) != 1:
+        raise AssertionError("missing unique test source function: " + owner + "." + name)
+    return matches[0]
+
+
+def _type(data, name):
+    matches = [item for item in data["translated"]["type_decls"] if item
+               and item["item_meta"]["name"] == _path(*name.split("."))]
+    if len(matches) != 1:
+        raise AssertionError("missing unique test source type: " + name)
+    return matches[0]
+
+
+def _walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child)
+
+
+def _literal(item, kind, old, new):
+    matches = [node[signedness] for node in _walk(item) for signedness in ("Unsigned", "Signed")
+               if node.get(signedness) == [kind, str(old)]]
+    if not matches:
+        raise AssertionError("reviewed source literal is missing")
+    matches[0][1] = str(new)
+
+
+def _order_entry(data, kind, identity):
+    entries = data["translated"]["ordered_decls"]
+    matches = [entry for entry in entries if kind in entry
+               and (entry[kind].get("NonRec") == identity or identity in entry[kind].get("Rec", []))]
+    if len(matches) != 1:
+        raise AssertionError("test declaration lacks unique emitted order")
+    return matches[0]
+
+
+def _move_after(data, dependency_kind, dependency, caller_kind, caller):
+    entries = data["translated"]["ordered_decls"]
+    entry = _order_entry(data, dependency_kind, dependency)
+    caller_entry = _order_entry(data, caller_kind, caller)
+    entries.remove(entry)
+    entries.insert(entries.index(caller_entry) + 1, entry)
+
+
+class FixedProbeModelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        configured = os.environ.get("NAVIER_FIXED_PROBE_LLBC")
+        if not configured:
+            raise AssertionError("NAVIER_FIXED_PROBE_LLBC must name a pinned actual LLBC graph; "
+                                 "fixed-probe qualification has no synthetic positive substitute")
+        path = Path(configured)
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise AssertionError("could not read NAVIER_FIXED_PROBE_LLBC: " + str(path)) from error
+        cls.receipt = fixed.guard_data(data)
+        cls.graph = copy.deepcopy(expanded_types(data))
+        semantic = fixed._SemanticGraph(cls.graph["translated"])
+        indexed = semantic.index()
+        reached = semantic.closure([indexed[key][1] for key in fixed._ROOT_KEYS], indexed)
+        retained = {kind: {identity for k, identity, _ in reached.values() if k == kind}
+                    for kind in fixed._TABLES}
+        for kind, table in fixed._TABLES.items():
+            cls.graph["translated"][table] = [item if item and item["def_id"] in retained[kind] else None
+                                            for item in cls.graph["translated"][table]]
+        for kind, identity, contract in reached.values():
+            if kind == "TraitDecl":
+                item = next(item for item in cls.graph["translated"]["trait_decls"]
+                            if item and item["def_id"] == identity)
+                item["methods"] = [method if contract["methods"][slot] is not None else None
+                                   for slot, method in enumerate(item["methods"])]
+        cls.graph["translated"]["ordered_decls"] = [entry for entry in cls.graph["translated"]["ordered_decls"]
+            if any(identity in retained[kind] for kind, group in entry.items()
+                   for identity in group.get("Rec", [group.get("NonRec")]))]
+        # Trimming removes only unrelated retained roots/foreign method slots.
+        # The untrimmed actual graph above is a mandatory positive control.
+        fixed.guard_data(cls.graph)
+
+    def data(self):
+        return copy.deepcopy(self.graph)
+
+    def upper(self, data, name):
+        return _function(data, "navier.reference.observation.upper", name)
+
+    def refuse(self, label, mutate):
+        with self.subTest(mutation=label):
+            data = self.data()
+            mutate(data)
+            with self.assertRaises(ValueError):
+                fixed.guard_data(data)
+
+    def test_missing_actual_fixture_fails_clearly(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(AssertionError, "NAVIER_FIXED_PROBE_LLBC must name"):
+                type(self).setUpClass()
+
+    def test_requires_all_sixteen_actual_roots_and_private_magnitude(self):
+        receipt = fixed.guard_data(self.data())
+        self.assertEqual(len(receipt["selected_function_ids"]), 16)
+        self.assertEqual(len(receipt["reachable_function_ids"]), 110)
+        self.assertEqual(len(receipt["reachable_type_ids"]), 36)
+        self.assertEqual(len(receipt["reachable_global_ids"]), 7)
+        self.assertEqual(len(receipt["reachable_trait_declaration_ids"]), 12)
+        self.assertEqual(len(receipt["reachable_trait_implementation_ids"]), 42)
+        self.assertIn(self.upper(self.graph, "magnitude")["def_id"], receipt["reachable_function_ids"])
+        self.assertNotIn(self.upper(self.graph, "magnitude")["def_id"], receipt["selected_function_ids"])
+        self.assertEqual(len(receipt["recursive_foreign_trait_implementation_ids"]), 3)
+        semantic = fixed._SemanticGraph(self.graph["translated"])
+        self.assertEqual({semantic.key("TraitImpl", identity)
+                          for identity in receipt["recursive_foreign_trait_implementation_ids"]},
+                         fixed._RECURSIVE_FOREIGN_TRAIT_KEYS)
+
+    def test_shared_order_preserves_actual_foreign_groups_and_runtime_boundary(self):
+        data = self.data()
+        positions, recursive = declaration_order(data["translated"])
+        self.assertEqual(recursive, frozenset())
+        for identity in self.receipt["recursive_foreign_trait_implementation_ids"]:
+            entry = _order_entry(data, "TraitImpl", identity)
+            self.assertEqual(entry, {"TraitImpl": {"Rec": [identity]}})
+            self.assertEqual(positions["TraitImpl"][identity],
+                             data["translated"]["ordered_decls"].index(entry))
+        require_nonrecursive_functions(positions, recursive,
+                                       self.receipt["selected_function_ids"], "readout")
+        item = self.upper(data, "bits")
+        _order_entry(data, "Fun", item["def_id"])["Fun"] = {"Rec": [item["def_id"]]}
+        with self.assertRaises(ValueError):
+            declaration_order(data["translated"])
+
+    def test_shared_order_refuses_unknown_foreign_recursion_and_unbound_allowances(self):
+        for mutation in ("missing all", "nonrecursive all"):
+            with self.subTest(mutation=mutation):
+                data = self.data()
+                for identity in self.receipt["recursive_foreign_trait_implementation_ids"]:
+                    entry = _order_entry(data, "TraitImpl", identity)
+                    if mutation == "missing all":
+                        data["translated"]["ordered_decls"].remove(entry)
+                    else:
+                        entry["TraitImpl"] = {"NonRec": identity}
+                with self.assertRaises(ValueError):
+                    declaration_order(data["translated"])
+        for identity in self.receipt["recursive_foreign_trait_implementation_ids"]:
+            for mutation in ("missing", "nonrecursive", "multiple", "owned"):
+                with self.subTest(identity=identity, mutation=mutation):
+                    data = self.data()
+                    entry = _order_entry(data, "TraitImpl", identity)
+                    if mutation == "missing":
+                        data["translated"]["ordered_decls"].remove(entry)
+                    elif mutation == "nonrecursive":
+                        entry["TraitImpl"] = {"NonRec": identity}
+                    elif mutation == "multiple":
+                        entry["TraitImpl"] = {"Rec": [identity, identity]}
+                    else:
+                        next(item for item in data["translated"]["trait_impls"]
+                             if item and item["def_id"] == identity)["item_meta"]["is_local"] = True
+                    with self.assertRaises(ValueError):
+                        declaration_order(data["translated"])
+        data = self.data()
+        witness = copy.deepcopy(next(item for item in data["translated"]["trait_impls"] if item))
+        identity = max(item["def_id"] for item in data["translated"]["trait_impls"] if item) + 1
+        witness["def_id"] = identity
+        witness["item_meta"]["name"] = _path("core", "unreviewed_iterator")
+        witness["item_meta"]["is_local"] = False
+        data["translated"]["trait_impls"].append(witness)
+        data["translated"]["ordered_decls"].append({"TraitImpl": {"Rec": [identity]}})
+        with self.assertRaises(ValueError):
+            declaration_order(data["translated"])
+        data = self.data()
+        _function(data, "navier.reference.observation.probe", "evaluate").update(body="Opaque")
+        with self.assertRaises(ValueError):
+            declaration_order(data["translated"])
+
+    def test_rejects_incomplete_missing_opaque_or_changed_bodies(self):
+        def delete(data, name):
+            item = self.upper(data, name)
+            data["translated"]["fun_decls"].remove(item)
+        for name in ("from_bits", "magnitude", "predecessor"):
+            self.refuse("missing " + name, lambda data, name=name: delete(data, name))
+            self.refuse("opaque " + name, lambda data, name=name: self.upper(data, name).update(body="Opaque"))
+        self.refuse("Charon errors", lambda data: data.update(has_errors=True))
+        self.refuse("empty structured body", lambda data: self.upper(data, "add")["body"]["Structured"].update(body={}))
+
+    def test_rejects_changed_predecessor_step(self):
+        self.refuse("predecessor skips a representable lower bound", lambda data:
+                    _literal(self.upper(data, "predecessor"), "U64", 1, 2))
+        self.refuse("changed argument count", lambda data: self.upper(data, "from_bits")["body"]["Structured"]["locals"].update(arg_count=0))
+        self.refuse("changed 63-iteration search", lambda data: _literal(self.upper(data, "divide")["body"], "I32", 63, 62))
+        self.refuse("changed magnitude error", lambda data: self.upper(data, "magnitude")["body"]["Structured"].update(body={"Return": True}))
+        def opaque_shared(data):
+            _function(data, "navier.reference.product", "product").update(body="Opaque")
+        self.refuse("opaque actual shared product", opaque_shared)
+
+    def test_rejects_changed_coefficient_and_original_error_helpers(self):
+        for owner, name in (("navier.reference.observation.probe", "coefficient"),
+                            ("core.option", "ok_or"), ("core.result", "map_err")):
+            self.refuse("opaque " + name, lambda data, owner=owner, name=name:
+                        _function(data, owner, name).update(body="Opaque"))
+            self.refuse("changed " + name, lambda data, owner=owner, name=name:
+                        _function(data, owner, name)["body"]["Structured"].update(body={"Return": True}))
+
+    def test_rejects_changed_coefficient_closures_and_destructors(self):
+        prefix = _path("navier", "reference", "observation", "probe", "coefficient")
+        functions = [item for item in self.graph["translated"]["fun_decls"] if item
+                     and item["item_meta"]["name"][:len(prefix)] == prefix]
+        closures = [item for item in functions
+                    if item["item_meta"]["name"][-1:] == _path("call_once")]
+        destructors = [item for item in functions
+                       if item["item_meta"]["name"][-1:] == _path("drop_glue")]
+        self.assertEqual(len(closures), 3)
+        self.assertEqual(len(destructors), 3)
+        for item in closures + destructors:
+            identity = item["def_id"]
+            def change(data, identity=identity):
+                target = next(function for function in data["translated"]["fun_decls"]
+                              if function and function["def_id"] == identity)
+                target["body"]["Structured"]["body"] = {"Return": True}
+            self.refuse("changed closure body " + str(identity), change)
+
+    def test_rejects_changed_readout_radius_and_exact_scalar_subtraction(self):
+        for name in ("evaluate", "add_radius"):
+            self.refuse("opaque " + name, lambda data, name=name:
+                        _function(data, "navier.reference.observation.probe", name).update(body="Opaque"))
+            self.refuse("changed " + name, lambda data, name=name:
+                        _function(data, "navier.reference.observation.probe", name)["body"]["Structured"].update(body={"Return": True}))
+        def subtraction(data):
+            body = _function(data, "navier.reference.observation.probe", "evaluate")["body"]
+            flags = [node for node in _walk(body) if node.get("Bool") is True]
+            self.assertEqual(len(flags), 1)
+            flags[0]["Bool"] = False
+        self.refuse("final scalar added instead of subtracted", subtraction)
+        for kind, old, new in (("Usize", 2149, 2148), ("I32", 2149, 2148), ("I32", 64, 63),
+                               ("Usize", 66, 65), ("Usize", 132, 131)):
+            self.refuse("radius placement " + str(old), lambda data, kind=kind, old=old, new=new:
+                        _literal(_function(data, "navier.reference.observation.probe", "add_radius")["body"],
+                                 kind, old, new))
+
+    def test_rejects_changed_readout_closures_and_captured_cell(self):
+        prefix = _path("navier", "reference", "observation", "probe")
+        functions = [item for item in self.graph["translated"]["fun_decls"] if item
+                     and item["item_meta"]["name"][:len(prefix)] == prefix
+                     and item["item_meta"]["name"][len(prefix):len(prefix) + 1]
+                         in (_path("evaluate"), _path("add_radius"))
+                     and item["item_meta"]["name"][-1:] in (_path("call_once"), _path("drop_glue"))]
+        self.assertEqual(len(functions), 10)
+        for item in functions:
+            identity = item["def_id"]
+            def change(data, identity=identity):
+                target = next(function for function in data["translated"]["fun_decls"]
+                              if function and function["def_id"] == identity)
+                target["body"]["Structured"]["body"] = {"Return": True}
+            self.refuse("changed readout error closure " + str(identity), change)
+        def captured(data):
+            return next(item for item in data["translated"]["type_decls"] if item
+                        and item["item_meta"]["name"][:len(prefix) + 1] == prefix + _path("evaluate")
+                        and len(item.get("kind", {}).get("Struct", [])) == 1)
+        self.refuse("captured cell lifetime", lambda data:
+                    captured(data)["kind"]["Struct"][0]["ty"]["Ref"].__setitem__(0, {"Var": {"Free": 1}}))
+        self.refuse("captured cell mutability", lambda data:
+                    captured(data)["kind"]["Struct"][0]["ty"]["Ref"].__setitem__(2, "Mut"))
+        self.refuse("missing captured cell", lambda data: captured(data)["kind"]["Struct"].clear())
+
+    def test_rejects_changed_readout_carriers_and_radius_ownership(self):
+        for field_name, old, new in (("coefficients", 64, 63), ("evaluation", 66, 65)):
+            def width(data, field_name=field_name, old=old, new=new):
+                fields = _type(data, "navier.reference.observation.probe.Evaluation")["kind"]["Struct"]
+                _literal(next(field for field in fields if field["name"] == field_name)["ty"], "Usize", old, new)
+            self.refuse("readout " + field_name + " width", width)
+        self.refuse("radius storage width", lambda data:
+                    _literal(_function(data, "navier.reference.observation.probe", "add_radius")["signature"],
+                             "Usize", 132, 131))
+        self.refuse("radius shared instead of mutable", lambda data:
+                    _function(data, "navier.reference.observation.probe", "add_radius")["signature"]["inputs"][0]["Ref"].__setitem__(2, "Shared"))
+
+    def test_rejects_changed_reviewed_recursive_foreign_witness_groups(self):
+        for identity in self.receipt["recursive_foreign_trait_implementation_ids"]:
+            def missing(data, identity=identity):
+                data["translated"]["ordered_decls"].remove(_order_entry(data, "TraitImpl", identity))
+            self.refuse("missing reviewed foreign group " + str(identity), missing)
+            def nonrecursive(data, identity=identity):
+                _order_entry(data, "TraitImpl", identity)["TraitImpl"] = {"NonRec": identity}
+            self.refuse("lost foreign Rec membership " + str(identity), nonrecursive)
+            def multiple(data, identity=identity):
+                _order_entry(data, "TraitImpl", identity)["TraitImpl"] = {"Rec": [identity, identity]}
+            self.refuse("non-singleton foreign group " + str(identity), multiple)
+            def local(data, identity=identity):
+                next(item for item in data["translated"]["trait_impls"]
+                     if item and item["def_id"] == identity)["item_meta"]["is_local"] = True
+            self.refuse("owned recursive witness " + str(identity), local)
+
+    def test_rejects_unsafe_abi_generic_width_and_lifetime_changes(self):
+        self.refuse("unsafe root", lambda data: self.upper(data, "multiply")["signature"].update(is_unsafe=True))
+        self.refuse("C ABI", lambda data: self.upper(data, "multiply")["signature"].update(abi="C"))
+        self.refuse("variadic", lambda data: self.upper(data, "multiply")["signature"].update(is_variadic=True))
+        self.refuse("u32 result", lambda data: self.upper(data, "bits")["signature"].update(output={"Literal": {"UInt": "U32"}}))
+        self.refuse("Register65", lambda data: _literal(self.upper(data, "from_product_units")["signature"], "Usize", 66, 65))
+        self.refuse("mutable numerator", lambda data: self.upper(data, "from_product_units")["signature"]["inputs"][0]["Ref"].__setitem__(2, "Mut"))
+        self.refuse("extra generic", lambda data: self.upper(data, "sqrt")["generics"]["types"].append({"index": 0, "name": "T", "variance": "Unknown"}))
+        def wrong_age(data):
+            age = _function(data, "navier.reference.history.delay", "age_since")
+            age["signature"]["inputs"][1]["Ref"][0] = {"Var": {"Free": 0}}
+        self.refuse("aliased age lifetimes", wrong_age)
+        def wrong_age_width(data):
+            elapsed = _type(data, "navier.reference.history.ElapsedTime")
+            _literal(elapsed["kind"], "Usize", 34, 33)
+        self.refuse("ElapsedTime33", wrong_age_width)
+        def wrong_ratio(data):
+            _function(data, "navier.reference.observation.probe", "coefficient_ratio")["signature"]["inputs"][0] = {"Literal": {"UInt": "U64"}}
+        self.refuse("coefficient dimension signature", wrong_ratio)
+
+    def test_rejects_private_storage_and_error_enum_changes(self):
+        upper_name = "navier.reference.observation.upper.UpperBound"
+        error_name = "navier.reference.observation.upper.BoundError"
+        self.refuse("public bits", lambda data: _type(data, upper_name)["kind"]["Struct"][0]["attr_info"].update(public=True))
+        self.refuse("u32 storage", lambda data: _type(data, upper_name)["kind"]["Struct"][0].update(ty={"Literal": {"UInt": "U32"}}))
+        self.refuse("public owner", lambda data: _type(data, upper_name)["item_meta"]["attr_info"].update(public=True))
+        self.refuse("public method", lambda data: self.upper(data, "from_bits")["item_meta"]["attr_info"].update(public=True))
+        self.refuse("extra field", lambda data: _type(data, upper_name)["kind"]["Struct"].append(copy.deepcopy(_type(data, upper_name)["kind"]["Struct"][0])))
+        self.refuse("renamed overflow", lambda data: _type(data, error_name)["kind"]["Enum"][2].update(name="Other"))
+        self.refuse("missing error", lambda data: _type(data, error_name)["kind"]["Enum"].pop())
+        self.refuse("changed error discriminant", lambda data: _type(data, error_name)["kind"]["Enum"][0].update(discriminant={"Scalar": {"Signed": ["Isize", "3"]}}))
+
+    def test_rejects_constant_and_coefficient_formula_changes(self):
+        self.refuse("product-unit shift", lambda data: _literal(self.upper(data, "PRODUCT_UNIT_SHIFT")["body"], "Usize", 2148, 2147))
+        self.refuse("maximum finite bits", lambda data: _literal(self.upper(data, "MAX_FINITE_BITS")["body"], "U64", 9218868437227405311, 9218868437227405310))
+        self.refuse("nonzero ZERO", lambda data: _literal(self.upper(data, "ZERO")["body"], "U64", 0, 1))
+        def ratio_formula(data):
+            _literal(_function(data, "navier.reference.observation.probe", "coefficient_ratio")["body"], "Usize", 64, 65)
+        self.refuse("coefficient upper dimension", ratio_formula)
+
+    def test_rejects_missing_duplicate_recursive_or_reordered_dependencies(self):
+        def missing(data, name):
+            item = self.upper(data, name)
+            data["translated"]["ordered_decls"].remove(_order_entry(data, "Fun", item["def_id"]))
+        for name in ("from_bits", "magnitude", "MAX_FINITE_BITS", "ZERO"):
+            self.refuse("missing emitted " + name, lambda data, name=name: missing(data, name))
+        def duplicate(data):
+            entry = _order_entry(data, "Fun", self.upper(data, "bits")["def_id"])
+            data["translated"]["ordered_decls"].append(copy.deepcopy(entry))
+        self.refuse("duplicate declaration", duplicate)
+        def recursive(data):
+            item = self.upper(data, "bits")
+            entry = _order_entry(data, "Fun", item["def_id"])
+            entry["Fun"] = {"Rec": [item["def_id"]]}
+        self.refuse("recursive root", recursive)
+        def late_product(data):
+            dependency = _function(data, "navier.reference.product", "product")["def_id"]
+            _move_after(data, "Fun", dependency, "Fun", self.upper(data, "multiply")["def_id"])
+        self.refuse("callee after caller", late_product)
+        def late_type(data):
+            dependency = _type(data, "navier.reference.Register")["def_id"]
+            _move_after(data, "Type", dependency, "Fun", self.upper(data, "from_product_units")["def_id"])
+        self.refuse("storage type after body", late_type)
+        def late_global(data):
+            dependency = self.upper(data, "PRODUCT_UNIT_SHIFT")["is_global_initializer"]
+            _move_after(data, "Global", dependency, "Fun", self.upper(data, "from_u64")["def_id"])
+        self.refuse("constant after caller", late_global)
+        def late_witness(data):
+            kind, caller, witness = self.receipt["trait_witness_edges"][0]
+            _move_after(data, "TraitImpl", witness, kind, caller)
+        self.refuse("witness after caller", late_witness)
+        def recursive_type(data):
+            identity = _type(data, "navier.reference.observation.upper.UpperBound")["def_id"]
+            _order_entry(data, "Type", identity)["Type"] = {"Rec": [identity]}
+        self.refuse("recursive owned type", recursive_type)
+        def recursive_foreign_witness(data):
+            emitted = {entry["TraitImpl"]["NonRec"] for entry in data["translated"]["ordered_decls"]
+                       if "TraitImpl" in entry and "NonRec" in entry["TraitImpl"]}
+            identity = next(item["def_id"] for item in data["translated"]["trait_impls"]
+                            if item and item["def_id"] in emitted
+                            and item["item_meta"]["is_local"] is False)
+            _order_entry(data, "TraitImpl", identity)["TraitImpl"] = {"Rec": [identity]}
+        self.refuse("recursive foreign static witness", recursive_foreign_witness)
+
+    def test_rejects_unreviewed_child_function_type_global_or_callee(self):
+        def extra_function(data, module="upper"):
+            item = copy.deepcopy(self.upper(data, "bits"))
+            item["def_id"] = max(x["def_id"] for x in data["translated"]["fun_decls"] if x) + 1
+            item["item_meta"]["name"] = _path("navier", "reference", "observation", module, "unreviewed")
+            data["translated"]["fun_decls"].append(item)
+            data["translated"]["ordered_decls"].append({"Fun": {"NonRec": item["def_id"]}})
+            return item
+        self.refuse("extra upper function", extra_function)
+        self.refuse("extra probe function", lambda data: extra_function(data, "probe"))
+        self.refuse("unknown child", lambda data: extra_function(data, "unknown"))
+        def extra_type(data):
+            item = copy.deepcopy(_type(data, "navier.reference.observation.upper.UpperBound"))
+            item["def_id"] = max(x["def_id"] for x in data["translated"]["type_decls"] if x) + 1
+            item["item_meta"]["name"] = _path("navier", "reference", "observation", "probe", "Extra")
+            data["translated"]["type_decls"].append(item)
+            data["translated"]["ordered_decls"].append({"Type": {"NonRec": item["def_id"]}})
+        self.refuse("extra child type", extra_type)
+        def extra_global(data):
+            item = next(x for x in data["translated"]["global_decls"] if x and x["def_id"] == self.upper(data, "PRODUCT_UNIT_SHIFT")["is_global_initializer"])
+            item = copy.deepcopy(item)
+            item["def_id"] = max(x["def_id"] for x in data["translated"]["global_decls"] if x) + 1
+            item["item_meta"]["name"][-1] = {"Ident": ["EXTRA", 0]}
+            data["translated"]["global_decls"].append(item)
+            data["translated"]["ordered_decls"].append({"Global": {"NonRec": item["def_id"]}})
+        self.refuse("extra child constant", extra_global)
+        def callee(data):
+            added = extra_function(data)
+            regular = next(node["Fun"] for node in _walk(self.upper(data, "from_bits")["body"])
+                           if isinstance(node.get("Fun"), dict) and "Regular" in node["Fun"])
+            regular["Regular"] = added["def_id"]
+        self.refuse("redirected actual callee", callee)
+
+    def test_rejects_changed_static_trait_method_and_interface(self):
+        def method_binding(data):
+            graph = fixed._SemanticGraph(data["translated"])
+            indexed = graph.index()
+            reached = graph.closure([indexed[key][1] for key in fixed._ROOT_KEYS], indexed)
+            impl = next(graph.tables[kind][identity] for kind, identity, _ in reached.values()
+                        if kind == "TraitImpl" and any(method for method in graph.tables[kind][identity]["methods"]))
+            method = next(method for method in impl["methods"] if method)
+            method["skip_binder"]["id"] = self.upper(data, "bits")["def_id"]
+        self.refuse("changed static implementation method", method_binding)
+        def interface(data):
+            trait = next(x for x in data["translated"]["trait_decls"] if x
+                         and x["item_meta"]["name"] == _path("core", "clone", "Clone"))
+            trait["methods"][0]["skip_binder"]["signature"]["output"] = {"Literal": {"UInt": "U32"}}
+        self.refuse("changed used Clone signature", interface)
+
+    def test_source_positions_and_statement_ids_do_not_change_semantics(self):
+        data = self.data()
+        for node in _walk(data):
+            if isinstance(node.get("statements"), list) or ("kind" in node and "span" in node):
+                if type(node.get("id")) is int:
+                    node["id"] += 100000
+            if "source_text" in node:
+                node["source_text"] = "edited documentation only"
+            if isinstance(node.get("data"), dict) and "file_id" in node["data"]:
+                node["data"]["file_id"] += 100000
+        self.assertEqual(fixed.guard_data(data), fixed.guard_data(self.data()))
+
+    def test_additive_unrelated_source_root_is_allowed(self):
+        data = self.data()
+        item = copy.deepcopy(self.upper(data, "bits"))
+        item["def_id"] = max(x["def_id"] for x in data["translated"]["fun_decls"] if x) + 1
+        item["item_meta"]["name"] = _path("navier", "reference", "unrelated", "body")
+        data["translated"]["fun_decls"].append(item)
+        data["translated"]["ordered_decls"].append({"Fun": {"NonRec": item["def_id"]}})
+        self.assertEqual(fixed.guard_data(data), fixed.guard_data(self.data()))
+
+    def test_parent_observation_with_actual_guarded_children(self):
+        import observation_models as observation
+        from test_observation_models import graph as parent_graph
+        data, parent = self.data(), parent_graph()["translated"]
+        names = {"navier.binary64.Finite": 103, "navier.reference.Register": 104, "core.result.Result": 105}
+        mapping = {100: 1100, 101: 1101, 102: 1102}
+        mapping.update({old: _type(data, name)["def_id"] for name, old in names.items()})
+        def rebase(value):
+            if isinstance(value, list):
+                return [rebase(child) for child in value]
+            if not isinstance(value, dict):
+                return value
+            return {key: mapping[child] if key == "Adt" and type(child) is int and child in mapping
+                    else rebase(child) for key, child in value.items()}
+        for item in parent["type_decls"][:3]:
+            item = rebase(item)
+            item["def_id"] = mapping[item["def_id"]]
+            data["translated"]["type_decls"].append(item)
+            data["translated"]["ordered_decls"].append({"Type": {"NonRec": item["def_id"]}})
+        existing_parent_ids = {item["def_id"] for item in data["translated"]["fun_decls"] if item
+                               and item["item_meta"]["name"][:3] == _path("navier", "reference", "observation")
+                               and (len(item["item_meta"]["name"]) == 4 or "Impl" in item["item_meta"]["name"][3])}
+        data["translated"]["fun_decls"] = [item for item in data["translated"]["fun_decls"]
+                                             if not item or item["def_id"] not in existing_parent_ids]
+        data["translated"]["ordered_decls"] = [entry for entry in data["translated"]["ordered_decls"]
+            if "Fun" not in entry or entry["Fun"].get("NonRec") not in existing_parent_ids]
+        next_id = max(item["def_id"] for item in data["translated"]["fun_decls"] if item) + 1
+        selected = []
+        for item in parent["fun_decls"]:
+            item = rebase(item)
+            item["def_id"] = next_id
+            next_id += 1
+            selected.append(item["def_id"])
+            data["translated"]["fun_decls"].append(item)
+            data["translated"]["ordered_decls"].append({"Fun": {"NonRec": item["def_id"]}})
+        # The parent synthetic shapes test only its pre-existing four-body
+        # contract; every excluded child here remains an actual source body.
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            llbc = Path(directory) / "source.llbc"
+            llbc.write_text(json.dumps(data))
+            self.assertEqual(observation.selected_observation_graph(llbc), selected)
+
+
+if __name__ == "__main__":
+    unittest.main()

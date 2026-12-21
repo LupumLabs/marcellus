@@ -1,0 +1,306 @@
+"""Retain the public affine guard forwarding and its eight report readings.
+
+The mandatory actual caller guard supplies the complete paid comparison graph,
+record layouts and exact standard witness boundary. These public methods add
+one forwarding call and direct field readings. Fresh AffineCellGuardPublic Lean
+proofs establish correspondence; this guard makes no source-family, outer
+continuation, polygon, slot, manifest or installation claim.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+ROOTS = (
+    "crate::reference::transport::periodic::audit::affine::time::_::check_cell_guard",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::audit",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::inherited",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::duration",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::cell",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::threshold",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::local_numerator",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::total_radius",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::conclusion",
+)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/AffineCellGuardPublic", "Arithmetic/AffineCellGuardPublicRegressions")
+_TIME = "navier.reference.transport.periodic.audit.affine.time"
+_METHODS = ("check_cell_guard", "audit", "inherited", "duration", "cell", "threshold",
+    "local_numerator", "total_radius", "conclusion")
+_BORROWED = {"audit", "inherited", "local_numerator", "total_radius"}
+_USIZE = {"Literal": {"UInt": "Usize"}}
+
+
+def _helpers():
+    # Publication runners import selectors before the shared extract helpers.
+    import affine_cell_guard_models as caller
+    helpers = caller._helpers()
+    return caller, helpers[4], helpers[6], helpers[7]
+
+
+def _parameters(regions=(), outlive=()):
+    return {"regions": list(regions), "types": [], "const_generics": [], "trait_clauses": [],
+        "regions_outlive": list(outlive), "types_outlive": [], "trait_type_constraints": []}
+
+
+def _region(index, name=None, variance="Unknown"):
+    return {"index": index, "name": name, "variance": variance, "mutability": "Unknown"}
+
+
+def _free(index):
+    return {"Var": {"Free": index}}
+
+
+def _body(index):
+    return {"Body": index}
+
+
+def _outlives(first, second):
+    return {"regions": [], "skip_binder": [_free(first), _free(second)]}
+
+
+def _value_type(ids, method):
+    _, _, _, shared = _helpers()
+    if method == "cell":
+        return _USIZE
+    if method == "local_numerator":
+        return shared._adt(ids["register"], constants=(shared._const(132),))
+    key = {"inherited": "amount", "total_radius": "amount"}.get(method, method)
+    return shared._adt(ids[key])
+
+
+def _impl(ids, wrapper):
+    caller, _, _, shared = _helpers()
+    regions = [_region(0, "'a")] if wrapper else [_region(0), _region(1)]
+    receiver = caller._with_regions(shared._adt(ids["bound" if wrapper else "report"]),
+        tuple({"Var": {"Bound": [0, i]}} for i in range(len(regions))))
+    return {"Impl": {"Ty": {"params": _parameters(regions), "skip_binder": receiver,
+        "kind": "InherentImplBlock"}}}
+
+
+def _signature(ids, method):
+    caller, _, _, shared = _helpers()
+    if method == "check_cell_guard":
+        return caller._signature(ids)
+    receiver = {"Ref": [_free(2), caller._with_regions(shared._adt(ids["report"]), (_free(0), _free(1))), "Shared"]}
+    output = _value_type(ids, method)
+    if method in _BORROWED:
+        output = {"Ref": [_free(2), output, "Shared"]}
+    return shared._signature([receiver], output)
+
+
+def _method_parameters(method):
+    if method == "check_cell_guard":
+        return _parameters((_region(0, "'a"), _region(1, "'r", "Invariant"),
+            _region(2, variance="Covariant"), _region(3, variance="Covariant")), (_outlives(0, 2),))
+    return _parameters((_region(0), _region(1), _region(2,
+        variance="Invariant" if method in _BORROWED else "Covariant")), (_outlives(0, 2), _outlives(1, 2)))
+
+
+def _select_functions(translated, ids):
+    _, delay, _, shared = _helpers()
+    items = delay._declarations(translated, "fun_decls")
+    functions = {}
+    for method in _METHODS:
+        owner = _TIME if method == "check_cell_guard" else _TIME + ".guard"
+        prefix = shared._path(owner)
+        matches = [item for item in items if isinstance(item.get("item_meta"), dict)
+            and isinstance(item["item_meta"].get("name"), list)
+            and len(item["item_meta"]["name"]) == len(prefix) + 2
+            and item["item_meta"]["name"][:-2] == prefix
+            and item["item_meta"]["name"][-1:] == shared._path(method)]
+        if len(matches) != 1:
+            raise ValueError("missing unique affine-cell public method: " + method)
+        item = matches[0]
+        meta = item["item_meta"]
+        if (meta["name"][-2] != _impl(ids, method == "check_cell_guard")
+                or item.get("signature") != _signature(ids, method)
+                or item.get("generics") != _method_parameters(method)):
+            raise ValueError("changed affine-cell public receiver, impl binder, signature or lifetimes: " + method)
+        if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or meta.get("attr_info", {}).get("public") is not True or item.get("src") != "TopLevel"
+                or item.get("is_global_initializer") is not None or not isinstance(item.get("body"), dict)
+                or set(item["body"]) != {"Structured"} or not isinstance(item["body"]["Structured"], dict)):
+            raise ValueError("missing transparent local affine-cell public body: " + method)
+        functions[method] = item
+    return functions
+
+
+def _local_types(ids, method):
+    caller, _, _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    ref = lambda region, ty, mut="Shared": {"Ref": [_body(region), ty, mut]}
+    if method == "check_cell_guard":
+        result = shared._adt(ids["result"], (caller._with_regions(a("report"), (_body(4), _body(5))), a("error")))
+        return [result, ref(9, caller._with_regions(a("bound"), (_body(10),))), _USIZE,
+            ref(12, a("amount")), a("threshold"), ref(14, a("budget"), "Mut"),
+            ref(15, caller._with_regions(a("bound"), (_body(16),))), _USIZE,
+            ref(17, a("amount")), a("threshold"), ref(18, a("budget"), "Mut")]
+    value = _value_type(ids, method)
+    if method in _BORROWED:
+        types = [ref(1, value), ref(7, caller._with_regions(a("report"), (_body(8), _body(9))))]
+        if method in ("local_numerator", "total_radius"):
+            types.append(ref(10, value))
+        return types
+    return [value, ref(5, caller._with_regions(a("report"), (_body(6), _body(7))))]
+
+
+def _expected_actions(ids, method):
+    if method == "check_cell_guard":
+        return [("assign", 6, ("ref", "Shared", ("deref", 1))),
+            ("assign", 7, ("use", ("Copy", 2))),
+            ("assign", 8, ("ref", "Shared", ("deref", 3))),
+            ("assign", 9, ("use", ("Copy", 4))),
+            ("assign", 10, ("ref", "TwoPhaseMut", ("deref", 5))),
+            ("call", "evaluate", 0, tuple(("Move", i) for i in range(6, 11)), ["UnwindResume"]), "Return"]
+    field = ("field", ("deref", 1), ids["report"], None, _METHODS.index(method) - 1)
+    if method in ("audit", "inherited"):
+        return [("assign", 0, ("ref", "Shared", ("deref", field))), "Return"]
+    if method in ("local_numerator", "total_radius"):
+        return [("assign", 2, ("ref", "Shared", field)), ("assign", 0, ("ref", "Shared", ("deref", 2))), "Return"]
+    return [("assign", 0, ("use", ("Copy", field))), "Return"]
+
+
+def _projection_types(ids, method):
+    """Exact emitted reborrow regions, beyond the erased place-type checker."""
+    caller, _, _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    if method == "check_cell_guard":
+        return {("deref", 1): caller._with_regions(a("bound"), (_body(19),)),
+            ("deref", 3): a("amount"), ("deref", 5): a("budget")}
+    value = _value_type(ids, method)
+    field = ("field", ("deref", 1), ids["report"], None, _METHODS.index(method) - 1)
+    pair = (10, 11) if method in ("audit", "inherited") else (11, 12) if method in _BORROWED else (8, 9)
+    result = {("deref", 1): caller._with_regions(a("report"), tuple(_body(i) for i in pair))}
+    if method in ("audit", "inherited"):
+        result[field] = {"Ref": [_body(12), value, "Shared"]}
+        result["deref", field] = value
+    else:
+        result[field] = value
+        if method in _BORROWED:
+            result["deref", 2] = value
+    return result
+
+
+def _static_calls(item, method):
+    """Reject malformed or dynamic calls before reading structured actions."""
+    _, delay, _, shared = _helpers()
+    for node in delay._walk(item["body"]):
+        if "Call" not in node:
+            continue
+        outer = node["Call"]
+        if (set(node) != {"Call"} or not isinstance(outer, dict) or set(outer) != {"call", "on_unwind"}
+                or not isinstance(outer["call"], dict) or set(outer["call"]) != {"func", "args", "dest"}
+                or not isinstance(outer["call"]["args"], list)):
+            raise ValueError("malformed affine-cell public static call: " + method)
+        destination = outer["call"]["dest"]
+        if (not isinstance(destination, dict) or set(destination) != {"kind", "ty"}
+                or not isinstance(destination["kind"], dict) or not isinstance(destination["ty"], dict)):
+            raise ValueError("malformed affine-cell public static call destination: " + method)
+        for operand in outer["call"]["args"]:
+            place = operand.get("Move") if isinstance(operand, dict) and set(operand) == {"Move"} else None
+            if (not isinstance(place, dict) or set(place) != {"kind", "ty"}
+                    or not isinstance(place["kind"], dict) or set(place["kind"]) != {"Local"}
+                    or type(place["kind"]["Local"]) is not int or not isinstance(place["ty"], dict)):
+                raise ValueError("unreviewed affine-cell public static call operand: " + method)
+        function = outer["call"]["func"]
+        regular = function.get("Regular") if isinstance(function, dict) and set(function) == {"Regular"} else None
+        kind = regular.get("kind") if isinstance(regular, dict) and set(regular) == {"kind", "generics"} else None
+        target = kind.get("Fun") if isinstance(kind, dict) and set(kind) == {"Fun"} else None
+        if (not isinstance(target, dict) or set(target) != {"Regular"}
+                or type(target["Regular"]) is not int or target["Regular"] < 0):
+            raise ValueError("unreviewed affine-cell public static call: " + method)
+    try:
+        return shared._calls(item["body"])
+    except ValueError as error:
+        raise ValueError("unreviewed affine-cell public static call boundary: " + method) from error
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    caller, delay, traversal, shared = _helpers()
+    inherited = caller.guard_data(data)
+    translated = expanded_types(data)["translated"]
+    declarations, ids = caller._type_ids(translated)
+    functions = _select_functions(translated, ids)
+    positions, recursive = delay._positions(translated)
+    require_nonrecursive_functions(positions, recursive,
+        {*(item["def_id"] for item in functions.values()), *inherited["reachable_function_ids"],
+            *inherited["trait_witness_function_ids"]}, "affine-cell public")
+    tables = {item["def_id"]: item for item in delay._declarations(translated, "fun_decls")}
+    globals_ = {item["def_id"]: item for item in delay._declarations(translated, "global_decls")}
+    types = {item["def_id"]: item for item in declarations.values()}
+    evaluate = shared._named(translated["fun_decls"], _TIME + ".guard.evaluate")
+    if inherited["selected_function_ids"] != [evaluate["def_id"]]:
+        raise ValueError("changed affine-cell public mandatory actual caller")
+    type_edges = {tuple(edge) for edge in inherited["type_edges"]}
+    call_edges = {tuple(edge) for edge in inherited["call_edges"]}
+    for method, item in functions.items():
+        identity = item["def_id"]
+        if identity not in positions["Fun"]:
+            raise ValueError("discarded affine-cell public method declaration: " + method)
+        caller._integer_bindings(item)
+        calls = _static_calls(item, method)
+        body = item["body"]["Structured"]
+        regions = 28 if method == "check_cell_guard" else 13 if method in _BORROWED else 10
+        expected_types = _local_types(ids, method)
+        if (body.get("bound_body_regions") != regions or not isinstance(body.get("locals"), dict)
+                or body["locals"].get("arg_count") != (5 if method == "check_cell_guard" else 1)
+                or not isinstance(body["locals"].get("locals"), list)
+                or [local.get("ty") for local in body["locals"]["locals"]] != expected_types):
+            raise ValueError("changed affine-cell public generated local signature or borrow lifetimes: " + method)
+        traversal._check_locals(item, types, globals_)
+        delay._body_effects(item)
+        caller._reference_metadata(item)
+        if caller._helpers()[0]._globals(item["body"]):
+            raise ValueError("unreviewed affine-cell public global dependency: " + method)
+        projection_types = _projection_types(ids, method)
+        for node in delay._walk(body):
+            kind = node.get("kind", {})
+            if isinstance(kind, dict) and set(kind) in ({"StorageLive"}, {"StorageDead"}):
+                index = next(iter(kind.values()))
+                if type(index) is not int or not 0 <= index < len(expected_types):
+                    raise ValueError("malformed affine-cell public storage identity: " + method)
+            if isinstance(kind, dict) and set(kind) == {"Projection"}:
+                place = traversal._place(node)
+                if node.get("ty") != projection_types.get(place):
+                    raise ValueError("changed affine-cell public exact projected borrow type: " + method)
+        if traversal._actions(body["body"], {evaluate["def_id"]: "evaluate"}) != _expected_actions(ids, method):
+            raise ValueError("changed affine-cell public forwarding, returned state, report field or effect: " + method)
+        dependencies = delay._type_references(item)
+        if not dependencies.issubset(types):
+            raise ValueError("unreviewed affine-cell public reachable type: " + method)
+        for target in dependencies:
+            if target not in positions["Type"] or positions["Type"][target] >= positions["Fun"][identity]:
+                raise ValueError("affine-cell public type missing or out of order: " + method)
+            type_edges.add(("Fun", identity, target))
+        if method != "check_cell_guard":
+            if calls:
+                raise ValueError("unreviewed affine-cell public observer call: " + method)
+            continue
+        if len(calls) != 1 or calls[0][0] != {"Regular": evaluate["def_id"]}:
+            raise ValueError("affine-cell public wrapper must call actual evaluate exactly once")
+        call = calls[0][1]
+        expected_generics = {"regions": [_body(i) for i in range(24, 28)], "types": [], "const_generics": [], "trait_refs": []}
+        if call["func"]["Regular"]["generics"] != expected_generics:
+            raise ValueError("changed affine-cell public evaluate lifetime or witness instantiation")
+        caller._typed_call(calls[0][0], call, tables)
+        if positions["Fun"][evaluate["def_id"]] >= positions["Fun"][identity]:
+            raise ValueError("affine-cell public actual evaluate missing or out of order")
+        call_edges.add((identity, evaluate["def_id"]))
+    public_ids = {item["def_id"] for item in functions.values()}
+    return {**inherited, "selected_function_ids": [functions[method]["def_id"] for method in _METHODS],
+        "delegated_function_ids": inherited["selected_function_ids"],
+        "reachable_function_ids": sorted(set(inherited["reachable_function_ids"]) | public_ids),
+        "reachable_local_function_ids": sorted(set(inherited["reachable_local_function_ids"]) | public_ids),
+        "call_edges": [list(edge) for edge in sorted(call_edges)], "type_edges": [list(edge) for edge in sorted(type_edges)]}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete affine-cell public actual LLBC graph") from error

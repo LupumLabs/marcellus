@@ -1,0 +1,309 @@
+"""Mutations of the amount transaction marker's source/publication boundary."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import amount_phase_models as model
+import extract_amount_phase as lane
+
+
+DECISION = """/-- [navier::reference::observation::ThresholdDecision]
+    Source: 'src/reference/observation.rs', lines 36:0-43:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reference.observation.ThresholdDecision where
+| Below : reference.observation.ThresholdDecision
+| AtOrAbove : reference.observation.ThresholdDecision
+| Unresolved : reference.observation.ThresholdDecision"""
+
+
+def decision_types(namespace: str) -> str:
+    return f"import Aeneas\n\nnamespace {namespace}\n\n{DECISION}\n\nend {namespace}\n"
+
+
+def decision_raw() -> dict[str, str]:
+    return {"Types.lean": decision_types(model.NAMESPACE),
+            "Funs.lean": "import Aeneas\nimport Navier.AmountPhaseSource.Types\n\n"
+                         "namespace NavierAmountPhaseSource\n\n"
+                         "def retained (decision : reference.observation.ThresholdDecision) := decision\n\n"
+                         "end NavierAmountPhaseSource\n"}
+
+
+def fixture() -> dict:
+    def meta(name):
+        return {"name": name, "is_local": True, "opacity": "Transparent", "attr_info": {"public": False}}
+
+    names = ("Progress", "Phase", "Event", "TransitionError")
+    types = [{"def_id": index, "item_meta": meta(model._path(*model.MODULE, name)), "generics": {}}
+             for index, name in enumerate(names)]
+    types += [{"def_id": 4, "item_meta": meta(model._path("navier", "reference", "observation", "ThresholdDecision")), "generics": {}},
+              {"def_id": 5, "item_meta": meta(model._path("core", "result", "Result")), "generics": {}}]
+    p, ph, ev, er, d = (model._adt(index) for index in range(5))
+    types[0]["kind"] = {"Struct": [{"name": name, "ty": ty, "attr_info": {"public": False}}
+                                   for name, ty in (("index", model.USIZE), ("samples", model.USIZE), ("phase", ph))]}
+    for item, variants in (
+        (types[1], [("NeedFlow", []), ("PendingDecision", [d]), ("NeedRelease", []), ("Completed", [])]),
+        (types[2], [("ObservationReady", [d]), ("Decide", []), ("ReleaseInstalled", [])]),
+        (types[3], [("InvalidProgress", []), ("WrongPhase", [])]),
+        (types[4], [("Below", []), ("AtOrAbove", []), ("Unresolved", [])]),
+    ):
+        item["kind"] = {"Enum": [{"name": name, "fields": [{"ty": ty} for ty in fields]}
+                                  for name, fields in variants]}
+
+    functions = []
+    specs = (("new", [model.USIZE], model._adt(5, p, er)), ("index", [p], model.USIZE),
+             ("samples", [p], model.USIZE), ("phase", [p], ph), ("valid", [p], model.BOOL),
+             ("complete", [p], p), ("transition", [p, ev], model._adt(5, p, er)),
+             ("MAX_SAMPLES", [], model.USIZE))
+    for index, (name, inputs, output) in enumerate(specs):
+        path = model._path(*model.MODULE)
+        if index < 4:
+            path += [{"Impl": {"Ty": {"kind": "InherentImplBlock", "params": {}, "skip_binder": p}}}]
+        path += model._path(name)
+        statements = [{"kind": {"Nop": None}}]
+        if name == "transition":
+            statements = [{"kind": {"Call": {"call": {
+                "func": {"Regular": {"kind": {"Fun": {"Regular": target}}, "generics": {}}},
+                "args": [], "dest": {}}, "on_unwind": "Terminate"}}} for target in (4, 5)]
+        if name == "MAX_SAMPLES":
+            statements = [{"kind": kind} for kind in [
+                {"StorageLive": 0}, {"Assign": [{"kind": {"Local": 0}, "ty": model.USIZE},
+                    {"Use": [{"Const": {"kind": {"Literal": {"Scalar": {
+                        "Unsigned": ["Usize", "64"]}}}, "ty": model.USIZE}}, "Yes"]}]}, "Return"]]
+        functions.append({"def_id": index, "item_meta": meta(path), "generics": {},
+            "signature": model._signature(inputs, output),
+            "body": {"Structured": {"locals": {"arg_count": len(inputs), "locals": [{}]},
+                                     "body": {"statements": statements}}}})
+    global_ = {"item_meta": meta(model._path(*model.MODULE, "MAX_SAMPLES")), "generics": {},
+               "global_kind": "NamedConst", "ty": model.USIZE,
+               "value": {"kind": {"Call": [{"kind": {"Fun": {"Regular": 7}},
+                   "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}, []]}, "ty": model.USIZE}}
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+            "global_decls": [global_], "ordered_decls": [{"Fun": {"NonRec": index}} for index in range(8)]}}
+
+
+class AmountPhaseBoundaryTests(unittest.TestCase):
+    def reject(self, change):
+        data = fixture()
+        change(data)
+        with self.assertRaises(ValueError):
+            model.guard_data(data)
+
+    def test_complete_private_scalar_graph_is_selected(self):
+        self.assertEqual(model.guard_data(fixture()), list(range(8)))
+
+    def test_missing_graph_or_body_is_rejected(self):
+        self.reject(lambda data: data.__setitem__("has_errors", True))
+        self.reject(lambda data: data["translated"]["fun_decls"][6].__setitem__("body", "Opaque"))
+
+    def test_public_storage_or_root_is_rejected(self):
+        self.reject(lambda data: data["translated"]["type_decls"][0]["kind"]["Struct"][0]["attr_info"].__setitem__("public", True))
+        self.reject(lambda data: data["translated"]["fun_decls"][6]["item_meta"]["attr_info"].__setitem__("public", True))
+
+    def test_changed_variant_or_untyped_result_is_rejected(self):
+        self.reject(lambda data: data["translated"]["type_decls"][1]["kind"]["Enum"].pop())
+        self.reject(lambda data: data["translated"]["fun_decls"][6]["signature"].__setitem__("output", model.BOOL))
+
+    def test_mutable_or_unsafe_input_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][6]["signature"].__setitem__("inputs", [
+            {"Ref": [{"Var": {"Free": 0}}, model._adt(0), "Mut"]}, model._adt(2)]))
+        self.reject(lambda data: data["translated"]["fun_decls"][6]["signature"].__setitem__("is_unsafe", True))
+
+    def test_generic_effect_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][6]["generics"].__setitem__("trait_clauses", ["effect"]))
+
+    def test_changed_finite_bound_is_rejected(self):
+        self.reject(lambda data: data["translated"]["global_decls"][0].__setitem__("ty", model.BOOL))
+        self.reject(lambda data: data["translated"]["fun_decls"][7]["body"]["Structured"]["body"]["statements"][1]["kind"]["Assign"][1]["Use"][0]["Const"]["kind"]["Literal"]["Scalar"].__setitem__("Unsigned", ["Usize", "65"]))
+
+    def test_missing_or_extra_callee_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].pop(4))
+        self.reject(lambda data: data["translated"]["fun_decls"].append({"def_id": 9, "body": "Opaque"}))
+
+    def test_dynamic_or_foreign_call_is_rejected(self):
+        def change(data, target):
+            call = data["translated"]["fun_decls"][6]["body"]["Structured"]["body"]["statements"][0]["kind"]["Call"]["call"]
+            call["func"] = target
+        self.reject(lambda data: change(data, {"Move": {}}))
+        self.reject(lambda data: change(data, {"Regular": {"kind": {"Fun": {"Regular": 90}}, "generics": {}}}))
+
+    def test_recursive_missing_or_duplicate_order_is_rejected(self):
+        self.reject(lambda data: data["translated"]["ordered_decls"].pop())
+        self.reject(lambda data: data["translated"]["ordered_decls"].append({"Fun": {"NonRec": 6}}))
+        self.reject(lambda data: data["translated"]["ordered_decls"][0].__setitem__("Fun", {"Rec": [0]}))
+
+
+class AmountPhaseDecisionBindingTests(unittest.TestCase):
+    def test_matching_decision_is_transparently_shared_without_function_changes(self):
+        raw = decision_raw()
+        before = copy.deepcopy(raw)
+        result = model.bind_decision(raw, decision_types("NavierArithmeticSource"))
+        self.assertEqual(result["Funs.lean"], before["Funs.lean"])
+        self.assertEqual(raw, before)
+        self.assertIn("import Navier.ArithmeticSource.Types\n", result["Types.lean"])
+        self.assertIn("abbrev reference.observation.ThresholdDecision := "
+                      "NavierArithmeticSource.reference.observation.ThresholdDecision", result["Types.lean"])
+        self.assertIn("export NavierArithmeticSource.reference.observation.ThresholdDecision "
+                      "(Below AtOrAbove Unresolved)", result["Types.lean"])
+        self.assertNotIn("inductive", result["Types.lean"])
+        self.assertNotIn("discriminant", result["Types.lean"])
+        self.assertNotIn("axiom", result["Types.lean"])
+
+    def test_changed_missing_and_duplicate_decisions_are_rejected_on_both_sides(self):
+        changes = (lambda text: text.replace("| Unresolved : reference.observation.ThresholdDecision\n", ""),
+                   lambda text: text.replace(DECISION, ""),
+                   lambda text: text.replace(DECISION, DECISION + "\n\n" + DECISION),
+                   lambda text: text.replace("| Below :", "| Other :"))
+        for side in ("raw", "canonical"):
+            for change in changes:
+                with self.subTest(side=side, change=change), self.assertRaises(ValueError):
+                    raw = decision_raw()
+                    canonical = decision_types("NavierArithmeticSource")
+                    if side == "raw":
+                        raw["Types.lean"] = change(raw["Types.lean"])
+                    else:
+                        canonical = change(canonical)
+                    model.bind_decision(raw, canonical)
+
+    def test_identical_but_changed_decision_is_rejected(self):
+        raw = decision_raw()
+        raw["Types.lean"] = raw["Types.lean"].replace("| Below :", "| Other :")
+        canonical = decision_types("NavierArithmeticSource").replace("| Below :", "| Other :")
+        with self.assertRaisesRegex(ValueError, "canonical declaration"):
+            model.bind_decision(raw, canonical)
+
+    def test_source_identity_namespace_and_import_drift_are_rejected(self):
+        changes = (lambda text: text.replace("discriminant isize", "discriminant usize"),
+                   lambda text: text.replace("src/reference/observation.rs", "src/reference/other.rs"),
+                   lambda text: text.replace("Visibility: public", "Visibility: private"),
+                   lambda text: text.replace("namespace NavierAmountPhaseSource", "namespace Other"),
+                   lambda text: text.replace("import Aeneas\n", ""),
+                   lambda text: text.replace("import Aeneas\n", "import Aeneas\nimport Other\n"))
+        for change in changes:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                raw = decision_raw()
+                raw["Types.lean"] = change(raw["Types.lean"])
+                model.bind_decision(raw, decision_types("NavierArithmeticSource"))
+        raw = decision_raw()
+        raw["Funs.lean"] = raw["Funs.lean"].replace("import Aeneas\n", "import Other\n")
+        with self.assertRaisesRegex(ValueError, "function imports"):
+            model.bind_decision(raw, decision_types("NavierArithmeticSource"))
+        with self.assertRaisesRegex(ValueError, "source namespace"):
+            model.bind_decision(decision_raw(), decision_types("Other"))
+
+    def test_source_locations_may_move_without_changing_binding(self):
+        raw = decision_raw()
+        canonical = decision_types("NavierArithmeticSource")
+        expected = model.bind_decision(raw, canonical)
+        raw["Types.lean"] = raw["Types.lean"].replace("lines 36:0-43:1", "lines 900:0-907:1")
+        self.assertEqual(model.bind_decision(raw, canonical), expected)
+
+    def test_every_shared_source_is_snapshotted_and_compiled_before_phase(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in lane.LANE_FILES:
+                (root / name).write_text(name)
+            for module in lane.SHARED_MODULES:
+                file = root / (module.replace(".", "/") + ".lean")
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(module)
+            with patch.object(lane.extract, "LANE", root), patch.object(lane.extract, "source_snapshot", return_value={}):
+                snapshot = lane.snapshot()
+            for module in lane.SHARED_MODULES:
+                name = "navier/proofs/" + module.replace(".", "/") + ".lean"
+                self.assertEqual(snapshot[name], hashlib.sha256(module.encode()).hexdigest())
+                self.assertLess(lane.COMPILE_MODULES.index(module), lane.COMPILE_MODULES.index(lane.MODULES[0]))
+            self.assertEqual(set(lane.COMPILE_MODULES), set(lane.SHARED_MODULES) | set(lane.MODULES))
+
+
+class AmountPhasePublicationTests(unittest.TestCase):
+    def test_guard_failure_precedes_proof_and_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                data = fixture()
+                data["translated"]["fun_decls"][6]["signature"]["is_unsafe"] = True
+
+                def translate(output, *_args, **_kwargs):
+                    generated = output / model.DIRECTORY
+                    generated.mkdir(parents=True)
+                    for name in lane.extract.GENERATED:
+                        (generated / name).write_text("unverified\n")
+                    (output / "source.llbc").write_text(json.dumps(data))
+                    return generated
+
+                with patch.object(lane.extract, "LANE", root), \
+                     patch.object(lane.extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})), \
+                     patch.object(lane, "dependencies"), patch.object(lane, "snapshot", return_value={}), \
+                     patch.object(lane.extract, "translate", side_effect=translate), \
+                     patch.object(lane.extract, "run") as run, patch.object(lane, "publish") as publish:
+                    output = root / "verification"
+                    with self.assertRaisesRegex(ValueError, "ownership or result signature"):
+                        lane.verify(mode, output)
+                    run.assert_not_called()
+                    publish.assert_not_called()
+                    self.assertFalse((output / "report.json").exists())
+
+    def test_shared_binding_failure_precedes_proof_and_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                canonical = root / "Navier/ArithmeticSource/Types.lean"
+                canonical.parent.mkdir(parents=True)
+                canonical.write_text(decision_types("NavierArithmeticSource"))
+
+                def translate(output, *_args, **_kwargs):
+                    generated = output / model.DIRECTORY
+                    generated.mkdir(parents=True)
+                    raw = decision_raw()
+                    raw["Types.lean"] = raw["Types.lean"].replace(DECISION, "")
+                    for name, content in raw.items():
+                        (generated / name).write_text(content)
+                    (output / "source.llbc").write_text(json.dumps(fixture()))
+                    return generated
+
+                with patch.object(lane.extract, "LANE", root), \
+                     patch.object(lane.extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})), \
+                     patch.object(lane, "dependencies"), patch.object(lane, "snapshot", return_value={}), \
+                     patch.object(lane.extract, "translate", side_effect=translate), \
+                     patch.object(lane.extract, "run") as run, patch.object(lane, "publish") as publish:
+                    output = root / "verification"
+                    with self.assertRaisesRegex(ValueError, "shared declaration"):
+                        lane.verify(mode, output)
+                    run.assert_not_called()
+                    publish.assert_not_called()
+                    self.assertFalse((output / "report.json").exists())
+
+    def test_replacement_failure_restores_existing_and_absent_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / model.DIRECTORY
+            target.mkdir(parents=True)
+            (target / "Funs.lean").write_bytes(b"old functions\n")
+            expected = {"Types.lean": None, "Funs.lean": b"old functions\n"}
+            replace = lane.os.replace
+            calls = 0
+
+            def interrupted(source, destination):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("injected publication failure")
+                return replace(source, destination)
+
+            with patch.object(lane.extract, "LANE", root), patch.object(lane.os, "replace", side_effect=interrupted):
+                with self.assertRaisesRegex(OSError, "publication failure"):
+                    lane.publish({"Types.lean": "new types\n", "Funs.lean": "new functions\n"}, expected)
+            self.assertFalse((target / "Types.lean").exists())
+            self.assertEqual((target / "Funs.lean").read_bytes(), expected["Funs.lean"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,680 @@
+"""Select the reviewed native fixed-probe arithmetic dependency closure.
+
+Semantic fingerprints come from the actual readout-expansion-v1 and total
+predecessor additive-v3 Charon graphs. Source spans, statement identities and
+unused foreign vtables are excluded; signatures, private fields, constants,
+structured effects and used static trait bindings remain exact. Lean proofs,
+not this selection check, establish arithmetic correctness.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from source_declaration_order import strict_declaration_order, require_nonrecursive_functions
+
+# Pinned Charon matches inherent methods through their physical impl module.
+ROOTS = tuple("crate::reference::observation::upper::_::" + name for name in (
+    "from_bits", "from_u64", "bits", "min", "add", "multiply", "divide", "sqrt",
+    "abs_difference", "from_product_units")) + (
+    "crate::reference::observation::probe::coefficient_ratio",
+    "crate::reference::observation::probe::coefficient",
+    "crate::reference::history::ElapsedTime::age_since",
+    "crate::reference::observation::probe::evaluate",
+    "crate::reference::observation::probe::add_radius",
+    "crate::reference::observation::upper::_::predecessor",
+)
+INCLUDES = ("core::option::_::ok_or", "core::result::_::map_err")
+ROOTS_IF_EXISTS = ("crate::reference::history::delay::_::age_since",)
+PROOFS = ("Arithmetic/UpperBound", "Arithmetic/UpperBoundRegressions",
+          "Arithmetic/UpperBoundSearch", "Arithmetic/UpperBoundSearchRegressions",
+          "Arithmetic/UpperBoundWrappers", "Arithmetic/UpperBoundWrappersRegressions",
+          "Arithmetic/ObservationAge", "Arithmetic/UpperBoundIntegers",
+          "Arithmetic/TentCoefficient", "Arithmetic/TentCoefficientRegressions",
+          "Arithmetic/TentCoefficientValue", "Arithmetic/TentCoefficientValueRegressions",
+          "Arithmetic/ProbeEvaluation", "Arithmetic/ProbeRadius", "Arithmetic/ProbeMeaning",
+          "Arithmetic/ProbeReadoutRegressions", "Endpoint/FixedProbe",
+          "Spatial/SeamTent", "Transport/RatePerturbation", "Endpoint/FixedProbePhysical")
+PROOFS += ("Arithmetic/UpperBoundEnclosure", "Arithmetic/UpperBoundPredecessor")
+PROOFS += ("Arithmetic/UpperBoundSmallNatural", "Arithmetic/FixedProbeInterval")
+PROOFS += ("Arithmetic/FixedProbeRateError",)
+PROOFS += ("Arithmetic/FixedProbeCohort", "Arithmetic/FixedProbeCohortRegressions",
+           "Arithmetic/FixedProbeElapsed", "Arithmetic/FixedProbeElapsedRegressions")
+PROOFS += ("Arithmetic/FixedProbeExposure", "Arithmetic/FixedProbeExposureRegressions")
+_TABLES = {"Fun": "fun_decls", "Type": "type_decls", "Global": "global_decls",
+           "TraitDecl": "trait_decls", "TraitImpl": "trait_impls"}
+_CHILD_PREFIX = [{"Ident": [name, 0]} for name in ("navier", "reference", "observation")]
+_REVIEWED_LLBC_SHA256 = "d01cd127309d7952620e1244be6f0cea0100891c6e761634c5e9d18947ac79a2"
+_PREDECESSOR_REVIEWED_LLBC_SHA256 = "29099c1abc971fd3ad83c80a8c4d21be6b66f6498bc74b7dc7dde6f0c47a5b04"
+_ROOT_KEYS = ['Fun:navier.reference.observation.upper.from_bits#a781c185dec3bace8e90023e1c2ec8877a17566d55c14209ea974f89d6851ffc',
+ 'Fun:navier.reference.observation.upper.from_u64#4feff7ebd023569fb0096780bc395f05f383ed3473ef2bd1c2eff42bfe076613',
+ 'Fun:navier.reference.observation.upper.bits#29b3a12fed9334205c64e81963fa3b5431de615c60922178d69b008a8692462b',
+ 'Fun:navier.reference.observation.upper.min#b1deb750f64f3861cc508ce6bada105bd55a5c96902781b19f320e565976295d',
+ 'Fun:navier.reference.observation.upper.add#e4df55dee6f4929d3dcf66da6ee9004bd199bdb0ee974a6a2df5cb0b2fa5226f',
+ 'Fun:navier.reference.observation.upper.multiply#4fbe4700ef8c2b7d5561af3520d8c1c83f92e583f7d3362d6da5cb72c6bf675e',
+ 'Fun:navier.reference.observation.upper.divide#7e14c599da92d4d0a59d455c1eac7dff3d4bfd83633fbda4b43628fa53623824',
+ 'Fun:navier.reference.observation.upper.sqrt#b990c4bd69ef350dfa5330ea0d07c87eff0708125af3a8ab848c995fdc6d38db',
+ 'Fun:navier.reference.observation.upper.abs_difference#88976e7e5498aad63bfb15f81cb9974740cf25d71647d456266a32cc3519843d',
+ 'Fun:navier.reference.observation.upper.from_product_units#3a512b8024ba89702578066ca5cd0c88f4d7f6f8b87465da35275c751013e3b9',
+ 'Fun:navier.reference.observation.probe.coefficient_ratio#354c0b383530e341bb63f972ea0d703ef1c8a960b643b4c69ab2ffcb362cd3c5',
+ 'Fun:navier.reference.history.delay.age_since#4773e6c53080015978a9c8cf71bc0b03567888bfdd8bdedf29caf188b731f13a',
+ 'Fun:navier.reference.observation.probe.coefficient#8076cb0e2ae0aab835362030e2a7163c5dda31a3a39686cfc422b4826834c5d6',
+ 'Fun:navier.reference.observation.probe.evaluate#e362b48fd6b7ceeea938da1cbedbcba617b36007ce975989de084a1f7f5c7091',
+ 'Fun:navier.reference.observation.probe.add_radius#476a23196f9664e7a09f5fe8af62b127f59192a69b987ddd143de9523927e4bd',
+ 'Fun:navier.reference.observation.upper.predecessor#1690b2053c3804d5f86e5aef789629140423851caa7cda4112a7936b270457fd']
+_CHILD_KEYS = {'Fun': ['Fun:navier.reference.observation.probe.add_radius#476a23196f9664e7a09f5fe8af62b127f59192a69b987ddd143de9523927e4bd',
+         'Fun:navier.reference.observation.probe.add_radius.call_once#b2a03a10ed066b6765e669f5544cb2011c0b3d2fc8602211b2fb8390e500a0f7',
+         'Fun:navier.reference.observation.probe.add_radius.closure.drop_glue#dfb98a8df2066757f5433d5ecf8adc4776a3e5af59239bf4085b22af295f895f',
+         'Fun:navier.reference.observation.probe.coefficient#8076cb0e2ae0aab835362030e2a7163c5dda31a3a39686cfc422b4826834c5d6',
+         'Fun:navier.reference.observation.probe.coefficient.call_once#5f129f68fd6329ee957177cb46e6744137aab05415b958b819c3fba944a57661',
+         'Fun:navier.reference.observation.probe.coefficient.call_once#6018b19632215407efeb666fd481616cf56ae000d798c4f73a8a337d8149f9e8',
+         'Fun:navier.reference.observation.probe.coefficient.call_once#dcb068e37556e09cb34eb7e71233130ea30959ca2267dd1ece2e70eaaead2e7c',
+         'Fun:navier.reference.observation.probe.coefficient.closure.drop_glue#21b427650b8a9b1026a3a38d0b21d4fe735b76a338f020f0baea0dee32c1bb6d',
+         'Fun:navier.reference.observation.probe.coefficient.closure.drop_glue#a9c5095763ffb7827d4677294106f3dbfd7114147f40efeb6f7b9541ad48d7eb',
+         'Fun:navier.reference.observation.probe.coefficient.closure.drop_glue#ec6272814a35a22b79293ecd9178ebcbd67a0bbbb0fa3a6c33fc4fe904a69089',
+         'Fun:navier.reference.observation.probe.coefficient_ratio#354c0b383530e341bb63f972ea0d703ef1c8a960b643b4c69ab2ffcb362cd3c5',
+         'Fun:navier.reference.observation.probe.evaluate#e362b48fd6b7ceeea938da1cbedbcba617b36007ce975989de084a1f7f5c7091',
+         'Fun:navier.reference.observation.probe.evaluate.call_once#0b9b3b675a61aab9dfd822030a69941d4a2f44fdc36b79892845eff261e7b649',
+         'Fun:navier.reference.observation.probe.evaluate.call_once#ab6dff967452f748720076c717c8dac7ce567b0dfeffe460fe15ab621fb063b5',
+         'Fun:navier.reference.observation.probe.evaluate.call_once#b2b7f7b38d1ef9ec7edb33c2cf6cd87b911133d70de2ea63585c46c055e5a797',
+         'Fun:navier.reference.observation.probe.evaluate.call_once#d46547496cf324aade46fa5675a6c1301147a5928ca30e6412042ab26f9eafec',
+         'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#1183b4b1d83d16b410a0ddb804213d0b1d83d886e880a95c8e32b65904110f92',
+         'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#1bb2be5901fb5e887f526879e1e65d1bbd14c501de099ed931123e8d586b2362',
+         'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#32b092bb0bb16d3bab0ec4a450450eec86be6231057e4c0da09390dedc8ced8b',
+         'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#4c4c6974acf45fe5e9ef08c5da15c65a8eb812d03b0f9994d749a767d4fc4731',
+         'Fun:navier.reference.observation.probe.from#8e77161107cb3196951a8e5bf5fc925c1e74f6d396ba652987f09125a0f9bc22',
+         'Fun:navier.reference.observation.upper.BoundError.drop_glue#e88a6271e8fff0005b7a5f6f24913a879fd635ae294aada638b652a998162348',
+         'Fun:navier.reference.observation.upper.MAX_FINITE_BITS#a7493ef29faa39ea67d5a3344a6e4e35fe8ebb37cf43d5d809b658a1e1b37264',
+         'Fun:navier.reference.observation.upper.PRODUCT_UNIT_SHIFT#05491039d2cee67950e3d53548f34ca3ce07b2fbf6a9cee8074738aa2f6c9440',
+         'Fun:navier.reference.observation.upper.ZERO#321a285f3c0f9e861217487054d5c585bfc8809ba8ed76a4a312eb70576e8089',
+         'Fun:navier.reference.observation.upper.abs_difference#88976e7e5498aad63bfb15f81cb9974740cf25d71647d456266a32cc3519843d',
+         'Fun:navier.reference.observation.upper.add#e4df55dee6f4929d3dcf66da6ee9004bd199bdb0ee974a6a2df5cb0b2fa5226f',
+         'Fun:navier.reference.observation.upper.bits#29b3a12fed9334205c64e81963fa3b5431de615c60922178d69b008a8692462b',
+         'Fun:navier.reference.observation.upper.divide#7e14c599da92d4d0a59d455c1eac7dff3d4bfd83633fbda4b43628fa53623824',
+         'Fun:navier.reference.observation.upper.from_bits#a781c185dec3bace8e90023e1c2ec8877a17566d55c14209ea974f89d6851ffc',
+         'Fun:navier.reference.observation.upper.from_product_units#3a512b8024ba89702578066ca5cd0c88f4d7f6f8b87465da35275c751013e3b9',
+         'Fun:navier.reference.observation.upper.from_u64#4feff7ebd023569fb0096780bc395f05f383ed3473ef2bd1c2eff42bfe076613',
+         'Fun:navier.reference.observation.upper.magnitude#058c7e49c11a00bade435f894cbc167b48bc845f86994cbf9ebb15e73fd96f1b',
+         'Fun:navier.reference.observation.upper.min#b1deb750f64f3861cc508ce6bada105bd55a5c96902781b19f320e565976295d',
+         'Fun:navier.reference.observation.upper.predecessor#1690b2053c3804d5f86e5aef789629140423851caa7cda4112a7936b270457fd',
+         'Fun:navier.reference.observation.upper.multiply#4fbe4700ef8c2b7d5561af3520d8c1c83f92e583f7d3362d6da5cb72c6bf675e',
+         'Fun:navier.reference.observation.upper.sqrt#b990c4bd69ef350dfa5330ea0d07c87eff0708125af3a8ab848c995fdc6d38db'],
+ 'Global': ['Global:navier.reference.observation.upper.MAX_FINITE_BITS#a7493ef29faa39ea67d5a3344a6e4e35fe8ebb37cf43d5d809b658a1e1b37264',
+            'Global:navier.reference.observation.upper.PRODUCT_UNIT_SHIFT#05491039d2cee67950e3d53548f34ca3ce07b2fbf6a9cee8074738aa2f6c9440',
+            'Global:navier.reference.observation.upper.ZERO#321a285f3c0f9e861217487054d5c585bfc8809ba8ed76a4a312eb70576e8089'],
+ 'TraitDecl': [],
+ 'TraitImpl': ['TraitImpl:navier.reference.observation.probe#3e361ca7213ffb1be0e5e6974a3e26c949810255a852e3bfffab6517911b2e0a',
+               'TraitImpl:navier.reference.observation.probe.add_radius#50c2f847a3e9600fa42f49c9fe9e9c7739af23f44f125b9d0fba254503a8ece9',
+               'TraitImpl:navier.reference.observation.probe.add_radius.closure#bb9688a9ef5493418c2d58c9a5d7836bb6ca3617edd8f4b49037acfae0263208',
+               'TraitImpl:navier.reference.observation.probe.coefficient#8bf1d71952ab087e3570d7eeb095ec2463e4927d901b59cde9c62c3f6ad2e4da',
+               'TraitImpl:navier.reference.observation.probe.coefficient#a43f356e592da1a6217e905e75cc0c87ecc57a13ecdc8cc09a2ab34a36aa3c7a',
+               'TraitImpl:navier.reference.observation.probe.coefficient#f5b635a7813b7d6ed2691bd4a058d12ed601baf0b7b25472d4b02da6de9dec02',
+               'TraitImpl:navier.reference.observation.probe.coefficient.closure#324d4a7d5be67310595fbc4c18b46bb28e38e6bc5cf27c3711d90d45fe2d7ec4',
+               'TraitImpl:navier.reference.observation.probe.coefficient.closure#c14a29814f10343fcec71d56de309a434bbe525a9a1a889ddbfc65a86265b63a',
+               'TraitImpl:navier.reference.observation.probe.coefficient.closure#faf93425ccc01eacbc774e64e11ef18c6b97dc1f0c9ef7fe489233424e9d6212',
+               'TraitImpl:navier.reference.observation.probe.evaluate#48b5c395d358e5fba460320b6c0f6e31c3da9e778bae6736c089b9fcb1cca701',
+               'TraitImpl:navier.reference.observation.probe.evaluate#8576bbb858bd75672028a12c4fc008046082bb5cba849bf51f63219ea033b5f4',
+               'TraitImpl:navier.reference.observation.probe.evaluate#cf580fcf2f639324188b9993b8634dfd3f96d4cf99e3bd531a3cf93a147b488a',
+               'TraitImpl:navier.reference.observation.probe.evaluate#f5fa9914879130ebab1d5d14f5d4222470a150b354994a8902224b95d32b99e7',
+               'TraitImpl:navier.reference.observation.probe.evaluate.closure#1006ffec8f546b0efbdf99eac1e79ae738e91a34c7fe8227ec628b204679c8ee',
+               'TraitImpl:navier.reference.observation.probe.evaluate.closure#a3941f1e71f14893687ec3e2c92e211a2356a51f75721bef2758cdadad707876',
+               'TraitImpl:navier.reference.observation.probe.evaluate.closure#e2cb1d4f0d3a5857e72bcbe381138e33a42822f5cbb30736a5372ed39ef67ca7',
+               'TraitImpl:navier.reference.observation.probe.evaluate.closure#ef61cc74a8dec0348a7746902b884f54349f55aeb9ff33aaa1679aa64c889391',
+               'TraitImpl:navier.reference.observation.upper.BoundError#cdc56db120918d20a85b7129b4cf262816a18f4261e7407f030c07a726c24e3e'],
+ 'Type': ['Type:navier.reference.observation.probe.Evaluation#47fa43dbe264e0618947071ded423a3f44b7f05c5692e154c7a6313f0edd139d',
+          'Type:navier.reference.observation.probe.ProbeError#4317405a53770df1352d023e960f595423f4158f4e1aecb086d06fd2bced7382',
+          'Type:navier.reference.observation.probe.add_radius.closure#9d1ee73d23994d13c276ae0ff45b1177a607009c39745502126d7f865452f190',
+          'Type:navier.reference.observation.probe.coefficient.closure#9f2dc6697657fe23d985487e4b65076b81fbb0df35e8c122a796697f03461f31',
+          'Type:navier.reference.observation.probe.coefficient.closure#ac70325bc173b55ba8670a95c2bb137fb65ee43d5cd253269a0eb7b001cdff16',
+          'Type:navier.reference.observation.probe.coefficient.closure#d21755e7b5f52f925221377ae7d1d9bfb5f62dffa212802901ea0dac4000a9ad',
+          'Type:navier.reference.observation.probe.evaluate.closure#0a920e839178ce47a629c1e994c0f82d93e9111e3d90c3a6d8cbaba808887fd6',
+          'Type:navier.reference.observation.probe.evaluate.closure#8b7bd7ec5a644beb3ba96e15912cdf9c64d70f2c3cea1ab30e4ac94247dfe200',
+          'Type:navier.reference.observation.probe.evaluate.closure#9bd57ac3cf65f095b5c9b0c30668c0a781a148e29ef020a779e737a3a0f679cf',
+          'Type:navier.reference.observation.probe.evaluate.closure#ad9f3eff33e05e5eaa62272338158b5a608351a0e5333b9b031278688f34de72',
+          'Type:navier.reference.observation.upper.BoundError#a76b6d95b59c33dc939dd62b3e91abd99a8e927469d6f2f719f738614ca64cd8',
+          'Type:navier.reference.observation.upper.UpperBound#1ed1ab452b8e096f72578402b8716c03ba8fc78f000b02825a331948b55308c3']}
+_OPTIONAL_ORDER_KEYS = frozenset([
+    "TraitImpl:core.convert.num#6a2c32b13e283988e6480348dcf114b81965d052b3a399159fe352837d9a14b2",
+    "TraitImpl:core.array#4b93c14a55f91edbecf5fd4111b51ebfad33ea6e115a009078b98e87c1cf2ec4",
+    "TraitImpl:navier.reference#f71d85867b2d4f9118241eb92084e4fb948c9bee325a55a19f389050e0a36efc",
+    "TraitImpl:core.convert.num#312031b9049332447d56b2a65396a299bec1a7ed9633241c49e582a7c866f870",
+    "TraitImpl:core.convert.num#a5ab3016a148349e4d230b6435e6b6cf8ef933a9edc29ddfcf19c6f3aa122e4a",
+    "TraitImpl:core.convert.num#9823b13d9e1f68796b05e427f5afc5c682bdc182a0ab1bb5f054c7a77fb0e4ea",
+    "TraitImpl:core.convert.num#0042c3315dcf2665892491c059108705dae69ab9e6218f9e4dec04043f3134fd",
+    "TraitImpl:core.result#3a4386274e8277ca60848f6d324e7514839449a7e57b387ce2832e7d1a18c515",
+    "TraitImpl:core.result#cf417bacbd5980f0cd6368ac747f593dca149c36223369b961b290e115d9435d",
+    "Fun:core.result.from_output#f136654ac08965dd43fedc450d6d8574e061f0c3f8cf503e0e29c23ee9bb8e8e",
+    "TraitImpl:core.result#0fec6f2cfdf3e7be6f418ec46302679b73a4084f203201ceefc177e67590ab49",
+    "TraitImpl:core.iter.traits.collect#63aa1e1af03c1ed1cb81d9fb22c629c3724439bf6e435e0a2ac66cd351a8c1c4",
+    "TraitDecl:core.ops.try_trait.FromResidual#b36492fe1b8cc69277ae70a4ba9506fefaad4d05b2f28d95acf93b3bea95aba1",
+    "TraitDecl:core.ops.try_trait.Try#6f97358d4b43f0307b6e3de815a880cfad4f7ba389f32ef55b5d2bd3a8602e0e",
+    "TraitDecl:core.ops.try_trait.Residual#93d6435fd99d86cd363b39c93f431c58867b8bdaaf763f92f353d92b98c5fa71",
+    "TraitDecl:core.iter.traits.collect.IntoIterator#4dc3379dd29bf3f890d378215e0bbede83e4ba2b63ffe7a191982a90d2d7d75b"
+])
+# Hashes cover the complete reached function/type/global closure and its used
+# static trait interfaces. Numeric Charon declaration IDs are replaced by stable
+# source identities so additive canonical extraction can retain other roots.
+_EXPECTED = {'Fun:core.array.clone#24946538dbaa49bfaea301831a44b54e8ffd2ac00e0bf1d389e17c83869089a8': '465a8f5e0bd6e775096c048a21a4199d92ec7c77f3ba805d38d2a941f1f9dbf7',
+ 'Fun:core.clone.impls.clone#130baa011d7784cb0c08fb139c6f2115d02976189734577813f6c1f03d50f72c': 'b75fd04fa7d0423d810241874ee694f21b1061cb7608d7cbfd4394f77f96b06b',
+ 'Fun:core.clone.impls.clone#36a6291ea1f5ab6d09d47eef429f5510de28a22e6441e77256bbd21958bfd9d9': '5fd147dc4162d4146e6670ef65ebf9758a3e826eee5d00f2fc4455d9db0504b4',
+ 'Fun:core.clone.impls.clone#86b881603cb7168c01821485712d137dfc6bea7919826d1e0473b843a5257f04': '24e5cbf06ff14fb8d26447252653179bab8456e862e7e9837f8220c75f634b61',
+ 'Fun:core.cmp.impls.eq#70c8cd5ec680fe133e08402983aa449b92b164f99f914d8b18818a90556d8ff7': '79a3d6873de8267391fb9121b659b56ce733f7d280ff860e05a5a44922a84036',
+ 'Fun:core.cmp.impls.eq#e5100d9ac9cba257e20f1155f653216bdcefac60ca63716d63e77d8572928a70': '873fa949bcf85dc121e6d2cc079a7d731488b210df0ada69159f67561d41eea6',
+ 'Fun:core.cmp.impls.partial_cmp#11fdf0313385517085d7b21aa4969ae3ae1b31367ddf49690a00064d4491f0b1': '0141b7ee6ff80ebd5e955aafc312d5badae290d9b97796131f1355733566d03f',
+ 'Fun:core.cmp.impls.partial_cmp#9543ad36801b9466e77ac115d755810681a414a6e091423692f3b1ecb17432df': 'a110511ab57c726e48db78fcb6d0bea2db1cd799706d0c0d7ec08420b9238005',
+ 'Fun:core.convert.from#178a90c27ed04107b8d4b68f966d1986b43a135de02dcaf0d4109dc41a7633a6': 'c767cd7449f38f2ec2908ac95ba15f26734b2e84f6dc50d169a3c8fa48c67b37',
+ 'Fun:core.convert.num.from#561dd3e835842c60def5faca3fec1adda88f893e0260bd58370adece97266bf8': 'adc9745b9802a3b67565f46c11ed1faf6d8fa796fef0c8749fc7fe13bfc86cf4',
+ 'Fun:core.convert.num.from#b5b513f5d289d12f4c1b961d6fe86083328c2043e1b96123f805a648fa9bf2bb': '8e04e34ed0e072fe195c5babdf8855d0140cbd8a3aac524b6244eb1ed3a60b62',
+ 'Fun:core.convert.num.from#b7638a452b8162d6d43453a86b71404d856637cf0b3d3e0588a812acabb09299': 'a5fecc18ffdef19717d51aee2985f775bb47531fbc393a4ce010771a89c328cc',
+ 'Fun:core.convert.num.from#c1fed2545c542efdb1c29414c86cb24f9688ab021877f99592cced054fae82a8': 'a49118c8f3ea62cdcdc884ce0a85d2726bd1ff4ee7bfdd0a5aea99823ca783a6',
+ 'Fun:core.convert.num.from#e7775bac3f07f8b3a97eaaa66e8bd89a67e55b8ffcbd6bb9b03d6a5fed1f837e': 'af70ebb12231c70440e62d6db96d73ead447aa52cec070f853a71744c77f946c',
+ 'Fun:core.iter.adapters.enumerate.next#967189935eb76f27c929c161ac4e373a02dd9098ed15d6d6d20c2f81bb1032c0': '3788ac70f6d7cbd8f5a9e10c0790270a888b86de2da67b5cff6f85388a0606e7',
+ 'Fun:core.iter.range.backward_checked#a267f406375111c5371c7b1186a1b123c5040d1f1551562378f2ee9734a00539': 'a160872edcd3535faa82c0d391bd8431c0c6fa84d4179359d92d4ee00a21e9ea',
+ 'Fun:core.iter.range.backward_checked#d951cd877ede9233b6b1f46156feddc6be275ad7d1c7d4d4fd653f925e4f290f': 'aab4db03d44ec134be8c6d7db2423c07b82e036e5054fc22f3ae948c77a7fd71',
+ 'Fun:core.iter.range.forward_checked#6aa99746df829cd12a8befdc0204073c77677174d14b90b97bf4a40cc052f134': 'e71763a76595228fe09ed41c9eba8e4957bf767f9988e4ff168896dfca212ff2',
+ 'Fun:core.iter.range.forward_checked#fe0b0a6f7eeb1a8a81c0d37455079ae567008b7470c5f7c911de2202d614122b': '23cccc48c7721e3a32c1b437959b014be44da83c867de4d732bba67014e8847d',
+ 'Fun:core.iter.range.next#8714ca65bc92742bb62a19c60c64c60960b44dade79ab887dc40ef892c40272d': 'bbe0e88a70ed6041e09861e6d2e0bbfe7e6d43cfc07b1a8924a4f73a3a7e3753',
+ 'Fun:core.iter.range.steps_between#25600f7aa7967ecaf9ccedf791afcf2e393b44afd54e14c850c6774bca2e028f': '28419ff7577b4bb893e11f6976efa8bda01e6f9bd92cb1bf17e1fde8891ab7eb',
+ 'Fun:core.iter.range.steps_between#2fecd6e4782382bd9e39f728183d93d28277240d640414f0aad616b564cd34ac': '5e066540d7c6978d3bc349d6ac8a01d1f2f3e14f48d60c3f2a39a4f35f907b09',
+ 'Fun:core.iter.traits.collect.into_iter#027457f1087ba3539d163f414b92ba7970667953badcb6b8076c02be3231549d': '2e6b29d56a1236b07342bea498a1a926b2a33d29be0d59a2608849925d4a760f',
+ 'Fun:core.iter.traits.iterator.Iterator.enumerate#ac7397438bb095fa4ab4ae2edadf43f3252f6f3f9c53f4df7b89ea8f22fefa21': '11fb91c5a2dfc3877761cf9299c578873d503666bf961178509e0b729353e5a1',
+ 'Fun:core.num.leading_zeros#6bd3f72f4190b5c0fa2ddac4e0a948d16049ab4930be136a0f76755fc10c0d9b': 'bdcbdb924ec24aa6017a4acba275ddf092c4d255e58c12a374eb96c73352a6d8',
+ 'Fun:core.num.overflowing_add#733bc91ab1171c39e4694b7910843020225f993bba478c9479a7bd431cd33563': '56c576be5feb2b68db7f4bc757b288491f7b76752b2d62dd90ca18fe473c7ddd',
+ 'Fun:core.num.overflowing_sub#2d61357b1c04ff8dea0f554d12b1a312cc6d7ee492220c882472210d972f1d5c': '11441ba7a93aa033b2854e8d358cfe34efef78b8f168fcf309ea97ddb75c3db0',
+ 'Fun:core.num.saturating_sub#c0dff36c2e45c9d7b6b9c8d378055879a5c4ee5c63693710a505efcf4ada8d90': '3fdf5cc6fb14dec99f70ad8aae62cf5eca6d5a5548890e93796a99bb72c2b2f8',
+ 'Fun:core.num.saturating_sub#38f2fba9baf971d19ae8d7ebfe271a3061ed98bef41d007ff2d9204eb57622df': '81a9c6f54e851bfc331187d91de278b9059758d3d0226b872ff841863f0a8ec6',
+ 'Fun:core.option.ok_or#f064103db4ef9c3e13c55955f621c00b95118a4b2bc4627aa6d2897ca3d58ff4': '72cc585b17e1edc4cf6a3ebe9ba2dbdc44ba2b8222fa6dfabde616053626df94',
+ 'Fun:core.result.branch#e71b05f0a515b6888b8bbec464a64cf5c441eb3f7e490680e0929c213ae4021a': '08c54413805ad25d53a7d781c4c1e0360fcd3eb5b5b56644f527cd729ce32f2e',
+ 'Fun:core.result.from_output#f136654ac08965dd43fedc450d6d8574e061f0c3f8cf503e0e29c23ee9bb8e8e': 'e43ddadd9aa3a1404bdbc06ef0249d94662abf3aac7583119548a751626345d9',
+ 'Fun:core.result.from_residual#e93e769a8423e101da132e49c2732cd97a24c827d262e799267918a79085f2f3': '2a2521beb900d63dc704c52a28a95afe6f85f44d54bbf69174fbdce94bf3d8e5',
+ 'Fun:core.result.map_err#3ec9382d86b3de85a3c112a856f980049b5cb320e9ef6f2a662154c5a3c38869': '343daee17a9cf0c5d4b0880f1e11e37ce52b8903f5df82d2681001e2abc47632',
+ 'Fun:core.slice.iter#0d1662a60826dcafa45a476fb68c1be2c537e08a732a50658902224905f4d6cc': 'def35e83ab81e0bfe66b1f8fc2a102bb80ff7680f1164b72cd35262ae5719b1e',
+ 'Fun:core.slice.iter.next#43d6070e3a0a984682f748f1836597740ae5c37cf221f2e3c8a70d390b172ac2': 'cc002bab7349d74f87eb2ee36632744c5ece71c5ea95b4e9f511cb3205d93be5',
+ 'Fun:core.slice.len#c54c289f5a67aa0d92f47698dc6eb9dbc60f2695fd7ea145bb5078547b880338': 'cbd19602209214a7346d22cdb5f95472067bf9937d1bf81168e6c15d1b878e87',
+ 'Fun:navier.binary64.ONE#c29eba458616622e7bd3d13b58006601c014e4dba3714a5e07435ad4bc90aca7': '78234820411dfe06c62ec74c9d85c9464e3df7dca7b1c02d3ba2d2dd051582c3',
+ 'Fun:navier.binary64.ZERO#eeaf4da67e5e444f620de7a2290107ac7a0bc8bc79d646890498ebb075e89ff8': 'b720f4a5e9aff7303a69377a6c0a974bcd0ec95b30366d1ef398e25bbdf8e96a',
+ 'Fun:navier.binary64.from_bits#2d35fd5c3e976e9be26289131e34c80af339c216e9752f8edeb99796660f0b6b': '564bf0922dbad80e151a3573a34ef42ed19ff0f34448000ed7b57aecf64387e4',
+ 'Fun:navier.binary64.from_bits#3cb66b32748686901059748638a55cc7956731fe90bd9add8cf131221aa17709': '658d07638828c655a1935e8e24fe72a8aaccbb4b38977958e69ec8ac6789fa6c',
+ 'Fun:navier.binary64.is_negative#65a69890ead14d0e09c834d67fe2cbd32bde103a7bdd8c1a9c6ae83a5a8abaea': 'e150aa1e1b9fd60fdc6a80ce0e35b3797e82635be8118ee8f3c4f70c4ec305a4',
+ 'Fun:navier.binary64.magnitude#63f10acddb2eaa2b6549743f30c1a5281329643a94a5d8e7090eaa926e032d41': 'd65037e61c6281276d548431d5ff3cb96bc77e68903e150b87fd8abcfcdd8717',
+ 'Fun:navier.binary64.parts#809d506edd26f168aa798030a6fdc792a8efc26ca81fe349dcc630253058b03d': '2a506257040cad5f4791f30f8298dce79e0ea84c8f74fd75123f0831e19bdc6f',
+ 'Fun:navier.reference.ZERO#415139d67aeed799daf6afcd0346c7e030533a4277e557a0b3c60359b9182f44': '944b15564eae7fbf89351b27efb1fdae6b22d2c2eb13b55c543dfa5377f04127',
+ 'Fun:navier.reference.clone#46b06df47ff755a0d15de23074997e8376414fb305aabd5817286a4d00b9d7e9': 'ad0e7ba73fc5bb0ffc73423caca2c958f05f03672107de63db7f6c7f0ad04470',
+ 'Fun:navier.reference.compare#2e9ad984aa7696f729124fb910b3fac316cba63773bdc1ebe855ac5b14c2549e': '0d3ee7c49cbe2064791f929c23d00686825f8c05d64b068fab5c30eef01f42ce',
+ 'Fun:navier.reference.div_rem#5d58db3db78a597f0fff77416b6190be40bb39f1637ac6f40c1c8d62c2b6d7a1': 'acac908015876538c875954c749bddb99c6bcb7cabbca905e7c58f165d3c0dbb',
+ 'Fun:navier.reference.div_round_ties_even#5c9d6c39e66362f6b73c95b8022535fb79c216cfd5760d5e346f96c5bbae3120': 'b7e7ddd67a1fd1efb4cee9b07d2d508f6dd39e64a7b033961b8ff74490f46c23',
+ 'Fun:navier.reference.divide_word#3c4d44b1807a7abbddb1627c403dce017ccdf88178b88316d42082a65a8e8046': 'a56ada33ecef42995ea7d15767fbda440c979c1c5ea5733668f76d0d4c914544',
+ 'Fun:navier.reference.encoding.encode#3063503553061de859936c86e56c76b33ee23a82108e2ff7ee9c8791d1d52ae3': '55dfcd7d90101d8f9f38b724515981e7106f0061aa5aca1bcef12e6426f4e223',
+ 'Fun:navier.reference.encoding.parameters#c494dc90cf2c8b79c3706c566d1c49704a01f3916f6166b92687f2601a8bbc04': '91b01234938ada240ea71289d74a99f19dde6735afc0867a91ec475402f65162',
+ 'Fun:navier.reference.encoding.round_product_units#657ab6480ae1590fca919c12e59b1886f35bbae14d3e24a23108434c366cf794': 'e4df52ee8752503032109bc8ea0e68da0e79c043ea9be608ddedb51f24aacde9',
+ 'Fun:navier.reference.encoding.to_bits#24cb4095416b0899ddcf693c10cceb2c92fb3847f25364d1fee17a5314cdcb3c': '1ec299d5929d1ffd9103800df4cbc6dea2bdc2bac577840cfc8f997b6d12ad75',
+ 'Fun:navier.reference.from_limbs#cb575254c14379391a9e97c795027683a29f848bed97ec7e02011c935af0f754': '772fc4c56796173c28855b3e68756371f5506d0fc75073b0fcff9adb4d373852',
+ 'Fun:navier.reference.highest_bit#99dbbb60934ae62766ea2a45e153f581372a3868cd19f2dd40c93d7f27bd852d': 'a8a37e53379870dab18b74fecd9cfe2c63b38a53f344abebabaefee5f67720cb',
+ 'Fun:navier.reference.history.delay.age_since#4773e6c53080015978a9c8cf71bc0b03567888bfdd8bdedf29caf188b731f13a': '06b018b0d668de404b005f711d2588e45230599a9bf579b9d9bbef57f7993433',
+ 'Fun:navier.reference.limbs#3ee75e517fd941216f2d9bb8cc4fc46e3ca36eb02f6c9b72285feea0e4cef2ae': 'd4a4441428a80eaba7dbde52faa6d030fdf1533978691ba6a12a79469a81a9c4',
+ 'Fun:navier.reference.mul_word#f9c44b40fff836930732ea0c590802967d185f09b6d4beb1e752da3a521e1300': '72befdca52f3524ac63af2f9dc81f7ac95e8836541f57edd69c26c05eabfb849',
+ 'Fun:navier.reference.observation.probe.add_radius#476a23196f9664e7a09f5fe8af62b127f59192a69b987ddd143de9523927e4bd': 'f3443a9c1d9bb48de4b673448b8f361087e909edc8bdf34fb25f2397a8a8b927',
+ 'Fun:navier.reference.observation.probe.add_radius.call_once#b2a03a10ed066b6765e669f5544cb2011c0b3d2fc8602211b2fb8390e500a0f7': 'cc9a7e640ae3845ec3d60234f8470f33d97d4bfa0a0f84c173a33c069cc8cb85',
+ 'Fun:navier.reference.observation.probe.add_radius.closure.drop_glue#dfb98a8df2066757f5433d5ecf8adc4776a3e5af59239bf4085b22af295f895f': '0dc2d53c6ff0aa107ac05c98e3c6927dd114ce93637082427a22632ab71bde12',
+ 'Fun:navier.reference.observation.probe.coefficient#8076cb0e2ae0aab835362030e2a7163c5dda31a3a39686cfc422b4826834c5d6': 'f9ecdba3fefb596f04713aa3a4ca738da7828ee40c582d404dc78215f2b54964',
+ 'Fun:navier.reference.observation.probe.coefficient.call_once#5f129f68fd6329ee957177cb46e6744137aab05415b958b819c3fba944a57661': '3738f8d8eb5750475054893c6897ec539825d48e4c0914db339ef4c3e6db49c1',
+ 'Fun:navier.reference.observation.probe.coefficient.call_once#6018b19632215407efeb666fd481616cf56ae000d798c4f73a8a337d8149f9e8': 'c8fc51274763e117093186d668ccca8d3b9b9485f94ac00e8521301397794e1a',
+ 'Fun:navier.reference.observation.probe.coefficient.call_once#dcb068e37556e09cb34eb7e71233130ea30959ca2267dd1ece2e70eaaead2e7c': 'cea49fcf284954e29e3e88949851d292ce603005f64656e91ab4e730a73fb0b0',
+ 'Fun:navier.reference.observation.probe.coefficient.closure.drop_glue#21b427650b8a9b1026a3a38d0b21d4fe735b76a338f020f0baea0dee32c1bb6d': 'f6637688c4afc129cafc1426f3902f048b8e8235cf4765ce8ce808364200c478',
+ 'Fun:navier.reference.observation.probe.coefficient.closure.drop_glue#a9c5095763ffb7827d4677294106f3dbfd7114147f40efeb6f7b9541ad48d7eb': '4dab7af6ef3ccd4200eb07c214e0062856279f1fcda9892566767ab3a37e8dfc',
+ 'Fun:navier.reference.observation.probe.coefficient.closure.drop_glue#ec6272814a35a22b79293ecd9178ebcbd67a0bbbb0fa3a6c33fc4fe904a69089': '92a3c7d9ff428db9d9c52bcc35295229c9ee2c7a66385d94b80e48c97ee33d5d',
+ 'Fun:navier.reference.observation.probe.coefficient_ratio#354c0b383530e341bb63f972ea0d703ef1c8a960b643b4c69ab2ffcb362cd3c5': '1ee4805b73ae8b10e64f064bd432bb465dfc58fd69c48c97972afa7576512d86',
+ 'Fun:navier.reference.observation.probe.evaluate#e362b48fd6b7ceeea938da1cbedbcba617b36007ce975989de084a1f7f5c7091': '2adcbc660519a0c66bad3938e5a492fa17653e3fe71c51ce3a5b4e2ca6640486',
+ 'Fun:navier.reference.observation.probe.evaluate.call_once#0b9b3b675a61aab9dfd822030a69941d4a2f44fdc36b79892845eff261e7b649': 'bb9ed0fa90149a01f30c3daa9bf88de29a6223fc9a541952a40bce7609179bdc',
+ 'Fun:navier.reference.observation.probe.evaluate.call_once#ab6dff967452f748720076c717c8dac7ce567b0dfeffe460fe15ab621fb063b5': 'b214f15707eb64058b31c5e579586550c91d16e8ffff14130243afa58fe361e5',
+ 'Fun:navier.reference.observation.probe.evaluate.call_once#b2b7f7b38d1ef9ec7edb33c2cf6cd87b911133d70de2ea63585c46c055e5a797': '85d6e470f7c2bc75b4dbcf02884730731635f3ecbc399c30e722b13a45fdb2a6',
+ 'Fun:navier.reference.observation.probe.evaluate.call_once#d46547496cf324aade46fa5675a6c1301147a5928ca30e6412042ab26f9eafec': '392ca7da54b34176c7e39f7cbf1e52642e52d2adcb9186dee060e954257b9fbe',
+ 'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#1183b4b1d83d16b410a0ddb804213d0b1d83d886e880a95c8e32b65904110f92': 'f0702ea7c677f6b9d8bf49755119d00eed19b3094474c01ce7a62dd455a78cf9',
+ 'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#1bb2be5901fb5e887f526879e1e65d1bbd14c501de099ed931123e8d586b2362': '2e293e05946da70eea1f2131144c2a2d0b68d76a73db0eea5088b6afa589da2e',
+ 'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#32b092bb0bb16d3bab0ec4a450450eec86be6231057e4c0da09390dedc8ced8b': '413c996bfac5ca05523672ce7fe383f6cca25d335a5fde82044d43ec70851976',
+ 'Fun:navier.reference.observation.probe.evaluate.closure.drop_glue#4c4c6974acf45fe5e9ef08c5da15c65a8eb812d03b0f9994d749a767d4fc4731': '7626fae1d1e4d63b70e81932136071792dc12b31c5c6eb2315b49d3a39f6b309',
+ 'Fun:navier.reference.observation.probe.from#8e77161107cb3196951a8e5bf5fc925c1e74f6d396ba652987f09125a0f9bc22': '4278e55530933547b6665df69b7409636211acf9cc2e02868be4098fa53c9a3b',
+ 'Fun:navier.reference.observation.upper.BoundError.drop_glue#e88a6271e8fff0005b7a5f6f24913a879fd635ae294aada638b652a998162348': '3abc384616cc90f72cabdebb67535960698798b874d650b4875f4549e4c6eac2',
+ 'Fun:navier.reference.observation.upper.MAX_FINITE_BITS#a7493ef29faa39ea67d5a3344a6e4e35fe8ebb37cf43d5d809b658a1e1b37264': 'bb41459dfddc736a3441ace4fdf5b852c91745e1703536dee897e30268e72681',
+ 'Fun:navier.reference.observation.upper.PRODUCT_UNIT_SHIFT#05491039d2cee67950e3d53548f34ca3ce07b2fbf6a9cee8074738aa2f6c9440': '829ed8f5f206fe7e7e7314b563194cb5bd201948a4c68d0e69262ab67fe13484',
+ 'Fun:navier.reference.observation.upper.ZERO#321a285f3c0f9e861217487054d5c585bfc8809ba8ed76a4a312eb70576e8089': '6b7c892913cc57ebd9fff1e4099c34e3e1591de9dab11a2d01514bd8c8fbb30b',
+ 'Fun:navier.reference.observation.upper.abs_difference#88976e7e5498aad63bfb15f81cb9974740cf25d71647d456266a32cc3519843d': 'd984287f8bdd93b663294fd165fafc9a54b968cf1fecbb829fdb061c8ce37f1f',
+ 'Fun:navier.reference.observation.upper.add#e4df55dee6f4929d3dcf66da6ee9004bd199bdb0ee974a6a2df5cb0b2fa5226f': '859855e3280c7fa4ffb30af952bb1cfd90b02ecf50efc0dd8e6b91f85e3e7b5d',
+ 'Fun:navier.reference.observation.upper.bits#29b3a12fed9334205c64e81963fa3b5431de615c60922178d69b008a8692462b': 'c82747934a1e2a1c101fa8610262bf0623ba5916766eaa42f9fa96e46ef2cf74',
+ 'Fun:navier.reference.observation.upper.divide#7e14c599da92d4d0a59d455c1eac7dff3d4bfd83633fbda4b43628fa53623824': 'c158d43e0437c68a34f036251e3d260dbc558b5a4ae46babcea1f4a04aead3d5',
+ 'Fun:navier.reference.observation.upper.from_bits#a781c185dec3bace8e90023e1c2ec8877a17566d55c14209ea974f89d6851ffc': 'd36e66d53c44df519c5bd716683226dc9f1a6e3005af3fe5b3c1e63e1ef8164a',
+ 'Fun:navier.reference.observation.upper.from_product_units#3a512b8024ba89702578066ca5cd0c88f4d7f6f8b87465da35275c751013e3b9': 'becd3bf07ca111ee8ce101e21d61c89c66af302572f1261cf74fee9d70a217a9',
+ 'Fun:navier.reference.observation.upper.from_u64#4feff7ebd023569fb0096780bc395f05f383ed3473ef2bd1c2eff42bfe076613': '424efa5be92518f103ca4838b49e241aaa5e4d0fe471364f7f77c0bdea4e71f2',
+ 'Fun:navier.reference.observation.upper.magnitude#058c7e49c11a00bade435f894cbc167b48bc845f86994cbf9ebb15e73fd96f1b': 'bf04ecbdae64e712c95a013d21e207be785eaa1a12e1a3c57c9703bca63c4f89',
+ 'Fun:navier.reference.observation.upper.min#b1deb750f64f3861cc508ce6bada105bd55a5c96902781b19f320e565976295d': '525114a02fba4af209eb5d2db47be58dcc0f1a67f6e514edbca84cdb451a4260',
+ 'Fun:navier.reference.observation.upper.predecessor#1690b2053c3804d5f86e5aef789629140423851caa7cda4112a7936b270457fd': 'ef2279eee1758d04daefff21b1efd847f13df8057871af105865d2632df0f9b9',
+ 'Fun:navier.reference.observation.upper.multiply#4fbe4700ef8c2b7d5561af3520d8c1c83f92e583f7d3362d6da5cb72c6bf675e': '71274c47558115f05978e3608a8d4e285a0343a951951b983c92c52c3168cf72',
+ 'Fun:navier.reference.observation.upper.sqrt#b990c4bd69ef350dfa5330ea0d07c87eff0708125af3a8ab848c995fdc6d38db': 'df34bac97d9cf66b41e1e61884cb7c746830fb960a2f25e1672b13ff15eab999',
+ 'Fun:navier.reference.operations.ZERO#1551829b182e11d35187dfd6c7b2d927dc03514d1af9db3b53529104c7385343': '44748e2170245a9e94b76879dbe03b989bb3ab2fe92fe049def3d0dc41c8211e',
+ 'Fun:navier.reference.operations.add#49e7840a359d24bd886e261a6c58e41c983c73835d6ca7d4a97caeabc9282d39': '91a60982bc1810731eeec506203baf3a40d56165b5d81af270734bced6bae0a2',
+ 'Fun:navier.reference.operations.add_signed#7de509d4016789fc1fb4a167c567b1afef053f990da95547c31ad796332d36d8': '724d880d9a2fd4ba66d4c8af0359352211c5a43355203b237c67a7cd919ffa8b',
+ 'Fun:navier.reference.operations.from_bits#2be6cb1b9b49363b472ede1404b17b14e5d3febb4d8345a8068d6d291145faaa': '5103da996d1c781893dac922c06476ef4f7652ce79fe9a2f0eb2fd3b63996101',
+ 'Fun:navier.reference.operations.multiply#604a517d595478efbc177ca4cde3017f3477f7a1dbecf8474cd5a047be29cddb': '2c301358bfe51134336060cee20d94d7df6f365d7b15203cf8f8eca7651e69ef',
+ 'Fun:navier.reference.operations.to_bits#303b28c8768af24b569b56680e3d39e0cd92048c45a6ba1890c1bffc7e629282': '7d798f30cc9ed6db20455724f42324b011dfa56e47bd9d42369a9cee2b590bd0',
+ 'Fun:navier.reference.overflowing_add#af82f1909185f0b4d45418b190f8270fb81b6a6b8b8e4eb195aaec7fdb3ce17b': '6835c175856b62ce2efdcb1dc3a719da249d5c0602c6dd943a07923047531112',
+ 'Fun:navier.reference.product.product#ffd888feab9e3936a7534535ab9177377b566a2540818c122e2b34398ead2fd3': 'c5b950e57a2b97b062215a0842259bf2c5484f5bf9f32ac99d7a9f08f40e95b5',
+ 'Fun:navier.reference.shift_in#2f3b2b040da262eaab29713e049352a22fdf1df58fcd571d1b8272d7d6e3a114': '309dc5c9a995e8d8c3cc2650d963a8bb49fc79591fefea12233923cc2ba79c0e',
+ 'Fun:navier.reference.shifted_limb#e7f9f200675c0c6032fd93af9f518172de482f019b8def25be565173b66b4df8': '5ca0b3d691e8cf44a3993bafd26f1a2dfe97b5b3ff6241ef8a03387b5b6a0b3e',
+ 'Fun:navier.reference.signed.add#14b3a53024ee7a405eb396d05c48044b43b0befcc53042d51f53c201ae02409e': '405bee2c001c9db6cfef493595c12e2af88c9f88b0531189d421a07a9b799721',
+ 'Fun:navier.reference.signed.magnitude#dea2f78982a0f560ef5d91eac201859adeee3e6941d6e8144ac769eb23f9b578': '386c5ddb7dd5f3c10d4635fde5df6e9de48efe99f156c1ec618645c08438c5f8',
+ 'Fun:navier.reference.signed.product#9b015d0015dfe707099147e0245ddb584bb72ffcf86a2e1632f897af415cebf0': 'edcceef1e0117b68b8b2caadd294c2667ba98c891583350121010900a4559381',
+ 'Fun:navier.reference.subtract#8400320626030a6dac471c636f71f215eb84c9094e4eed05371e92e1c08112f4': '65a758cc805d484c195ac9c95898dcb1f3c8cbe547f94adbe3188d8606bc34cd',
+ 'Global:navier.binary64.ONE#c29eba458616622e7bd3d13b58006601c014e4dba3714a5e07435ad4bc90aca7': '1c6b03d3ef1f0bc758abf8abb35204d3e26949be37bdf0de4de9fc398feacee0',
+ 'Global:navier.binary64.ZERO#eeaf4da67e5e444f620de7a2290107ac7a0bc8bc79d646890498ebb075e89ff8': '0b561d8ff3f59c9143a1cefb0b1c6058a40ce54d805cb56f51e9a5083169938e',
+ 'Global:navier.reference.ZERO#415139d67aeed799daf6afcd0346c7e030533a4277e557a0b3c60359b9182f44': '74fa9f77910ddb806626906555669af59c27b81973791f511ee024ef4c25daf8',
+ 'Global:navier.reference.observation.upper.MAX_FINITE_BITS#a7493ef29faa39ea67d5a3344a6e4e35fe8ebb37cf43d5d809b658a1e1b37264': '7938307a4d77eb02e033ab02bb7c18abfb06137300e32dd264e094d4066262a3',
+ 'Global:navier.reference.observation.upper.PRODUCT_UNIT_SHIFT#05491039d2cee67950e3d53548f34ca3ce07b2fbf6a9cee8074738aa2f6c9440': 'bfa9d4e75f51a365951d0a70aea04b422760c0f9cdfe12ab8ada115df1e90aaa',
+ 'Global:navier.reference.observation.upper.ZERO#321a285f3c0f9e861217487054d5c585bfc8809ba8ed76a4a312eb70576e8089': '8f70b3ab3fbfb2843687d2a1fb1716fd5152f6bd23549eb36aed6a484350ddd2',
+ 'Global:navier.reference.operations.ZERO#1551829b182e11d35187dfd6c7b2d927dc03514d1af9db3b53529104c7385343': 'd531e10f018c4777ceff702da452186bbf793dbcd5a1e0550bae875281559f89',
+ 'TraitDecl:core.clone.Clone#a558f08cb451313d451a3c6cba67600c5325103a698dbb2b8b1c0c896840015d': 'b22a8a40295bf3e9557d4870e9cf750a42c9260ca00ff3bf9405a1a5922bd08c',
+ 'TraitDecl:core.cmp.PartialEq#88e0b06c66735f5b7f9c5191af4efb4bf8c9eac976d827042e914d2aded51f2b': 'c347f3b242f8f099d2eb4dfa6c4f8dadb1c1eeceeeafbfff1523824a0d6a0350',
+ 'TraitDecl:core.cmp.PartialOrd#e722519f281c1aef2c303e99d48305b444fa50b017935a1852b36d582105e6c4': '04f4bad31ffcb1c45bfc2c6bc3df094eff6aa1f808d16be7e2bbcbf0c3bf10e6',
+ 'TraitDecl:core.convert.From#652f9550f0753c412632c84b39a2536147ca45bd7fc164e529025868e6a76821': '770cc608a5243bca425c3f49631478c290349ccb4630f07174a304791c252d52',
+ 'TraitDecl:core.iter.range.Step#728e7804d0676a94d757c312fe9abc0e6425320d92b1a557ac82252cb1c5f5c6': '6c1df017986820063a7ce5655577a77e47eff48743a54ca13c2c52b39439833a',
+ 'TraitDecl:core.iter.traits.collect.IntoIterator#4dc3379dd29bf3f890d378215e0bbede83e4ba2b63ffe7a191982a90d2d7d75b': 'a6874bc51f88d622ce1e62dca515322bc9106f2d73d9301a1c893b565a333b84',
+ 'TraitDecl:core.iter.traits.iterator.Iterator#80f5aa0b96260a8112845fd061fc45e2a7991d4c6ca729f9e61ee51acb922256': '7dbf959137130e2ba7c4fc51c147e23f082dbdbaff267ecd79a3a80cc5efbaf3',
+ 'TraitDecl:core.marker.Destruct#3fb1ceed2874d28fceb13df77b9e3a0cec5f6386f1288a649c066129ff01bb2b': 'fb026c058d54d3214d21024207ce0b3dd47b34db0c4a2c0cc0e69ccf7fb00bd4',
+ 'TraitDecl:core.ops.function.FnOnce#ef256aac9cc1b1d1479b63644fa155a765f6d75c599c58b4668084c842c006c6': 'ef4862efe72426befc684cfa1a31b33b1094106f7ff135718c18430141bd2810',
+ 'TraitDecl:core.ops.try_trait.FromResidual#b36492fe1b8cc69277ae70a4ba9506fefaad4d05b2f28d95acf93b3bea95aba1': 'a33e687865d79f20ea8b74e40c15c88108bae37b8d4af77a9a3ede3a1c24ed70',
+ 'TraitDecl:core.ops.try_trait.Residual#93d6435fd99d86cd363b39c93f431c58867b8bdaaf763f92f353d92b98c5fa71': '98b37b8ecd57a84cec694db9293c4f905afc2c6d88c9dbc7f51f71e630d42bbe',
+ 'TraitDecl:core.ops.try_trait.Try#6f97358d4b43f0307b6e3de815a880cfad4f7ba389f32ef55b5d2bd3a8602e0e': 'd5d432593281daa3c474f2533ae234c04ff4a8997c53dac079b8f4358c3df895',
+ 'TraitImpl:core.array#4b93c14a55f91edbecf5fd4111b51ebfad33ea6e115a009078b98e87c1cf2ec4': '6940422dc37f6e3470eb497b7c2fb11e1cd89d17d5f5e7648e943e9e3f16e447',
+ 'TraitImpl:core.clone.impls#11c2c248ef4f0ba7fac581d8d114ad79e75435a371a2ec16c4d017c72df3bfe4': '5a520be25b2982d65f2ee442ef7b397554b75de36c108eae49093867401ee779',
+ 'TraitImpl:core.clone.impls#7bccc7e98b150698ddba5c11f3a4cc6f916d0530a8d8c0b2da3ae183f0be7af1': 'ee7d16d827ae99db1f46c2f85724f8ac567be67424c17c86f6af4099c0c682eb',
+ 'TraitImpl:core.clone.impls#c6d7f89870231a8a282fa9554ea0c1bac94b6d71448a300bc06513b576b52c02': '2538d9e562ddb0ecdba6d0b3ec7d373e85dc76c1c0f59029150505ea78d2898f',
+ 'TraitImpl:core.cmp.impls#2fab1fc7bac3e9823772a5afa7c82c256f8a83741c2b0b8e04487121aa52e305': 'f7b57ef13d6cbfd781f3049c63f958d79acab51ce1cd1b4436ac9a959711955c',
+ 'TraitImpl:core.cmp.impls#458d0359c0ea74b92df680ac7a79446a44f82ea50d546174354ad249abd63d46': '47feff77e861d5773a529e63cfeed8def01348d00062e5efdbf1aeeda58008b9',
+ 'TraitImpl:core.cmp.impls#734f0ee7944974a6dd4474e68ebc8656a6db349f723578610f76126466724aeb': '1d2e83f5a68a59dbbb1e76450dd98c6dbdce523fa7fe08a163ebad4a45afe5f3',
+ 'TraitImpl:core.cmp.impls#b0be212d3a387aca3ba80230a0318e3d24189be8df9c7def89c3c4f976dcb480': '0334e266a74b4cb66861fbff4f567408609568a4b8c4491c3840606c65df77c9',
+ 'TraitImpl:core.convert#ec1e8ff4584dc715ea71dbdc4aa5a751565eff880d000dda210c948fdd4c3094': 'b3541f55f09d8f8c3832b5a162a6a51010df4e07fc5eec56047774f85dd74690',
+ 'TraitImpl:core.convert.num#0042c3315dcf2665892491c059108705dae69ab9e6218f9e4dec04043f3134fd': 'b43ddfa49a5b049fbb29d1e23aaf88b6020c92fbd75c0eebcc68f55f6e22bace',
+ 'TraitImpl:core.convert.num#312031b9049332447d56b2a65396a299bec1a7ed9633241c49e582a7c866f870': '17efc621da9327ff5e1690aec8d7976a35700b19a5850a136fdcc5998865eb67',
+ 'TraitImpl:core.convert.num#6a2c32b13e283988e6480348dcf114b81965d052b3a399159fe352837d9a14b2': '7f313c3620d1b6eacefd35ec46a22a11d243664fccebdddc534c94e78878d6bd',
+ 'TraitImpl:core.convert.num#9823b13d9e1f68796b05e427f5afc5c682bdc182a0ab1bb5f054c7a77fb0e4ea': 'c4f1ae59f23a13db884047ff989cf9b1e1cea91cfc3587f3437d8ed27c47900b',
+ 'TraitImpl:core.convert.num#a5ab3016a148349e4d230b6435e6b6cf8ef933a9edc29ddfcf19c6f3aa122e4a': '4ed047261c274edf05c1914db37fb1f7e55d92976835babd2051f3bee3b94eb9',
+ 'TraitImpl:core.iter.adapters.enumerate#10d9c3571077cf861eeba9fcc123c474109fb36e842287fca8571729213b8f1d': 'a9b2cc70c31ea0b363402e6c1d2f4a18c5846c1c8bee1301036a1b6c464b8d43',
+ 'TraitImpl:core.iter.range#12db3201b0df8e80898f4ce99ba383534b8c1910e39ae086451c3e2dc5b7fe32': '97d6f5707da56e159d6ee3302eaf3caac8c8bc4f2e5b55c289d759e224384d5a',
+ 'TraitImpl:core.iter.range#5704f6ab6c6c2b99d7e42e354db39fc2aed899db0306f469bb2fdbd42ae31ed6': '0288fbb5365fdda04704b3bcc105ac62a967bbc5ad8a11a2c478caafa1c5d9cd',
+ 'TraitImpl:core.iter.range#b3fbdfce89ff24e25e727fd465796dff4d4766efd3d0369c11ac700fae0be453': '4ee67dcc49c5ecb5798ee83c3fb9c20988275f858a19acd3f90c50156f3cae33',
+ 'TraitImpl:core.iter.traits.collect#63aa1e1af03c1ed1cb81d9fb22c629c3724439bf6e435e0a2ac66cd351a8c1c4': '5c75bdd5602634487f2a7e43e0a1d3511cfa7abc871a83da0db554b26ae453cb',
+ 'TraitImpl:core.result#0fec6f2cfdf3e7be6f418ec46302679b73a4084f203201ceefc177e67590ab49': 'b9f88163403a9c453eee044fdfd3ca590c0c018c3eea5dfa0e682b523c168dc1',
+ 'TraitImpl:core.result#3a4386274e8277ca60848f6d324e7514839449a7e57b387ce2832e7d1a18c515': 'fb2f11e458f132e206a74647a9e975a91d0becc2374f2c1fe2d433cdecdf2a84',
+ 'TraitImpl:core.result#cf417bacbd5980f0cd6368ac747f593dca149c36223369b961b290e115d9435d': '6e9a8419bba0451433b4c476a833fb0059ee8db22ad79fe3902fdd16b7a04717',
+ 'TraitImpl:core.slice.iter#fbf1d45d0cd38c921178a9a82332a985235cae13dace29978365ae1ab8903acb': '2cde52a4d76b959cb4a2425345a665c7fa600f7dbe87008a992cdcd0cfea709d',
+ 'TraitImpl:navier.reference#f71d85867b2d4f9118241eb92084e4fb948c9bee325a55a19f389050e0a36efc': '691d8ef4dc4b01ed8f908b644ba1e316f9ec0db6bf683a8ff0d4796c60828c22',
+ 'TraitImpl:navier.reference.observation.probe#3e361ca7213ffb1be0e5e6974a3e26c949810255a852e3bfffab6517911b2e0a': '7faafc9c8781adfdbf49967837f15b2583140a3fd9582c2c74a4c9214702d422',
+ 'TraitImpl:navier.reference.observation.probe.add_radius#50c2f847a3e9600fa42f49c9fe9e9c7739af23f44f125b9d0fba254503a8ece9': 'f0de7b5f3dd170cbabd6dd1ac55046a51880f68190e6e351c561d254ee8d7d2a',
+ 'TraitImpl:navier.reference.observation.probe.add_radius.closure#bb9688a9ef5493418c2d58c9a5d7836bb6ca3617edd8f4b49037acfae0263208': '569530a5ebb89dbdd32be4749737934cd5bb549ca8706a66882dbdd6bcf9046e',
+ 'TraitImpl:navier.reference.observation.probe.coefficient#8bf1d71952ab087e3570d7eeb095ec2463e4927d901b59cde9c62c3f6ad2e4da': 'ff53fd8c473b57c471f70b51b25558608d6c01f596c770ad7871ec5457085f6a',
+ 'TraitImpl:navier.reference.observation.probe.coefficient#a43f356e592da1a6217e905e75cc0c87ecc57a13ecdc8cc09a2ab34a36aa3c7a': '425a085647cfba5563837b30946537139ae2791cc7549f3d1947829d6c1e22d1',
+ 'TraitImpl:navier.reference.observation.probe.coefficient#f5b635a7813b7d6ed2691bd4a058d12ed601baf0b7b25472d4b02da6de9dec02': '01509d759e0561d501e8463f47d0be432066948b7a901ff1e47241a10a09d24d',
+ 'TraitImpl:navier.reference.observation.probe.coefficient.closure#324d4a7d5be67310595fbc4c18b46bb28e38e6bc5cf27c3711d90d45fe2d7ec4': '4ab5910500b9b550f5c9913786df038417aefe3391e385501a7aed2f5e33339b',
+ 'TraitImpl:navier.reference.observation.probe.coefficient.closure#c14a29814f10343fcec71d56de309a434bbe525a9a1a889ddbfc65a86265b63a': '4bc184a2c1fe82152e788d64124ff7817ee7337449dafa8a75da3f856010e94b',
+ 'TraitImpl:navier.reference.observation.probe.coefficient.closure#faf93425ccc01eacbc774e64e11ef18c6b97dc1f0c9ef7fe489233424e9d6212': 'b71b636458954ac7eb0e23250330e6e8ac743020fbf9882ee111436014a98993',
+ 'TraitImpl:navier.reference.observation.probe.evaluate#48b5c395d358e5fba460320b6c0f6e31c3da9e778bae6736c089b9fcb1cca701': '8cad9ee8c9aa6d5fabc1ad54d105125f745ca7b126da80a5841f0ee7191af7d3',
+ 'TraitImpl:navier.reference.observation.probe.evaluate#8576bbb858bd75672028a12c4fc008046082bb5cba849bf51f63219ea033b5f4': 'e26dd73d171ce5545cab66265e3b3fdf729f154153981aed8e6f6897215da71c',
+ 'TraitImpl:navier.reference.observation.probe.evaluate#cf580fcf2f639324188b9993b8634dfd3f96d4cf99e3bd531a3cf93a147b488a': 'c97fb667256248a77742989eb1ff5b88d7110ec661dad62072df76666489c9c0',
+ 'TraitImpl:navier.reference.observation.probe.evaluate#f5fa9914879130ebab1d5d14f5d4222470a150b354994a8902224b95d32b99e7': 'dc27e5852becc9ebb7995aa7070e915b05f87e8ff7e2ab3c1803a0ab07c3f407',
+ 'TraitImpl:navier.reference.observation.probe.evaluate.closure#1006ffec8f546b0efbdf99eac1e79ae738e91a34c7fe8227ec628b204679c8ee': '379c38dc1333113259c174f8b6dabe10f09999a6d8c33669be2f80bb3125b3b3',
+ 'TraitImpl:navier.reference.observation.probe.evaluate.closure#a3941f1e71f14893687ec3e2c92e211a2356a51f75721bef2758cdadad707876': 'a9e0c253ca5cfc536b4f3c11fecc3f40b5d19ebb9f5fe1dc885b6a5c9c9d03ac',
+ 'TraitImpl:navier.reference.observation.probe.evaluate.closure#e2cb1d4f0d3a5857e72bcbe381138e33a42822f5cbb30736a5372ed39ef67ca7': 'ca51181c1d6a1ecccba2750dc478ffe0d0febf9c52edc9526816555ec0e2bd43',
+ 'TraitImpl:navier.reference.observation.probe.evaluate.closure#ef61cc74a8dec0348a7746902b884f54349f55aeb9ff33aaa1679aa64c889391': 'f05ad7ed5ad99d0f6a85d744acdd420b5ae47011250c41d35390ba7fcbeb7577',
+ 'TraitImpl:navier.reference.observation.upper.BoundError#cdc56db120918d20a85b7129b4cf262816a18f4261e7407f030c07a726c24e3e': 'be988c6bbb0f24825102f81a8b9fec49a0bbb93425401e1a016541fbfc79be50',
+ 'Type:core.cmp.Ordering#7d546a7e2257d894e50a8f79a6742b1990274faeda8c73f22513212965861199': 'cd7e3296265a41cfae3eba5faf6467b80c37018e6a7c3cc7b2faf75a3ee93a66',
+ 'Type:core.convert.Infallible#59c53fe83d0cfd284827724c3560386f43cff457d48f82d7eceb99ed12dffb59': '7afe9cbb89209fd2e24ce92682b4831d93fd74f1d866348013cb8dbffc890a40',
+ 'Type:core.iter.adapters.enumerate.Enumerate#5e48fbfe307efabd080c2ab35725abd1098642b6bbd07ab885833078e2733e92': 'c407098df9c8bfcab99e956e2dd3205dff9e9fc8d7425f746e4765bd6a3cdb44',
+ 'Type:core.ops.control_flow.ControlFlow#3f5b18b5a726c9d1e2d9a3c57afb83be5b9fd34448c6ee71cf4060be9efea408': '7897e8d4719745dc88b6372c30b2cdb57bf6a01ade30b614391d95c42af012d7',
+ 'Type:core.ops.range.Range#37a77071110dd5691fe5f666afe14ab9acb528752df800a160dd8c82f1950ec9': '1feb9cf699c235e004e6ac4eeb378ee3b999c1056dd3aee997468f61d5f8c445',
+ 'Type:core.option.Option#1cda0456d87624ceabe1bf2f77f59c6557c52714394efe968976b976005226a1': '0ba888acfaf024c778128791f502517f466aaa36b846a3dfe11d464497c662c6',
+ 'Type:core.result.Result#64f5573a6f2d36d1344b7c36fa90b00a15931eee6c8f0a0b8bd016764a8427d1': '1edda9e93103797b94b18513e739286582ba74c97c758e97e3d44d3b7635c7d8',
+ 'Type:core.slice.iter.Iter#19e2a279ad0d4546dcc35b16982cc72b0fccd23eed8733be9f1d6cce270b7b7d': 'cd1f45241ed7ad6a3ff3a991582da9ce4859fe8ebb8082d35dff41860dfe531f',
+ 'Type:navier.binary64.Finite#a31b81eac4e645fe4ac5d06f4b9ae783370121d4babab725200656892aac8f59': '20928143ae7b8b483aa51cba5e160ee47644d7ab4ef14710f251c9fcadfa2d6b',
+ 'Type:navier.binary64.InvalidWord#110e39fc9bdc31c0a327ea90daa1d91f4479872a2d599ae18e110cf346181c0f': 'f419bdd1bced31e29fb41704fc667210de5f7d0d7bec2669b05a17cbe834b8b2',
+ 'Type:navier.binary64.Nonnegative#786c60cd97dfc546ddd36ea776f0209cab399914bd1027a91efa9e26bae720ee': 'fba608f07481192839ef293bd3333b42e391775ecdda7140bf87ba6673602234',
+ 'Type:navier.reference.BitPosition#a6bebdc9afb931818cbf930d9b349644e6618bc73a0506554458c9ae8060653f': 'dfc354bdab2402a50124a0db968a8695e7f18394ce54847c0647885bbb326ed5',
+ 'Type:navier.reference.Division#96e94b58b47dfa027a126f7532fbefb60ce12220f619b5c2524d4de535270cd3': 'e5bd09b6276cf8d458d286888bdd0c86857fa949cb473d8150a8dbda1ca5078b',
+ 'Type:navier.reference.NonZeroRegister#d76fc19beaf3ae3d2b05059e74cf57d62e1dfa435db37e9da2a37d2a879c544a': '9eddc0812b54eb1c077470d7cefea7ab760f01d97e05745400573e90b623fab4',
+ 'Type:navier.reference.Register#1ca7eb080740a99e93d3deb43fc0aadf5b745cdc4c995962e7e27d3031893530': 'c766c3903849c613b818f6d503384c4cd2c542217fbfb20a75127a9879f223a9',
+ 'Type:navier.reference.encoding.BinaryFormat#eeebe7c45082e075e07213ef930c31b3c14f47294d78d1133a8760f3899b8efc': 'd01cb8c5a9b0bec1ab083fce6e76cb5e40024e67c313c08a1f6a0aa4b2e38c30',
+ 'Type:navier.reference.encoding.BinaryLattice#178c805d6f32f8d796b37ac8d77656cc4cdf5c12374ac8899d660629b8e200b3': '2be5989f6fb2649d31d914f103459ea0ae556464da686b824e04d1d0df0f3862',
+ 'Type:navier.reference.encoding.BinaryWord#bb9fe543622bece05cb1dfd643f082ad6129f53cb1142f7cc520a9dd405cffdf': 'daeb4aaa2b2b484f884ce0a493675855bf9753f6f4a224e5644cd3f09b81d696',
+ 'Type:navier.reference.encoding.LatticePoint#be04d596b9301c4b539df0e4c1eb11ffac4349a8e58edc8f7c4f75fb41acbb79': '1d95bcc914927aa5ad9d85455cef6446b1aff15176d8382b7e5a3f6d1f3ecdcf',
+ 'Type:navier.reference.encoding.Sign#8272614dda28017eb004c1248ebf120b9f8a48be5ec9ffe0cf5905ca422b3bca': 'b73d4a6a7aca6f5737b720fe25583658521b8f3873f0972503c3dc2043359028',
+ 'Type:navier.reference.history.ElapsedTime#419ada512e6fa2269e29f8cbcc7f543a337cfd182fce573e7c166b0550c423b6': '9b33aea122724575652efee1b1da4f951140f34105ad1e808f3225e63e2a0270',
+ 'Type:navier.reference.observation.probe.Evaluation#47fa43dbe264e0618947071ded423a3f44b7f05c5692e154c7a6313f0edd139d': '27e20f0708abfe6793daa9a4b5419691c9a39b0ae0189681edb697e57a244513',
+ 'Type:navier.reference.observation.probe.ProbeError#4317405a53770df1352d023e960f595423f4158f4e1aecb086d06fd2bced7382': '5acc5336e7e8ae79a4eeec40a7e4f552b5fe0cb5dc750ab711cf5f21e7d2de60',
+ 'Type:navier.reference.observation.probe.add_radius.closure#9d1ee73d23994d13c276ae0ff45b1177a607009c39745502126d7f865452f190': '9f468ed58cd43b1ed0960c5093f9ff49d90e21c9eb7fdfcdc37f3b9c012fbf61',
+ 'Type:navier.reference.observation.probe.coefficient.closure#9f2dc6697657fe23d985487e4b65076b81fbb0df35e8c122a796697f03461f31': 'ddd6f9572cd55efe8bfa17baad32541323ee44d288383758da135beed95c8fdd',
+ 'Type:navier.reference.observation.probe.coefficient.closure#ac70325bc173b55ba8670a95c2bb137fb65ee43d5cd253269a0eb7b001cdff16': '74c2bfeb8084fdd07bd88a9b56e15bcb6726cf95564797672320e0601560c357',
+ 'Type:navier.reference.observation.probe.coefficient.closure#d21755e7b5f52f925221377ae7d1d9bfb5f62dffa212802901ea0dac4000a9ad': '45959e20a0cb5166bafab1d3566647c79f2dea468e914a70f6cdc5d760af31ac',
+ 'Type:navier.reference.observation.probe.evaluate.closure#0a920e839178ce47a629c1e994c0f82d93e9111e3d90c3a6d8cbaba808887fd6': '224306ba28d92963dd7cdce403dd96a701b8d853d41b9c184b7eff28d14599eb',
+ 'Type:navier.reference.observation.probe.evaluate.closure#8b7bd7ec5a644beb3ba96e15912cdf9c64d70f2c3cea1ab30e4ac94247dfe200': '698e9c8a669a854eb4cfa0e3327eb9e2b112740852c9aec6e829b40619388aab',
+ 'Type:navier.reference.observation.probe.evaluate.closure#9bd57ac3cf65f095b5c9b0c30668c0a781a148e29ef020a779e737a3a0f679cf': '9c8e10e1af34db04a186404e18b320a5de5b680ee49d10b438e6edcbfd7e3ab7',
+ 'Type:navier.reference.observation.probe.evaluate.closure#ad9f3eff33e05e5eaa62272338158b5a608351a0e5333b9b031278688f34de72': 'f80390a1880f10dfe211f936418402a675ddd5e814d4f334fdd982e9aa1557ce',
+ 'Type:navier.reference.observation.upper.BoundError#a76b6d95b59c33dc939dd62b3e91abd99a8e927469d6f2f719f738614ca64cd8': '9e7713ddce33c77e608bc56f2adb3f1309512382d1cc3bbf718e988577118989',
+ 'Type:navier.reference.observation.upper.UpperBound#1ed1ab452b8e096f72578402b8716c03ba8fc78f000b02825a331948b55308c3': '71f206fc78345935e8aa85194fd700f02e34cc78f8f5223f2c990f81d9e22890',
+ 'Type:navier.reference.operations.FiniteBinary64#39c8ac14ca4d31405f7824d50bc25fb4107a310192eda9bb7ba333745ee8ab19': '1805a740a06bd746212da0735ce729419c483ac3634f443619076ce75f9db95d',
+ 'Type:navier.reference.signed.Capacity#7244a56b595e6bd5ab4fe6cb3bfc7f3bb6264aa9650bb0ec6238f3a28049da14': '1d66e7d5797a8daea2d5b8541ccd02cf16c99a408df469eb57871efa3f3be4dd',
+ 'Type:navier.reference.signed.SignedSum#41d49b910d039eb4e365197f01b2d9ea33e0724b418ac7f7fb0b567827dce475': '6146cc36c4ac9bec7d2d418f9371a80222bad956c55c2e2f4a9494574a656fed'}
+
+
+def _encoded(value) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _digest(value) -> str:
+    return hashlib.sha256(_encoded(value)).hexdigest()
+
+
+class _SemanticGraph:
+    def __init__(self, translated):
+        self.translated = translated
+        self.tables = {}
+        for kind, table in _TABLES.items():
+            items = translated.get(table)
+            if not isinstance(items, list):
+                raise ValueError("malformed fixed-probe declaration table: " + table)
+            retained = {}
+            for item in items:
+                if item is None:
+                    continue
+                identity = item.get("def_id") if isinstance(item, dict) else None
+                if type(identity) is not int or identity < 0 or identity in retained:
+                    raise ValueError("duplicate or malformed fixed-probe declaration identity")
+                retained[identity] = item
+            self.tables[kind] = retained
+        self.keys = {}
+        self.active = set()
+
+    def key(self, kind, identity):
+        if type(identity) is not int or identity not in self.tables.get(kind, {}):
+            raise ValueError("fixed-probe references a missing declaration")
+        slot = (kind, identity)
+        if slot in self.keys:
+            return self.keys[slot]
+        if slot in self.active:
+            raise ValueError("cyclic fixed-probe declaration identity")
+        self.active.add(slot)
+        item = self.tables[kind][identity]
+        name = item.get("item_meta", {}).get("name")
+        if not isinstance(name, list) or not name:
+            raise ValueError("malformed fixed-probe source name")
+        if kind == "TraitImpl":
+            normalized = {"owner": self.normalize(name[:-1], ("name",)),
+                          "impl_trait": self.normalize(item["impl_trait"], ("impl_trait",)),
+                          "generics": self.normalize(item["generics"], ("generics",))}
+        else:
+            normalized = self.normalize(name, ("name",))
+        label = ".".join(part["Ident"][0] for part in name if isinstance(part, dict) and "Ident" in part)
+        key = kind + ":" + label + "#" + _digest(normalized)
+        self.active.remove(slot)
+        self.keys[slot] = key
+        return key
+
+    def reference(self, kind, identity):
+        return {"$decl": [kind, self.key(kind, identity)]}
+
+    def normalize(self, value, path=()):
+        if isinstance(value, list):
+            return [self.normalize(child, (*path, "[]")) for child in value
+                    if not (isinstance(child, dict) and set(child) == {"DocComment"})]
+        if not isinstance(value, dict):
+            return value
+        if (set(value) == {"data", "generated_from_span"} and isinstance(value["data"], dict)
+                and {"file_id", "beg", "end"}.issubset(value["data"])):
+            return {"$source_span": True}
+        result = {}
+        for key, child in value.items():
+            if key in ("def_id", "span", "source_text", "comments_before"):
+                continue
+            if key == "id" and (isinstance(value.get("statements"), list)
+                    or "kind" in value and "generics" not in value and "ty" not in value
+                    and type(child) is int):
+                continue  # Block/statement IDs; local, variant and binding IDs stay exact.
+            if key == "Adt" and type(child) is int:
+                result[key] = self.reference("Type", child)
+            elif key == "Adt" and isinstance(child, list) and len(child) == 2 and type(child[0]) is int:
+                result[key] = [self.reference("Type", child[0]), self.normalize(child[1], (*path, key, "[]"))]
+            elif key == "Regular" and path[-1:] == ("Fun",) and type(child) is int:
+                result[key] = self.reference("Fun", child)
+            elif key == "Trait" and path[-1:] == ("Impl",) and type(child) is int:
+                result[key] = self.reference("TraitImpl", child)
+            elif key == "is_global_initializer" and type(child) is int:
+                result[key] = self.reference("Global", child)
+            elif key == "id" and type(child) is int:
+                parent = path[-1] if path else None
+                kind = ("Global" if parent == "Global" else
+                        "TraitImpl" if parent in ("TraitImpl", "impl_ref") else
+                        "TraitImpl" if parent == "skip_binder" and path[-2:-1] in (
+                            ("fn_once_impl",), ("fn_mut_impl",), ("fn_impl",)) else
+                        "TraitDecl" if parent in ("impl_trait", "trait_ref") else
+                        "Fun" if parent == "default" else
+                        "TraitDecl" if parent == "skip_binder" and any(p in path for p in ("trait_decl_ref", "trait_")) else
+                        "Fun" if parent == "skip_binder" and "methods" in path else None)
+                result[key] = "present" if parent == "vtable" else self.reference(kind, child) if kind else child
+            elif (key in ("TraitMethod", "TraitType") and isinstance(child, list)
+                    and child and type(child[0]) is int):
+                result[key] = [self.reference("TraitDecl", child[0]),
+                               *(self.normalize(item, (*path, key, "[]")) for item in child[1:])]
+            else:
+                result[key] = self.normalize(child, (*path, key))
+        return result
+
+    @staticmethod
+    def references(value):
+        found = set()
+        def walk(node):
+            if isinstance(node, list):
+                for child in node:
+                    walk(child)
+            elif isinstance(node, dict):
+                if set(node) == {"$decl"}:
+                    found.add(tuple(node["$decl"]))
+                else:
+                    for child in node.values():
+                        walk(child)
+        walk(value)
+        return found
+
+    def index(self):
+        indexed = {}
+        for kind, items in self.tables.items():
+            for identity in items:
+                key = self.key(kind, identity)
+                if key in indexed:
+                    raise ValueError("duplicate fixed-probe source declaration name")
+                indexed[key] = (kind, identity)
+        return indexed
+
+    def closure(self, roots, indexed):
+        reached = {}
+        todo = [("Fun", identity) for identity in roots]
+        while todo:
+            kind, identity = todo.pop()
+            key = self.key(kind, identity)
+            if key in reached:
+                continue
+            contract = self.normalize(self.tables[kind][identity])
+            if kind == "TraitImpl":
+                contract.pop("vtable", None)  # Static methods are the actual reached seam.
+            reached[key] = (kind, identity, contract)
+            for reference_kind, reference_key in self.references(contract):
+                if reference_kind == "TraitDecl":
+                    continue
+                todo.append(indexed[reference_key])
+        # Retain exactly the trait method slots used by reached concrete impls.
+        # Other roots may populate additional, unrelated foreign trait slots.
+        slots = {}
+        for kind, identity, contract in reached.values():
+            for reference_kind, reference_key in self.references(contract):
+                if reference_kind == "TraitDecl":
+                    slots.setdefault(reference_key, set())
+            if kind == "TraitImpl":
+                for method in self.tables[kind][identity]["methods"]:
+                    if method is not None:
+                        trait, slot = method["kind"]["TraitMethod"]
+                        slots.setdefault(self.key("TraitDecl", trait), set()).add(slot)
+        for key, used in slots.items():
+            kind, identity = indexed[key]
+            item = self.tables[kind][identity]
+            projected = {**item, "methods": [method if slot in used else None
+                                            for slot, method in enumerate(item["methods"])]}
+            projected.pop("vtable", None)
+            if any(slot >= len(item["methods"]) or item["methods"][slot] is None for slot in used):
+                raise ValueError("missing fixed-probe used trait method signature")
+            reached[key] = (kind, identity, self.normalize(projected))
+        return reached
+
+
+_RECURSIVE_FOREIGN_TRAIT_KEYS = frozenset((
+    "TraitImpl:core.iter.adapters.enumerate#10d9c3571077cf861eeba9fcc123c474109fb36e842287fca8571729213b8f1d",
+    "TraitImpl:core.iter.range#12db3201b0df8e80898f4ce99ba383534b8c1910e39ae086451c3e2dc5b7fe32",
+    "TraitImpl:core.slice.iter#fbf1d45d0cd38c921178a9a82332a985235cae13dace29978365ae1ab8903acb",
+))
+
+
+def _checked_order(graph, reached):
+    """Filter only groups disjoint from this complete checked source closure."""
+    selected = {(kind, identity) for kind, identity, _ in reached.values()}
+    entries = graph.translated.get("ordered_decls")
+    if not isinstance(entries, list):
+        raise ValueError("malformed fixed-probe declaration order")
+    emitted, filtered, recursive_traits = set(), [], []
+    for entry in entries:
+        if not isinstance(entry, dict) or len(entry) != 1:
+            raise ValueError("malformed fixed-probe declaration order entry")
+        kind, group = next(iter(entry.items()))
+        if kind not in _TABLES or not isinstance(group, dict):
+            raise ValueError("malformed fixed-probe declaration order kind")
+        if set(group) == {"NonRec"}:
+            members = [group["NonRec"]]
+            recursive = False
+        elif set(group) == {"Rec"} and isinstance(group["Rec"], list) and group["Rec"]:
+            members, recursive = group["Rec"], True
+        else:
+            raise ValueError("malformed fixed-probe declaration order group")
+        for identity in members:
+            if (type(identity) is not int or identity not in graph.tables[kind]
+                    or (kind, identity) in emitted):
+                raise ValueError("duplicate or discarded fixed-probe ordered declaration")
+            emitted.add((kind, identity))
+        if not selected.intersection((kind, identity) for identity in members):
+            continue
+        if recursive:
+            # Only these fingerprinted singleton foreign iterator witnesses
+            # have recursive trait metadata. Their runtime functions stay
+            # nonrecursive; retain the actual Rec membership in the receipt.
+            if (kind != "TraitImpl" or len(members) != 1
+                    or graph.tables[kind][members[0]]["item_meta"]["is_local"] is not False
+                    or graph.key(kind, members[0]) not in _RECURSIVE_FOREIGN_TRAIT_KEYS):
+                raise ValueError("recursive fixed-probe source dependency")
+            recursive_traits.extend(members)
+            filtered.append({kind: {"NonRec": members[0]}})
+        else:
+            if kind == "TraitImpl" and any(graph.key(kind, identity) in _RECURSIVE_FOREIGN_TRAIT_KEYS
+                                           for identity in members):
+                raise ValueError("discarded reviewed fixed-probe recursive witness group")
+            filtered.append(entry)
+    if {graph.key("TraitImpl", identity) for identity in recursive_traits} != _RECURSIVE_FOREIGN_TRAIT_KEYS:
+        raise ValueError("missing reviewed fixed-probe recursive witness group")
+    selected_tables = {_TABLES[kind]: [graph.tables[kind][identity]
+                       for k, identity in selected if k == kind] for kind in _TABLES}
+    selected_tables["ordered_decls"] = filtered
+    positions, recursive = strict_declaration_order(selected_tables)
+    functions = [identity for kind, identity in selected if kind == "Fun"
+                 and graph.key(kind, identity) not in _OPTIONAL_ORDER_KEYS]
+    require_nonrecursive_functions(positions, recursive, functions, "fixed-probe")
+    for key, (kind, identity, _) in reached.items():
+        if identity not in positions[kind] and key not in _OPTIONAL_ORDER_KEYS:
+            raise ValueError("discarded fixed-probe source dependency")
+    edges = []
+    for key, (kind, identity, _) in reached.items():
+        item = graph.tables[kind][identity]
+        if identity not in positions[kind]:
+            continue  # Exactly fingerprinted foreign intrinsic, not an emitted runtime body.
+        if kind == "Fun":
+            values = (item["signature"], item.get("body"))
+        elif kind == "Global":
+            values = (item["ty"], item["value"])
+        elif kind == "Type":
+            values = (item.get("kind"),)
+        else:
+            continue
+        references = set().union(*(graph.references(graph.normalize(value)) for value in values))
+        for dependency_kind, dependency_key in references:
+            if dependency_kind == "TraitDecl":
+                continue
+            if dependency_key not in reached:
+                raise ValueError("fixed-probe dependency escaped the checked closure")
+            _, dependency, _ = reached[dependency_key]
+            if dependency_kind == "Type" and kind == "Type" and dependency == identity:
+                continue
+            if dependency not in positions[dependency_kind]:
+                if dependency_key not in _OPTIONAL_ORDER_KEYS:
+                    raise ValueError("discarded fixed-probe declaration dependency")
+                continue
+            if positions[dependency_kind][dependency] >= positions[kind][identity]:
+                raise ValueError("fixed-probe dependency missing or out of order")
+            edges.append((kind, identity, dependency_kind, dependency))
+    return positions, edges, recursive_traits
+
+
+def guard_data(data) -> dict:
+    from extract_grid3 import expanded_types
+    if not isinstance(data, dict) or data.get("has_errors") is not False:
+        raise ValueError("incomplete fixed-probe source graph")
+    graph = _SemanticGraph(expanded_types(data)["translated"])
+    indexed = graph.index()
+    if any(key not in indexed for key in _ROOT_KEYS):
+        raise ValueError("missing unique fixed-probe root/signature")
+    roots = [indexed[key][1] for key in _ROOT_KEYS]
+    reached = graph.closure(roots, indexed)
+    if set(reached) != set(_EXPECTED):
+        raise ValueError("changed fixed-probe actual dependency closure")
+    for key, (_, _, contract) in reached.items():
+        if _digest(contract) != _EXPECTED[key]:
+            raise ValueError("changed fixed-probe private storage, signature, body, constant or binding: " + key)
+    for kind, expected in _CHILD_KEYS.items():
+        actual = {graph.key(kind, identity) for identity, item in graph.tables[kind].items()
+                  if item["item_meta"]["name"][:3] == _CHILD_PREFIX
+                  and len(item["item_meta"]["name"]) >= 5
+                  and "Ident" in item["item_meta"]["name"][3]}
+        if actual != set(expected):
+            raise ValueError("unreviewed fixed-probe observation child declaration")
+    positions, edges, recursive_traits = _checked_order(graph, reached)
+    identities = lambda kind: sorted(identity for k, identity, _ in reached.values() if k == kind)
+    return {"selected_function_ids": roots, "reachable_function_ids": identities("Fun"),
+            "reachable_local_function_ids": sorted(identity for kind, identity, _ in reached.values()
+                if kind == "Fun" and graph.tables[kind][identity]["item_meta"]["is_local"] is True),
+            "reachable_type_ids": identities("Type"), "reachable_global_ids": identities("Global"),
+            "reachable_trait_declaration_ids": identities("TraitDecl"),
+            "reachable_trait_implementation_ids": identities("TraitImpl"),
+            "intrinsic_trait_declaration_ids": sorted(identity for kind, identity, _ in reached.values()
+                if kind == "TraitDecl" and identity not in positions[kind]),
+            "intrinsic_trait_implementation_ids": sorted(identity for kind, identity, _ in reached.values()
+                if kind == "TraitImpl" and identity not in positions[kind]),
+            "recursive_foreign_trait_implementation_ids": sorted(recursive_traits),
+            "call_edges": [[caller, callee] for kind, caller, target_kind, callee in sorted(set(edges))
+                           if kind == "Fun" and target_kind == "Fun"],
+            "global_edges": [[kind, caller, callee] for kind, caller, target_kind, callee in sorted(set(edges))
+                             if target_kind == "Global"],
+            "type_edges": [[kind, caller, callee] for kind, caller, target_kind, callee in sorted(set(edges))
+                           if target_kind == "Type"],
+            "trait_witness_edges": [[kind, caller, callee] for kind, caller, target_kind, callee in sorted(set(edges))
+                                    if target_kind == "TraitImpl"],
+            "reviewed_llbc_sha256": _REVIEWED_LLBC_SHA256,
+            "predecessor_reviewed_llbc_sha256": _PREDECESSOR_REVIEWED_LLBC_SHA256}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete fixed-probe LLBC graph") from error

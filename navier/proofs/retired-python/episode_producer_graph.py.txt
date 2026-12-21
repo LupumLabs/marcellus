@@ -1,0 +1,413 @@
+"""Select the actual concrete producer roots without replacing arithmetic guards.
+
+This checks Rust identities, loans and retained structured bodies. The existing
+arithmetic guards and Lean proofs establish the bodies' detailed semantics.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from extract_release_caller import selected_methods
+
+ROOTS = (
+    "crate::hybrid::endpoint::_::prepare_until_audited",
+    "crate::hybrid::reference_episode::_::stage",
+    "crate::hybrid::reference_episode::_::new",
+    "crate::hybrid::reference_episode::guarded::_::check_staged",
+    "crate::hybrid::reference_episode::guarded::_::commit",
+    "crate::hybrid::reference_episode::guarded::_::from_staged",
+    "crate::hybrid::reference_episode::guarded::_::check_owned_analysis",
+    "crate::hybrid::reference_episode::guarded::_::replace_analysis",
+    "crate::hybrid::reference_episode::guarded::_::resume",
+    "crate::hybrid::reference_episode::guarded::_::status",
+    "crate::hybrid::reference_episode::guarded::_::capture_owned",
+    "crate::hybrid::reference_episode::guarded::run::_::from_pending",
+    "crate::hybrid::program::_::charge",
+    "crate::hybrid::reference_episode::guarded::run::_::cancel",
+)
+INCLUDE = (
+    "core::option::_::map",
+    "core::option::_::ok_or",
+    "core::option::_::clone",
+    "core::result::_::map_err",
+)
+OPAQUE = (
+    "crate::periodic::TransformPlans",
+    "crate::hybrid::interval::duration_between",
+    "crate::hybrid::delay::_::build",
+)
+
+_ENDPOINT = ("navier", "hybrid", "endpoint")
+_EPISODE = ("navier", "hybrid", "reference_episode")
+_GUARDED = (*_EPISODE, "guarded")
+_RUN = (*_GUARDED, "run")
+_PROGRAM = ("navier", "hybrid", "program")
+_POLYGON = ("navier", "reference", "transport", "periodic", "audit", "polygon")
+_CELL_GUARD = ("navier", "reference", "transport", "periodic", "audit", "affine", "time", "guard")
+_REGIONAL_METHODS = (
+    ((*_ENDPOINT, "AuditedDelayOwner"), _ENDPOINT, "prepare_until_audited", None),
+    ((*_EPISODE, "EpisodeDelayOwner"), _EPISODE, "stage", None),
+    ((*_EPISODE, "StageOrdinal"), _EPISODE, "new", None),
+    ((*_GUARDED, "PreparedGuardedDelay"), _GUARDED, "check_staged", None),
+    ((*_GUARDED, "PreparedGuardedDelay"), _GUARDED, "commit", None),
+)
+_SNAPSHOT_METHODS = (
+    ((*_EPISODE, "NextDelayLedger"), _EPISODE, "snapshot", "Shared"),
+)
+_CONTINUATION_REGIONAL_METHODS = (
+    ((*_GUARDED, "PendingGuardedDelay"), _GUARDED, "from_staged", None),
+    ((*_GUARDED, "IntervalSource"), _GUARDED, "check_owned_analysis", "Shared"),
+    ((*_GUARDED, "PendingGuardedDelay"), _GUARDED, "replace_analysis", None),
+    ((*_GUARDED, "PendingGuardedDelay"), _GUARDED, "resume", None),
+    ((*_GUARDED, "PendingGuardedDelay"), _GUARDED, "status", "Shared"),
+)
+_CONTINUATION_STATIC_METHODS = (
+    ((*_GUARDED, "PendingPhase"), _GUARDED, "status", "Shared"),
+    ((*_GUARDED, "GuardedInterval"), _GUARDED, "capture_owned", None),
+)
+_RUN_REGIONAL_METHODS = (
+    ((*_RUN, "GuardedRun"), _RUN, "from_pending", None),
+)
+_FUEL_METHODS = (
+    ((*_PROGRAM, "Fuel"), _PROGRAM, "charge", "Mut"),
+)
+_CANCEL_METHODS = (
+    ((*_RUN, "GuardedRun"), _RUN, "cancel", None),
+)
+_HELPERS = (
+    ("navier", "hybrid", "preparation", "prepare_delay"),
+    (*_ENDPOINT, "assess_prepared"),
+)
+
+# Charon's public:false also describes pub(crate) and pub(super). These actual
+# declarations bind the module-private factory boundary, without parsing Rust.
+_CAPSULES = {
+    (*_RUN, "GuardedRun"): (True, "Struct", ("pending", "fuel"),
+        "pub struct GuardedRun<'a> { pending: PendingGuardedDelay<'a>, fuel: Fuel, }"),
+    (*_PROGRAM, "Fuel"): (True, "Struct", ("remaining",),
+        "pub struct Fuel { remaining: usize, }"),
+    (*_GUARDED, "PendingGuardedDelay"): (True, "Struct", ("staged", "manifest", "request", "phase"),
+        "pub struct PendingGuardedDelay<'a> { staged: StagedEpisodeDelay<'a>, manifest: Manifest, "
+        "request: DelayRequest, phase: PendingPhase, }"),
+    (*_GUARDED, "PendingPhase"): (False, "Enum",
+        (("NeedsAnalysis", ()), ("Checked", ("analysis", "checkpoint"))),
+        "enum PendingPhase { NeedsAnalysis, Checked { analysis: OwnedPolygonBound, "
+        "checkpoint: ManifestCheckpoint, }, }"),
+    (*_GUARDED, "ManifestCheckpoint"): (False, "Enum",
+        (("Unpaid", ("entry",)), ("Unresolved", ("entry", "slab")), ("GuardRefused", ("entry", "error"))),
+        "enum ManifestCheckpoint { Unpaid { entry: usize }, Unresolved { entry: usize, slab: usize }, "
+        "GuardRefused { entry: usize, error: CellGuardError }, }"),
+    (*_GUARDED, "DelayRequest"): (False, "Struct", ("target_time", "limit"),
+        "struct DelayRequest { target_time: f64, limit: EndpointLimit, }"),
+    (*_GUARDED, "Manifest"): (False, "Struct", ("entries", "count"),
+        "struct Manifest { entries: [CellDelayBoundary; MAX_BOUNDARIES], count: usize, }"),
+    (*_GUARDED, "GuardedAnalysisRefusal"): (True, "Struct", ("pending", "error"),
+        "pub struct GuardedAnalysisRefusal<'a> { pending: PendingGuardedDelay<'a>, error: GuardedAnalysisError, }"),
+    (*_GUARDED, "IntervalSource"): (False, "Struct", ("assessment", "inherited", "snapshot", "manifest"),
+        "struct IntervalSource<'a> { assessment: &'a EndpointReport, inherited: &'a AmountRadius, "
+        "snapshot: &'a EpisodeSnapshot, manifest: &'a Manifest, }"),
+    (*_GUARDED, "PreparedGuardedDelay"): (True, "Struct", ("staged", "interval"),
+        "pub struct PreparedGuardedDelay<'a> { staged: StagedEpisodeDelay<'a>, interval: GuardedInterval, }"),
+    (*_GUARDED, "GuardedInterval"): (True, "Struct", ("source", "rates", "duration", "manifest", "slabs", "count"),
+        "pub struct GuardedInterval { source: EpisodeSnapshot, rates: [u64; 2], duration: u64, "
+        "manifest: Manifest, slabs: [CheckedSlab; MAX_POLYGON_SLABS], count: usize, }"),
+    (*_POLYGON, "OwnedPolygonBound"): (False, "Struct",
+        ("source", "cells", "rates", "slabs", "count", "inherited", "charges", "radii", "cuts"),
+        "pub(crate) struct OwnedPolygonBound { source: [FiniteBinary64; 64], cells: usize, rates: [u64; 2], "
+        "slabs: [OwnedPolygonSlab; MAX_POLYGON_SLABS], count: usize, inherited: AmountRadius, "
+        "charges: [Register<132>; MAX_POLYGON_SLABS], radii: [AmountRadius; MAX_POLYGON_SLABS], "
+        "cuts: [ElapsedTime; MAX_POLYGON_SLABS], }"),
+    (*_POLYGON, "OwnedPolygonSlab"): (False, "Struct", ("duration", "endpoint"),
+        "struct OwnedPolygonSlab { duration: Duration, endpoint: [FiniteBinary64; 64], }"),
+    (*_POLYGON, "OwnedPolygonGeometry"): (False, "Struct", ("source", "cells", "rates", "slabs", "count", "inherited"),
+        "struct OwnedPolygonGeometry { source: [FiniteBinary64; 64], cells: usize, rates: [u64; 2], "
+        "slabs: [OwnedPolygonSlab; MAX_POLYGON_SLABS], count: usize, inherited: AmountRadius, }"),
+}
+_PRIVATE_FACTORY_HEADERS = {
+    6: "fn from_staged( staged: StagedEpisodeDelay<'a>, manifest: Manifest, request: DelayRequest, ) -> Self",
+    7: "fn check_owned_analysis<'p>( &self, slabs: &'p [PolygonSlab<'p>], "
+       "polygon_budget: &mut PolygonBudget, capture_budget: &mut PolygonCaptureBudget, "
+       ") -> Result<OwnedPolygonBound, GuardedAnalysisError>",
+    12: "fn capture_owned( staged: &StagedEpisodeDelay<'_>, manifest: Manifest, "
+        "analysis: OwnedPolygonBound, ) -> Self",
+    13: "fn from_pending(pending: PendingGuardedDelay<'a>, fuel: Fuel) -> Self",
+    14: "pub(super) fn charge(&mut self) -> bool",
+}
+
+
+def _path(names: tuple[str, ...]) -> list[dict]:
+    return [{"Ident": [name, 0]} for name in names]
+
+
+def _capsule_visibility(translated: dict) -> None:
+    def private_fields(fields, names):
+        return (isinstance(fields, list) and all(isinstance(field, dict) for field in fields)
+                and tuple(field.get("name") for field in fields) == names
+                and all(field.get("attr_info", {}).get("public") is False for field in fields))
+
+    for name, (public, shape, members, declaration) in _CAPSULES.items():
+        matches = [item for item in translated["type_decls"]
+                   if isinstance(item, dict) and item.get("item_meta", {}).get("name") == _path(name)]
+        if len(matches) != 1:
+            raise ValueError("missing unique custody capsule: " + "::".join(name))
+        item = matches[0]
+        meta = item["item_meta"]
+        source = meta.get("source_text")
+        kind = item.get("kind")
+        if (meta.get("attr_info", {}).get("public") is not public
+                or not isinstance(source, str) or " ".join(source.split()) != declaration
+                or not isinstance(kind, dict) or set(kind) != {shape}):
+            raise ValueError("changed custody capsule declaration or visibility: " + "::".join(name))
+        if shape == "Struct":
+            valid = private_fields(kind[shape], members)
+        else:
+            variants = kind[shape]
+            valid = (isinstance(variants, list) and len(variants) == len(members)
+                     and all(isinstance(variant, dict) and variant.get("name") == variant_name
+                             and variant.get("attr_info", {}).get("public") is False
+                             and private_fields(variant.get("fields"), fields)
+                             for variant, (variant_name, fields) in zip(variants, members)))
+        if not valid:
+            raise ValueError("changed custody capsule private fields: " + "::".join(name))
+
+
+def _custody_method_visibility(bodies: list[dict]) -> None:
+    for slot, expected in _PRIVATE_FACTORY_HEADERS.items():
+        meta = bodies[slot]["item_meta"]
+        source = meta.get("source_text")
+        header, opening, _ = source.partition("{") if isinstance(source, str) else ("", "", "")
+        if (meta.get("attr_info", {}).get("public") is not False or not opening
+                or " ".join(header.split()) != expected):
+            raise ValueError("changed private continuation factory visibility")
+    meta = bodies[15]["item_meta"]
+    source = meta.get("source_text")
+    header, opening, _ = source.partition("{") if isinstance(source, str) else ("", "", "")
+    if (meta.get("attr_info", {}).get("public") is not True or not opening
+            or " ".join(header.split()) != "pub fn cancel(self) -> Fuel"):
+        raise ValueError("changed public consuming cancellation contract")
+
+
+def _resolver(data: dict):
+    interned = {}
+
+    def collect(value):
+        if isinstance(value, dict):
+            if "HashConsedValue" in value:
+                key, definition = value["HashConsedValue"]
+                if key in interned and interned[key] != definition:
+                    raise ValueError("conflicting producer type identities")
+                interned[key] = definition
+            for child in value.values():
+                collect(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect(child)
+
+    collect(data)
+
+    def expand(value, seen=frozenset()):
+        if isinstance(value, dict):
+            if "HashConsedValue" in value:
+                key, definition = value["HashConsedValue"]
+            elif "Deduplicated" in value:
+                key = value["Deduplicated"]
+                if key not in interned:
+                    raise ValueError("unresolved producer type identity")
+                definition = interned[key]
+            else:
+                return {key: expand(child, seen) for key, child in value.items()}
+            if key in seen:
+                raise ValueError("cyclic producer type identity")
+            return expand(definition, seen | {key})
+        if isinstance(value, list):
+            return [expand(child, seen) for child in value]
+        return value
+
+    return expand
+
+
+def selected_graph(llbc: Path) -> list[int]:
+    """Select producers, continuations and runner custody; retain preparation helpers."""
+    data = json.loads(llbc.read_text())
+    if not isinstance(data, dict) or data.get("has_errors") is not False:
+        raise ValueError("Charon emitted an incomplete episode producer graph")
+    translated = data.get("translated", {})
+    if (not isinstance(translated, dict)
+            or any(not isinstance(translated.get(key), list)
+                   for key in ("type_decls", "fun_decls", "ordered_decls"))):
+        raise ValueError("missing episode producer declaration graph")
+    options = translated.get("options", {})
+    contract = {"start_from": list(ROOTS), "include": list(INCLUDE), "opaque": list(OPAQUE),
+                "start_from_if_exists": [], "start_from_attribute": [], "start_from_pub": False,
+                "exclude": [], "skip_borrowck": False, "no_typecheck": False,
+                "no_reorder_decls": False, "abort_on_error": True, "error_on_warnings": True}
+    if (not isinstance(options, dict)
+            or any(type(options.get(key)) is not type(value) or options.get(key) != value
+                   for key, value in contract.items())):
+        raise ValueError("changed canonical episode producer root/effect contract")
+
+    _capsule_visibility(translated)
+
+    regional = selected_methods(llbc, _REGIONAL_METHODS, _HELPERS, region_parameters=1)
+    snapshot = selected_methods(llbc, _SNAPSHOT_METHODS, region_parameters=0)
+    selected = [*regional[:3], *snapshot, *regional[3:]]
+    continuation_regional = selected_methods(llbc, _CONTINUATION_REGIONAL_METHODS, region_parameters=1)
+    continuation_static = selected_methods(llbc, _CONTINUATION_STATIC_METHODS, region_parameters=0)
+    continuation = [*continuation_regional[:4], continuation_static[0],
+                    continuation_regional[4], continuation_static[1]]
+    selected += continuation
+    selected += selected_methods(llbc, _RUN_REGIONAL_METHODS, region_parameters=1)
+    selected += selected_methods(llbc, _FUEL_METHODS, region_parameters=0)
+    selected += selected_methods(llbc, _CANCEL_METHODS, region_parameters=1)
+    functions = [item for item in translated["fun_decls"] if item]
+    helpers = [next(item for item in functions if item["item_meta"]["name"] == _path(name))["def_id"]
+               for name in _HELPERS]
+    required = selected + helpers
+    if any(type(index) is not int for index in required) or len(set(required)) != len(required):
+        raise ValueError("duplicate selected episode producer identity")
+
+    def function(index):
+        matches = [item for item in functions if item["def_id"] == index]
+        if len(matches) != 1:
+            raise ValueError("duplicate selected episode producer identity")
+        item = matches[0]
+        structured = item["body"].get("Structured")
+        block = structured.get("body", {}) if isinstance(structured, dict) else {}
+        statements = block.get("statements") if isinstance(block, dict) else None
+        if (not isinstance(statements, list) or not statements
+                or any(not isinstance(statement, dict)
+                       or not (statement.get("kind") == "Return"
+                               or isinstance(statement.get("kind"), dict) and len(statement["kind"]) == 1)
+                       for statement in statements)):
+            raise ValueError("empty or unstructured selected episode producer body")
+        ordered = [item for item in translated["ordered_decls"]
+                   if isinstance(item, dict) and item.get("Fun", {}).get("NonRec") == index]
+        if len(ordered) != 1:
+            raise ValueError("missing or duplicate selected episode producer ordering")
+        return item
+
+    bodies = [function(index) for index in required]
+    _custody_method_visibility(bodies)
+    expand = _resolver(data)
+
+    def adt(name, regions=1, *, indices=None, types=(), bound=False):
+        matches = [item for item in translated["type_decls"]
+                   if item and item["item_meta"]["name"] == _path(name)]
+        if len(matches) != 1:
+            raise ValueError("missing unique producer input type: " + "::".join(name))
+        indices = range(regions) if indices is None else indices
+        return {"Adt": {"id": {"Adt": matches[0]["def_id"]}, "generics": {
+            "regions": [{"Var": {"Bound": [0, index]} if bound else {"Free": index}}
+                        for index in indices],
+            "types": list(types), "const_generics": [], "trait_refs": []}}}
+
+    # None in selected_methods validates the impl, not an associated or consumed input.
+    inputs = (
+        (5, adt((*_ENDPOINT, "AuditedDelayOwner"))),
+        (5, adt((*_EPISODE, "EpisodeDelayOwner"))),
+        (1, {"Ref": [{"Var": {"Free": 0}}, {"Literal": {"UInt": "U64"}}, "Mut"]}),
+        (6, {"Ref": [{"Var": {"Free": 0}}, adt((*_EPISODE, "NextDelayLedger"), 0), "Shared"]}),
+        (5, adt((*_EPISODE, "StagedEpisodeDelay"))),
+        (1, adt((*_GUARDED, "PreparedGuardedDelay"))),
+    )
+    for item, (arity, first) in zip(bodies[:6], inputs):
+        signature = item.get("signature", {})
+        arguments = signature.get("inputs", [])
+        if (signature.get("is_unsafe") is not False or signature.get("abi") != "Rust"
+                or signature.get("is_variadic") is not False or not isinstance(arguments, list)
+                or len(arguments) != arity or expand(arguments[0]) != first):
+            raise ValueError("changed episode producer associated/consuming input")
+
+    def parameters(regions, outlives=()):
+        return {
+            "regions": [{"index": index, "name": name, "variance": variance,
+                         "mutability": "Unknown"}
+                        for index, (name, variance) in enumerate(regions)],
+            "types": [], "const_generics": [], "trait_clauses": [],
+            "regions_outlive": [{"regions": [], "skip_binder": [
+                {"Var": {"Free": first}}, {"Var": {"Free": last}}]}
+                for first, last in outlives],
+            "types_outlive": [], "trait_type_constraints": [],
+        }
+
+    def ref(region, value, kind):
+        return {"Ref": [{"Var": {"Free": region}}, value, kind]}
+
+    def slabs(region):
+        return ref(region, {"Slice": adt((*_POLYGON, "PolygonSlab"), indices=(region,))}, "Shared")
+
+    def result(value, error):
+        return adt(("core", "result", "Result"), 0, types=(value, error))
+
+    owner = (("'a", "Unknown"),)
+    source = ((None, "Unknown"),)
+    covariant = (None, "Covariant")
+    invariant = (None, "Invariant")
+    polygon_region = ("'p", "Covariant")
+    pending = (*_GUARDED, "PendingGuardedDelay")
+    phase = (*_GUARDED, "PendingPhase")
+    interval_source = (*_GUARDED, "IntervalSource")
+    interval = (*_GUARDED, "GuardedInterval")
+    staged = adt((*_EPISODE, "StagedEpisodeDelay"))
+    manifest = adt((*_GUARDED, "Manifest"), 0)
+    owned = adt((*_POLYGON, "OwnedPolygonBound"), 0)
+    polygon_budget = adt((*_POLYGON, "PolygonBudget"), 0)
+    capture_budget = adt((*_POLYGON, "PolygonCaptureBudget"), 0)
+    # Complete signatures retain the actual private call graph and fuel receiver.
+    continuation_contracts = (
+        (pending, owner, parameters(owner),
+         (staged, manifest, adt((*_GUARDED, "DelayRequest"), 0)), adt(pending)),
+        (interval_source, source, parameters((*source, polygon_region, covariant, covariant, covariant), ((0, 2),)),
+         (ref(2, adt(interval_source), "Shared"), slabs(1),
+          ref(3, polygon_budget, "Mut"), ref(4, capture_budget, "Mut")),
+         result(owned, adt((*_GUARDED, "GuardedAnalysisError"), 0))),
+        (pending, owner, parameters((*owner, polygon_region, covariant, covariant)),
+         (adt(pending), slabs(1), ref(2, polygon_budget, "Mut"), ref(3, capture_budget, "Mut")),
+         result(adt(pending), adt((*_GUARDED, "GuardedAnalysisRefusal")))),
+        (pending, owner, parameters((*owner, covariant)),
+         (adt(pending), ref(1, adt((*_CELL_GUARD, "CellGuardBudget"), 0), "Mut")),
+         adt((*_GUARDED, "GuardedDelayProgress"))),
+        (phase, (), parameters((invariant,)),
+         (ref(0, adt(phase, 0), "Shared"),), adt((*_GUARDED, "GuardedDelayStatus"))),
+        (pending, owner, parameters((*owner, invariant), ((0, 1),)),
+         (ref(1, adt(pending), "Shared"),), adt((*_GUARDED, "GuardedDelayStatus"), indices=(1,))),
+        (interval, (), parameters((covariant, covariant), ((1, 0),)),
+         (ref(0, adt((*_EPISODE, "StagedEpisodeDelay"), indices=(1,)), "Shared"), manifest, owned),
+         adt(interval, 0)),
+        ((*_RUN, "GuardedRun"), owner, parameters(owner),
+         (adt(pending), adt((*_PROGRAM, "Fuel"), 0)), adt((*_RUN, "GuardedRun"))),
+        ((*_PROGRAM, "Fuel"), (), parameters((covariant,)),
+         (ref(0, adt((*_PROGRAM, "Fuel"), 0), "Mut"),), {"Literal": "Bool"}),
+        ((*_RUN, "GuardedRun"), owner, parameters(owner),
+         (adt((*_RUN, "GuardedRun")),), adt((*_PROGRAM, "Fuel"), 0)),
+    )
+    for item, (receiver, impl_regions, generics, arguments, output) in zip(bodies[6:16], continuation_contracts):
+        binder = item["item_meta"]["name"][-2]["Impl"]["Ty"]
+        expected_binder = {"params": parameters(impl_regions),
+                           "skip_binder": adt(receiver, len(impl_regions), bound=True),
+                           "kind": "InherentImplBlock"}
+        signature = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                     "inputs": list(arguments), "output": output}
+        # Serialized equality also distinguishes Boolean impostors from region indices.
+        for actual, expected, label in (
+                (binder, expected_binder, "inherent receiver"),
+                (item.get("generics"), generics, "method lifetime"),
+                (item.get("signature"), signature, "input/output")):
+            if json.dumps(expand(actual), sort_keys=True) != json.dumps(expected, sort_keys=True):
+                raise ValueError(f"changed continuation {label} contract")
+    return selected
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("llbc", type=Path)
+    arguments = parser.parse_args()
+    print(json.dumps({"selected_function_ids": selected_graph(arguments.llbc),
+                      "roots": ROOTS, "include": INCLUDE, "opaque": OPAQUE}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

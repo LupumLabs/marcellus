@@ -21,7 +21,7 @@ namespace Small
 
 /-- Compare only on excursions above the barrier, so there is no
 need for a derivative of the norm at the zero vector. -/
-private theorem compare {y : ℝ → Sector} {g : ℝ → ℝ}
+theorem compare {y : ℝ → Sector} {g : ℝ → ℝ}
     (cy : ContinuousOn y (Icc 0 T)) (cg : ContinuousOn g (Icc 0 T))
     (start : ‖y 0‖ ≤ g 0) (pos : ∀ t ∈ Icc 0 T, 0 ≤ g t)
     (rate : ∀ t ∈ Ioo 0 T, g t < ‖y t‖ → ∃ w q,

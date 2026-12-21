@@ -1,0 +1,529 @@
+"""Fail closed on the actual ordered manifest helper and its typed closure.
+
+Manifest admission (1..64 entries) and polygon admission (1..8 slabs) remain
+caller premises. This source boundary retains the original manifest and bound,
+the paid cell checks, first refusal, error payloads and bounded entry recursion.
+It does not certify the complete guarded caller, reference-family association
+or installation. Lean supplies the helper's semantics; no algorithm is mirrored
+here. Existing polygon cell guards continue to own all numerical dependencies.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+_MODULE = "navier.hybrid.reference_episode.guarded"
+_RUST_MODULE = "crate::hybrid::reference_episode::guarded::"
+ROOTS = (_RUST_MODULE + "Manifest::check_bound",)
+# Physical retention is necessary in the pinned compiler, but is not evidence
+# of an actual receiver-qualified body. Both helpers are required below.
+ROOTS_IF_EXISTS = (_RUST_MODULE + "_::check_bound",)
+PROOFS = ("Arithmetic/ManifestGuard", "Arithmetic/ManifestGuardRegressions")
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _helpers():
+    # extract imports selectors before the common source helpers finish loading.
+    import affine_cell_guard_models as affine
+    import polygon_cell_guard_models as cell
+    import polygon_construction_models as construction
+    import polygon_traversal_models as traversal
+    import history_delay_models as delay
+    import release_time_models as shared
+    return affine, cell, construction, traversal, delay, shared
+
+
+def _type_ids(translated):
+    _, cell, _, _, delay, shared = _helpers()
+    declarations, ids = cell._type_ids(translated)
+    for key, name in (("manifest", "Manifest"), ("boundary", "CellDelayBoundary"),
+                      ("manifest_error", "ManifestCheckError")):
+        declarations[key] = shared._named(delay._declarations(translated, "type_decls"), _MODULE + "." + name)
+        ids[key] = declarations[key]["def_id"]
+    return declarations, ids
+
+
+def _parameters(regions=(), outlives=(), types=()):
+    _, _, construction, _, _, _ = _helpers()
+    result = construction._parameters(regions, outlives)
+    result["types"] = [{"index": i, "name": name, "variance": "Unknown"} for i, name in enumerate(types)]
+    return result
+
+
+def _context(ids):
+    return _helpers()[1]._context(ids)
+
+
+def _check_types(declarations, ids):
+    _, cell, _, _, _, _ = _helpers()
+    cell._check_types({key: item for key, item in declarations.items()
+                       if key not in ("manifest", "boundary", "manifest_error")}, ids)
+    a, _, _, _, array, _, _ = _context(ids)
+    fields = {
+        "manifest": (("entries", array(a("boundary"), 64)), ("count", _USIZE)),
+        "boundary": (("cell", _USIZE), ("threshold", a("threshold"))),
+    }
+    for key, expected in fields.items():
+        item, meta = declarations[key], declarations[key].get("item_meta", {})
+        actual = item.get("kind", {}).get("Struct")
+        if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or meta.get("attr_info", {}).get("public") is not (key == "boundary")
+                or item.get("src") != "TopLevel" or item.get("generics") != _parameters()
+                or set(item.get("kind", {})) != {"Struct"} or not isinstance(actual, list)
+                or any(not isinstance(field, dict) for field in actual)
+                or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public")) for field in actual]
+                != [(name, ty, False) for name, ty in expected]):
+            raise ValueError("changed manifest private entries/count, boundary layout, width or ownership: " + key)
+    item, meta = declarations["manifest_error"], declarations["manifest_error"].get("item_meta", {})
+    variants = item.get("kind", {}).get("Enum")
+    expected = (("Guard", (("entry", _USIZE), ("error", a("error")))),
+                ("Unresolved", (("entry", _USIZE), ("slab", _USIZE))))
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or meta.get("attr_info", {}).get("public") is not False
+            or item.get("src") != "TopLevel" or item.get("generics") != _parameters()
+            or set(item.get("kind", {})) != {"Enum"} or not isinstance(variants, list)
+            or len(variants) != 2):
+        raise ValueError("changed manifest private refusal enum identity or effect")
+    for index, (variant, (name, fields_)) in enumerate(zip(variants, expected)):
+        if (not isinstance(variant, dict) or type(variant.get("id")) is not int or variant["id"] != index
+                or variant.get("name") != name or variant.get("attr_info", {}).get("public") is not False
+                or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}
+                or not isinstance(variant.get("fields"), list)
+                or any(not isinstance(field, dict) for field in variant["fields"])
+                or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public")) for field in variant["fields"]]
+                != [(name_, ty, False) for name_, ty in fields_]):
+            raise ValueError("changed manifest exact Guard/Unresolved refusal payload or variant")
+
+
+def _schemas(ids):
+    a, _, f, ref, _, _, unit = _context(ids)
+    shared = _helpers()[-1]
+    covariant = (None, "Covariant", "Unknown")
+    inputs = [ref(f(0), a("manifest")),
+              ref(f(1), a("polygon_bound", regions=(f(2), f(3), f(4)))), ref(f(5), a("budget"), "Mut")]
+    parameters = _parameters((covariant,) * 6, ((2, 1), (3, 1), (4, 1)))
+    impl = {"Impl": {"Ty": {"params": _parameters(), "skip_binder": a("manifest"), "kind": "InherentImplBlock"}}}
+    result = a("result", unit, a("manifest_error"))
+    return {"check_bound": {"signature": shared._signature(inputs, result), "generics": parameters,
+                            "impl": impl, "regions": 36},
+            "check_from": {"signature": shared._signature([inputs[0], _USIZE, *inputs[1:]], result),
+                           "generics": parameters, "impl": impl, "regions": 110}}
+
+
+def _select_functions(translated, ids):
+    _, _, _, _, delay, shared = _helpers()
+    functions, prefix = {}, shared._path(_MODULE)
+    for method, spec in _schemas(ids).items():
+        matches = [item for item in delay._declarations(translated, "fun_decls")
+                   if item.get("item_meta", {}).get("name", [])[:len(prefix)] == prefix
+                   and item["item_meta"]["name"][-1:] == shared._path(method)
+                   and len(item["item_meta"]["name"]) == len(prefix) + 2
+                   and item["item_meta"]["name"][-2] == spec["impl"]]
+        if len(matches) != 1:
+            raise ValueError("missing unique actual receiver-qualified Manifest helper: " + method)
+        item, meta = matches[0], matches[0]["item_meta"]
+        if (item.get("signature") != spec["signature"] or item.get("generics") != spec["generics"]
+                or type(item["signature"].get("is_unsafe")) is not bool
+                or type(item["signature"].get("is_variadic")) is not bool
+                or meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or meta.get("attr_info", {}).get("public") is not False
+                or item.get("src") != "TopLevel" or item.get("is_global_initializer") is not None
+                or not isinstance(item.get("body"), dict) or set(item["body"]) != {"Structured"}
+                or not isinstance(item["body"]["Structured"], dict)):
+            raise ValueError("changed manifest helper typed signature, borrowed custody, lifetime or body: " + method)
+        functions[method] = item
+    return functions
+
+
+def _unwrap_boundary(translated, ids):
+    _, _, _, _, delay, shared = _helpers()
+    a = _context(ids)[0]
+    parameter = {"TypeVar": {"Free": 0}}
+    generics = _parameters(types=("T",))
+    impl_parameters = _parameters(types=("T",))
+    owner = {"Impl": {"Ty": {"params": impl_parameters, "skip_binder": a("option", {"TypeVar": {"Bound": [0, 0]}}),
+                              "kind": "InherentImplBlock"}}}
+    name = shared._path("core.option") + [owner] + shared._path("unwrap")
+    matches = [item for item in delay._declarations(translated, "fun_decls")
+               if item.get("item_meta", {}).get("name") == name]
+    if len(matches) != 1:
+        raise ValueError("missing unique actual standard Option.unwrap declaration")
+    item, meta = matches[0], matches[0]["item_meta"]
+    signature = shared._signature([a("option", parameter)], parameter)
+    if (item.get("signature") != signature or item.get("generics") != generics
+            or type(item["signature"].get("is_unsafe")) is not bool
+            or type(item["signature"].get("is_variadic")) is not bool
+            or item.get("src") != "TopLevel" or item.get("is_global_initializer") is not None
+            or meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+            or meta.get("attr_info", {}).get("public") is not True or item.get("body") != "Opaque"):
+        raise ValueError("changed manifest exact standard Option.unwrap typed boundary")
+    return item
+
+
+def _local_types(ids, method):
+    a, b, _, ref, array, _, unit = _context(ids)
+    path = lambda first: a("polygon_bound", regions=tuple(b(i) for i in range(first, first + 3)))
+    reading = lambda first: a("polygon_report", regions=tuple(b(i) for i in range(first, first + 4)))
+    result = a("result", unit, a("manifest_error"))
+    captures = [ref(b(1), a("manifest")), ref(b(9), path(10)), ref(b(14), a("budget"), "Mut")]
+    if method == "check_bound":
+        return [result, *captures, ref(b(15), a("manifest")), ref(b(16), path(17)), ref(b(20), a("budget"), "Mut")]
+    return [result, captures[0], _USIZE, *captures[1:], _BOOL, _USIZE, _USIZE, unit, a("boundary"), _USIZE,
+            reading(19), a("result", reading(27), a("error")), ref(b(31), path(32)), _USIZE, a("threshold"),
+            ref(b(35), a("budget"), "Mut"), reading(36), a("error"), a("manifest_error"), _USIZE, a("error"),
+            a("conclusion"), ref(b(45), reading(46)), a("manifest_error"), _USIZE, _USIZE, a("option", _USIZE),
+            ref(b(50), reading(51)), ref(b(55), a("manifest")),
+            _USIZE, _USIZE, _USIZE, ref(b(56), path(57)), ref(b(60), a("budget"), "Mut"),
+            ref("Erased", array(a("boundary"), 64)), ref("Erased", a("boundary"))]
+
+
+def _call_specs(ids, method):
+    a, b, _, _, _, c, _ = _context(ids)
+    bindings = lambda regions=(), types=(), constants=(): {
+        "regions": list(regions), "types": list(types), "const_generics": list(constants), "trait_refs": []}
+    g = lambda *regions: bindings(tuple(b(i) for i in regions))
+    if method == "check_bound":
+        return [("check_from", g(30, 31, 32, 33, 34, 35))]
+    return [({"Index": {"is_array": True, "mutability": "Shared", "is_range": False}},
+             bindings(("Erased",), (a("boundary"),), (c(64),))),
+            ("check_cell_guard", g(64, 65, 66, 69, 70)), ("conclusion", g(83, 84, 85, 86, 88)),
+            ("check_from", g(104, 105, 106, 107, 108, 109)),
+            ("unresolved_slab", g(89, 90, 91, 92, 94)), ("unwrap", bindings(types=(_USIZE,)))]
+
+
+def _expected_actions(ids, method):
+    a, _, _, _, _, _, unit = _context(ids)
+    result = a("result", unit, a("manifest_error"))
+    m, cp = lambda p: ("Move", p), lambda p: ("Copy", p)
+    deref = lambda p: ("deref", p)
+    field = lambda p, owner, index, variant=None: ("field", p, ids[owner], variant, index)
+    use = lambda p, operand: ("assign", p, ("use", operand))
+    borrow = lambda p, source, mut="Shared": ("assign", p, ("ref", mut, source))
+    call = lambda key, p, args, abort=False: ("call", key, p, tuple(args),
+        [("abort", "UndefinedBehavior")] if abort else ["UnwindResume"])
+    constant = lambda value: ("const", {"Literal": {"Scalar": {"Unsigned": ["Usize", str(value)]}}}, _USIZE)
+    aggregate = lambda p, ty, args, variant=None: ("assign", p, ("aggregate", {"Adt": [ty["Adt"], variant, None]}, tuple(args)))
+    match = lambda p, ok, err: ("match", p, (((0,), ok), ((1,), err)))
+    if method == "check_bound":
+        return [borrow(4, deref(1)), borrow(5, deref(2)), borrow(6, deref(3), "TwoPhaseMut"),
+                call("check_from", 0, (m(4), constant(0), m(5), m(6))), "Return"]
+    recurse = [borrow(29, deref(1)), use(31, cp(2)),
+               ("assign", 32, ("binary", {"Add": "Panic"}, cp(31), constant(1))), use(30, m(32)),
+               borrow(33, deref(3)), borrow(34, deref(4), "TwoPhaseMut"),
+               call("check_from", 0, (m(29), m(30), m(33), m(34))), "Return"]
+    unresolved = [use(25, cp(2)), borrow(28, 11), call("unresolved_slab", 27, (m(28),)),
+                  call("unwrap", 26, (m(27),)),
+                  aggregate(24, a("manifest_error"), (m(25), m(26)), 1), aggregate(0, result, (m(24),), 1)]
+    success = [use(17, m(field(12, "result", 0, 0))), use(11, m(17)), borrow(23, 11),
+               call("conclusion", 22, (m(23),)), match(22, recurse, unresolved)]
+    refusal = [use(18, m(field(12, "result", 0, 1))), use(20, cp(2)), use(21, m(18)),
+               aggregate(19, a("manifest_error"), (m(20), m(21)), 0), aggregate(0, result, (m(19),), 1)]
+    attempt = [use(10, cp(2)), borrow(35, field(deref(1), "manifest", 0)),
+               call("index_shared", 36, (m(35), cp(10)), True), use(9, cp(deref(36))),
+               borrow(13, deref(3)), use(14, cp(field(9, "boundary", 0))), use(15, cp(field(9, "boundary", 1))),
+               borrow(16, deref(4), "TwoPhaseMut"), call("check_cell_guard", 12, (m(13), m(14), m(15), m(16))),
+               match(12, success, refusal), "Return"]
+    return [use(6, cp(2)), use(7, cp(field(deref(1), "manifest", 1))),
+            ("assign", 5, ("binary", "Ge", m(6), m(7))), ("if", m(5), [], attempt),
+            aggregate(8, unit, ()), aggregate(0, result, (m(8),), 0), "Return"]
+
+
+def _strict_identities(item):
+    """IDs and indices are integers; semantic Bool operands remain booleans."""
+    affine, _, construction, _, delay, _ = _helpers()
+    affine._integer_bindings(item)
+    structured = item.get("body", {}).get("Structured") if isinstance(item.get("body"), dict) else None
+    if isinstance(structured, dict):
+        construction._aggregate_variant_ids(item)
+    limit = structured.get("bound_body_regions") if isinstance(structured, dict) else None
+    signature = item.get("signature")
+    if isinstance(signature, dict) and any(type(signature.get(key)) is not bool for key in ("is_unsafe", "is_variadic")):
+        raise ValueError("malformed manifest source function effect flag")
+    def integer(value):
+        if type(value) is not int or value < 0:
+            raise ValueError("malformed manifest source identity, variant or index")
+    for node in delay._walk(item):
+        if "Ident" in node:
+            ident = node["Ident"]
+            if not isinstance(ident, list) or len(ident) != 2 or not isinstance(ident[0], str):
+                raise ValueError("malformed manifest source qualified identity")
+            integer(ident[1])
+        if "Body" in node:
+            integer(node["Body"])
+            if limit is not None and node["Body"] >= limit:
+                raise ValueError("manifest source body region escapes its binder")
+        if "Local" in node:
+            integer(node["Local"])
+        adt = node.get("Adt")
+        if type(adt) in (int, bool):
+            integer(adt)
+        if "Field" in node:
+            projection = node["Field"]
+            if not isinstance(projection, list) or len(projection) != 2:
+                raise ValueError("malformed manifest source field projection")
+            owner, index = projection
+            integer(index)
+            if isinstance(owner, dict) and set(owner) == {"Adt"}:
+                if not isinstance(owner["Adt"], list) or len(owner["Adt"]) != 2:
+                    raise ValueError("malformed manifest source projected owner")
+                identity, variant = owner["Adt"]
+                integer(identity)
+                if variant is not None:
+                    integer(variant)
+            elif isinstance(owner, dict) and set(owner) == {"Tuple"}:
+                integer(owner["Tuple"])
+            else:
+                raise ValueError("malformed manifest source projected type identity")
+        if "Method" in node:
+            integer(node["Method"])
+        if "TraitMethod" in node:
+            values = node["TraitMethod"]
+            if not isinstance(values, list) or len(values) != 2:
+                raise ValueError("malformed manifest source trait method identity")
+            for value in values:
+                integer(value)
+        index = node.get("Index")
+        if isinstance(index, dict) and "is_array" in index and any(type(index.get(key)) is not bool for key in ("is_array", "is_range")):
+            raise ValueError("malformed manifest builtin index effect flag")
+
+
+def _projection_regions(ids, method):
+    if method == "check_bound":
+        return [(('deref', 2), (21, 22, 23))]
+    return [(('deref', 3), (61, 62, 63)),
+            (('field', 12, ids["result"], 0, 0), (79, 80, 81, 82)),
+            (('deref', 3), (95, 96, 97))]
+
+
+def _interning_ids(data):
+    """Validate representation identities before the common resolver erases them."""
+    delay = _helpers()[4]
+    for node in delay._walk(data):
+        if "HashConsedValue" in node:
+            value = node["HashConsedValue"]
+            if (set(node) != {"HashConsedValue"} or not isinstance(value, list) or len(value) != 2
+                    or type(value[0]) is not int or value[0] < 0 or not isinstance(value[1], dict)):
+                raise ValueError("malformed manifest interned type identity or definition")
+        if "Deduplicated" in node:
+            identity = node["Deduplicated"]
+            if set(node) != {"Deduplicated"} or type(identity) is not int or identity < 0:
+                raise ValueError("malformed manifest deduplicated type identity")
+
+
+def _closed_report(translated, functions, common, inherited, ids, positions, recursive):
+    """Close only actual check_bound calls, payloads, globals and witnesses."""
+    _, _, _, traversal, delay, shared = _helpers()
+    tables = {kind: {item["def_id"]: item for item in delay._declarations(translated, table)}
+              for kind, table in (("Fun", "fun_decls"), ("Type", "type_decls"), ("Global", "global_decls"),
+                                  ("TraitImpl", "trait_impls"), ("TraitDecl", "trait_decls"))}
+    added = {item["def_id"] for item in functions.values()} | {common["unwrap"]["def_id"]}
+    approved_functions = added | set(inherited["reachable_function_ids"]) | set(inherited["trait_witness_function_ids"])
+    approved_globals = set(inherited["reachable_global_ids"])
+    approved_impls = set(inherited["reachable_trait_implementation_ids"])
+    approved_traits = set(inherited["reachable_trait_declaration_ids"])
+    approved_types = set(ids.values()) | set(inherited["reachable_type_ids"])
+    expected_rec = {functions["check_from"]["def_id"]} | set(inherited["recursive_function_ids"])
+    seen, globals_, impls, traits, witnesses = set(), set(), set(), set(), set()
+    call_edges, global_edges, witness_edges, trait_edges = set(), set(), set(), set()
+    inherited_edges = {tuple(edge) for edge in inherited.get("trait_dependency_edges", [])}
+    def visit(identity):
+        if identity in seen:
+            return
+        if identity not in approved_functions or identity not in positions["Fun"]:
+            raise ValueError("manifest reaches missing, discarded or unreviewed callee/witness")
+        if identity in recursive and identity not in expected_rec:
+            raise ValueError("unreviewed recursive manifest closure dependency")
+        seen.add(identity)
+        item = tables["Fun"][identity]
+        _strict_identities(item)
+        src = item.get("src", {})
+        if isinstance(src, dict) and "TraitImpl" in src:
+            owner = src["TraitImpl"]["impl_ref"]["id"]
+            if owner not in approved_impls:
+                raise ValueError("unreviewed manifest direct trait method owner")
+            impls.add(owner)
+            traits.add(src["TraitImpl"]["trait_ref"]["id"])
+        if item["item_meta"]["is_local"] is not True:
+            return
+        for reference, call in shared._calls(item["body"]):
+            if "Regular" in reference:
+                target = reference["Regular"]
+                if target != identity and (target not in positions["Fun"] or positions["Fun"][target] >= positions["Fun"][identity]):
+                    raise ValueError("manifest closed callee missing or out of declaration order")
+                if target == identity and identity not in expected_rec:
+                    raise ValueError("unreviewed manifest recursive edge")
+                call_edges.add((identity, target))
+                visit(target)
+            for node in delay._walk(call["func"]["Regular"]["generics"]["trait_refs"]):
+                kind = node.get("kind")
+                witness = kind.get("TraitImpl", {}).get("id") if isinstance(kind, dict) else None
+                if witness is None:
+                    continue
+                if witness not in approved_impls or witness not in positions["TraitImpl"] or positions["TraitImpl"][witness] >= positions["Fun"][identity]:
+                    raise ValueError("manifest concrete witness missing, unordered or unreviewed")
+                impls.add(witness)
+                witness_edges.add((identity, witness))
+                for method in tables["TraitImpl"][witness]["methods"]:
+                    if method is not None:
+                        target = method["skip_binder"]["id"]
+                        witnesses.add(target)
+                        visit(target)
+        for reference in traversal._global_references(item):
+            target = reference["id"]
+            if target not in approved_globals or target not in positions["Global"] or positions["Global"][target] >= positions["Fun"][identity]:
+                raise ValueError("manifest global missing, unordered or unreviewed")
+            globals_.add(target)
+            global_edges.add(("Fun", identity, target))
+            initializer = tables["Global"][target]["value"]["kind"]["Call"][0]["kind"]["Fun"]["Regular"]
+            if initializer not in positions["Fun"] or positions["Fun"][initializer] >= positions["Global"][target]:
+                raise ValueError("manifest global initializer missing or out of order")
+            global_edges.add(("Global", target, initializer))
+            visit(initializer)
+    root = functions["check_bound"]["def_id"]
+    visit(root)
+    if not added.issubset(seen) or seen.intersection(recursive) != expected_rec:
+        raise ValueError("manifest actual helper/standard seam/SCC outside rooted closure")
+    require_nonrecursive_functions(positions, recursive, seen - expected_rec, "manifest complete closure")
+    changed = True
+    while changed:
+        before = (len(impls), len(traits))
+        for identity in tuple(impls):
+            traits.add(tables["TraitImpl"][identity]["impl_trait"]["id"])
+        for source_kind, source, target_kind, target in inherited_edges:
+            if source in (impls if source_kind == "TraitImpl" else traits):
+                (impls if target_kind == "TraitImpl" else traits).add(target)
+                trait_edges.add((source_kind, source, target_kind, target))
+        changed = before != (len(impls), len(traits))
+    if not impls.issubset(approved_impls) or not traits.issubset(approved_traits):
+        raise ValueError("unreviewed manifest trait/owner dependency")
+    type_edges, types = set(), set()
+    def add_types(kind, identity, value):
+        for target in delay._type_references(value):
+            if target not in approved_types or target not in positions["Type"]:
+                raise ValueError("manifest reachable type has no reviewed retained declaration")
+            if identity in positions[kind] and positions["Type"][target] >= positions[kind][identity]:
+                raise ValueError("manifest reachable payload/input type missing or out of order")
+            types.add(target)
+            type_edges.add((kind, identity, target))
+    for identity in seen:
+        add_types("Fun", identity, tables["Fun"][identity])
+    for identity in globals_:
+        _strict_identities(tables["Global"][identity])
+        add_types("Global", identity, tables["Global"][identity])
+    for kind, identities in (("TraitDecl", traits), ("TraitImpl", impls)):
+        for identity in identities:
+            item = tables[kind][identity]
+            _strict_identities(item)
+            add_types(kind, identity, {key: value for key, value in item.items() if key not in ("item_meta", "vtable")})
+    checked = set()
+    while types - checked:
+        identity = next(iter(types - checked))
+        checked.add(identity)
+        _strict_identities(tables["Type"][identity])
+        add_types("Type", identity, tables["Type"][identity]["kind"])
+    return {"selected_function_ids": [root], "reachable_function_ids": sorted(seen),
+        "reachable_local_function_ids": sorted(i for i in seen if tables["Fun"][i]["item_meta"]["is_local"] is True),
+        "recursive_function_ids": sorted(expected_rec), "reachable_type_ids": sorted(types),
+        "reachable_global_ids": sorted(globals_), "reachable_trait_declaration_ids": sorted(traits),
+        "reachable_trait_implementation_ids": sorted(impls), "trait_witness_function_ids": sorted(witnesses),
+        "intrinsic_trait_declaration_ids": sorted(traits - positions["TraitDecl"].keys()),
+        "intrinsic_trait_implementation_ids": sorted(impls - positions["TraitImpl"].keys()),
+        "standard_inherent_function_ids": sorted({common["unwrap"]["def_id"]} |
+            (set(inherited["standard_inherent_function_ids"]) & seen)),
+        "standard_owner_method_declaration_ids": inherited.get("standard_owner_method_declaration_ids", []),
+        "intrinsic_owner_method_declaration_ids": inherited.get("intrinsic_owner_method_declaration_ids", []),
+        "call_edges": [list(edge) for edge in sorted(call_edges)], "global_edges": [list(edge) for edge in sorted(global_edges)],
+        "type_edges": [list(edge) for edge in sorted(type_edges)], "trait_witness_edges": [list(edge) for edge in sorted(witness_edges)],
+        "trait_dependency_edges": [list(edge) for edge in sorted(trait_edges)]}
+
+
+def _guard_data(data):
+    from extract_grid3 import expanded_types
+    _, cell, construction, traversal, delay, _ = _helpers()
+    if not isinstance(data, dict) or data.get("has_errors") is not False or not isinstance(data.get("translated"), dict):
+        raise ValueError("incomplete actual manifest source graph")
+    _interning_ids(data)
+    translated = expanded_types(data)["translated"]
+    positions, recursive = declaration_order(translated)
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    for item in declarations.values():
+        _strict_identities(item)
+    functions = _select_functions(translated, ids)
+    common = {key: item for key, item in cell._select_functions(translated, ids).items()
+              if key in ("check_cell_guard", "conclusion", "unresolved_slab")}
+    common["unwrap"] = _unwrap_boundary(translated, ids)
+    _strict_identities(common["unwrap"])
+    if functions["check_from"]["def_id"] not in recursive:
+        raise ValueError("manifest actual check_from lacks singleton recursive SCC")
+    require_nonrecursive_functions(positions, recursive,
+        (functions["check_bound"]["def_id"], common["unwrap"]["def_id"]), "manifest helper boundary")
+    tables = {kind: {item["def_id"]: item for item in delay._declarations(translated, table)}
+              for kind, table in (("Fun", "fun_decls"), ("Type", "type_decls"), ("Global", "global_decls"))}
+    keys = {item["def_id"]: key for key, item in (common | functions).items()}
+    for method, item in functions.items():
+        _strict_identities(item)
+        body, spec = item["body"]["Structured"], _schemas(ids)[method]
+        locals_ = body.get("locals", {})
+        expected = _local_types(ids, method)
+        if (type(body.get("bound_body_regions")) is not int or body["bound_body_regions"] != spec["regions"]
+                or not isinstance(locals_, dict) or type(locals_.get("arg_count")) is not int
+                or locals_["arg_count"] != len(item["signature"]["inputs"])
+                or not isinstance(locals_.get("locals"), list)
+                or any(not isinstance(local, dict) for local in locals_["locals"])
+                or [local.get("index") for local in locals_["locals"]] != list(range(len(expected)))
+                or [local.get("ty") for local in locals_["locals"]] != expected):
+            raise ValueError("changed manifest helper locals, lifetime or borrowed custody: " + method)
+        if item["def_id"] not in positions["Fun"]:
+            raise ValueError("discarded manifest actual helper source body: " + method)
+        traversal._check_locals(item, tables["Type"], tables["Global"])
+        delay._body_effects(item)
+        if traversal._global_references(item):
+            raise ValueError("unreviewed manifest helper global dependency or effect")
+        projected = [(traversal._place(node), tuple(child["Body"] for child in delay._walk(node["ty"]) if set(child) == {"Body"}))
+                     for node in construction._computational_nodes(body["body"])
+                     if isinstance(node.get("kind"), dict) and set(node["kind"]) == {"Projection"}
+                     and any(set(child) == {"Body"} for child in delay._walk(node["ty"]))]
+        if projected != _projection_regions(ids, method):
+            raise ValueError("changed manifest exact projected borrow/lifetime transport: " + method)
+        calls, expected_calls = cell._static_calls(item, method), _call_specs(ids, method)
+        if len(calls) != len(expected_calls):
+            raise ValueError("changed manifest complete static call inventory: " + method)
+        for (reference, call), (callee, bindings) in zip(calls, expected_calls):
+            target = (common | functions)[callee]["def_id"] if isinstance(callee, str) else None
+            expected_reference = {"Regular": target} if target is not None else {"Builtin": callee}
+            if reference != expected_reference or call["func"]["Regular"]["generics"] != bindings:
+                raise ValueError("changed manifest actual callee, bindings, witness or call order: " + method)
+            cell._typed_call(reference, call, tables["Fun"])
+        if traversal._actions(body["body"], keys) != _expected_actions(ids, method):
+            raise ValueError("changed manifest ordered paid attempt, original inputs, first refusal, increment or returned payload: " + method)
+    # Replay the established closure unchanged after rejecting malformed new
+    # helper transport. Its one reviewed slab recursion remains the only
+    # pre-existing recursion allowed here.
+    inherited = cell.guard_data(data)
+    require_nonrecursive_functions(positions, recursive,
+        set(inherited["reachable_function_ids"]) - set(inherited["recursive_function_ids"]), "manifest established boundary")
+    return _closed_report(translated, functions, common, inherited, ids, positions, recursive)
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import type_expansion_scope
+    try:
+        if not isinstance(data, dict) or data.get("has_errors") is not False or not isinstance(data.get("translated"), dict):
+            raise ValueError("incomplete actual manifest source graph")
+        with type_expansion_scope(data) as source:
+            return _guard_data(source)
+    except (KeyError, IndexError, TypeError, AttributeError, StopIteration, RecursionError) as error:
+        raise ValueError("malformed actual manifest typed source graph") from error
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError("could not read a complete manifest LLBC file") from error
+    return guard_data(data)

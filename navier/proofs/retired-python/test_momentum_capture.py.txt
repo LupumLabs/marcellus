@@ -1,0 +1,161 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from audited_models import block
+import extract_momentum_capture as capture
+from inventory_models import PRELUDE
+import momentum_capture_models as models
+
+
+LANE = Path(__file__).resolve().parent
+
+
+def type_fixture():
+    canonical = {module: (LANE / f"Navier/{module}/Types.lean").read_text() for module in models.SHARED}
+    shared = "\n\n".join(block(canonical[module], name)[0] for module, name in models.SHARED.items())
+    local = models.LOCAL_IDENTITY.replace("' -/", "', lines 0:0-1:0 -/") + models.LOCAL
+    source = (f"import Aeneas\n{PRELUDE}\nnamespace {models.NAMESPACE}\n\n"
+              f"{shared}\n\n{local}\n\nend {models.NAMESPACE}\n")
+    return {"Types.lean": source, "Funs.lean": "def untouched := true\n",
+            "FunsExternal_Template.lean": models.EXTERNAL}, canonical
+
+
+def graph_fixture():
+    def path(*names):
+        return [{"Ident": [name, 0]} for name in names]
+
+    def params(count, outlive=()):
+        return {"regions": [{"index": index} for index in range(count)],
+                "types": [], "const_generics": [], "trait_clauses": [],
+                "regions_outlive": list(outlive), "types_outlive": [], "trait_type_constraints": []}
+
+    def region(index):
+        return {"Var": {"Free": index}}
+
+    def adt(identity, regions=()):
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": list(regions), "types": [], "const_generics": [], "trait_refs": []}}}
+
+    def signature(inputs, output):
+        return {"is_unsafe": False, "abi": "Rust", "is_variadic": False, "inputs": inputs, "output": output}
+
+    def method(identity, module, receiver, name, inputs, output, count, outlive=(), receiver_regions=0):
+        bound = adt(receiver, tuple({"Var": {"Bound": [0, index]}} for index in range(receiver_regions)))
+        return {"def_id": identity,
+                "item_meta": {"name": path(*module) + [{"Impl": {"Ty": {
+                    "params": params(receiver_regions), "skip_binder": bound, "kind": "InherentImplBlock"}}}] + path(name)},
+                "generics": params(count, outlive), "signature": signature(inputs, output),
+                "body": {"Structured": {}}}
+
+    module = ("navier", "cartesian", "stokes3", "momentum", "capture")
+    stencil_module = ("navier", "cartesian", "grid3", "stencil")
+    word = {"Literal": {"UInt": "Usize"}}
+    float_word = {"Literal": {"Float": "F64"}}
+    three = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "3"]}}}, "ty": word}
+    fields = [(name, {"Ref": [region(0), {"Slice": float_word}, "Shared"]})
+              for name in ("velocity", "source", "force", "pressure")]
+    fields += [("timestep", float_word)]
+    fields += [(name, {"Ref": [region(0), {"Array": [float_word, three]}, "Shared"]})
+               for name in ("inverse_spacing", "rates")]
+    types = [
+        {"def_id": 0, "item_meta": {"name": path(*module, "MomentumFields3")}, "generics": params(1),
+         "kind": {"Struct": [{"name": name, "ty": value, "attr_info": {"public": False}} for name, value in fields]}},
+        {"def_id": 1, "item_meta": {"name": path(*stencil_module, "MomentumStencil3")}},
+        {"def_id": 2, "item_meta": {"name": path("navier", "reference", "momentum", "MomentumWords")}},
+    ]
+    outlive = [{"regions": [], "skip_binder": [region(0), region(1)]}]
+    root = method(0, module, 0, "words", [
+        {"Ref": [region(1), adt(0, (region(0),)), "Shared"]},
+        {"Ref": [region(2), adt(1), "Shared"]}], adt(2), 3, outlive, receiver_regions=1)
+    functions = [root]
+    for identity, name in enumerate(capture.GETTERS, 1):
+        output = {"Array": [word, three]} if name in ("ahead", "back") else word
+        functions.append(method(identity, stencil_module, 1, name,
+                                [{"Ref": [region(0), adt(1), "Shared"]}], output, 1))
+    functions.append({"def_id": 7, "generics": params(0), "body": "Opaque",
+        "item_meta": {"name": path("core", "f64") + [{"Impl": {"Ty": {
+            "kind": "InherentImplBlock", "params": params(0), "skip_binder": float_word}}}] + path("to_bits")},
+        "signature": signature([float_word], {"Literal": {"UInt": "U64"}})})
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+        "ordered_decls": [{"Fun": {"NonRec": item["def_id"]}} for item in functions]}}
+
+
+class CaptureModels(unittest.TestCase):
+    def test_shares_identical_types_and_keeps_functions(self):
+        raw, canonical = type_fixture()
+        bound = models.bind_capture(raw, canonical)
+        self.assertEqual(bound["Funs.lean"], raw["Funs.lean"])
+        self.assertIn("import Navier.MomentumCaptureSource.TypesExternal", bound["Types.lean"])
+        for module, name in models.SHARED.items():
+            self.assertIn(f"abbrev {name} := Navier{module}.{name}", bound["Types.lean"])
+        self.assertIn(models.LOCAL, bound["Types.lean"])
+
+    def test_rejects_changed_external_operation_and_extra_axioms(self):
+        for replacement in (models.EXTERNAL.replace("F64 →", "Bool →"),
+                            models.EXTERNAL.replace("to_bits", "from_bits"),
+                            models.EXTERNAL + "axiom invented : False\n"):
+            raw, canonical = type_fixture()
+            raw["FunsExternal_Template.lean"] = replacement
+            with self.assertRaises(ValueError):
+                models.bind_capture(raw, canonical)
+
+    def test_rejects_field_type_identity_shape_and_context_changes(self):
+        for before, after in (("velocity : Slice F64", "velocity : Slice Std.U64"),
+                              ("pressure : Slice F64", "other : Slice F64"),
+                              ("rates : Array F64 3#usize", "rates : Array F64 4#usize"),
+                              ("capture::MomentumFields3", "other::MomentumFields3"),
+                              ("inverse_spacing : Std.U64", "inverse_spacing : Std.U32"),
+                              (f"namespace {models.NAMESPACE}", f"namespace {models.NAMESPACE}\naxiom unchecked : False")):
+            raw, canonical = type_fixture()
+            self.assertIn(before, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(before, after)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                models.bind_capture(raw, canonical)
+
+    def test_closed_file_surface(self):
+        raw, canonical = type_fixture()
+        raw["TypesExternal_Template.lean"] = ""
+        with self.assertRaises(ValueError):
+            models.bind_capture(raw, canonical)
+
+
+class CaptureGraph(unittest.TestCase):
+    def check(self, data):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "source.llbc"
+            path.write_text(json.dumps(data))
+            return capture.selected_graph(path)
+
+    def test_actual_shared_shape_is_selected(self):
+        self.assertEqual(self.check(graph_fixture()), list(range(7)))
+
+    def test_rejects_changed_loans_selection_and_callees(self):
+        for defect in ("empty", "opaque", "mutable_field", "wrong_region", "public_field", "owned_receiver",
+                       "result", "outlive", "getter", "foreign", "bit_name", "bit_signature", "unsafe", "type"):
+            data = copy.deepcopy(graph_fixture())
+            graph = data["translated"]
+            functions = graph["fun_decls"]
+            if defect == "empty": graph["ordered_decls"] = []
+            elif defect == "opaque": functions[0]["body"] = "Opaque"
+            elif defect == "mutable_field": graph["type_decls"][0]["kind"]["Struct"][0]["ty"]["Ref"][2] = "Mut"
+            elif defect == "wrong_region": graph["type_decls"][0]["kind"]["Struct"][0]["ty"]["Ref"][0] = {"Var": {"Free": 1}}
+            elif defect == "public_field": graph["type_decls"][0]["kind"]["Struct"][0]["attr_info"]["public"] = True
+            elif defect == "owned_receiver": functions[0]["signature"]["inputs"][0] = functions[0]["signature"]["inputs"][0]["Ref"][1]
+            elif defect == "result": functions[0]["signature"]["output"]["Adt"]["id"]["Adt"] = 1
+            elif defect == "outlive": functions[0]["generics"]["regions_outlive"] = []
+            elif defect == "getter": functions[1]["signature"]["inputs"][0]["Ref"][2] = "Mut"
+            elif defect == "foreign":
+                foreign = copy.deepcopy(functions[-1]); foreign["def_id"] = 8; functions.append(foreign)
+            elif defect == "bit_name": functions[-1]["item_meta"]["name"][-1] = {"Ident": ["from_bits", 0]}
+            elif defect == "bit_signature": functions[-1]["signature"]["output"] = {"Literal": {"UInt": "U32"}}
+            elif defect == "unsafe": functions[0]["signature"]["is_unsafe"] = True
+            else: graph["type_decls"].append({"def_id": 3, "item_meta": {"name": [{"Ident": ["Foreign", 0]}]}})
+            with self.subTest(defect=defect), self.assertRaises(ValueError):
+                self.check(data)
+
+
+if __name__ == "__main__":
+    unittest.main()

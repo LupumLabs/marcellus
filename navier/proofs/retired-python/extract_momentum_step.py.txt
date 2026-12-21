@@ -1,0 +1,730 @@
+#!/usr/bin/env python3
+"""Renew the actual ordinary momentum eligibility, debit, and row transition."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+
+import extract
+from extract_grid3 import expanded_types
+from extract_release_caller import publish
+import momentum_step_models as models
+from verify import dependencies, snapshot
+
+ROOTS = ("crate::cartesian::stokes3::squares::step::next_face",
+         "crate::cartesian::stokes3::squares::step::step_row",
+         "crate::cartesian::stokes3::work::debit")
+MODULES = ("Navier.MomentumStepSource.TypesExternal", "Navier.MomentumStepSource.Types",
+           "Navier.MomentumStepSource.FunsExternal", "Navier.MomentumStepSource.Funs",
+           "Navier.Grid3.MomentumStepShared", "Navier.Grid3.MomentumStep",
+           "Navier.Grid3.MomentumTraversal")
+TARGETS = ("Types.lean", "Funs.lean")
+
+# Every numerical callee remains a translated project body. Standard-library
+# declarations below are split between Aeneas-resolved operations and models.
+PROJECT_FREE = (
+    "cartesian.stokes3.squares.step.next_face", "cartesian.stokes3.squares.step.step_row",
+    "cartesian.stokes3.work.debit", "reference.triple.evaluate", "reference.triple.admit",
+    "reference.triple.decode", "reference.triple.finite", "reference.triple.product",
+    "reference.triple.add", "reference.square.square99", "reference.momentum.ONE",
+)
+PROJECT_METHODS = (
+    ("reference.squares", "reference.squares.RowSquares", ("count", "limit", "push")),
+    ("cartesian.grid3", "cartesian.grid3.Grid3", ("momentum_stencil",)),
+    ("cartesian.stokes3.momentum.capture", "cartesian.stokes3.momentum.capture.MomentumFields3", ("words",)),
+    ("reference.momentum", "reference.momentum.MomentumWords", ("terms",)),
+    ("cartesian.grid3.stencil", "cartesian.grid3.stencil.MomentumStencil3",
+     ("new", "face", "component", "ahead", "back", "head", "tail")),
+    ("reference.triple", "reference.triple.Admitted", ("sum",)),
+    ("reference.triple", "reference.triple.Row", ("numerator",)),
+    ("reference", "reference.Register",
+     ("overflowing_add", "compare", "subtract", "ZERO", "from_limbs", "mul_word", "shifted_limb")),
+    ("cartesian.grid3.layout", "cartesian.grid3.layout.Layout3",
+     ("face_count", "cells", "neighbor", "coordinates", "cell_index")),
+    ("cartesian.grid3", "cartesian.grid3.Axis3", ("index",)),
+    ("reference.triple", "reference.triple.Decoded", ("ZERO",)),
+    ("reference.triple", "reference.triple.SignedSum", ("finish", "term")),
+    ("binary64", "binary64.Finite", ("magnitude", "is_negative", "from_bits", "ZERO")),
+    ("binary64", "binary64.Nonnegative", ("parts", "from_bits")),
+)
+GENERATED_DEFINITIONS = frozenset("""
+binary64.Nonnegative.from_bits
+binary64.Nonnegative.parts
+binary64.Finite.ZERO
+binary64.Finite.from_bits
+binary64.Finite.impl.magnitude
+binary64.Finite.is_negative
+cartesian.grid3.layout.Layout3.impl.cells
+cartesian.grid3.layout.Layout3.face_count
+cartesian.grid3.layout.Layout3.cell_index
+cartesian.grid3.layout.Layout3.coordinates
+cartesian.grid3.Axis3.index
+cartesian.grid3.layout.Layout3.neighbor
+cartesian.grid3.stencil.MomentumStencil3.new
+cartesian.grid3.stencil.MomentumStencil3.impl.face
+cartesian.grid3.stencil.MomentumStencil3.impl.component
+cartesian.grid3.stencil.MomentumStencil3.impl.tail
+cartesian.grid3.stencil.MomentumStencil3.impl.head
+cartesian.grid3.stencil.MomentumStencil3.impl.ahead
+cartesian.grid3.stencil.MomentumStencil3.impl.back
+cartesian.grid3.Grid3.momentum_stencil
+cartesian.stokes3.momentum.capture.MomentumFields3.words
+reference.squares.RowSquares.impl.limit
+reference.squares.RowSquares.impl.count
+cartesian.stokes3.squares.step.next_face
+reference.Register.subtract_loop.body
+reference.Register.subtract_loop
+reference.Register.subtract
+reference.Register.compare_loop.body
+reference.Register.compare_loop
+reference.Register.compare
+reference.Register.ZERO
+reference.triple.SignedSum.finish
+reference.Register.overflowing_add_loop.body
+reference.Register.overflowing_add_loop
+reference.Register.overflowing_add
+reference.triple.add
+reference.Register.shifted_limb
+reference.Register.mul_word_loop.body
+reference.Register.mul_word_loop
+reference.Register.mul_word
+reference.Register.from_limbs
+reference.triple.product_loop.body
+reference.triple.product_loop
+reference.triple.product
+reference.triple.SignedSum.term
+reference.triple.Admitted.sum_loop.body
+reference.triple.Admitted.sum_loop
+reference.triple.Admitted.sum
+reference.triple.finite
+reference.triple.decode
+reference.triple.Decoded.ZERO
+reference.triple.admit_loop.body
+reference.triple.admit_loop
+reference.triple.admit
+reference.triple.evaluate
+reference.Register.Insts.CoreCloneClone.clone
+reference.triple.Row.impl.numerator
+reference.square.square99_loop0_loop0.body
+reference.square.square99_loop0_loop0
+reference.square.square99_loop0.body
+reference.square.square99_loop0
+reference.square.square99
+reference.squares.RowSquares.push
+reference.momentum.ONE
+reference.momentum.MomentumWords.terms
+cartesian.stokes3.work.debit
+cartesian.stokes3.squares.step.step_row
+""".split())
+STANDARD_TYPES = ("core.result.Result", "core.option.Option", "core.num.error.TryFromIntError",
+                  "core.ops.control_flow.ControlFlow", "core.convert.Infallible", "core.cmp.Ordering")
+TRAITS = ("core.convert.TryFrom", "core.convert.From", "core.ops.try_trait.Try",
+          "core.ops.try_trait.FromResidual", "core.ops.try_trait.Residual", "core.clone.Clone",
+          "core.marker.Destruct")
+DIRECT_BUILTINS = ("ArrayToSliceShared", "ArrayRepeat",
+    {"Index": {"is_array": False, "mutability": "Shared", "is_range": False}},
+    {"Index": {"is_array": True, "mutability": "Shared", "is_range": False}},
+    {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}})
+
+
+def path(name: str) -> list:
+    return [{"Ident": [part, 0]} for part in name.split(".")]
+
+
+def generic(regions=(), types=(), const_generics=(), trait_refs=()) -> dict:
+    return {"regions": list(regions), "types": list(types),
+            "const_generics": list(const_generics), "trait_refs": list(trait_refs)}
+
+
+def parameters(regions=0, types=0, const_generics=(), *, outlive=(), types_outlive=(), clauses=()) -> dict:
+    return {"regions": [{"index": index} for index in range(regions)],
+            "types": [{"index": index} for index in range(types)],
+            "const_generics": [{"index": index, "ty": ty} for index, ty in enumerate(const_generics)],
+            "trait_clauses": list(clauses), "regions_outlive": list(outlive),
+            "types_outlive": list(types_outlive), "trait_type_constraints": []}
+
+
+def parameter_shape(value: dict) -> dict:
+    """Compare binders without source spans, parameter names or variance hints."""
+    expected_keys = set(parameters())
+    if not isinstance(value, dict) or set(value) != expected_keys:
+        raise ValueError("unexpected momentum step generic binder")
+    result = dict(value)
+    for key in ("regions", "types", "const_generics"):
+        result[key] = [{field: item[field] for field in ("index", "ty") if field in item}
+                       for item in value[key]]
+    result["trait_clauses"] = [{key: item for key, item in clause.items() if key != "span"}
+                               for clause in value["trait_clauses"]]
+    return result
+
+
+def region(index: int, *, bound=False) -> dict:
+    return {"Var": {"Bound": [0, index]}} if bound else {"Var": {"Free": index}}
+
+
+def adt(identity, *, regions=(), types=(), const_generics=()) -> dict:
+    return {"Adt": {"id": "Tuple" if identity == "Tuple" else {"Adt": identity},
+                    "generics": generic(regions, types, const_generics)}}
+
+
+def signature(inputs, output) -> dict:
+    return {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": list(inputs), "output": output}
+
+
+def _unique(items: list, label: str) -> dict[int, dict]:
+    present = [item for item in items if item is not None]
+    result = {item["def_id"]: item for item in present}
+    if len(result) != len(present):
+        raise ValueError(f"duplicate momentum step {label} identity")
+    return result
+
+
+def _named(items: dict[int, dict], expected: set[str], label: str) -> dict[str, dict]:
+    result = {}
+    for item in items.values():
+        parts = item["item_meta"]["name"]
+        if any(set(part) != {"Ident"} or part["Ident"][1] != 0 for part in parts):
+            raise ValueError(f"unexpected momentum step {label} path")
+        name = ".".join(part["Ident"][0] for part in parts)
+        if name in result:
+            raise ValueError(f"duplicate momentum step {label} path")
+        result[name] = item
+    if set(result) != expected:
+        raise ValueError(f"unexpected momentum step {label} inventory")
+    return result
+
+
+def _surfaces(data: dict) -> tuple[dict, dict, dict, dict, dict]:
+    translated = data["translated"]
+    types = _unique(translated["type_decls"], "type")
+    names = set(STANDARD_TYPES)
+    names |= {"navier." + name for name in models.LOCAL}
+    names |= {"navier." + name for group in models.SHARED.values() for name in group}
+    named_types = _named(types, names, "type")
+    traits = _unique(translated["trait_decls"], "trait")
+    named_traits = _named(traits, set(TRAITS), "trait")
+    impls = _unique(translated["trait_impls"], "trait implementation")
+    return translated, types, named_types, named_traits, impls
+
+
+def _contracts(named_types: dict) -> tuple[dict, dict, dict]:
+    word = {"Literal": {"UInt": "Usize"}}
+    wide = {"Literal": {"UInt": "U64"}}
+    float_word = {"Literal": {"Float": "F64"}}
+    boolean = {"Literal": "Bool"}
+
+    def ty(name, **arguments):
+        return adt(named_types[name]["def_id"], **arguments)
+
+    result = lambda ok, error: ty("core.result.Result", types=(ok, error))
+    option = lambda value: ty("core.option.Option", types=(value,))
+    unit = adt("Tuple")
+    sum_type = ty("navier.reference.squares.RowSquares")
+    fields_name = "navier.cartesian.stokes3.momentum.capture.MomentumFields3"
+    outlive = [{"regions": [], "skip_binder": [region(2), region(1)]}]
+    roots = {
+        "navier.cartesian.stokes3.squares.step.next_face": (
+            signature(({"Ref": [region(0), sum_type, "Shared"]}, word),
+                      result(option(word), ty("navier.cartesian.stokes3.squares.step.CursorError"))),
+            parameters(1)),
+        "navier.cartesian.stokes3.squares.step.step_row": (
+            signature((
+                {"Ref": [region(0), ty("navier.cartesian.grid3.Grid3"), "Shared"]},
+                {"Ref": [region(1), ty(fields_name, regions=(region(2),)), "Shared"]},
+                word, boolean, {"Ref": [region(3), wide, "Mut"]},
+                {"Ref": [region(4), sum_type, "Mut"]}),
+                result(unit, ty("navier.cartesian.stokes3.squares.step.StepError"))),
+            parameters(5, outlive=outlive)),
+        "navier.cartesian.stokes3.work.debit": (
+            signature(({"Ref": [region(0), wide, "Mut"]}, word, boolean),
+                      result(unit, ty("navier.cartesian.stokes3.work.DebitError"))),
+            parameters(1)),
+    }
+    fields = named_types[fields_name]
+    three = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "3"]}}}, "ty": word}
+    expected = [(name, {"Ref": [region(0), {"Slice": float_word}, "Shared"]})
+                for name in ("velocity", "source", "force", "pressure")]
+    expected += [("timestep", float_word)]
+    expected += [(name, {"Ref": [region(0), {"Array": [float_word, three]}, "Shared"]})
+                 for name in ("inverse_spacing", "rates")]
+    actual = fields.get("kind", {}).get("Struct", [])
+    if (parameter_shape(fields["generics"]) != parameters(1)
+            or [(item["name"], item["ty"]) for item in actual] != expected
+            or any(item["attr_info"]["public"] is not False for item in actual)):
+        raise ValueError("changed momentum step shared field loans")
+    return roots, {"word": word, "wide": wide, "float": float_word, "bool": boolean}, {"ty": ty, "result": result, "option": option}
+
+
+def _operations(named_types: dict, named_traits: dict) -> tuple[dict, list[tuple]]:
+    """Exact whitelist of three models and twelve Aeneas-resolved opaques."""
+    _, scalars, constructors = _contracts(named_types)
+    word, wide, float_word, boolean = (scalars[key] for key in ("word", "wide", "float", "bool"))
+    ty, result, option = (constructors[key] for key in ("ty", "result", "option"))
+    variable = lambda index, bound=False: {"TypeVar": {"Bound": [0, index]}} if bound else {"TypeVar": {"Free": index}}
+    t, e, f = (variable(index) for index in range(3))
+    infallible = ty("core.convert.Infallible")
+    error = ty("core.num.error.TryFromIntError")
+    length = {"kind": {"Var": {"Free": 0}}, "ty": word}
+    array = {"Array": [t, length]}
+    type_outlive = [{"regions": [], "skip_binder": [t, region(0)]}]
+
+    def trait(name, types):
+        return {"id": named_traits[name]["def_id"], "generics": generic(types=types)}
+
+    def clause(name, types):
+        return {"clause_id": 0, "origin": "WhereClauseOnImpl",
+                "trait_": {"regions": [], "skip_binder": trait(name, types)}}
+
+    from_clause = clause("core.convert.From", (f, e))
+    clone_clause = clause("core.clone.Clone", (t,))
+    register = ty("navier.reference.Register", const_generics=(length,))
+    implementations = {
+        "try_usize": ("core.convert.num.ptr_try_from_impls", trait("core.convert.TryFrom", (word, wide, error)), parameters()),
+        "try_u64": ("core.convert.num.ptr_try_from_impls", trait("core.convert.TryFrom", (wide, word, error)), parameters()),
+        "try_result": ("core.result", trait("core.ops.try_trait.Try", (result(t, e),)), parameters(types=2)),
+        "from_residual": ("core.result", trait("core.ops.try_trait.FromResidual", (result(t, f), result(infallible, e))),
+                          parameters(types=3, clauses=(from_clause,))),
+        "from_identity": ("core.convert", trait("core.convert.From", (t, t)), parameters(types=1)),
+        "register_clone": ("navier.reference", trait("core.clone.Clone", (register,)), parameters(const_generics=(word,))),
+        "residual": ("core.result", trait("core.ops.try_trait.Residual", (result(infallible, e), t, result(t, e))), parameters(types=2)),
+        "from_u64": ("core.convert.num", trait("core.convert.From", ({"Literal": {"UInt": "U128"}}, wide)), parameters()),
+        "array_clone": ("core.array", trait("core.clone.Clone", (array,)), parameters(types=1, const_generics=(word,), clauses=(clone_clause,))),
+        "u64_clone": ("core.clone.impls", trait("core.clone.Clone", (wide,)), parameters()),
+        "from_bool": ("core.convert.num", trait("core.convert.From", (wide, boolean)), parameters()),
+    }
+    # Entries identify module, receiver or implementation, method, signature,
+    # generic binder, and whether a handwritten external model is required.
+    operations = [
+        ("core.convert.num.ptr_try_from_impls", "try_usize", "try_from", signature((wide,), result(word, error)), parameters(), True),
+        ("core.convert.num.ptr_try_from_impls", "try_u64", "try_from", signature((word,), result(wide, error)), parameters(), True),
+        ("core.f64", float_word, "to_bits", signature((float_word,), wide), parameters(), True),
+        ("core.num", wide, "checked_sub", signature((wide, wide), option(wide)), parameters(), False),
+        ("core.num", wide, "overflowing_add", signature((wide, wide), adt("Tuple", types=(wide, boolean))), parameters(), False),
+        ("core.num", wide, "overflowing_sub", signature((wide, wide), adt("Tuple", types=(wide, boolean))), parameters(), False),
+        ("core.result", "try_result", "branch", signature((result(t, e),), ty("core.ops.control_flow.ControlFlow", types=(result(infallible, e), t))), parameters(types=2), False),
+        ("core.result", "try_result", "from_output", signature((t,), result(t, e)), parameters(types=2), False),
+        ("core.result", "from_residual", "from_residual", signature((result(infallible, e),), result(t, f)), parameters(types=3, clauses=(from_clause,)), False),
+        ("core.convert", "from_identity", "from", signature((t,), t), parameters(types=1), False),
+        ("core.convert.num", "from_u64", "from", signature((wide,), {"Literal": {"UInt": "U128"}}), parameters(), False),
+        ("core.convert.num", "from_bool", "from", signature((boolean,), wide), parameters(), False),
+        ("core.clone.impls", "u64_clone", "clone", signature(({"Ref": [region(0), wide, "Shared"]},), wide), parameters(1), False),
+        ("core.array", "array_clone", "clone", signature(({"Ref": [region(0), array, "Shared"]},), array), parameters(1, 1, (word,), clauses=(clone_clause,), types_outlive=type_outlive), False),
+        ("core.slice", {"Slice": variable(0, True)}, "len", signature(({"Ref": [region(0), {"Slice": t}, "Shared"]},), word), parameters(1, 1, types_outlive=type_outlive), False),
+    ]
+    return implementations, operations
+
+
+def _name_key(item: dict, types: dict, impl_keys: dict) -> str:
+    parts = []
+    for part in item["item_meta"]["name"]:
+        if set(part) == {"Ident"} and part["Ident"][1] == 0:
+            parts.append(part["Ident"][0])
+        elif set(part) == {"Impl"} and set(part["Impl"]) == {"Ty"}:
+            binder = part["Impl"]["Ty"]
+            receiver = binder["skip_binder"].get("Adt", {})
+            identity = receiver.get("id", {}).get("Adt")
+            if identity not in types or binder.get("kind") != "InherentImplBlock":
+                raise ValueError("unexpected momentum step project receiver")
+            declaration = types[identity]
+            params = parameter_shape(declaration["generics"])
+            expected_receiver = adt(identity,
+                regions=(region(index, bound=True) for index in range(len(params["regions"]))),
+                types=({"TypeVar": {"Bound": [0, index]}} for index in range(len(params["types"]))),
+                const_generics=({"kind": {"Var": {"Bound": [0, index]}}, "ty": value["ty"]}
+                                for index, value in enumerate(params["const_generics"])))
+            if parameter_shape(binder["params"]) != params or binder["skip_binder"] != expected_receiver:
+                raise ValueError("changed momentum step project receiver binder")
+            parts.append("{" + ".".join(value["Ident"][0] for value in declaration["item_meta"]["name"]) + "}")
+        elif set(part) == {"Impl"} and set(part["Impl"]) == {"Trait"}:
+            identity = part["Impl"]["Trait"]
+            if identity not in impl_keys:
+                raise ValueError("unreviewed momentum step trait receiver")
+            parts.append("{" + impl_keys[identity] + "}")
+        else:
+            raise ValueError("unexpected momentum step function path")
+    return ".".join(parts)
+
+
+def _body_references(value: object) -> tuple[set[int], set[int], set[str]]:
+    functions, globals_, builtins = set(), set(), set()
+
+    def walk(item):
+        if isinstance(item, dict):
+            if "Fun" in item:
+                operation = item["Fun"]
+                if isinstance(operation, dict) and set(operation) == {"Regular"}:
+                    functions.add(operation["Regular"])
+                elif isinstance(operation, dict) and set(operation) == {"Builtin"}:
+                    builtins.add(json.dumps(operation["Builtin"], sort_keys=True))
+                else:
+                    raise ValueError("unreviewed momentum step function reference")
+            if "Global" in item:
+                globals_.add(item["Global"]["id"])
+            for child in item.values():
+                walk(child)
+        elif isinstance(item, list):
+            for child in item:
+                walk(child)
+
+    walk(value)
+    return functions, globals_, builtins
+
+
+def _input_origin(operand: dict, origins: dict[int, int]) -> int | None:
+    if set(operand) not in ({"Copy"}, {"Move"}):
+        return None
+    place = next(iter(operand.values()))
+    if place.get("ty") != {"Literal": "Bool"} or set(place.get("kind", {})) != {"Local"}:
+        return None
+    return origins.get(place["kind"]["Local"])
+
+
+def _first_control(body: dict) -> tuple[dict, dict[int, int], int]:
+    """Track simple Boolean copies before the first call or conditional."""
+    origins = {index: index for index in range(1, body["locals"]["arg_count"] + 1)}
+    for index, statement in enumerate(body["body"]["statements"]):
+        kind = statement["kind"]
+        if isinstance(kind, dict) and ("Call" in kind or "Switch" in kind):
+            return kind, origins, index
+        if isinstance(kind, dict) and "Assign" in kind:
+            destination, value = kind["Assign"]
+            if set(destination["kind"]) != {"Local"}:
+                raise ValueError("unexpected momentum cancellation prefix effect")
+            local = destination["kind"]["Local"]
+            origin = _input_origin(value["Use"][0], origins) if set(value) == {"Use"} else None
+            origins.pop(local, None)
+            if origin is not None:
+                origins[local] = origin
+        elif not isinstance(kind, dict) or set(kind) not in ({"StorageLive"}, {"StorageDead"}):
+            raise ValueError("unexpected momentum cancellation control prefix")
+    raise ValueError("missing momentum cancellation control")
+
+
+def _cancellation_inputs(functions: dict, roots: list[int], named_types: dict) -> None:
+    """Keep the native Boolean observation and its early debit refusal explicit."""
+    row = functions[roots[1]]["body"]["Structured"]
+    debit = functions[roots[2]]["body"]["Structured"]
+    if row["locals"]["arg_count"] != 6 or debit["locals"]["arg_count"] != 3:
+        raise ValueError("changed momentum cancellation input locals")
+    control, origins, _ = _first_control(row)
+    call = control.get("Call", {}).get("call", {})
+    one = {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "1"]}}},
+                     "ty": {"Literal": {"UInt": "Usize"}}}}
+    args = call.get("args", [])
+    if (call.get("func", {}).get("Regular", {}).get("kind") != {"Fun": {"Regular": roots[2]}}
+            or len(args) != 3 or args[1] != one or _input_origin(args[2], origins) != 4):
+        raise ValueError("momentum step does not forward its cancellation input to the first debit")
+    control, origins, index = _first_control(debit)
+    branch = control.get("Switch", {}).get("If", [])
+    if (len(branch) != 3 or _input_origin(branch[0], origins) != 3
+            or branch[1].get("statements") != [] or not branch[2].get("statements")):
+        raise ValueError("missing debit cancellation input branch")
+    # The true branch falls through to Err(Cancelled); the false branch performs
+    # conversion and accounting. Require the cancellation continuation to have
+    # no call or write through the mutable remaining input.
+    tags = {}
+    error_id = named_types["navier.cartesian.stokes3.work.DebitError"]["def_id"]
+    result_id = named_types["core.result.Result"]["def_id"]
+    returned = False
+    for statement in debit["body"]["statements"][index + 1:]:
+        kind = statement["kind"]
+        if isinstance(kind, dict) and "Assign" in kind:
+            destination, value = kind["Assign"]
+            if set(destination["kind"]) != {"Local"}:
+                raise ValueError("debit cancellation writes through a loan")
+            local, tag = destination["kind"]["Local"], None
+            if set(value) == {"Aggregate"}:
+                constructor, args = value["Aggregate"]
+                variant = constructor.get("Adt", [])
+                if len(variant) == 3:
+                    identity = variant[0].get("id", {}).get("Adt")
+                    if identity == error_id and variant[1] == 0 and args == []:
+                        tag = "Cancelled"
+                    elif identity == result_id and variant[1] == 1 and len(args) == 1:
+                        operand = args[0]
+                        place = next(iter(operand.values())) if set(operand) in ({"Copy"}, {"Move"}) else {}
+                        if tags.get(place.get("kind", {}).get("Local")) == "Cancelled":
+                            tag = "Err(Cancelled)"
+            tags[local] = tag
+        elif kind == "Return":
+            returned = tags.get(0) == "Err(Cancelled)"
+        elif not isinstance(kind, dict) or set(kind) not in ({"StorageLive"}, {"StorageDead"}):
+            raise ValueError("debit cancellation continuation has an unexpected effect")
+    if not returned:
+        raise ValueError("debit cancellation does not return Err(Cancelled)")
+
+
+def graph_inventory(llbc: Path) -> dict:
+    """Require exact native root loans and a closed, ordered translated closure."""
+    try:
+        data = expanded_types(json.loads(llbc.read_bytes()))
+        if data["has_errors"] is not False:
+            raise ValueError("incomplete momentum step call graph")
+        translated, types, named_types, named_traits, impls = _surfaces(data)
+        functions = _unique(translated["fun_decls"], "function")
+        globals_ = _unique(translated["global_decls"], "global")
+        roots, _, _ = _contracts(named_types)
+        implementations, operations = _operations(named_types, named_traits)
+        impl_keys = {}
+        for identity, item in impls.items():
+            found = [key for key, (module, trait, params) in implementations.items()
+                     if item["item_meta"]["name"] == path(module) + [{"Impl": {"Trait": identity}}]
+                     and item["impl_trait"] == trait and parameter_shape(item["generics"]) == params]
+            if len(found) != 1:
+                raise ValueError("unreviewed momentum step trait implementation")
+            impl_keys[identity] = found[0]
+        if set(impl_keys.values()) != set(implementations) or len(impl_keys) != len(implementations):
+            raise ValueError("incomplete momentum step trait implementation inventory")
+        expected_project = {"navier." + name for name in PROJECT_FREE}
+        expected_project |= {f"navier.{module}.{{navier.{receiver}}}.{method}"
+                             for module, receiver, methods in PROJECT_METHODS for method in methods}
+        expected_project.add("navier.reference.{register_clone}.clone")
+        project, external_models, builtin_opaques = {}, [], []
+        for identity, item in functions.items():
+            if item["signature"]["is_unsafe"] is not False:
+                raise ValueError("unsafe momentum step function")
+            if item["item_meta"]["name"][:1] == path("navier"):
+                key = _name_key(item, types, impl_keys)
+                if key not in expected_project or key in project:
+                    raise ValueError("unexpected momentum step project function inventory")
+                body = item["body"]
+                if (not isinstance(body, dict) or set(body) != {"Structured"}
+                        or not body["Structured"].get("locals", {}).get("locals")
+                        or not body["Structured"].get("body", {}).get("statements")):
+                    raise ValueError("missing complete momentum step project body")
+                project[key] = identity
+                if key in roots:
+                    expected_signature, expected_params = roots[key]
+                    if (item["signature"] != expected_signature
+                            or parameter_shape(item["generics"]) != expected_params
+                            or item["item_meta"]["attr_info"]["public"] is not False):
+                        raise ValueError("changed momentum step root signature or loans")
+            else:
+                matched = []
+                for module, receiver, method, expected_signature, params, modeled in operations:
+                    if isinstance(receiver, str):
+                        binders = [{"Impl": {"Trait": impl_id}} for impl_id, key in impl_keys.items() if key == receiver]
+                    else:
+                        binder_params = parameters(types=1) if module == "core.slice" else parameters()
+                        binders = [{"Impl": {"Ty": {"params": binder_params, "skip_binder": receiver,
+                                                       "kind": "InherentImplBlock"}}}]
+                    for binder in binders:
+                        name = item["item_meta"]["name"]
+                        normalized = list(name)
+                        if "Ty" in binder["Impl"] and len(name) == len(path(module)) + 2:
+                            normalized[-2] = {"Impl": {"Ty": dict(name[-2].get("Impl", {}).get("Ty", {}))}}
+                            if "params" in normalized[-2]["Impl"]["Ty"]:
+                                normalized[-2]["Impl"]["Ty"]["params"] = parameter_shape(normalized[-2]["Impl"]["Ty"]["params"])
+                        if (normalized == path(module) + [binder] + path(method)
+                                and item["signature"] == expected_signature
+                                and parameter_shape(item["generics"]) == params
+                                and item["body"] == "Opaque"):
+                            label = module + ".{" + (receiver if isinstance(receiver, str) else
+                                "f64" if module == "core.f64" else "[T]" if module == "core.slice" else "u64") + "}." + method
+                            matched.append((label, modeled))
+                if len(matched) != 1:
+                    raise ValueError("unreviewed momentum step standard operation")
+                label, modeled = matched[0]
+                (external_models if modeled else builtin_opaques).append({
+                    "id": identity, "operation": label, "llbc_name": item["item_meta"]["name"]})
+        if set(project) != expected_project:
+            raise ValueError("missing momentum step root or reachable project callee")
+        if len(external_models) != 3 or len(builtin_opaques) != 12:
+            raise ValueError("incomplete momentum step external operation inventory")
+        labels = [item["operation"] for item in external_models + builtin_opaques]
+        if len(set(labels)) != len(labels):
+            raise ValueError("duplicate momentum step standard operation")
+        ordered = [item["Fun"]["NonRec"] for item in translated["ordered_decls"]
+                   if "Fun" in item and set(item["Fun"]) == {"NonRec"}]
+        if (not ordered or len(set(ordered)) != len(ordered)
+                or any(identity not in functions for identity in ordered)
+                or not set(project.values()).issubset(ordered)):
+            raise ValueError("unordered or incomplete momentum step project inventory")
+        if any("Fun" in item and set(item["Fun"]) != {"NonRec"} for item in translated["ordered_decls"]):
+            raise ValueError("unexpected recursive momentum step declaration")
+        expected_globals = {"navier.reference.momentum.ONE", "navier.reference.triple.{navier.reference.triple.Decoded}.ZERO",
+                            "navier.reference.{navier.reference.Register}.ZERO", "navier.binary64.{navier.binary64.Finite}.ZERO"}
+        global_names = {_name_key(item, types, impl_keys) for item in globals_.values()}
+        if global_names != expected_globals or len(globals_) != len(expected_globals):
+            raise ValueError("unexpected momentum step global initializer inventory")
+        references, builtin_calls = {}, set()
+        for identity in project.values():
+            calls, used_globals, direct = _body_references(functions[identity]["body"])
+            if not used_globals.issubset(globals_):
+                raise ValueError("missing momentum step global initializer")
+            for global_id in used_globals:
+                extra, nested, more_direct = _body_references(globals_[global_id]["value"])
+                if nested:
+                    raise ValueError("unexpected nested momentum step global initializer")
+                calls |= extra
+                direct |= more_direct
+            if not calls.issubset(functions):
+                raise ValueError("missing momentum step referenced function")
+            references[identity] = calls
+            builtin_calls |= direct
+        positions = {identity: index for index, identity in enumerate(ordered)}
+        if any(positions[callee] >= positions[identity] for identity, calls in references.items()
+               for callee in calls if callee in project.values()):
+            raise ValueError("momentum step project callees are not ordered before callers")
+        if builtin_calls != {json.dumps(value, sort_keys=True) for value in DIRECT_BUILTINS}:
+            raise ValueError("unreviewed momentum step direct builtin inventory")
+        root_ids = [project["navier." + root.removeprefix("crate::").replace("::", ".")] for root in ROOTS]
+        _cancellation_inputs(functions, root_ids, named_types)
+        reached, pending = set(), list(root_ids)
+        while pending:
+            identity = pending.pop()
+            if identity not in reached:
+                reached.add(identity)
+                pending.extend(references.get(identity, ()))
+        if not set(project.values()).issubset(reached):
+            raise ValueError("unreachable momentum step project callee")
+        by_id = {identity: key for key, identity in project.items()}
+        return {"root_function_ids": root_ids,
+                "project_functions": [{"id": identity, "operation": by_id[identity],
+                                       "llbc_name": functions[identity]["item_meta"]["name"],
+                                       "callees": sorted(references[identity])}
+                                      for identity in ordered if identity in by_id],
+                "external_models": external_models, "builtin_opaques": builtin_opaques,
+                "direct_builtins": [json.loads(value) for value in sorted(builtin_calls)],
+                "types": sorted(named_types), "global_initializers": sorted(global_names),
+                "root_contracts": [{"id": identity, "signature": functions[identity]["signature"],
+                                    "generics": parameter_shape(functions[identity]["generics"])} for identity in root_ids]}
+    except (KeyError, TypeError, IndexError, AttributeError) as error:
+        raise ValueError("malformed momentum step call graph") from error
+
+
+def selected_graph(llbc: Path) -> list[int]:
+    return [item["id"] for item in graph_inventory(llbc)["project_functions"]]
+
+
+def generated_files(directory: Path) -> dict[str, str]:
+    if ({item.name for item in directory.iterdir()} != set(models.GENERATED)
+            or any(not item.is_file() or item.is_symlink() for item in directory.iterdir())):
+        raise ValueError("unexpected momentum step generated files")
+    raw = {name: (directory / name).read_bytes().decode("utf-8") for name in models.GENERATED}
+    definitions = re.findall(r"(?m)^def ([\w.]+)\s", raw["Funs.lean"])
+    if len(definitions) != len(GENERATED_DEFINITIONS) or set(definitions) != GENERATED_DEFINITIONS:
+        raise ValueError("missing actual momentum step generated definitions")
+    canonical = {module: (extract.LANE / f"Navier/{module}/Types.lean").read_bytes().decode("utf-8")
+                 for module in models.SHARED}
+    bound = models.bind_step(raw, canonical)
+    if bound["Funs.lean"].encode("utf-8") != (directory / "Funs.lean").read_bytes():
+        raise ValueError("momentum step generated functions were rewritten")
+    return bound
+
+
+def retained_files() -> dict[str, bytes]:
+    return {name: (extract.LANE / models.DIRECTORY / name).read_bytes() for name in TARGETS}
+
+
+def prove(output: Path, files: dict[str, str]) -> list[str]:
+    fresh = output / "fresh"
+    ordered = extract.owned_proof_closure(MODULES)
+    generated = {"Navier.MomentumStepSource.Types": "Types.lean", "Navier.MomentumStepSource.Funs": "Funs.lean"}
+    for module in ordered:
+        source = Path(module.replace(".", "/") + ".lean")
+        target = fresh / source
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if module in generated:
+            target.write_bytes(files[generated[module]].encode("utf-8"))
+        else:
+            shutil.copyfile(extract.LANE / source, target)
+    paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_PATH").split(os.pathsep)
+    owned_cache = (extract.LANE / ".lake/build/lib/lean").resolve()
+    paths = [str(Path(value).resolve()) for value in paths if Path(value).resolve() != owned_cache]
+    environment = dict(os.environ, LEAN_PATH=os.pathsep.join((str(fresh), *paths)))
+    lean = extract.capture(extract.LANE, "lake", "env", "which", "lean")
+    for module in ordered:
+        source = fresh / (module.replace(".", "/") + ".lean")
+        label = module.replace(".", "-")
+        extract.run(output, label, [lean, "-M8192", "-DwarningAsError=true", "-DautoImplicit=false",
+            "--root=" + str(fresh), "-o", str(source.with_suffix(".olean")), str(source)],
+            cwd=extract.LANE, environment=environment)
+        if "sorryAx" in (output / (label + ".log")).read_text():
+            raise ValueError(f"proof hole in {module}")
+    return ordered
+
+
+def verify(output: Path, *, mode: str = "check") -> None:
+    if mode not in ("check", "generate"):
+        raise ValueError("invalid momentum step regeneration mode")
+    output.mkdir(parents=True, exist_ok=False)
+    retained, before = retained_files(), snapshot()
+
+    def stable(stage: str) -> None:
+        if retained_files() != retained:
+            raise ValueError(f"momentum step targets changed during {stage}")
+        if snapshot() != before:
+            raise ValueError(f"momentum step inputs changed during {stage}")
+
+    aeneas, charon, pins = extract.tool_pins()
+    stable("translator pin check")
+    dependencies()
+    stable("dependency check")
+    raw = extract.translate(output / "raw", ROOTS, aeneas, charon,
+        namespace=models.NAMESPACE, subdir=models.DIRECTORY)
+    stable("translation")
+    inventory = graph_inventory(output / "raw/source.llbc")
+    stable("graph inspection")
+    files = generated_files(raw)
+    stable("model binding")
+    if mode == "check" and any(files[name].encode("utf-8") != retained[name] for name in TARGETS):
+        raise ValueError("stale momentum step generated source; inspect the output before generation")
+    extract.run(output, "model-boundary", ["python3", "-m", "unittest", "test_momentum_step.py"], cwd=extract.LANE,
+                environment=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    stable("model-boundary tests")
+    modules = prove(output, files)
+    stable("fresh proofs")
+    extract.tool_pins()
+    stable("final translator pin check")
+    dependencies()
+    stable("final dependency check")
+    report = {"status": "passed", "mode": mode, "pins": pins,
+        "head": extract.capture(extract.ROOT, "git", "rev-parse", "HEAD"),
+        "minerva_head": extract.capture(extract.MINERVA, "git", "rev-parse", "HEAD"),
+        "scope": "actual ordinary momentum eligibility, debit and row transition under explicit field binding and stored-bit premises",
+        "invariant_checks": True, "owned_cache_excluded": True, "auto_implicit": False,
+        "selected_function_ids": [item["id"] for item in inventory["project_functions"]],
+        "closed_operation_inventory": inventory,
+        "generated_definitions": sorted(GENERATED_DEFINITIONS),
+        "generated_functions_unchanged": files["Funs.lean"].encode("utf-8") == (raw / "Funs.lean").read_bytes(),
+        "llbc_sha256": hashlib.sha256((output / "raw/source.llbc").read_bytes()).hexdigest(),
+        "generated_sha256": {name: hashlib.sha256(content.encode("utf-8")).hexdigest() for name, content in files.items()},
+        "source_files_sha256": before, "modules": modules,
+        "limits": ["The native cancellation poll is represented by the actual per-row Boolean input.",
+                   "Native preparation-to-field association and stored-bit correspondence remain explicit premises.",
+                   "The enclosing borrow restoration, native shell and consuming commit are not translated.",
+                   "No native binary64 residual enclosure, continuum accuracy or accepted-step certificate is established.",
+                   "Canonical types are shared and generated function bodies remain byte-for-byte unchanged.",
+                   "Only the exact Aeneas-resolved opaque whitelist and three reviewed external operations are admitted.",
+                   "External dependency objects are reused; every owned module is compiled fresh."]}
+    stable("publication preparation")
+    if mode == "generate":
+        publish({models.DIRECTORY: files})
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Momentum step check passed; report: {output / 'report.json'}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("check", "generate"), default="check")
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    verify(args.output.resolve(), mode=args.mode)
+
+
+if __name__ == "__main__":
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    main()

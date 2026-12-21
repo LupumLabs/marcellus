@@ -1,0 +1,247 @@
+"""Retain actual cell-guard and polygon budget debits and shared observers.
+
+The distinct owners and error types preserve the source's distinct credit units.
+This checks typed source custody, zero refusal and mutation placement. Fresh
+GuardBudgets Lean proofs establish semantics; caller continuation, whole paths,
+radius association, manifests, families and installation are outside this seam.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+_CELL = "navier.reference.transport.periodic.audit.affine.time.guard"
+_POLYGON = "navier.reference.transport.periodic.audit.polygon"
+ROOTS = (
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::charge",
+    "crate::reference::transport::periodic::audit::affine::time::guard::_::remaining",
+    "crate::reference::transport::periodic::audit::polygon::_::charge",
+    "crate::reference::transport::periodic::audit::polygon::_::remaining",
+)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/GuardBudgets", "Arithmetic/GuardBudgetsRegressions")
+_ROOT_KEYS = ("cell_charge", "cell_remaining", "polygon_charge", "polygon_remaining")
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _helpers():
+    # Selector constants are imported before extract's shared helpers finish.
+    import history_models as history
+    import history_delay_models as delay
+    import polygon_traversal_models as traversal
+    import release_time_models as shared
+    return history, delay, traversal, shared
+
+
+def _type_ids(translated):
+    _, delay, _, shared = _helpers()
+    names = {"cell_budget": _CELL + ".CellGuardBudget", "polygon_budget": _POLYGON + ".PolygonBudget",
+        "cell_error": _CELL + ".CellGuardError", "field": _CELL + ".CellGuardField",
+        "polygon_error": _POLYGON + ".PolygonError", "endpoint": _POLYGON + ".PolygonEndpoint",
+        "triple_error": "navier.reference.triple.Error", "history_error": "navier.reference.history.HistoryError",
+        "quantity": "navier.reference.history.HistoryQuantity", "result": "core.result.Result"}
+    items = delay._declarations(translated, "type_decls")
+    declarations = {key: shared._named(items, name) for key, name in names.items()}
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _type_specs(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    v = lambda index: {"TypeVar": {"Free": index}}
+    return {
+        "cell_budget": (True, (), "Struct", (("remaining", _USIZE),)),
+        "polygon_budget": (True, (), "Struct", (("remaining", _USIZE),)),
+        "result": (False, ("T", "E"), "Enum", (("Ok", ((None, v(0)),)), ("Err", ((None, v(1)),)))),
+        "field": (True, (), "Enum", tuple((name, ()) for name in ("Source", "Derivative", "Threshold"))),
+        "endpoint": (True, (), "Enum", (("Start", ()), ("Finish", ()))),
+        "triple_error": (True, (), "Enum", (("TermCount", (("actual", _USIZE),)),
+            ("Nonfinite", (("term", _USIZE), ("factor", _USIZE))), ("Capacity", ()))),
+        "cell_error": (True, (), "Enum", (("Exhausted", ()), ("Cell", (("cell", _USIZE), ("cells", _USIZE))),
+            ("Nonfinite", (("field", a("field")), ("cell", _USIZE))), ("Capacity", ()),
+            ("History", ((None, a("history_error")),)))),
+        "polygon_error": (True, (), "Enum", (("Exhausted", ()), ("SlabCount", (("actual", _USIZE),)),
+            ("CellCount", (("slab", _USIZE), ("actual", _USIZE), ("expected", _USIZE))),
+            ("ZeroDuration", (("slab", _USIZE),)), ("Residual", (("slab", _USIZE), ("endpoint", a("endpoint")),
+                ("cell", _USIZE), ("error", a("triple_error")))),
+            ("History", (("slab", _USIZE), ("error", a("history_error")))))),
+        "history_error": (True, (), "Enum", (("Nonfinite", (("quantity", a("quantity")),)),
+            ("Negative", (("quantity", a("quantity")),)), ("ZeroCircumference", ()),
+            ("OutsideCircle", (("quantity", a("quantity")),)), ("CellCount", (("actual", _USIZE),)),
+            ("Capacity", (("quantity", a("quantity")),)))),
+        "quantity": (True, (), "Enum", tuple((name, ()) for name in ("FieldAmount", "Position", "ElapsedTime",
+            "Circumference", "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition"))),
+    }
+
+
+def _check_types(declarations, ids):
+    _, delay, _, _ = _helpers()
+    for key, (local, binders, shape, values) in _type_specs(ids).items():
+        item, meta = declarations[key], declarations[key].get("item_meta", {})
+        actual = item.get("kind", {}).get(shape)
+        if (meta.get("is_local") is not local or meta.get("opacity") != ("Transparent" if local else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not True or item.get("src") != "TopLevel"
+                or set(item.get("kind", {})) != {shape} or not isinstance(actual, list) or len(actual) != len(values)):
+            raise ValueError("changed guard-budget concrete type ownership or shape: " + key)
+        delay._parameters(item, types=binders)
+        if any(type(parameter.get("index")) is not int for parameter in item["generics"]["types"]):
+            raise ValueError("malformed guard-budget type binder identity")
+        for node in delay._walk(item["kind"]):
+            if "TypeVar" in node and type(node["TypeVar"].get("Free")) is not int:
+                raise ValueError("malformed guard-budget result type variable")
+        if shape == "Struct":
+            if ([(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public")) for field in actual]
+                    != [(name, ty, False) for name, ty in values]):
+                raise ValueError("changed guard-budget private remaining storage: " + key)
+        else:
+            for index, (variant, (name, fields)) in enumerate(zip(actual, values)):
+                if (type(variant.get("id")) is not int or variant.get("id") != index or variant.get("name") != name
+                        or variant.get("attr_info", {}).get("public") is not True
+                        or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}
+                        or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                            for field in variant.get("fields", [])] != [(name, ty, True) for name, ty in fields]):
+                    raise ValueError("changed guard-budget complete result/error payload layout: " + key)
+
+
+def _signature(ids, key):
+    *_, shared = _helpers()
+    unit, charge = shared._tuple(), key.endswith("charge")
+    family = "cell" if key.startswith("cell_") else "polygon"
+    receiver = shared._adt(ids[family + "_budget"])
+    output = shared._adt(ids["result"], (unit, shared._adt(ids[family + "_error"]))) if charge else _USIZE
+    return shared._signature([shared._ref(0, receiver, "Mut" if charge else "Shared")], output)
+
+
+def _select_functions(translated, ids):
+    history, delay, _, shared = _helpers()
+    items = delay._declarations(translated, "fun_decls")
+    for item in items:
+        if item.get("item_meta", {}).get("is_local") is True:
+            history._complete_local_body(item)
+    functions = {}
+    for key in _ROOT_KEYS:
+        family, method = key.split("_", 1)
+        owner = _CELL if family == "cell" else _POLYGON
+        matches = [item for item in items if shared._method(item, owner, method, shared._adt(ids[family + "_budget"]))]
+        if len(matches) != 1:
+            raise ValueError("missing unique actual guard-budget receiver-bound method: " + key)
+        item, signature = matches[0], _signature(ids, key)
+        delay._parameters({"generics": item["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]})
+        delay._parameters(item, regions=1)
+        if type(item["generics"]["regions"][0].get("index")) is not int:
+            raise ValueError("malformed guard-budget receiver lifetime identity")
+        meta = item["item_meta"]
+        if (item.get("signature") != signature or item["signature"].get("is_unsafe") is not False
+                or item["signature"].get("is_variadic") is not False or meta.get("is_local") is not True
+                or meta.get("opacity") != "Transparent" or meta.get("attr_info", {}).get("public") is not (method == "remaining")
+                or item.get("src") != "TopLevel" or item.get("is_global_initializer") is not None):
+            raise ValueError("changed guard-budget safe mutable debit/shared observer signature or source: " + key)
+        history._complete_local_body(item, 1)
+        functions[key] = item
+    return functions
+
+
+def _local_types(ids, key):
+    *_, shared = _helpers()
+    charge = key.endswith("charge")
+    family = "cell" if key.startswith("cell_") else "polygon"
+    receiver = {"Ref": [{"Body": 1}, shared._adt(ids[family + "_budget"]), "Mut" if charge else "Shared"]}
+    output = _signature(ids, key)["output"]
+    return [output, receiver, _BOOL, _USIZE, shared._adt(ids[family + "_error"]), _USIZE, shared._tuple()] if charge else [output, receiver]
+
+
+def _expected_actions(ids, key):
+    """Reviewed debit placement and returned source values; no Python budget model."""
+    *_, shared = _helpers()
+    family = "cell" if key.startswith("cell_") else "polygon"
+    field = ("field", ("deref", 1), ids[family + "_budget"], None, 0)
+    if key.endswith("remaining"):
+        return [("assign", 0, ("use", ("Copy", field))), "Return"]
+    unit, error, output = shared._tuple(), shared._adt(ids[family + "_error"]), _signature(ids, key)["output"]
+    scalar = lambda value: ("const", {"Literal": {"Scalar": {"Unsigned": ["Usize", str(value)]}}}, _USIZE)
+    aggregate = lambda ty, variant, operands: ("aggregate", {"Adt": [ty["Adt"], variant, None]}, operands)
+    success = [("assign", 5, ("binary", {"Sub": "Panic"}, ("Copy", field), scalar(1))),
+        ("assign", field, ("use", ("Move", 5))), ("assign", 6, aggregate(unit, None, ())),
+        ("assign", 0, aggregate(output, 0, (("Move", 6),))), "Return"]
+    return [("assign", 3, ("use", ("Copy", field))), ("assign", 2, ("binary", "Eq", ("Move", 3), scalar(0))),
+        ("if", ("Move", 2), [], success), ("assign", 4, aggregate(error, 0, ())),
+        ("assign", 0, aggregate(output, 1, (("Move", 4),))), "Return"]
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    from affine_guard_models import _globals
+    history, delay, traversal, _ = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete guard-budget actual source graph")
+    translated = expanded_types(data)["translated"]
+    tables = {kind: {item["def_id"]: item for item in delay._declarations(translated, table)} for kind, table in (
+        ("Fun", "fun_decls"), ("Type", "type_decls"), ("Global", "global_decls"),
+        ("TraitDecl", "trait_decls"), ("TraitImpl", "trait_impls"))}
+    if any(identity < 0 for table in tables.values() for identity in table):
+        raise ValueError("malformed guard-budget declaration identity")
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions = _select_functions(translated, ids)
+    positions, recursive = delay._positions(translated)
+    require_nonrecursive_functions(positions, recursive,
+        (item["def_id"] for item in functions.values()), "guard-budget")
+    if any(not set(positions[kind]).issubset(table) for kind, table in tables.items()):
+        raise ValueError("guard-budget ordered declaration has no retained definition")
+    if (any(item["def_id"] not in positions["Fun"] for item in functions.values())
+            or any(identity not in positions["Type"] for identity in ids.values())):
+        raise ValueError("discarded guard-budget actual function or reachable type declaration")
+    keys = {item["def_id"]: key for key, item in functions.items()}
+    local_types = {item["def_id"]: item for item in declarations.values()}
+    type_edges = []
+    for key, item in functions.items():
+        body = item["body"]["Structured"]
+        if (body.get("bound_body_regions") != 2 or type(body["locals"]["arg_count"]) is not int
+                or [local.get("ty") for local in body["locals"]["locals"]] != _local_types(ids, key)):
+            raise ValueError("changed guard-budget exact generated receiver locals or lifetime signature: " + key)
+        traversal._check_locals(item, local_types, tables["Global"])
+        delay._body_effects(item)
+        for node in delay._walk(body["body"]):
+            kind = node.get("kind", {})
+            if isinstance(kind, dict) and set(kind) in ({"StorageLive"}, {"StorageDead"}):
+                local = next(iter(kind.values()))
+                if type(local) is not int or not 0 <= local < len(body["locals"]["locals"]):
+                    raise ValueError("malformed guard-budget storage local identity")
+        if _globals(item["body"]):
+            raise ValueError("unreviewed guard-budget global dependency")
+        if history._calls(item["body"]):
+            raise ValueError("unreviewed guard-budget call, foreign owner or trait witness")
+        if traversal._actions(body["body"], keys) != _expected_actions(ids, key):
+            raise ValueError("changed guard-budget zero test, debit amount/placement, receiver mutation, result or observer: " + key)
+        dependencies = delay._type_references(item)
+        if not dependencies.issubset(ids.values()):
+            raise ValueError("unreviewed guard-budget reachable body/input type")
+        for target in dependencies:
+            if positions["Type"][target] >= positions["Fun"][item["def_id"]]:
+                raise ValueError("guard-budget function type missing or out of order")
+            type_edges.append(("Fun", item["def_id"], target))
+    for item in declarations.values():
+        for target in delay._type_references(item["kind"]):
+            if target not in local_types or positions["Type"][target] >= positions["Type"][item["def_id"]]:
+                raise ValueError("guard-budget error payload type missing or out of order")
+            type_edges.append(("Type", item["def_id"], target))
+    # All four roots are leaves. Result is an emitted, ordered enum layout;
+    # there are no foreign methods, generic witnesses or intrinsic trait owners.
+    selected = [functions[key]["def_id"] for key in _ROOT_KEYS]
+    return {"selected_function_ids": selected, "reachable_function_ids": sorted(selected),
+        "reachable_local_function_ids": sorted(selected), "reachable_type_ids": sorted(ids.values()), "reachable_global_ids": [],
+        "standard_type_declaration_ids": [ids["result"]], "reachable_trait_declaration_ids": [],
+        "reachable_trait_implementation_ids": [], "trait_witness_function_ids": [], "intrinsic_trait_declaration_ids": [],
+        "intrinsic_trait_implementation_ids": [], "call_edges": [], "global_edges": [],
+        "type_edges": [list(edge) for edge in sorted(set(type_edges))], "trait_witness_edges": []}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete actual guard-budget LLBC graph") from error

@@ -1,0 +1,161 @@
+"""Constructor diagnostics cannot promote emitted code to native assurance."""
+
+import json
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import probe_gate_construction as gate
+
+
+def graph(method="start", copies=2):
+    def path(*names):
+        return [{"Ident": [name, 0]} for name in names]
+    parameters = {"regions": [{"index": 0}], "types": [], "const_generics": [],
+                  "trait_clauses": [], "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []}
+    receiver = {"Adt": {"id": {"Adt": 0}, "generics": {
+        "regions": [{"Var": {"Bound": [0, 0]}}], "types": [], "const_generics": [], "trait_refs": []}}}
+    calls = [{"Call": {"call": {"func": {"Regular": {"kind": {"Fun": {"Regular": 1}}}}}}}
+             for _ in range(copies)]
+    return {"has_errors": False, "translated": {
+        "type_decls": [{"def_id": 0, "item_meta": {"name": path(*gate.MODULE, "PetriNet")}}],
+        "fun_decls": [
+            {"def_id": 0, "item_meta": {"name": [*path(*gate.MODULE), {"Impl": {"Ty": {
+                "params": parameters, "skip_binder": receiver, "kind": "InherentImplBlock"}}}, *path(method)]},
+             "body": {"Structured": calls}},
+            {"def_id": 1, "item_meta": {"name": path(*gate.COPY)}, "body": {"Structured": {}}}],
+        "ordered_decls": [{"Fun": {"NonRec": 0}}, {"Fun": {"NonRec": 1}}]}}
+
+
+def emitted(method="start", copies=1):
+    calls = "\n".join(f"  let result{index} ← metis.petri.copy_marking source" for index in range(copies))
+    return f"namespace {gate.NAMESPACE}\ndef metis.petri.PetriNet.{method} (source : Input) := do\n{calls}\n  ok ()\nend {gate.NAMESPACE}\n"
+
+
+class ConstructionProbeTests(unittest.TestCase):
+    def invoke(self, output, *, method="start", copies=1, transform=lambda value: value, error=None):
+        def run(directory, label, command, **kwargs):
+            self.assertEqual(kwargs["cwd"], gate.extract.MINERVA)
+            if label == "charon":
+                self.assertIn("--locked", command)
+                self.assertIn("--offline", command)
+                self.assertIn("crate::metis::petri::_::" + method, command)
+                (directory / "source.llbc").write_text(json.dumps(transform(graph(method))))
+            else:
+                self.assertEqual(label, "aeneas")
+                self.assertIn("-checks", command)
+                self.assertIn("-warnings-as-errors", command)
+                self.assertIn("-abort-on-error", command)
+                if error is not None:
+                    raise error
+                generated = directory / gate.DIRECTORY
+                generated.mkdir(parents=True)
+                (generated / "Funs.lean").write_text(emitted(method, copies))
+                (generated / "FunsExternal_Template.lean").write_text("axiom reserve : Type\n")
+        with patch.object(gate.extract, "run", side_effect=run):
+            return gate.probe(output, method, {"pinned": Path("aeneas")}, Path("charon"))
+
+    def test_collapsed_and_matching_counts_never_grant_assurance(self):
+        for copies in (1, 2):
+            with self.subTest(copies=copies), tempfile.TemporaryDirectory() as temporary:
+                result = self.invoke(Path(temporary) / "output", copies=copies)["profiles"]["pinned"]
+                self.assertEqual(result["translation"], "emitted")
+                self.assertEqual(result["allocation"], {
+                    "source_copy_calls": 2, "emitted_copy_references": copies,
+                    "counts_agree": copies == 2, "independent_failure_correspondence": False})
+                self.assertFalse(result["native_assurance"])
+                self.assertFalse(result["lean_checked"])
+                self.assertEqual(result["external_templates"], ["FunsExternal_Template.lean"])
+
+    def test_validation_failure_retains_diagnostic_status(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self.invoke(Path(temporary) / "output", method="check",
+                                 error=gate.extract.CommandFailure("aeneas", 1, "lifetime invariant"))["profiles"]["pinned"]
+            self.assertEqual(result["translation"], "failed")
+            self.assertNotIn("generated_files_sha256", result)
+            self.assertNotIn("allocation", result)
+            self.assertFalse(result["native_assurance"])
+
+    def test_foreign_opaque_and_unselected_bodies_are_rejected(self):
+        def modify(value, kind):
+            root = value["translated"]["fun_decls"][0]
+            if kind == "errors":
+                value["has_errors"] = True
+            elif kind == "foreign":
+                root["item_meta"]["name"][0] = {"Ident": ["other", 0]}
+            elif kind == "opaque":
+                root["body"] = "Opaque"
+            else:
+                value["translated"]["ordered_decls"] = []
+            return value
+        for kind in ("errors", "foreign", "opaque", "unordered"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temporary:
+                with self.assertRaises(ValueError):
+                    self.invoke(Path(temporary) / "output", transform=lambda value: modify(value, kind))
+
+    def test_changed_allocation_graph_is_not_silently_accepted(self):
+        for copies in (0, 1, 3):
+            with self.subTest(copies=copies), tempfile.TemporaryDirectory() as temporary:
+                with self.assertRaisesRegex(ValueError, "allocation call graph changed"):
+                    self.invoke(Path(temporary) / "output", transform=lambda _: graph(copies=copies))
+
+    def test_unwind_calls_do_not_inflate_the_normal_call_count(self):
+        value = graph()
+        body = value["translated"]["fun_decls"][0]["body"]["Structured"]
+        body[0]["Call"]["on_unwind"] = graph()["translated"]["fun_decls"][0]["body"]
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self.invoke(Path(temporary) / "output", transform=lambda _: value)
+            self.assertEqual(result["profiles"]["pinned"]["allocation"]["source_copy_calls"], 2)
+
+    def test_comments_strings_and_other_definitions_cannot_supply_references(self):
+        source = emitted().replace("  ok ()", '''  /- metis.petri.copy_marking /- nested -/ -/
+  let label := "metis.petri.copy_marking"
+  -- metis.petri.copy_marking
+  ok ()''')
+        source += "def another := metis.petri.copy_marking source\n"
+        self.assertEqual(gate.references(source, "metis.petri.PetriNet.start", "metis.petri.copy_marking"), 1)
+        for invalid in (emitted("other"), emitted() + emitted(), emitted() + "/- unterminated"):
+            with self.assertRaises(ValueError):
+                gate.references(invalid, "metis.petri.PetriNet.start", "metis.petri.copy_marking")
+
+    def test_interruption_is_not_a_completed_diagnostic(self):
+        for error in (KeyboardInterrupt(), subprocess.TimeoutExpired("aeneas", 300),
+                      gate.extract.CommandFailure("aeneas", -signal.SIGTERM, "terminated")):
+            with self.subTest(error=type(error)), tempfile.TemporaryDirectory() as temporary:
+                with self.assertRaises(type(error)):
+                    self.invoke(Path(temporary) / "output", error=error)
+
+    def test_changed_inputs_pins_or_executables_prevent_final_report(self):
+        for changed in ("source", "pins", "binary"):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                binary = root / "aeneas"
+                binary.write_bytes(b"before")
+                pins = (binary, Path("charon"), {})
+                def probe(*_args):
+                    if changed == "binary":
+                        binary.write_bytes(b"after")
+                    return {"profiles": {}}
+                after = (binary, Path("charon"), {"commit": "changed"}) if changed == "pins" else pins
+                with (patch.object(gate.extract, "tool_pins", side_effect=[pins, after]),
+                      patch.object(gate, "snapshot", side_effect=[{"source": "before"},
+                          {"source": "after" if changed == "source" else "before"}]),
+                      patch.object(gate, "probe", side_effect=probe)):
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        gate.diagnose(root / "output")
+                self.assertFalse((root / "output/report.json").exists())
+
+    def test_existing_evidence_is_preserved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "report.json").write_text("existing evidence\n")
+            with self.assertRaises(FileExistsError):
+                gate.diagnose(root)
+            self.assertEqual((root / "report.json").read_text(), "existing evidence\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

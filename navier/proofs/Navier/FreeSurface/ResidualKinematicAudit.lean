@@ -144,7 +144,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("scope", toJson "Guarded source rationals and actual kinematic body/loop/wrappers with exact checked arithmetic and affine-square algebra. The physical receipt square follows from actual Context.new and both native endpoint calls; whole evaluator and native terminal authority remain separate.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_KINEMATIC_AUDIT") then
-      unless path.startsWith "/" do throwError "kinematic audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "kinematic audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_residual_kinematic

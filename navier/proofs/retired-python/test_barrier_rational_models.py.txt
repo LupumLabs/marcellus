@@ -1,0 +1,98 @@
+"""Reject unreviewed rational dependency surfaces and preserve native bodies."""
+
+from pathlib import Path
+import unittest
+
+import barrier_rational_models as model
+
+LANE = Path(__file__).parent
+
+
+def raw_rational() -> dict[str, str]:
+    raw = dict(model.EXTERNALS)
+    for name in ("Types.lean", "Funs.lean"):
+        source = (LANE / model.DIRECTORY / name).read_text()
+        variables = "[IntegerTypes]" + (" [Operations]" if name == "Funs.lean" else "")
+        raw[name] = source.replace(f"\nvariable {variables}\n", "", 1)
+    raw["Funs.lean"] = raw["Funs.lean"].replace(
+        "impl_def num_bigint.bigint.BigInt.Insts.CoreCmpPartialOrdBigInt\n  [IntegerTypes] [Operations] :",
+        "impl_def num_bigint.bigint.BigInt.Insts.CoreCmpPartialOrdBigInt :", 1)
+    raw["Funs.lean"] = raw["Funs.lean"].replace(model.TRAILING_LINE[:-2] + "\n", model.TRAILING_LINE)
+    return raw
+
+
+class RationalModelBoundaryTests(unittest.TestCase):
+    def test_only_capability_binders_and_reviewed_whitespace_change(self):
+        raw = raw_rational()
+        for name, content in model.bind_rational(raw).items():
+            self.assertEqual(content, (LANE / model.DIRECTORY / name).read_text())
+        before = "let (r, b) ← barrier.Budget.operation self"
+        after = "let (r, b) ← changed_native_operation self"
+        self.assertIn(before, raw["Funs.lean"])
+        raw["Funs.lean"] = raw["Funs.lean"].replace(before, after)
+        self.assertIn(after, model.bind_rational(raw)["Funs.lean"])
+
+    def test_external_signature_identity_and_dependency_drift(self):
+        for name, before, after in (
+            ("TypesExternal_Template.lean", "BigInt : Type", "BigInt : Nat"),
+            ("TypesExternal_Template.lean", "num_bigint::bigint::BigInt", "other::BigInt"),
+            ("FunsExternal_Template.lean", "Result Std.U64", "Result Std.U32"),
+            ("FunsExternal_Template.lean", "BigInt, i64", "BigInt, u64"),
+            ("FunsExternal_Template.lean", "Result Bool", "Bool"),
+        ):
+            raw = raw_rational()
+            self.assertIn(before, raw[name])
+            raw[name] = raw[name].replace(before, after, 1)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "external surface"):
+                model.bind_rational(raw)
+        for name in model.EXTERNALS:
+            raw = raw_rational()
+            raw[name] += "\naxiom unchecked : True\n"
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "external surface"):
+                model.bind_rational(raw)
+
+    def test_comments_do_not_change_external_contracts(self):
+        raw = raw_rational()
+        for name in model.EXTERNALS:
+            raw[name] = "/- comment /- nested -/ retained -/\n" + raw[name] + "\n-- end\n"
+        model.bind_rational(raw)
+
+    def test_missing_roots_and_comparison_binding_refuse(self):
+        for declaration in (
+            *(f"def barrier.arithmetic.Arithmetic.{method}\n" for method in
+              ("add", "sub", "mul", "div", "pow", "admit")),
+            "impl_def num_bigint.bigint.BigInt.Insts.CoreCmpPartialOrdBigInt :",
+        ):
+            raw = raw_rational()
+            raw["Funs.lean"] = raw["Funs.lean"].replace(declaration, "def missing :", 1)
+            with self.subTest(declaration=declaration), self.assertRaises(ValueError):
+                model.bind_rational(raw)
+
+    def test_formatting_normalization_is_exact(self):
+        raw = raw_rational()
+        self.assertEqual(raw["Funs.lean"].count(model.TRAILING_LINE), 3)
+        bound = model.bind_rational(raw)["Funs.lean"]
+        self.assertNotIn(model.TRAILING_LINE, bound)
+        raw["Funs.lean"] = raw["Funs.lean"].replace(model.TRAILING_LINE, "    changed \n", 1)
+        with self.assertRaisesRegex(ValueError, "formatting normalization"):
+            model.bind_rational(raw)
+
+    def test_namespace_axioms_and_extra_files_refuse(self):
+        for name in ("Types.lean", "Funs.lean"):
+            for addition in ("axiom unsound : False\n", f"namespace {model.NAMESPACE}\n"):
+                raw = raw_rational()
+                raw[name] = addition + raw[name]
+                with self.subTest(name=name, addition=addition), self.assertRaises(ValueError):
+                    model.bind_rational(raw)
+            raw = raw_rational()
+            raw[name] += "def outside := True\n"
+            with self.assertRaises(ValueError):
+                model.bind_rational(raw)
+        raw = raw_rational()
+        raw["Extra.lean"] = ""
+        with self.assertRaises(ValueError):
+            model.bind_rational(raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

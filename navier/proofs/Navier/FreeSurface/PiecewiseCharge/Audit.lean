@@ -119,7 +119,7 @@ elab_rules : command
       ("scope",toJson "Original decoded T9 primal/dual coordinates, exact trajectory and affine Cartesian loads, full AC H2/H1 test residuals, exact tensor moments and literal clearing-chart/normalizer algebra, actual weak-solution physical-half energy and exact-time conditional history. Excludes native/source-return qualification and PDE existence."),
       ("conditional_premises",toJson "Supplied actual solution in the compatible weak momentum/kinematic energy class with a continuous representative; initial physical discrepancy bound; exact decoded predecessor/source joins; outward arithmetic bounds.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_PIECEWISE_CHARGE_AUDIT") then
-      unless path.startsWith "/" do
+      unless path.startsWith "/private/tmp/" || path.startsWith "/Volumes/helio/rs-tgt/" do
         throwError "analytic charge audit output must be in permitted scratch scope"
       liftIO <| IO.FS.writeFile path report.pretty
     logInfo m!"PIECEWISE_CHARGE_ANALYTIC_AUDIT_PASS owned={owned.length} closure={dependencies.size} axioms={axioms} roots={roots.length}"

@@ -85,10 +85,10 @@ def report : MetaM String := do
   return "\n".intercalate (rows ++ [← inventory claims])
 
 /--
-info: Navier.SteadyInverseFixture.hasCanonicalHeader #3883871921
-Navier.SteadyInverseFixture.Archive.numerator #2686661570
-Navier.SteadyInverseFixture.Archive.scan #1462977682
-Navier.SteadyInverseFixture.jacobianNumerator #4025012270
+info: Navier.SteadyInverseFixture.hasCanonicalHeader #593645175
+Navier.SteadyInverseFixture.Archive.numerator #2389411863
+Navier.SteadyInverseFixture.Archive.scan #142919410
+Navier.SteadyInverseFixture.jacobianNumerator #2514829174
 Navier.FiniteFourierInverseReplay.Bounds.residualPass #3150058061
 Navier.FiniteFourierInverseReplay.Bounds.inversePass #3001664811
 Navier.FiniteFourierInverseCompression.physicalJacobian #2495266144
@@ -96,15 +96,15 @@ Navier.CyclicTail.Lattice.Relaxation.Transient.peakOptimizers #3161049537
 Navier.CyclicTail.Lattice.Relaxation.Transient.peakLower #253350536
 Navier.CyclicTail.Lattice.Relaxation.Transient.peak #1515779092
 Navier.CyclicTail.Lattice.Relaxation.halfCrossing #1443924285
-Navier.SteadyInverseFixture.Archive.replay_of_scan #2653672414 requires he, ha
-  parameters archive : Navier.SteadyInverseFixture.Archive(raw, size_eq, header) #2901114136
-Navier.SteadyInverseFixture.physicalInverse_of_archiveReplay #1812154743 requires replay :
+Navier.SteadyInverseFixture.Archive.replay_of_scan #4118586975 requires he, ha
+  parameters archive : Navier.SteadyInverseFixture.Archive(raw, size_eq, header) #3792964971
+Navier.SteadyInverseFixture.physicalInverse_of_archiveReplay #3491320432 requires replay :
     Navier.FiniteFourierInverseReplay.Replay(weight_pos, weight_dvd, residual_row, residual_col,
     inverse_row, inverse_col, residual_gate, inverse_gate) #991364772
-  parameters archive : Navier.SteadyInverseFixture.Archive(raw, size_eq, header) #2901114136, bounds :
+  parameters archive : Navier.SteadyInverseFixture.Archive(raw, size_eq, header) #3792964971, bounds :
     Navier.FiniteFourierInverseReplay.Bounds(eRow, eCol, aRow, aCol) #1272088259
-Navier.SteadyInverseFixture.physicalInverse_of_scan #1254465624 requires he, ha
-  parameters archive : Navier.SteadyInverseFixture.Archive(raw, size_eq, header) #2901114136
+Navier.SteadyInverseFixture.physicalInverse_of_scan #3176225056 requires he, ha
+  parameters archive : Navier.SteadyInverseFixture.Archive(raw, size_eq, header) #3792964971
   uses Navier.SteadyInverseFixture.physicalInverse_of_archiveReplay,
     Navier.SteadyInverseFixture.Archive.replay_of_scan
 Navier.CyclicTail.Lattice.Relaxation.OrbitBlock.shear_metric_four #807258842 requires h :

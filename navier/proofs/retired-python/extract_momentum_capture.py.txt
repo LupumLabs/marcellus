@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Renew actual momentum field reads under the existing stored-bit model."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+
+import extract
+from extract_grid3 import expanded_types
+from extract_release_caller import publish, selected_methods
+import momentum_capture_models as models
+from verify import dependencies, snapshot
+
+ROOTS = ("crate::cartesian::stokes3::momentum::capture::_::words",)
+MODULES = ("Navier.MomentumCaptureSource.TypesExternal", "Navier.MomentumCaptureSource.Types",
+           "Navier.MomentumCaptureSource.FunsExternal", "Navier.MomentumCaptureSource.Funs",
+           "Navier.Grid3.MomentumCapture")
+GETTERS = ("face", "component", "ahead", "back", "head", "tail")
+
+
+def selected_graph(llbc: Path) -> list[int]:
+    """Keep shared native field loans, complete selected bodies and one bit operation."""
+    module = ("navier", "cartesian", "stokes3", "momentum", "capture")
+    stencil_module = ("navier", "cartesian", "grid3", "stencil")
+    selected = selected_methods(llbc, (
+        ((*module, "MomentumFields3"), module, "words", "Shared"),), region_parameters=1)
+    selected += selected_methods(llbc, tuple(
+        ((*stencil_module, "MomentumStencil3"), stencil_module, name, "Shared") for name in GETTERS))
+    data = expanded_types(json.loads(llbc.read_text()))["translated"]
+
+    def path(*names: str) -> list:
+        return [{"Ident": [name, 0]} for name in names]
+
+    def declaration(*names: str) -> dict:
+        found = [item for item in data["type_decls"] if item and item["item_meta"]["name"] == path(*names)]
+        if len(found) != 1:
+            raise ValueError("missing unique momentum capture type")
+        return found[0]
+
+    def adt(identity: int, regions=()) -> dict:
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": list(regions), "types": [], "const_generics": [], "trait_refs": []}}}
+
+    def signature(inputs: list, output: dict) -> dict:
+        return {"is_unsafe": False, "abi": "Rust", "is_variadic": False, "inputs": inputs, "output": output}
+
+    def parameters(item: dict, count: int, outlive=()) -> bool:
+        generic = item["generics"]
+        regions = generic.get("regions", [])
+        return (len(regions) == count
+                and all(region.get("index") == index for index, region in enumerate(regions))
+                and generic.get("regions_outlive") == list(outlive)
+                and not any(value for key, value in generic.items() if key not in ("regions", "regions_outlive")))
+
+    word = {"Literal": {"UInt": "Usize"}}
+    float_word = {"Literal": {"Float": "F64"}}
+    three = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "3"]}}}, "ty": word}
+    array = {"Array": [float_word, three]}
+    source_region = {"Var": {"Free": 0}}
+    receiver_region = {"Var": {"Free": 1}}
+    stencil_region = {"Var": {"Free": 2}}
+    fields = declaration(*module, "MomentumFields3")
+    stencil = declaration(*stencil_module, "MomentumStencil3")
+    words = declaration("navier", "reference", "momentum", "MomentumWords")
+    if len([item for item in data["type_decls"] if item]) != 3 or not parameters(fields, 1):
+        raise ValueError("unexpected momentum capture type inventory")
+    expected_fields = [
+        (name, {"Ref": [source_region, {"Slice": float_word}, "Shared"]})
+        for name in ("velocity", "source", "force", "pressure")]
+    expected_fields += [("timestep", float_word),
+        ("inverse_spacing", {"Ref": [source_region, array, "Shared"]}),
+        ("rates", {"Ref": [source_region, array, "Shared"]})]
+    actual_fields = fields.get("kind", {}).get("Struct", [])
+    if ([(field["name"], field["ty"]) for field in actual_fields] != expected_fields
+            or any(field["attr_info"]["public"] is not False for field in actual_fields)):
+        raise ValueError("changed shared momentum field loans")
+    functions = [item for item in data["fun_decls"] if item]
+    by_id = {item["def_id"]: item for item in functions}
+    root = by_id[selected[0]]
+    outlive = [{"regions": [], "skip_binder": [source_region, receiver_region]}]
+    expected = signature([
+        {"Ref": [receiver_region, adt(fields["def_id"], (source_region,)), "Shared"]},
+        {"Ref": [stencil_region, adt(stencil["def_id"]), "Shared"]}], adt(words["def_id"]))
+    if root["signature"] != expected or not parameters(root, 3, outlive):
+        raise ValueError("changed momentum capture receiver or result")
+    for name, identity in zip(GETTERS, selected[1:]):
+        output = {"Array": [word, three]} if name in ("ahead", "back") else word
+        expected = signature([{"Ref": [source_region, adt(stencil["def_id"]), "Shared"]}], output)
+        if by_id[identity]["signature"] != expected or not parameters(by_id[identity], 1):
+            raise ValueError("changed momentum capture stencil accessor")
+    external = [item for item in functions if item["def_id"] not in selected]
+    if len(external) != 1:
+        raise ValueError("unexpected momentum capture callee")
+    bits = external[0]
+    name = bits["item_meta"]["name"]
+    binder = name[2].get("Impl", {}).get("Ty", {}) if len(name) == 4 else {}
+    if (name[:2] != path("core", "f64") or name[-1:] != path("to_bits")
+            or binder.get("kind") != "InherentImplBlock" or binder.get("skip_binder") != float_word
+            or not binder.get("params") or any(binder["params"].values())
+            or bits["signature"] != signature([float_word], {"Literal": {"UInt": "U64"}})
+            or not parameters(bits, 0) or bits["body"] != "Opaque"):
+        raise ValueError("unreviewed momentum capture bit operation")
+    if any(item["signature"]["is_unsafe"] for item in functions):
+        raise ValueError("unsafe momentum capture body")
+    return selected
+
+
+def generated_files(directory: Path) -> dict[str, str]:
+    if {path.name for path in directory.iterdir()} != set(models.GENERATED):
+        raise ValueError("unexpected momentum capture generated files")
+    raw = {name: (directory / name).read_text() for name in models.GENERATED}
+    expected = {models.LOCAL_NAME + ".words"}
+    expected |= {"cartesian.grid3.stencil.MomentumStencil3.impl." + name for name in GETTERS}
+    if set(re.findall(r"(?m)^def ([\w.]+)\s", raw["Funs.lean"])) != expected:
+        raise ValueError("missing actual momentum capture generated definitions")
+    canonical = {module: (extract.LANE / f"Navier/{module}/Types.lean").read_text()
+                 for module in models.SHARED}
+    return models.bind_capture(raw, canonical)
+
+
+def prove(output: Path, files: dict[str, str]) -> list[str]:
+    fresh = output / "fresh"
+    ordered = extract.owned_proof_closure(MODULES)
+    for module in ordered:
+        source = Path(module.replace(".", "/") + ".lean")
+        target = fresh / source
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if module in MODULES[1:2] + MODULES[3:4]:
+            target.write_text(files[source.name])
+        else:
+            shutil.copyfile(extract.LANE / source, target)
+    paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_PATH").split(os.pathsep)
+    owned_cache = (extract.LANE / ".lake/build/lib/lean").resolve()
+    paths = [str(Path(path).resolve()) for path in paths if Path(path).resolve() != owned_cache]
+    environment = dict(os.environ, LEAN_PATH=os.pathsep.join((str(fresh), *paths)))
+    lean = extract.capture(extract.LANE, "lake", "env", "which", "lean")
+    for module in ordered:
+        source = fresh / (module.replace(".", "/") + ".lean")
+        label = module.replace(".", "-")
+        extract.run(output, label, [lean, "-M8192", "-DwarningAsError=true", "-DautoImplicit=false",
+            "--root=" + str(fresh), "-o", str(source.with_suffix(".olean")), str(source)],
+            cwd=extract.LANE, environment=environment)
+        if "sorryAx" in (output / (label + ".log")).read_text():
+            raise ValueError(f"proof hole in {module}")
+    return ordered
+
+
+def verify(output: Path, *, mode: str = "check") -> None:
+    if mode not in ("check", "generate"):
+        raise ValueError("invalid momentum capture regeneration mode")
+    output.mkdir(parents=True, exist_ok=False)
+    aeneas, charon, pins = extract.tool_pins()
+    dependencies()
+    before = snapshot()
+    retained = {name: (extract.LANE / models.DIRECTORY / name).read_bytes()
+                for name in ("Types.lean", "Funs.lean")}
+    raw = extract.translate(output / "raw", ROOTS, aeneas, charon,
+        namespace=models.NAMESPACE, subdir=models.DIRECTORY)
+    selected = selected_graph(output / "raw/source.llbc")
+    files = generated_files(raw)
+    if mode == "check" and any(files[name].encode() != retained[name] for name in retained):
+        raise ValueError("stale momentum capture generated source")
+    extract.run(output, "model-boundary", ["python3", "-m", "unittest", "test_momentum_capture.py"], cwd=extract.LANE)
+    modules = prove(output, files)
+    extract.tool_pins()
+    dependencies()
+    if snapshot() != before:
+        raise ValueError("momentum capture inputs changed during verification")
+    if any((extract.LANE / models.DIRECTORY / name).read_bytes() != content for name, content in retained.items()):
+        raise ValueError("momentum capture targets changed during verification")
+    if mode == "generate":
+        publish({models.DIRECTORY: files})
+    report = {"status": "passed", "mode": mode, "pins": pins,
+        "head": extract.capture(extract.ROOT, "git", "rev-parse", "HEAD"),
+        "minerva_head": extract.capture(extract.MINERVA, "git", "rev-parse", "HEAD"),
+        "scope": "actual shared-field momentum read body, under the stored-bit model and field-binding premises",
+        "invariant_checks": True, "owned_cache_excluded": True, "auto_implicit": False,
+        "selected_function_ids": selected, "external_operations": ["core::f64::{f64}::to_bits"],
+        "generated_functions_unchanged": files["Funs.lean"] == (raw / "Funs.lean").read_text(),
+        "llbc_sha256": hashlib.sha256((output / "raw/source.llbc").read_bytes()).hexdigest(),
+        "generated_sha256": {name: hashlib.sha256(content.encode()).hexdigest() for name, content in files.items()},
+        "source_files_sha256": before, "modules": modules,
+        "limits": ["Native binary64 stored-bit correspondence remains external.",
+                   "The native preparation-to-field association and constructor are not translated.",
+                   "The enclosing row/inspector borrow restoration and consuming commit are not renewed.",
+                   "No continuum accuracy, residual enclosure or accepted-step certificate is established.",
+                   "Identical canonical types are shared; generated function bodies are unchanged.",
+                   "External dependency objects are reused; all owned objects are compiled fresh."]}
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Momentum capture check passed; report: {output / 'report.json'}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("check", "generate"), default="check")
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    verify(args.output.resolve(), mode=args.mode)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    main()

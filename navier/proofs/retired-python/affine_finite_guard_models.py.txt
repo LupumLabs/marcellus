@@ -1,0 +1,331 @@
+"""Retain actual finite-word admission and its complete typed decoder closure.
+
+This checks source identity, owned input transport, decoding operations and exact
+error context. Fresh AffineFiniteGuard Lean proofs establish the semantics. Plain
+Finite retains decoded magnitude/sign, not original word bytes. Whole paths,
+radius association, budgets, manifests, families and installation are excluded.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+ROOTS = ("crate::reference::transport::periodic::audit::affine::time::guard::finite",)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/AffineFiniteGuard", "Arithmetic/AffineFiniteGuardRegressions")
+_MODULE = "navier.reference.transport.periodic.audit.affine.time.guard"
+_BOOL = {"Literal": "Bool"}
+_U64 = {"Literal": {"UInt": "U64"}}
+_USIZE = {"Literal": {"UInt": "Usize"}}
+
+
+def _helpers():
+    # extract loads selector constants before the shared helpers finish loading.
+    import history_models as history
+    import history_delay_models as delay
+    import polygon_traversal_models as traversal
+    import release_time_models as shared
+    return history, delay, traversal, shared
+
+
+def _type_ids(translated):
+    _, delay, _, shared = _helpers()
+    names = {"finite": "navier.binary64.Finite", "nonnegative": "navier.binary64.Nonnegative",
+        "invalid": "navier.binary64.InvalidWord", "option": "core.option.Option", "result": "core.result.Result",
+        "field": _MODULE + ".CellGuardField", "error": _MODULE + ".CellGuardError",
+        "history_error": "navier.reference.history.HistoryError", "quantity": "navier.reference.history.HistoryQuantity"}
+    items = delay._declarations(translated, "type_decls")
+    declarations = {key: shared._named(items, name) for key, name in names.items()}
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _type_specs(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    v = lambda i: {"TypeVar": {"Free": i}}
+    # local, public, type binders, concrete shape. Enum visibility follows owner.
+    return {
+        "finite": (True, False, (), "Struct", (("magnitude", a("nonnegative")), ("negative", _BOOL))),
+        "nonnegative": (True, False, (), "Struct", (("significand", _U64), ("shift", _USIZE))),
+        "invalid": (True, False, (), "Enum", (("Nonfinite", ()), ("Negative", ()))),
+        "option": (False, True, ("T",), "Enum", (("None", ()), ("Some", ((None, v(0)),)))),
+        "result": (False, True, ("T", "E"), "Enum", (("Ok", ((None, v(0)),)), ("Err", ((None, v(1)),)))),
+        "field": (True, True, (), "Enum", tuple((name, ()) for name in ("Source", "Derivative", "Threshold"))),
+        "error": (True, True, (), "Enum", (("Exhausted", ()), ("Cell", (("cell", _USIZE), ("cells", _USIZE))),
+            ("Nonfinite", (("field", a("field")), ("cell", _USIZE))), ("Capacity", ()), ("History", ((None, a("history_error")),)))),
+        "history_error": (True, True, (), "Enum", (("Nonfinite", (("quantity", a("quantity")),)),
+            ("Negative", (("quantity", a("quantity")),)), ("ZeroCircumference", ()),
+            ("OutsideCircle", (("quantity", a("quantity")),)), ("CellCount", (("actual", _USIZE),)),
+            ("Capacity", (("quantity", a("quantity")),)))),
+        "quantity": (True, True, (), "Enum", tuple((name, ()) for name in ("FieldAmount", "Position", "ElapsedTime",
+            "Circumference", "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition"))),
+    }
+
+
+def _check_types(declarations, ids):
+    _, delay, _, _ = _helpers()
+    for key, (local, public, types, shape, values) in _type_specs(ids).items():
+        item, meta = declarations[key], declarations[key].get("item_meta", {})
+        actual = item.get("kind", {}).get(shape)
+        if (meta.get("is_local") is not local or meta.get("opacity") != ("Transparent" if local else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not public or item.get("src") != "TopLevel"
+                or set(item.get("kind", {})) != {shape} or not isinstance(actual, list) or len(actual) != len(values)):
+            raise ValueError("changed finite guard concrete type ownership or shape: " + key)
+        delay._parameters(item, types=types)
+        if shape == "Struct":
+            if ([(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public")) for field in actual]
+                    != [(name, ty, False) for name, ty in values]):
+                raise ValueError("changed finite guard private decoded fields: " + key)
+        else:
+            for index, (variant, (name, fields)) in enumerate(zip(actual, values)):
+                if (type(variant.get("id")) is not int or variant.get("id") != index or variant.get("name") != name
+                        or variant.get("attr_info", {}).get("public") is not public
+                        or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}
+                        or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                            for field in variant.get("fields", [])] != [(name, ty, public) for name, ty in fields]):
+                    raise ValueError("changed finite guard option/result/field/error variants: " + key)
+
+
+def _signatures(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    result = lambda ty, error: shared._adt(ids["result"], (ty, a(error)))
+    return {"finite": shared._signature([_U64, a("field"), _USIZE], result(a("finite"), "error")),
+        "finite_from": shared._signature([_U64], shared._adt(ids["option"], (a("finite"),))),
+        "nonnegative_from": shared._signature([_U64], result(a("nonnegative"), "invalid")),
+        "parts": shared._signature([a("nonnegative")], shared._tuple(_U64, _USIZE))}
+
+
+def _select_functions(translated, ids):
+    history, delay, _, shared = _helpers()
+    items = delay._declarations(translated, "fun_decls")
+    for item in items:
+        if item.get("item_meta", {}).get("is_local") is True:
+            history._complete_local_body(item)
+    functions = {"finite": shared._named(items, _MODULE + ".finite")}
+    for key, receiver, method in (("finite_from", "finite", "from_bits"),
+            ("nonnegative_from", "nonnegative", "from_bits"), ("parts", "nonnegative", "parts")):
+        matches = [item for item in items if shared._method(item, "navier.binary64", method, shared._adt(ids[receiver]))]
+        if len(matches) != 1:
+            raise ValueError("missing unique finite guard actual decoder: " + key)
+        functions[key] = matches[0]
+        delay._parameters({"generics": matches[0]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]})
+    for key, signature in _signatures(ids).items():
+        item, meta = functions[key], functions[key].get("item_meta", {})
+        if (item.get("signature") != signature or item["signature"].get("is_unsafe") is not False
+                or item["signature"].get("is_variadic") is not False or meta.get("is_local") is not True
+                or meta.get("opacity") != "Transparent" or meta.get("attr_info", {}).get("public") is not False
+                or item.get("src") != "TopLevel" or item.get("is_global_initializer") is not None):
+            raise ValueError("changed finite guard safe owned signature or source/effect: " + key)
+        delay._parameters(item)
+        history._complete_local_body(item, len(signature["inputs"]))
+    return functions
+
+
+def _local_types(ids, key):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    result = lambda ty, error: shared._adt(ids["result"], (ty, a(error)))
+    option = shared._adt(ids["option"], (a("finite"),))
+    pair = shared._tuple(_U64, _USIZE)
+    if key == "finite":
+        return [result(a("finite"), "error"), _U64, a("field"), _USIZE, option, _U64,
+            a("finite"), a("finite"), a("error"), a("field"), _USIZE]
+    if key == "finite_from":
+        return [option, _U64, result(a("nonnegative"), "invalid"), *[_U64] * 4, a("nonnegative"),
+            a("finite"), a("nonnegative"), _BOOL, _BOOL, _U64, _U64, _U64, pair, a("nonnegative")]
+    if key == "nonnegative_from":
+        return [result(a("nonnegative"), "invalid"), *[_U64] * 9, _BOOL, _U64, a("invalid"), _BOOL,
+            _U64, _U64, _BOOL, _U64, _BOOL, _U64, a("invalid"), _U64, _USIZE, pair, _BOOL,
+            *[_U64] * 5, _USIZE, _U64, _U64, _U64, a("nonnegative"), _U64, _USIZE]
+    return [pair, a("nonnegative"), _U64, _USIZE]
+
+
+def _actions(block, keys):
+    """Retain unary decoding operations as well as the existing typed actions."""
+    _, _, traversal, _ = _helpers()
+    if not isinstance(block, dict) or not isinstance(block.get("statements"), list):
+        raise ValueError("incomplete finite guard structured block")
+    result = []
+    for statement in block["statements"]:
+        kind = statement.get("kind")
+        if isinstance(kind, dict) and set(kind) == {"Switch"}:
+            switch = kind["Switch"]
+            if isinstance(switch, dict) and set(switch) == {"If"} and len(switch["If"]) == 3:
+                condition, yes, no = switch["If"]
+                result.append(("if", traversal._operand(condition), _actions(yes, keys), _actions(no, keys)))
+            elif isinstance(switch, dict) and set(switch) == {"Match"} and len(switch["Match"]) == 3:
+                place, branches, otherwise = switch["Match"]
+                if otherwise is not None:
+                    raise ValueError("changed finite guard complete enum coverage")
+                result.append(("match", traversal._place(place), tuple((tuple(variants), _actions(body, keys)) for variants, body in branches)))
+            else:
+                raise ValueError("unreviewed finite guard switch effect")
+        elif isinstance(kind, dict) and set(kind) == {"Assign"} and "UnaryOp" in kind["Assign"][1]:
+            destination, expression = kind["Assign"]
+            if set(expression) != {"UnaryOp"} or len(expression["UnaryOp"]) != 2:
+                raise ValueError("unreviewed finite guard unary assignment")
+            operation, operand = expression["UnaryOp"]
+            result.append(("assign", traversal._place(destination), ("unary", operation, traversal._operand(operand))))
+        else:
+            result.extend(traversal._actions({"statements": [statement]}, keys))
+    return result
+
+
+def _expected_actions(ids, key):
+    """Exact reviewed source transport; this does not execute a Python decoder."""
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    pair_constructor = shared._tuple()
+    result = lambda ty, error: shared._adt(ids["result"], (ty, a(error)))
+    option = shared._adt(ids["option"], (a("finite"),))
+    move = lambda local: ("Move", local)
+    copy = lambda local: ("Copy", local)
+    scalar = lambda ty, value, signed=False: ("const", {"Literal": {"Scalar": {
+        "Signed" if signed else "Unsigned": [ty, str(value)]}}}, {"Literal": {"Int" if signed else "UInt": ty}})
+    u = lambda value: scalar("U64", value)
+    shift = lambda value: scalar("I32", value, True)
+    use = lambda target, operand: ("assign", target, ("use", operand))
+    binary = lambda target, operation, left, right: ("assign", target, ("binary", operation, left, right))
+    unary = lambda target, operation, operand: ("assign", target, ("unary", operation, operand))
+    aggregate = lambda target, ty, variant, operands: ("assign", target,
+        ("aggregate", {"Adt": [ty["Adt"], variant, None]}, tuple(operands)))
+    call = lambda key, target, args: ("call", key, target, tuple(move(i) for i in args), ["UnwindResume"])
+    field = lambda local, owner, variant, index=0: ("field", local, ids[owner], variant, index)
+    if key == "finite":
+        success = [use(6, copy(field(4, "option", 1))), use(7, copy(6)),
+            aggregate(0, result(a("finite"), "error"), 0, (move(7),)), "Return"]
+        return [use(5, copy(1)), call("finite_from", 4, (5,)), ("match", 4, (((0,), []), ((1,), success))),
+            use(9, copy(2)), use(10, copy(3)), aggregate(8, a("error"), 2, (move(9), move(10))),
+            aggregate(0, result(a("finite"), "error"), 1, (move(8),)), "Return"]
+    if key == "parts":
+        return [use(2, copy(field(1, "nonnegative", None))), use(3, copy(field(1, "nonnegative", None, 1))),
+            aggregate(0, pair_constructor, None, (move(2), move(3))), "Return"]
+    if key == "finite_from":
+        sign = [use(16, copy(7)), call("parts", 15, (16,)), use(14, copy(("tuple", 15, 0))), binary(10, "Ne", move(14), u(0))]
+        return [use(4, copy(1)), binary(6, {"Shl": "Panic"}, u(1), shift(63)), unary(5, "Not", move(6)),
+            binary(3, "BitAnd", move(4), move(5)), call("nonnegative_from", 2, (3,)),
+            ("match", 2, (((0,), []), ((1,), [aggregate(0, option, 0, ()), "Return"]))),
+            use(7, copy(field(2, "result", 0))), use(9, copy(7)), use(13, copy(1)),
+            binary(12, {"Shr": "Panic"}, move(13), shift(63)), binary(11, "Ne", move(12), u(0)),
+            ("if", move(11), sign, [use(10, ("const", {"Literal": {"Bool": False}}, _BOOL))]),
+            aggregate(8, a("finite"), None, (move(9), move(10))), aggregate(0, option, 1, (move(8),)), "Return"]
+    nonnegative_result = result(a("nonnegative"), "invalid")
+    subnormal = [use(26, copy(5)), aggregate(23, pair_constructor, None, (move(26), scalar("Usize", 0)))]
+    normal = [binary(28, {"Shl": "Panic"}, u(1), shift(52)), use(29, copy(5)), binary(27, "BitOr", move(28), move(29)),
+        use(32, copy(2)), binary(33, {"Sub": "Panic"}, copy(32), u(1)), use(31, move(33)),
+        unary(30, {"Cast": {"Scalar": [{"UInt": "U64"}, {"UInt": "Usize"}]}}, move(31)),
+        aggregate(23, pair_constructor, None, (move(27), move(30)))]
+    decoded = [use(25, copy(2)), binary(24, "Eq", move(25), u(0)), ("if", move(24), subnormal, normal),
+        use(21, copy(("tuple", 23, 0))), use(22, copy(("tuple", 23, 1))), use(35, copy(21)), use(36, copy(22)),
+        aggregate(34, a("nonnegative"), None, (move(35), move(36))), aggregate(0, nonnegative_result, 0, (move(34),)), "Return"]
+    negative = [use(17, copy(2)), binary(16, "Ne", move(17), u(0)), ("if", move(16), [],
+        [use(19, copy(5)), binary(18, "Ne", move(19), u(0)), ("if", move(18), [], decoded)]),
+        aggregate(20, a("invalid"), 1, ()), aggregate(0, nonnegative_result, 1, (move(20),))]
+    admitted = [use(15, copy(1)), binary(14, {"Shr": "Panic"}, move(15), shift(63)), binary(13, "Ne", move(14), u(0)),
+        ("if", move(13), negative, decoded)]
+    return [use(4, copy(1)), binary(3, {"Shr": "Panic"}, move(4), shift(52)), binary(2, "BitAnd", move(3), u(2047)),
+        use(6, copy(1)), binary(8, {"Shl": "Panic"}, u(1), shift(52)), binary(9, {"Sub": "Panic"}, copy(8), u(1)),
+        use(7, move(9)), binary(5, "BitAnd", move(6), move(7)), use(11, copy(2)), binary(10, "Eq", move(11), u(2047)),
+        ("if", move(10), [aggregate(12, a("invalid"), 0, ()), aggregate(0, nonnegative_result, 1, (move(12),))], admitted), "Return"]
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    from affine_guard_models import _globals
+    history, delay, traversal, _ = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete affine finite guard source graph")
+    translated = expanded_types(data)["translated"]
+    tables = {kind: {item["def_id"]: item for item in delay._declarations(translated, table)} for kind, table in (
+        ("Fun", "fun_decls"), ("Type", "type_decls"), ("Global", "global_decls"),
+        ("TraitDecl", "trait_decls"), ("TraitImpl", "trait_impls"))}
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions = _select_functions(translated, ids)
+    positions, recursive = delay._positions(translated)
+    require_nonrecursive_functions(positions, recursive,
+        (item["def_id"] for item in functions.values()), "finite guard")
+    if any(not set(positions[kind]).issubset(table) for kind, table in tables.items()):
+        raise ValueError("finite guard ordered declaration has no retained definition")
+    if (any(item["def_id"] not in positions["Fun"] for item in functions.values())
+            or any(identity not in positions["Type"] for identity in ids.values())):
+        raise ValueError("discarded finite guard actual or reachable function/type declaration")
+    keys = {item["def_id"]: key for key, item in functions.items()}
+    local_types = {item["def_id"]: item for item in declarations.values()}
+    empty = history._empty_generics()
+    expected_calls = {"finite": ("finite_from",), "finite_from": ("nonnegative_from", "parts"), "nonnegative_from": (), "parts": ()}
+    edges, type_edges = [], []
+    for key, item in functions.items():
+        body = item["body"]["Structured"]
+        if (body.get("bound_body_regions") != 0 or type(body["locals"]["arg_count"]) is not int
+                or [local.get("ty") for local in body["locals"]["locals"]] != _local_types(ids, key)):
+            raise ValueError("changed finite guard generated owned locals or lifetime signature: " + key)
+        traversal._check_locals(item, local_types, tables["Global"])
+        delay._body_effects(item)
+        for node in delay._walk(body["body"]):
+            literal = node.get("Const", {}).get("kind", {}).get("Literal", {})
+            if "Bool" in literal and type(literal["Bool"]) is not bool:
+                raise ValueError("malformed finite guard boolean literal")
+        if _globals(item["body"]):
+            raise ValueError("unreviewed finite guard global dependency")
+        calls = history._calls(item["body"])
+        if len(calls) != len(expected_calls[key]):
+            raise ValueError("changed finite guard complete decoder call inventory: " + key)
+        for (reference, call), callee in zip(calls, expected_calls[key]):
+            target = functions[callee]
+            if reference != {"Regular": target["def_id"]}:
+                raise ValueError("finite guard reaches a substituted, builtin, opaque or unreviewed callee")
+            if positions["Fun"][target["def_id"]] >= positions["Fun"][item["def_id"]]:
+                raise ValueError("finite guard callee missing or out of order")
+            if (call["func"]["Regular"]["generics"] != empty
+                    or [next(iter(operand.values())).get("ty") for operand in call["args"]] != target["signature"]["inputs"]
+                    or call["dest"].get("ty") != target["signature"]["output"]):
+                raise ValueError("changed finite guard exact call types, arity, generics or trait bindings")
+            edges.append((item["def_id"], target["def_id"]))
+        if _actions(body["body"], keys) != _expected_actions(ids, key):
+            raise ValueError("changed finite guard word/context, decoder order, sign-mask, zero normalization or effect: " + key)
+        dependencies = delay._type_references(item)
+        if not dependencies.issubset(ids.values()):
+            raise ValueError("unreviewed finite guard reachable input/body type")
+        for target in dependencies:
+            if positions["Type"][target] >= positions["Fun"][item["def_id"]]:
+                raise ValueError("finite guard reachable function type missing or out of order")
+            type_edges.append(("Fun", item["def_id"], target))
+    for item in declarations.values():
+        if _globals({"Structured": {"body": item}}):
+            raise ValueError("unreviewed finite guard type global effect")
+        for target in delay._type_references(item["kind"]):
+            if target not in local_types or positions["Type"][target] >= positions["Type"][item["def_id"]]:
+                raise ValueError("finite guard field/payload type missing or out of order")
+            type_edges.append(("Type", item["def_id"], target))
+    seen = set()
+    def visit(identity):
+        if identity in seen:
+            return
+        seen.add(identity)
+        for caller, target in edges:
+            if caller == identity:
+                visit(target)
+    visit(functions["finite"]["def_id"])
+    if seen != set(keys):
+        raise ValueError("finite guard selected declarations outside the actual closed graph")
+    # There are no foreign method calls, generic witnesses or intrinsic trait
+    # owners in this slice. Option/Result are emitted enum layouts, both ordered.
+    return {"selected_function_ids": [functions["finite"]["def_id"]], "reachable_function_ids": sorted(seen),
+        "reachable_local_function_ids": sorted(seen), "reachable_type_ids": sorted(ids.values()), "reachable_global_ids": [],
+        "standard_type_declaration_ids": sorted(ids[key] for key in ("option", "result")),
+        "reachable_trait_declaration_ids": [], "reachable_trait_implementation_ids": [], "trait_witness_function_ids": [],
+        "intrinsic_trait_declaration_ids": [], "intrinsic_trait_implementation_ids": [],
+        "call_edges": [list(edge) for edge in sorted(set(edges))], "global_edges": [],
+        "type_edges": [list(edge) for edge in sorted(set(type_edges))], "trait_witness_edges": []}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete affine finite guard LLBC graph") from error

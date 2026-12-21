@@ -1,0 +1,579 @@
+"""Failed or stale producer renewal cannot publish either generated graph."""
+
+from contextlib import ExitStack
+import errno
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from unittest.mock import patch
+
+import extract
+import extract_episode_producer as producer
+import extract_release_caller
+
+
+class FreshProofClosure(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        executable = shutil.which("lean")
+        if executable is None:
+            raise unittest.SkipTest("Lean is required for fresh source-discovery regressions")
+        prefix = subprocess.check_output([executable, "--print-prefix"],
+            cwd=extract.LANE, text=True, timeout=60).strip()
+        cls.lean = str(Path(prefix) / "bin/lean")
+
+    @staticmethod
+    def compile_in_worker(directory, label, command, *, cwd=extract.ROOT,
+                          environment=None, timeout_seconds=300):
+        # Keep compiler children in the caller-owned batch process group.
+        log = directory / (label + ".log")
+        with log.open("w") as output:
+            result = subprocess.run(command, cwd=cwd, env=environment, stdout=output,
+                stderr=subprocess.STDOUT, timeout=timeout_seconds, start_new_session=False)
+        if result.returncode:
+            raise extract.CommandFailure(label, result.returncode, log.read_text()[-6000:])
+
+    def test_compiler_child_inherits_the_worker_process_group(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.compile_in_worker(root, "group", [sys.executable, "-c",
+                "import os; print(os.getpgrp())"], cwd=root)
+            self.assertEqual(int((root / "group.log").read_text()), os.getpgrp())
+
+    def arrange(self, stack, root, generated):
+        lane, external, output = root / "proofs", root / "external", root / "output"
+        for directory in (lane / "Navier", external, output):
+            directory.mkdir(parents=True)
+        (lane / "Navier/Root.lean").write_text(
+            "import Navier.Generated\nimport External\n"
+            "example : Navier.fixture = 2 := rfl\n"
+            "example : externalFixture = 7 := rfl\n")
+        (lane / "Navier/Generated.lean").write_text("def Navier.fixture : Nat := 1\n")
+        source = external / "External.lean"
+        source.write_text("def externalFixture : Nat := 7\n")
+        subprocess.run([self.lean, "-o", str(source.with_suffix(".olean")), str(source)],
+            cwd=external, check=True, capture_output=True, text=True, timeout=60)
+        cache = lane / ".lake/build/lib/lean"
+        (cache / "Navier").mkdir(parents=True)
+        (cache / "Navier/Generated.lean").write_text("invalid retained source\n")
+
+        def capture(_cwd, *command):
+            if command[-1] == "LEAN_PATH":
+                return os.pathsep.join((str(cache), str(external)))
+            if command[-1] == "LEAN_SRC_PATH":
+                return os.pathsep.join((str(lane), str(cache), str(external)))
+            if command[-1] == "lean":
+                return self.lean
+            raise AssertionError(command)
+
+        stack.enter_context(patch.object(extract, "LANE", lane))
+        stack.enter_context(patch.object(extract, "capture", side_effect=capture))
+        stack.enter_context(patch.object(producer, "PROOFS", ("Navier.Root",)))
+        return lane, output, {"Navier": {"Generated.lean": generated}}
+
+    def test_actual_lean_resolves_and_compiles_fresh_owned_source_with_external_import(self):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            lane, output, modules = self.arrange(stack, Path(temporary),
+                "def Navier.fixture : Nat := 2\n")
+            with patch.object(extract, "run", side_effect=self.compile_in_worker) as compile_module:
+                receipt = producer.fresh_proofs(output, modules)
+            self.assertEqual(receipt["modules"], ["Navier.Generated", "Navier.Root"])
+            self.assertEqual((lane / "Navier/Generated.lean").read_text(),
+                             "def Navier.fixture : Nat := 1\n")
+            for module in receipt["modules"]:
+                self.assertTrue((output / "fresh" / (module.replace(".", "/") + ".olean")).is_file())
+            for call in compile_module.call_args_list:
+                environment = call.kwargs["environment"]
+                for name in ("LEAN_PATH", "LEAN_SRC_PATH"):
+                    paths = environment[name].split(os.pathsep)
+                    self.assertEqual(paths[0], str(output / "fresh"))
+                    self.assertNotIn(str(lane / ".lake/build/lib/lean"), paths)
+                self.assertNotIn(str(lane), environment["LEAN_SRC_PATH"].split(os.pathsep))
+
+    def test_actual_lean_refuses_a_missing_fresh_import_without_using_retained_source(self):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            _, output, modules = self.arrange(stack, Path(temporary),
+                "import Navier.Missing\ndef Navier.fixture : Nat := 2\n")
+            with self.assertRaises(subprocess.CalledProcessError), \
+                    patch.object(extract, "run", side_effect=self.compile_in_worker) as compile_module:
+                producer.fresh_proofs(output, modules)
+            compile_module.assert_not_called()
+            self.assertFalse(list((output / "fresh").rglob("*.olean")))
+
+
+class ProducerRenewal(unittest.TestCase):
+    def arrange(self, stack, root, mode="generate"):
+        lane = root / "proofs"
+        arithmetic = {name: "fresh arithmetic\n" for name in extract.GENERATED}
+        bound = {name: "fresh producer\n" for name in extract.GENERATED}
+        for directory, files in ((extract.ARITHMETIC_DIRECTORY, arithmetic), (producer.DIRECTORY, bound)):
+            for name, content in files.items():
+                target = lane / directory / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content)
+        source = lane / "Navier/Source/Types.lean"
+        source.parent.mkdir(parents=True)
+        source.write_text("retained native source\n")
+
+        def arithmetic_gate(_mode, output, **options):
+            self.assertEqual(_mode, "generate")
+            self.assertEqual(options, {"arithmetic": True, "publish_result": False})
+            for name in producer.ARITHMETIC_VARIABLES:
+                self.assertEqual(os.environ[name], str(output / "raw/source.llbc"))
+            output.mkdir()
+            (output / "report.json").write_text('{"status":"passed","published":false}\n')
+            return arithmetic
+
+        def translate(output, *_args, **options):
+            generated = output / options["subdir"]
+            generated.mkdir(parents=True)
+            (output / "source.llbc").write_text("{}\n")
+            for name in extract.GENERATED:
+                (generated / name).write_text("raw producer\n")
+            return generated
+
+        def publish(_modules, *, receipt):
+            receipt[0].write_text(receipt[1])
+
+        initial = (Path("aeneas"), Path("charon"), {"AENEAS_COMMIT": "pinned"})
+        mocks = {}
+        for target, name, options in (
+            (extract, "LANE", {"new": lane}),
+            (extract, "tool_pins", {"return_value": initial}),
+            (producer, "dependencies", {}),
+            (producer, "snapshot", {"return_value": {"input": "original"}}),
+            (producer.extract_audited, "verify", {"side_effect": arithmetic_gate}),
+            (extract, "translate", {"side_effect": translate}),
+            (producer.graph, "selected_graph", {"return_value": list(range(13))}),
+            (producer, "bind_producer", {"return_value": bound}),
+            (extract, "run", {}),
+            (producer, "fresh_proofs", {"return_value": {"modules": ["fresh proof"]}}),
+            (producer, "publish", {"side_effect": publish}),
+        ):
+            mocks[name] = stack.enter_context(patch.object(target, name, **options))
+        return lane, arithmetic, bound, initial, mocks
+
+    def test_stable_renewal_requires_both_gates_before_publication(self):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            root = Path(temporary)
+            _, arithmetic, bound, _, mocks = self.arrange(stack, root)
+            producer.verify("generate", root / "renewal")
+            mocks["publish"].assert_called_once()
+            self.assertEqual(mocks["publish"].call_args.args,
+                ({extract.ARITHMETIC_DIRECTORY: arithmetic, producer.DIRECTORY: bound},))
+            receipt, content = mocks["publish"].call_args.kwargs["receipt"]
+            self.assertEqual(receipt, root / "renewal/report.json")
+            self.assertTrue(json.loads(content)["published"])
+            mocks["fresh_proofs"].assert_called_once()
+            self.assertTrue((root / "renewal/report.json").is_file())
+            self.assertEqual(mocks["run"].call_args.kwargs["timeout_seconds"],
+                             extract.MODEL_BOUNDARY_TIMEOUT_SECONDS)
+
+    def test_generate_receipt_is_owned_by_publication(self):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            root = Path(temporary)
+            _, _, _, _, mocks = self.arrange(stack, root)
+            mocks["publish"].side_effect = None
+            producer.verify("generate", root / "renewal")
+            self.assertFalse((root / "renewal/report.json").exists())
+
+    def test_check_compares_both_graphs_and_never_publishes(self):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            root = Path(temporary)
+            self.arrange(stack, root)
+            with patch.object(producer, "publish") as publish:
+                producer.verify("check", root / "renewal")
+                publish.assert_not_called()
+
+    def test_each_failed_gate_retains_both_graphs_and_omits_success(self):
+        for mode in ("check", "generate"):
+            for gate in ("verify", "translate", "selected_graph", "bind_producer", "run", "fresh_proofs"):
+                with self.subTest(mode=mode, gate=gate), tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+                    root = Path(temporary)
+                    lane, _, _, _, mocks = self.arrange(stack, root)
+                    original = {path: path.read_bytes() for path in lane.rglob("*.lean")}
+                    mocks[gate].side_effect = ValueError("reached gate refused")
+                    with self.assertRaisesRegex(ValueError, "reached gate refused"):
+                        producer.verify(mode, root / "renewal")
+                    mocks["publish"].assert_not_called()
+                    self.assertFalse((root / "renewal/report.json").exists())
+                    self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_changed_inputs_or_live_pins_refuse_publication(self):
+        for mode in ("check", "generate"):
+            for changed in ("source", "aeneas", "charon", "pins"):
+                with self.subTest(mode=mode, changed=changed), tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+                    root = Path(temporary)
+                    _, _, _, initial, mocks = self.arrange(stack, root)
+                    if changed == "source":
+                        mocks["snapshot"].side_effect = [{"input": "original"}, {"input": "changed"}]
+                    else:
+                        live = list(initial)
+                        live[{"aeneas": 0, "charon": 1, "pins": 2}[changed]] = (
+                            {"AENEAS_COMMIT": "changed"} if changed == "pins" else Path("changed"))
+                        mocks["tool_pins"].side_effect = [initial, tuple(live)]
+                    with self.assertRaisesRegex(ValueError, "changed during verification"):
+                        producer.verify(mode, root / "renewal")
+                    mocks["publish"].assert_not_called()
+                    self.assertFalse((root / "renewal/report.json").exists())
+
+    def test_concurrent_target_change_is_preserved(self):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            root = Path(temporary)
+            lane, _, _, _, mocks = self.arrange(stack, root)
+            target = lane / producer.DIRECTORY / "Funs.lean"
+            def changed(*_args):
+                target.write_text("concurrent owner change\n")
+                return {"modules": ["fresh proof"]}
+            mocks["fresh_proofs"].side_effect = changed
+            with self.assertRaisesRegex(ValueError, "publication targets changed"):
+                producer.verify("generate", root / "renewal")
+            mocks["publish"].assert_not_called()
+            self.assertEqual(target.read_text(), "concurrent owner change\n")
+
+    def test_missing_or_stale_check_target_prevents_proofs(self):
+        for change in ("missing", "stale"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+                root = Path(temporary)
+                lane, _, _, _, mocks = self.arrange(stack, root)
+                target = lane / producer.DIRECTORY / "Types.lean"
+                if change == "missing":
+                    target.unlink()
+                else:
+                    target.write_text("stale target\n")
+                with self.assertRaisesRegex(ValueError, "stale"):
+                    producer.verify("check", root / "renewal")
+                mocks["fresh_proofs"].assert_not_called()
+                mocks["publish"].assert_not_called()
+
+    def test_actual_input_environment_is_restored_on_refusal(self):
+        name = "NAVIER_EPISODE_PRODUCER_LLBC"
+        with patch.dict(os.environ, {name: "caller input"}):
+            with self.assertRaisesRegex(ValueError, "refused"):
+                with producer.configured_inputs({name: "invocation input"}):
+                    self.assertEqual(os.environ[name], "invocation input")
+                    raise ValueError("refused")
+            self.assertEqual(os.environ[name], "caller input")
+
+
+class NewGeneratedPublication(unittest.TestCase):
+    def test_cross_filesystem_receipt_publication_and_rollback(self):
+        # Model EXDEV under Helio without requiring a second mounted filesystem.
+        for existing in (False, True):
+            for failure in (None, "before", "after"):
+                with self.subTest(existing=existing, failure=failure), tempfile.TemporaryDirectory() as temporary:
+                    lane = Path(temporary) / "proofs"
+                    old = lane / "Navier/Source/Types.lean"
+                    old.parent.mkdir(parents=True)
+                    old.write_text("retained source\n")
+                    old.chmod(0o600)
+                    new = old.with_name("Funs.lean")
+                    receipt_root = Path(temporary) / "receipt-filesystem"
+                    receipt_root.mkdir()
+                    receipt = receipt_root / "report.json"
+                    if existing:
+                        receipt.write_text("retained receipt\n")
+                        receipt.chmod(0o640)
+                    replace, failed = os.replace, False
+
+                    def filesystem(path):
+                        return receipt_root in Path(path).resolve().parents
+
+                    def on_destination_filesystem(candidate, target):
+                        nonlocal failed
+                        if filesystem(candidate) != filesystem(target):
+                            raise OSError(errno.EXDEV, "cross-device rename")
+                        if target == receipt and failure is not None and not failed:
+                            failed = True
+                            if failure == "after":
+                                replace(candidate, target)
+                            raise OSError(errno.ENOSPC, "receipt installation failed")
+                        replace(candidate, target)
+
+                    with patch.object(extract, "LANE", lane), \
+                            patch.object(extract_release_caller.os, "replace", side_effect=on_destination_filesystem):
+                        modules = {"Navier/Source": {
+                            "Types.lean": "new source\n", "Funs.lean": "new functions\n"}}
+                        if failure is None:
+                            extract_release_caller.publish(modules, receipt=(receipt, "success receipt\n"))
+                        else:
+                            with self.assertRaisesRegex(OSError, "receipt installation failed"):
+                                extract_release_caller.publish(modules, receipt=(receipt, "success receipt\n"))
+                    if failure is None:
+                        self.assertEqual(old.read_text(), "new source\n")
+                        self.assertEqual(new.read_text(), "new functions\n")
+                        self.assertEqual(receipt.read_text(), "success receipt\n")
+                        self.assertEqual(receipt.stat().st_mode & 0o777, 0o640 if existing else 0o644)
+                    else:
+                        self.assertEqual(old.read_text(), "retained source\n")
+                        self.assertFalse(new.exists())
+                        if existing:
+                            self.assertEqual(receipt.read_text(), "retained receipt\n")
+                            self.assertEqual(receipt.stat().st_mode & 0o777, 0o640)
+                        else:
+                            self.assertFalse(receipt.exists())
+                    self.assertEqual(old.stat().st_mode & 0o777, 0o600)
+                    self.assertFalse(list(lane.glob(".release-publication-*")))
+                    self.assertFalse(list(receipt_root.glob(".release-receipt-*")))
+
+    def test_new_graph_and_existing_graph_are_published_together(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = Path(temporary) / "proofs"
+            old = lane / extract.ARITHMETIC_DIRECTORY / "Types.lean"
+            old.parent.mkdir(parents=True)
+            old.write_text("old arithmetic\n")
+            old.chmod(0o600)
+            new = lane / producer.DIRECTORY / "Types.lean"
+            receipt = Path(temporary) / "renewal/report.json"
+            with patch.object(extract, "LANE", lane):
+                extract_release_caller.publish({extract.ARITHMETIC_DIRECTORY: {"Types.lean": "new arithmetic\n"},
+                                                producer.DIRECTORY: {"Types.lean": "new producer\n"}},
+                                               receipt=(receipt, "success receipt\n"))
+            self.assertEqual(old.read_text(), "new arithmetic\n")
+            self.assertEqual(new.read_text(), "new producer\n")
+            self.assertEqual(receipt.read_text(), "success receipt\n")
+            self.assertEqual(old.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(new.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(receipt.stat().st_mode & 0o777, 0o644)
+
+    def test_receipt_staging_failure_leaves_every_target_untouched(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = Path(temporary)
+            target = lane / "Navier/Source/Types.lean"
+            target.parent.mkdir(parents=True)
+            target.write_text("retained source\n")
+            receipt = lane / "output/report.json"
+            write = Path.write_text
+            def refused(path, content, *args, **kwargs):
+                if content == "success receipt\n":
+                    raise OSError("receipt staging failed")
+                return write(path, content, *args, **kwargs)
+            with patch.object(extract, "LANE", lane), patch.object(Path, "write_text", new=refused):
+                with self.assertRaisesRegex(OSError, "receipt staging failed"):
+                    extract_release_caller.publish({"Navier/Source": {"Types.lean": "new source\n"}},
+                                                   receipt=(receipt, "success receipt\n"))
+            self.assertEqual(target.read_text(), "retained source\n")
+            self.assertFalse(receipt.exists())
+
+    def test_receipt_install_failure_rolls_back_new_and_retained_targets(self):
+        for error in (OSError, KeyboardInterrupt):
+            for existing in (False, True):
+                with self.subTest(error=error, existing=existing), tempfile.TemporaryDirectory() as temporary:
+                    lane = Path(temporary)
+                    old = lane / "Navier/Source/Types.lean"
+                    old.parent.mkdir(parents=True)
+                    old.write_text("retained source\n")
+                    old.chmod(0o600)
+                    new = lane / "Navier/Source/Funs.lean"
+                    receipt = lane / "output/report.json"
+                    receipt.parent.mkdir()
+                    if existing:
+                        receipt.write_text("retained receipt\n")
+                        receipt.chmod(0o600)
+                    replace, failed = os.replace, False
+                    def refused(source, target):
+                        nonlocal failed
+                        if target == receipt and not failed:
+                            failed = True
+                            raise error("receipt installation failed")
+                        replace(source, target)
+                    with patch.object(extract, "LANE", lane), \
+                            patch.object(extract_release_caller.os, "replace", side_effect=refused):
+                        with self.assertRaisesRegex(error, "receipt installation failed"):
+                            extract_release_caller.publish({"Navier/Source": {
+                                "Types.lean": "new source\n", "Funs.lean": "new functions\n"}},
+                                receipt=(receipt, "success receipt\n"))
+                    self.assertEqual(old.read_text(), "retained source\n")
+                    self.assertEqual(old.stat().st_mode & 0o777, 0o600)
+                    self.assertFalse(new.exists())
+                    if existing:
+                        self.assertEqual(receipt.read_text(), "retained receipt\n")
+                        self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
+                    else:
+                        self.assertFalse(receipt.exists())
+
+    def test_failed_rollback_retains_named_sources_and_receipt_destination(self):
+        for existing in (False, True):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as temporary:
+                lane = Path(temporary) / "proofs"
+                source = lane / "Navier/Source/Types.lean"
+                source.parent.mkdir(parents=True)
+                source.write_text("retained source\n")
+                functions = source.with_name("Funs.lean")
+                functions.write_text("retained functions\n")
+                receipt = Path(temporary) / "renewal/report.json"
+                receipt.parent.mkdir()
+                if existing:
+                    receipt.write_text("retained receipt\n")
+                replace, failed = os.replace, False
+
+                def refused(candidate, target):
+                    nonlocal failed
+                    if target == receipt and not failed:
+                        failed = True
+                        raise OSError("receipt installation failed")
+                    if failed and target == source:
+                        raise OSError("filesystem unavailable")
+                    replace(candidate, target)
+
+                with patch.object(extract, "LANE", lane), \
+                        patch.object(extract_release_caller.os, "replace", side_effect=refused):
+                    with self.assertRaisesRegex(RuntimeError, "recovery files retained"):
+                        extract_release_caller.publish({"Navier/Source": {
+                            "Types.lean": "new source\n", "Funs.lean": "new functions\n"}},
+                            receipt=(receipt, "success receipt\n"))
+                recovery, = lane.glob(".release-publication-*")
+                self.assertEqual((recovery / "old/Navier/Source/Types.lean").read_text(),
+                                 "retained source\n")
+                self.assertEqual(functions.read_text(), "retained functions\n")
+                self.assertEqual((recovery / "old/Navier/Source/Funs.lean").read_text(),
+                                 "retained functions\n")
+                self.assertEqual(json.loads((recovery / "receipt/target.json").read_text()),
+                                 {"path": str(receipt.resolve()), "existed": existing})
+                self.assertEqual((recovery / "receipt/old").exists(), existing)
+                if existing:
+                    self.assertEqual((recovery / "receipt/old").read_text(), "retained receipt\n")
+                receipt_staging = Path(json.loads((recovery / "receipt/staging.json").read_text())["directory"])
+                self.assertTrue(receipt_staging.is_dir())
+                self.assertEqual(receipt_staging.parent, receipt.parent.resolve())
+
+    def test_failed_new_file_removal_retains_its_prior_absence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = Path(temporary) / "proofs"
+            source = lane / "Navier/Source/Types.lean"
+            source.parent.mkdir(parents=True)
+            source.write_text("retained source\n")
+            new = source.with_name("Funs.lean")
+            receipt = Path(temporary) / "renewal/report.json"
+            replace, unlink = os.replace, Path.unlink
+
+            def refused(candidate, target):
+                if target == receipt:
+                    raise OSError("receipt installation failed")
+                replace(candidate, target)
+
+            def failed_removal(path, *args, **kwargs):
+                if path == new:
+                    raise OSError("cannot remove installed file")
+                return unlink(path, *args, **kwargs)
+
+            with patch.object(extract, "LANE", lane), \
+                    patch.object(extract_release_caller.os, "replace", side_effect=refused), \
+                    patch.object(Path, "unlink", new=failed_removal):
+                with self.assertRaisesRegex(RuntimeError, "recovery files retained"):
+                    extract_release_caller.publish({"Navier/Source": {
+                        "Types.lean": "new source\n", "Funs.lean": "new functions\n"}},
+                        receipt=(receipt, "success receipt\n"))
+            recovery, = lane.glob(".release-publication-*")
+            self.assertEqual(new.read_text(), "new functions\n")
+            self.assertEqual(json.loads((recovery / "generated-targets.json").read_text()), {
+                "lane": str(lane.resolve()), "targets": [
+                    {"relative": "Navier/Source/Types.lean", "existed": True},
+                    {"relative": "Navier/Source/Funs.lean", "existed": False},
+                ],
+            })
+            self.assertEqual((recovery / "old/Navier/Source/Types.lean").read_text(),
+                             "retained source\n")
+
+    def test_pending_handled_termination_rolls_back_before_discarding_backups(self):
+        code = textwrap.dedent('''
+            import os
+            from pathlib import Path
+            import signal
+            import sys
+            from unittest.mock import patch
+            import extract
+            import extract_release_caller as caller
+            lane = Path(sys.argv[1])
+            sig = getattr(signal, sys.argv[2])
+            old = lane / "Navier/Source/Types.lean"
+            old.parent.mkdir(parents=True)
+            old.write_text("retained source\\n")
+            old.chmod(0o600)
+            new = old.with_name("Funs.lean")
+            receipt = lane / "output/report.json"
+            existing_receipt = sys.argv[3] == "existing"
+            if existing_receipt:
+                receipt.parent.mkdir()
+                receipt.write_text("retained receipt\\n")
+                receipt.chmod(0o600)
+            previous = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+            def interrupted(_sig, _frame):
+                raise KeyboardInterrupt
+            signal.signal(sig, interrupted)
+            replace = os.replace
+            def pending(source, target):
+                replace(source, target)
+                if target == receipt:
+                    assert sig in signal.pthread_sigmask(signal.SIG_BLOCK, set())
+                    os.kill(os.getpid(), sig)
+            with patch.object(extract, "LANE", lane), patch.object(caller.os, "replace", side_effect=pending):
+                try:
+                    caller.publish({"Navier/Source": {"Types.lean": "new source\\n", "Funs.lean": "new functions\\n"}},
+                                   receipt=(receipt, "success receipt\\n"))
+                except KeyboardInterrupt:
+                    pass
+                else:
+                    raise AssertionError("pending termination was not delivered")
+            assert old.read_text() == "retained source\\n"
+            assert old.stat().st_mode & 0o777 == 0o600
+            assert not new.exists()
+            if existing_receipt:
+                assert receipt.read_text() == "retained receipt\\n"
+                assert receipt.stat().st_mode & 0o777 == 0o600
+            else:
+                assert not receipt.exists()
+            assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == previous
+            assert not list(lane.glob(".release-publication-*"))
+        ''')
+        for sig in ("SIGINT", "SIGTERM"):
+            for receipt in ("existing", "absent"):
+                with self.subTest(signal=sig, receipt=receipt), tempfile.TemporaryDirectory() as temporary:
+                    result = subprocess.run([sys.executable, "-B", "-c", code, temporary, sig, receipt],
+                        cwd=Path(__file__).resolve().parent, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_receipt_cannot_replace_a_generated_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = Path(temporary)
+            target = lane / "Navier/Source/Types.lean"
+            with patch.object(extract, "LANE", lane):
+                with self.assertRaisesRegex(ValueError, "distinct"):
+                    extract_release_caller.publish({"Navier/Source": {"Types.lean": "source"}},
+                                                   receipt=(target, "receipt"))
+            self.assertFalse(target.exists())
+
+    def test_late_failure_restores_existing_files_and_removes_new_files(self):
+        for error in (OSError, KeyboardInterrupt):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as temporary:
+                lane = Path(temporary)
+                old = lane / extract.ARITHMETIC_DIRECTORY / "Types.lean"
+                old.parent.mkdir(parents=True)
+                old.write_text("old arithmetic\n")
+                new = lane / producer.DIRECTORY / "Types.lean"
+                replace, calls = os.replace, 0
+                def refused(source, target):
+                    nonlocal calls
+                    calls += 1
+                    if calls == 3:
+                        raise error("late publication failure")
+                    replace(source, target)
+                modules = {extract.ARITHMETIC_DIRECTORY: {"Types.lean": "new arithmetic\n"},
+                           producer.DIRECTORY: {"Types.lean": "new producer\n", "Funs.lean": "new functions\n"}}
+                with patch.object(extract, "LANE", lane), \
+                        patch.object(extract_release_caller.os, "replace", side_effect=refused):
+                    with self.assertRaisesRegex(error, "late publication failure"):
+                        extract_release_caller.publish(modules)
+                self.assertEqual(old.read_text(), "old arithmetic\n")
+                self.assertFalse(new.exists())
+                self.assertFalse(new.with_name("Funs.lean").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

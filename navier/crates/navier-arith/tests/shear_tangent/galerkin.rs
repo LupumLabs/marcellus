@@ -8,6 +8,8 @@
 
 #[path = "galerkin/interval.rs"]
 mod interval;
+pub(super) mod modulus;
+pub(super) mod neighborhood;
 use super::{FINE, Margin};
 use interval::{Interval as I, SCALE};
 use navier_arith::hom_poly::HomStatus;

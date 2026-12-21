@@ -23,7 +23,7 @@ commitments:
 | Path | Crate | Description |
 | --- | --- | --- |
 | [`max/`](max/) | `max`, `max-arith` | Zero-dependency conservative electromagnetic currents, steady heat certificates, and exact mesh transfers |
-| [`navier/`](navier/) | `navier`, `stokes`, `navier-*` | Conservative transport, incompressible Stokes flow, and event-driven physical simulation (with Python & TypeScript bindings) |
+| [`navier/`](navier/) | `navier`, `stokes`, `navier-env`, `navier-*` | Conservative transport, incompressible Stokes flow, event-driven physical simulation, and six verifiable RLVR environments (`navier-env`, Python `navier.rlvr` with TRL/verl adapters, and TypeScript bindings) |
 | [`mhd/`](mhd/) | `mhd` | Periodic quasi-static MHD (Stokes + steady currents), implicit Hall induction, formal certificates, and a five-family verifiable RLVR environment (`mhd::rlvr`, `mhd_rlvr` CLI/JSONL server) |
 
 Companion repositories:
@@ -37,6 +37,7 @@ Companion repositories:
 ```sh
 cargo test -p max --all-features
 cargo test -p navier --lib
+cargo test -p navier-env
 cargo test -p mhd --lib --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
 cargo test -p mhd --doc
 ```

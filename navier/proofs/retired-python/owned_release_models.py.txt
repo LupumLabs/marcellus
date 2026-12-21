@@ -1,0 +1,161 @@
+"""Bind the owned dispatcher to existing generated program and release callees."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/OwnedReleaseSource"
+NAMESPACE = "NavierOwnedReleaseSource"
+SHARED = {
+    "Source": (
+        "minerva.metis.petri.execution.PetriSelectionError",
+        "minerva.metis.petri.PetriAllocationError", "NumericalError", "inventory.InventorySide",
+        "inventory.InventoryError", "hybrid.HybridError", "hybrid.Occurrence", "hybrid.Acceptance",
+        "hybrid.Particle", "hybrid.State", "periodic.PeriodicTransport", "hybrid.MassTolerance",
+        "hybrid.DelayBudget", "hybrid.Simulation", "hybrid.horizon.Horizon",
+        "hybrid.observation.DelayObservation", "inventory.InventoryBudget", "hybrid.program.Fuel",
+        "hybrid.program.Owner", "hybrid.program.Termination", "inventory.ScaledInventory",
+        "inventory.InventoryPolicy", "inventory.InventoryReport", "hybrid.InventoryAcceptance",
+        "hybrid.program.Readout", "hybrid.program.Step", "hybrid.program.Execution",
+        "hybrid.program.Target", "hybrid.program.Next", "hybrid.program.Instruction",
+        "hybrid.program.Program",
+    ),
+    "ArithmeticSource": (
+        "reference.release.CoordinateError", "reference.release.audit.Component",
+        "reference.release.audit.AuditError", "reference.Register",
+        "reference.release.audit.AuditBudget",
+    ),
+    "AuditedSource": (
+        "hybrid.audit.AuditedReleaseError", "hybrid.audit.Snapshot", "hybrid.audit.ReleaseAudit",
+        "hybrid.audit.PreparedAuditedRelease",
+    ),
+    "ReleaseSource": (
+        "hybrid.PreparedRelease",
+    ),
+}
+LOCAL = {
+    "hybrid.program.audited.AuditedOwner": '''/-- [navier::hybrid::program::audited::AuditedOwner]
+    Source: 'src/hybrid/program/audited.rs', lines 26:0-29:1
+    Visibility: public -/
+structure hybrid.program.audited.AuditedOwner where
+  control : hybrid.program.Owner
+  audit : reference.release.audit.AuditBudget''',
+    "hybrid.program.audited.AuditedDispatch": '''/-- [navier::hybrid::program::audited::AuditedDispatch]
+    Source: 'src/hybrid/program/audited.rs', lines 66:0-69:1
+    Visibility: public -/
+structure hybrid.program.audited.AuditedDispatch where
+  execution : core.result.Result (hybrid.program.Execution (core.result.Result
+    (hybrid.State × hybrid.Acceptance × hybrid.audit.ReleaseAudit)
+    hybrid.audit.AuditedReleaseError)) alloc.collections.TryReserveError
+  owner : hybrid.program.audited.AuditedOwner''',
+}
+EXTERNALS = {
+    "TypesExternal_Template.lean": '''import Aeneas
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+set_option maxHeartbeats 1000000
+set_option maxRecDepth 2048
+@[rust_type "core::num::niche_types::NonZeroU64Inner"]
+axiom core.num.niche_types.NonZeroU64Inner : Type
+@[rust_type "core::num::nonzero::NonZero"]
+axiom core.num.nonzero.NonZero (T : Type) (Clause0_NonZeroInner : Type) : Type
+@[rust_type "alloc::collections::TryReserveError"]
+axiom alloc.collections.TryReserveError : Type
+@[rust_type "minerva::metis::petri::execution::PetriExecution"]
+axiom minerva.metis.petri.execution.PetriExecution (X : Type) : Type
+@[rust_type "minerva::metis::petri::execution::PetriFiring"
+  (mutRegions := #[0])]
+axiom minerva.metis.petri.execution.PetriFiring (X : Type) : Type
+axiom periodic.TransformPlans : Type''',
+    "FunsExternal_Template.lean": '''import Aeneas
+import Navier.OwnedReleaseSource.Types
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+set_option maxHeartbeats 1000000
+set_option maxRecDepth 2048
+open NavierOwnedReleaseSource
+axiom hybrid.audit.PreparedAuditedRelease.commit
+  :
+  hybrid.audit.PreparedAuditedRelease → Result ((hybrid.State ×
+    hybrid.Acceptance × hybrid.audit.ReleaseAudit) ×
+    hybrid.audit.PreparedAuditedRelease)
+axiom hybrid.audit.Simulation.prepare_release_audited
+  :
+  hybrid.Simulation → reference.release.audit.AuditBudget → Result
+    ((core.result.Result hybrid.audit.PreparedAuditedRelease
+    hybrid.audit.AuditedReleaseError) × (core.result.Result
+    hybrid.audit.PreparedAuditedRelease hybrid.audit.AuditedReleaseError →
+    hybrid.Simulation) × reference.release.audit.AuditBudget)
+axiom hybrid.program.Program.execute
+  {T0 : Type} (coreopsfunctionFnMutT0TupleBoolInst : core.ops.function.FnMut T0
+  Unit Bool) :
+  hybrid.program.Program → hybrid.Simulation → inventory.InventoryPolicy →
+    inventory.InventoryBudget → hybrid.program.Fuel → T0 → Result
+    ((core.result.Result (hybrid.program.Execution Unit)
+    alloc.collections.TryReserveError) × hybrid.Simulation ×
+    inventory.InventoryBudget × hybrid.program.Fuel)''',
+}
+
+
+def bind_owned(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected owned release files")
+    for name, expected in EXTERNALS.items():
+        if surface(raw[name]) != surface(expected):
+            raise ValueError(f"unreviewed owned release external surface: {name}")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = set(LOCAL) | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected owned release type surface")
+    starts = list(re.finditer(rf"(?m)^namespace {NAMESPACE}$", source))
+    ends = list(re.finditer(rf"(?m)^end {NAMESPACE}$", source))
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError("unexpected owned release namespace")
+    replacements = []
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual, expected = block(source, name), block(canonical[module], name)
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"shared declaration differs from {module}: {name}")
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            declaration = actual["declaration"]
+            constructors = (["mk"] if declaration.startswith("structure ") else
+                            re.findall(r"(?m)^\| (\w+) :", declaration)
+                            if declaration.startswith("inductive ") else [])
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            replacements.append((actual.start(), actual.end(), alias))
+    for name, expected in LOCAL.items():
+        actual, reviewed = block(source, name), block(expected + "\n\n", name)
+        if actual["declaration"] != reviewed["declaration"] or identity(actual) != identity(reviewed):
+            raise ValueError(f"unexpected owned release declaration: {name}")
+        replacements.append((actual.start(), actual.end(), actual[0]))
+    if any(not starts[0].end() < start < end < ends[0].start() for start, end, _ in replacements):
+        raise ValueError("declaration outside owned release namespace")
+    remainder, bound = source, source
+    for start, end, alias in sorted(replacements, reverse=True):
+        remainder = remainder[:start] + remainder[end:]
+        bound = bound[:start] + alias + bound[end:]
+    context = (f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.TypesExternal\n{PRELUDE}"
+               f"namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(context):
+        raise ValueError("unexpected owned release type context")
+    functions = raw["Funs.lean"]
+    opening = f"namespace {NAMESPACE}\n"
+    if functions.count(opening) != 1:
+        raise ValueError("unexpected owned release function namespace")
+    return {
+        "Types.lean": bound.replace(opening, opening + "\nvariable [NavierSource.PublicTypes]\n"),
+        "Funs.lean": functions.replace(opening, opening + "\nvariable [NavierSource.PublicTypes] "
+            "[NavierSource.PublicOperations] [NavierSource.ProgramOperations] "
+            "[NavierReleaseCallerSource.Operations]\n"),
+    }

@@ -85,7 +85,7 @@ elab_rules : command
       ("dependencies", toJson (dependencies.toList.map Name.toString)),
       ("scope", toJson "Rational Q32 mesh/shared-node bubble denotation, exact local integrals and primitives, normalized-depth jets, adjacent C1 gluing. No native-return/source-translation or continuum residual theorem.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_PIECEWISE_POLYNOMIAL_AUDIT") then
-      unless path.startsWith "/" do
+      unless path.startsWith "/private/tmp/" || path.startsWith "/Volumes/helio/rs-tgt/" do
         throwError "piecewise audit output must be in the permitted scratch scope"
       liftIO <| IO.FS.writeFile path report.pretty
     logInfo m!"PIECEWISE_POLYNOMIAL_AUDIT_PASS owned={owned.length} closure={dependencies.size} axioms={axioms}"

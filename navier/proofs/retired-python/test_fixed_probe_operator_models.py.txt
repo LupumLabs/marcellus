@@ -1,0 +1,618 @@
+"""Mutation refusals against the actual additive native fixed-probe LLBC.
+
+Set NAVIER_FIXED_PROBE_OPERATOR_LLBC to the captured additive graph and
+NAVIER_FIXED_PROBE_COHORT_LLBC to the actual interval cohort graph. Tests do not
+substitute a synthetic positive graph; every refusal mutates a private copy of
+the required actual source.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import fixed_probe_models as fixed
+import fixed_probe_operator_models as operator
+from extract_grid3 import expanded_types
+
+
+def _configured_path() -> Path:
+    configured = os.environ.get("NAVIER_FIXED_PROBE_OPERATOR_LLBC")
+    if not configured:
+        raise AssertionError(
+            "NAVIER_FIXED_PROBE_OPERATOR_LLBC must name the captured actual additive LLBC graph; "
+            "operator qualification has no synthetic positive substitute")
+    return Path(configured)
+
+
+def _configured_cohort_path() -> Path:
+    configured = os.environ.get("NAVIER_FIXED_PROBE_COHORT_LLBC")
+    if not configured:
+        raise AssertionError(
+            "NAVIER_FIXED_PROBE_COHORT_LLBC must name the captured actual interval cohort LLBC graph; "
+            "cohort qualification has no synthetic positive substitute")
+    return Path(configured)
+
+
+def _graph(data):
+    return fixed._SemanticGraph(expanded_types(data)["translated"])
+
+
+def _function_key(graph, dotted_name):
+    prefix = "Fun:" + dotted_name + "#"
+    matches = [key for key, (kind, _) in graph.index().items()
+               if kind == "Fun" and key.startswith(prefix)]
+    if len(matches) != 1:
+        raise AssertionError("missing unique test source function: " + dotted_name)
+    return matches[0]
+
+
+def _raw_item(data, kind, identity):
+    table = fixed._TABLES[kind]
+    matches = [item for item in data["translated"][table]
+               if item is not None and item.get("def_id") == identity]
+    if len(matches) != 1:
+        raise AssertionError("missing unique raw test declaration")
+    return matches[0]
+
+
+def _dotted_name(item):
+    return tuple(part["Ident"][0] for part in item.get("item_meta", {}).get("name", [])
+                 if isinstance(part, dict) and "Ident" in part)
+
+
+def _type_identity(graph, dotted_name):
+    matches = [identity for identity, item in graph.tables["Type"].items()
+               if _dotted_name(item) == tuple(dotted_name.split("."))]
+    if len(matches) != 1:
+        raise AssertionError("missing unique source type: " + dotted_name)
+    return matches[0]
+
+
+def _rewrite_adt_references(value, old, new):
+    """Rewrite actual LLBC Adt references and return the number changed."""
+    changes = 0
+    if isinstance(value, dict):
+        adt = value.get("Adt")
+        if type(adt) is int and adt == old:
+            value["Adt"] = new
+            changes += 1
+        elif isinstance(adt, list) and adt and type(adt[0]) is int and adt[0] == old:
+            adt[0] = new
+            changes += 1
+        for child in value.values():
+            changes += _rewrite_adt_references(child, old, new)
+    elif isinstance(value, list):
+        for child in value:
+            changes += _rewrite_adt_references(child, old, new)
+    return changes
+
+
+def _adt_references(value):
+    references = []
+    if isinstance(value, dict):
+        adt = value.get("Adt")
+        if type(adt) is int:
+            references.append(adt)
+        elif isinstance(adt, list) and adt and type(adt[0]) is int:
+            references.append(adt[0])
+        for child in value.values():
+            references.extend(_adt_references(child))
+    elif isinstance(value, list):
+        for child in value:
+            references.extend(_adt_references(child))
+    return references
+
+
+def _relocate_type_identity(data, old, new):
+    """Consistently relocate one Type identity in a privately expanded LLBC graph."""
+    translated = data["translated"]
+    declarations = [item for item in translated["type_decls"]
+                    if item is not None and item.get("def_id") == old]
+    if len(declarations) != 1:
+        raise AssertionError("type identity relocation did not select one declaration")
+    declarations[0]["def_id"] = new
+    changes = _rewrite_adt_references(translated, old, new)
+    for field in ("item_names", "short_names"):
+        for item in translated[field]:
+            key = item.get("key") if isinstance(item, dict) else None
+            if key == {"Type": old}:
+                item["key"]["Type"] = new
+    for entry in translated["ordered_decls"]:
+        group = entry.get("Type") if isinstance(entry, dict) else None
+        if not isinstance(group, dict):
+            continue
+        if group.get("NonRec") == old:
+            group["NonRec"] = new
+        if isinstance(group.get("Rec"), list):
+            group["Rec"] = [new if identity == old else identity for identity in group["Rec"]]
+    if changes == 0:
+        raise AssertionError("type identity relocation did not update any Adt references")
+
+
+def _walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child)
+
+
+def _line(node):
+    try:
+        return node["span"]["data"]["beg"]["line"]
+    except (KeyError, TypeError):
+        return None
+
+
+def _call_spec(node):
+    kind = node.get("kind") if isinstance(node, dict) else None
+    if not isinstance(kind, dict) or "Call" not in kind:
+        return None
+    return kind["Call"].get("call")
+
+
+def _regular_target(node):
+    call = _call_spec(node)
+    if not isinstance(call, dict):
+        return None
+    function = call.get("func", {}).get("Regular", {}).get("kind", {}).get("Fun", {})
+    return function.get("Regular") if isinstance(function, dict) else None
+
+
+def _set_regular_target(node, identity):
+    function = _call_spec(node)["func"]["Regular"]["kind"]["Fun"]
+    if "Regular" not in function:
+        raise AssertionError("test call is not a regular function call")
+    function["Regular"] = identity
+
+
+def _operand_local(operand):
+    if isinstance(operand, dict):
+        for mode in ("Copy", "Move"):
+            place = operand.get(mode)
+            if isinstance(place, dict):
+                local = place.get("kind", {}).get("Local")
+                if type(local) is int:
+                    return local
+    raise AssertionError("test operand is not a local")
+
+
+_SHIFTED_CLOSURE_KEYS = frozenset((
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.add.closure#"
+    "7b186f3c062645e1d9e3da3b97a65d93da3074d1901e0e2645d2605ce71b60d0",
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.bound.closure#"
+    "e06ed2b722504e127819c44ec5cd772a685846f523a670d5c7d609ac6432ff8d",
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.distance.closure#"
+    "5678c52a44c2e06a414659cc56264220d361cbd942119b87ff8f183d0a7957be",
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.distance.closure#"
+    "dd4064ce651381674183b0affbca099eedb0f656a520f785ea1dfb5fcaf7267a",
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.div.closure#"
+    "d06a74eac77bdde825f5f1de45122f904aaadda923daefe660777fd2f013fc22",
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.mul.closure#"
+    "22a0f70fb8f02787397e7da4e8b15f30e53cf8c17ac60025df23cf7c20717eb7",
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.natural.closure#"
+    "933ee2425929c3c0b4767189286088212e51a612f660105ccb55169b63f8d0f1",
+))
+_CLOSURE_WITNESS_FIELDS = ("fn_once_impl", "fn_mut_impl", "fn_impl")
+
+
+class FixedProbeOperatorModelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = _configured_path()
+        try:
+            cls.actual = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise AssertionError("could not read NAVIER_FIXED_PROBE_OPERATOR_LLBC: " + str(path)) from error
+        cls.path = path
+        cls.legacy = fixed.guard_data(cls.actual)
+        cls.receipt = operator.guard_data(cls.actual)
+        cls.semantic = _graph(cls.actual)
+        cls.indexed = cls.semantic.index()
+        cls.root_id = cls.receipt["root_function_id"]
+        cls.reached = cls.semantic.closure([cls.root_id], cls.indexed)
+
+    def data(self):
+        return copy.deepcopy(self.actual)
+
+    def refuse(self, label, mutate):
+        with self.subTest(mutation=label):
+            data = self.data()
+            mutate(data)
+            with self.assertRaises(ValueError):
+                operator.guard_data(data)
+
+    @classmethod
+    def _cohort_data(cls):
+        if not hasattr(cls, "cohort_actual"):
+            path = _configured_cohort_path()
+            try:
+                cls.cohort_actual = json.loads(path.read_text())
+            except (OSError, json.JSONDecodeError) as error:
+                raise AssertionError(
+                    "could not read NAVIER_FIXED_PROBE_COHORT_LLBC: " + str(path)) from error
+            cls.cohort_path = path
+        return cls.cohort_actual
+
+    @staticmethod
+    def _operator_closure(data):
+        graph = _graph(data)
+        indexed = graph.index()
+        root_id = indexed[operator._ROOT_KEY][1]
+        return graph, graph.closure([root_id], indexed)
+
+    @staticmethod
+    def _closure_witnesses(graph, reached):
+        witnesses = {}
+        for key, (kind, identity, _) in reached.items():
+            if kind != "Type":
+                continue
+            item = graph.tables[kind][identity]
+            try:
+                info = item["src"]["Closure"]["info"]
+            except (KeyError, TypeError):
+                continue
+            for field in _CLOSURE_WITNESS_FIELDS:
+                witness = info.get(field)
+                if witness is None:
+                    continue
+                if not isinstance(witness, dict):
+                    raise AssertionError("closure witness changed shape: " + key)
+                binder = witness.get("skip_binder")
+                identity_value = binder.get("id") if isinstance(binder, dict) else None
+                if type(identity_value) is not int:
+                    raise AssertionError("closure witness has no numeric source identity: " + key)
+                normalized = graph.normalize(item)
+                normalized_id = normalized["src"]["Closure"]["info"][field]["skip_binder"]["id"]
+                if normalized_id != graph.reference("TraitImpl", identity_value):
+                    raise AssertionError("closure witness did not normalize as a TraitImpl reference: " + key)
+                witnesses[(key, field)] = (identity, identity_value, normalized_id["$decl"][1])
+        return witnesses
+
+    def test_unmodified_actual_graph_is_the_positive_control(self):
+        self.assertEqual(operator.guard_llbc(self.path), self.receipt)
+        self.assertEqual(self.receipt["root_path"],
+                         "crate::hybrid::reference_episode::fixed_probe::check::rate_error")
+        self.assertEqual(self.receipt["root_key"], operator._ROOT_KEY)
+        self.assertEqual(self.receipt["reachable_counts"],
+                         {"Fun": 89, "Type": 31, "Global": 5, "TraitDecl": 12, "TraitImpl": 32})
+        self.assertEqual(self.receipt["reachable_local_function_count"], 63)
+        self.assertEqual(self.receipt["upper_bound_legacy_overlap_count"], 18)
+        self.assertEqual(len(self.legacy["selected_function_ids"]), 16)
+
+    def test_actual_cohort_operator_closure_matches_after_witness_normalization(self):
+        cohort = self._cohort_data()
+        cohort_receipt = operator.guard_data(cohort)
+        cohort_graph, cohort_reached = self._operator_closure(cohort)
+        old_witnesses = self._closure_witnesses(self.semantic, self.reached)
+        cohort_witnesses = self._closure_witnesses(cohort_graph, cohort_reached)
+        expected_slots = {(key, "fn_once_impl") for key in _SHIFTED_CLOSURE_KEYS}
+
+        self.assertEqual(set(old_witnesses), expected_slots)
+        self.assertEqual(set(cohort_witnesses), expected_slots)
+        shifted = 0
+        for slot in sorted(expected_slots):
+            old_identity, old_impl, old_impl_key = old_witnesses[slot]
+            cohort_identity, cohort_impl, cohort_impl_key = cohort_witnesses[slot]
+            self.assertEqual(old_identity, self.semantic.index()[slot[0]][1])
+            self.assertEqual(cohort_identity, cohort_graph.index()[slot[0]][1])
+            self.assertEqual(old_impl_key, cohort_impl_key, slot[0])
+            shifted += old_impl != cohort_impl
+            self.assertEqual(self.reached[slot[0]][2], cohort_reached[slot[0]][2], slot[0])
+        # The actual source pair relocates some raw LLBC impl IDs. Their
+        # normalized witness keys and contracts, rather than those IDs, agree.
+        self.assertGreater(shifted, 0)
+        self.assertEqual(set(self.reached), set(cohort_reached))
+        for field in ("root_key", "reachable_counts", "reachable_declaration_keys",
+                      "closure_sha256", "ordered_declaration_count", "order_sha256",
+                      "dependency_edges", "used_trait_slots", "trait_witness_edges"):
+            self.assertEqual(self.receipt[field], cohort_receipt[field], field)
+
+    def test_inherent_trait_impl_owner_type_identity_relocation_preserves_receipt(self):
+        for label, source in (("old", self.actual), ("exposure", self._cohort_data())):
+            with self.subTest(graph=label):
+                graph = _graph(source)
+                interval = _type_identity(
+                    graph, "navier.hybrid.reference_episode.fixed_probe.check.Interval")
+                owner_impls = [item for item in graph.tables["TraitImpl"].values()
+                               if interval in _adt_references(
+                                   item.get("item_meta", {}).get("name", [])[:-1])]
+                self.assertTrue(owner_impls, "rate-error graph must retain an inherent Interval owner")
+                before = operator.guard_data(source)
+                relocated = copy.deepcopy(expanded_types(source))
+                new_identity = max(graph.tables["Type"]) + 1000
+                _relocate_type_identity(relocated, interval, new_identity)
+                self.assertEqual(operator.guard_data(relocated), before)
+
+    def test_inherent_owner_type_and_type_body_remain_pinned(self):
+        source = self._cohort_data()
+        graph = _graph(source)
+        interval = _type_identity(
+            graph, "navier.hybrid.reference_episode.fixed_probe.check.Interval")
+        fault = _type_identity(graph, "navier.hybrid.reference_episode.fixed_probe.Fault")
+        owner_impl = next(item for item in graph.tables["TraitImpl"].values()
+                          if interval in _adt_references(
+                              item.get("item_meta", {}).get("name", [])[:-1]))
+
+        changed_owner = copy.deepcopy(expanded_types(source))
+        raw_impl = _raw_item(changed_owner, "TraitImpl", owner_impl["def_id"])
+        changes = _rewrite_adt_references(
+            raw_impl["item_meta"]["name"][:-1], interval, fault)
+        self.assertGreater(changes, 0)
+        with self.assertRaises(ValueError):
+            operator.guard_data(changed_owner)
+
+        changed_body = copy.deepcopy(expanded_types(source))
+        raw_interval = _raw_item(changed_body, "Type", interval)
+        fields = raw_interval.get("kind", {}).get("Struct")
+        self.assertTrue(fields and isinstance(fields[0], dict) and "name" in fields[0])
+        fields[0]["name"] += "_changed"
+        with self.assertRaises(ValueError):
+            operator.guard_data(changed_body)
+
+    def test_closure_fn_once_witnesses_cannot_be_rebound_or_missing(self):
+        cohort = self._cohort_data()
+        graph, reached = self._operator_closure(cohort)
+        witnesses = self._closure_witnesses(graph, reached)
+        expected_slots = {(key, "fn_once_impl") for key in _SHIFTED_CLOSURE_KEYS}
+        self.assertEqual(set(witnesses), expected_slots)
+        indexed = graph.index()
+
+        for (type_key, field), (type_identity, witness_identity, _) in sorted(witnesses.items()):
+            alternate = next(identity for key, (kind, identity) in indexed.items()
+                             if kind == "TraitImpl" and identity != witness_identity)
+            for mutation in ("rebind", "missing"):
+                with self.subTest(closure=type_key, mutation=mutation):
+                    data = copy.deepcopy(cohort)
+                    item = _raw_item(data, "Type", type_identity)
+                    info = item["src"]["Closure"]["info"]
+                    if mutation == "rebind":
+                        info[field]["skip_binder"]["id"] = alternate
+                    else:
+                        info[field] = None
+                    with self.assertRaises(ValueError):
+                        operator.guard_data(data)
+
+    def test_closure_witness_generics_and_regions_remain_pinned(self):
+        cohort = self._cohort_data()
+        graph, reached = self._operator_closure(cohort)
+        witnesses = self._closure_witnesses(graph, reached)
+        bound_key = next(key for key in _SHIFTED_CLOSURE_KEYS if ".bound.closure#" in key)
+        type_identity, _, _ = witnesses[(bound_key, "fn_once_impl")]
+
+        def change_bound_region(data):
+            item = _raw_item(data, "Type", type_identity)
+            regions = item["src"]["Closure"]["info"]["fn_once_impl"]["skip_binder"]["generics"]["regions"]
+            if regions != [{"Var": {"Free": 0}}]:
+                raise AssertionError("bound closure FnOnce region changed shape")
+            regions[0]["Var"]["Free"] = 1
+
+        data = copy.deepcopy(cohort)
+        change_bound_region(data)
+        with self.assertRaises(ValueError):
+            operator.guard_data(data)
+
+    def test_closure_witness_impl_generic_type_argument_remains_pinned(self):
+        cohort = self._cohort_data()
+        graph, reached = self._operator_closure(cohort)
+        witnesses = self._closure_witnesses(graph, reached)
+        natural_key = next(key for key in _SHIFTED_CLOSURE_KEYS if ".natural.closure#" in key)
+        _, witness_identity, _ = witnesses[(natural_key, "fn_once_impl")]
+
+        data = copy.deepcopy(cohort)
+        impl = _raw_item(data, "TraitImpl", witness_identity)
+        type_arguments = impl["impl_trait"]["generics"]["types"]
+        if len(type_arguments) < 2 or type_arguments[0] == type_arguments[1]:
+            raise AssertionError("natural closure FnOnce impl generic arguments changed shape")
+        # Both values are actual captured type arguments. Rebinding the closure's
+        # first generic argument to its second must change the pinned witness.
+        type_arguments[0] = copy.deepcopy(type_arguments[1])
+        with self.assertRaises(ValueError):
+            operator.guard_data(data)
+
+    def test_absent_fn_mut_and_fn_slots_use_trait_impl_reference_path(self):
+        cohort = self._cohort_data()
+        graph, reached = self._operator_closure(cohort)
+        witnesses = self._closure_witnesses(graph, reached)
+        slot = next(iter(sorted(witnesses)))
+        type_identity, witness_identity, _ = witnesses[slot]
+        source = graph.tables["Type"][type_identity]["src"]["Closure"]["info"]["fn_once_impl"]
+        expected = graph.reference("TraitImpl", witness_identity)
+
+        for field in ("fn_mut_impl", "fn_impl"):
+            with self.subTest(field=field):
+                normalized = graph.normalize(copy.deepcopy(source), ("src", "Closure", "info", field))
+                self.assertEqual(normalized["skip_binder"]["id"], expected)
+
+    def test_required_environment_has_no_fallback_fixture(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(AssertionError, "NAVIER_FIXED_PROBE_OPERATOR_LLBC must name"):
+                _configured_path()
+
+    def test_required_cohort_environment_has_no_fallback_fixture(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(AssertionError, "NAVIER_FIXED_PROBE_COHORT_LLBC must name"):
+                _configured_cohort_path()
+
+    def test_unrelated_native_root_remains_outside_the_pinned_closure(self):
+        key = _function_key(self.semantic, "navier.reference.observation.probe.evaluate")
+        self.assertNotIn(key, self.reached)
+        self.assertNotIn(key, self.receipt["reachable_declaration_keys"])
+        # The complete unmodified additive graph is still accepted with this
+        # independent legacy root present; only rate_error's reached closure is pinned.
+        self.assertTrue(any(item is not None and item["def_id"] == self.indexed[key][1]
+                            for item in self.actual["translated"]["fun_decls"]))
+
+    def test_upperbound_contracts_keep_the_legacy_fingerprints(self):
+        for key, (_, _, contract) in self.reached.items():
+            if key.startswith(operator._UPPER_PREFIXES):
+                self.assertEqual(fixed._digest(contract), fixed._EXPECTED[key], key)
+
+    def test_sign_mask_and_diffusion_call_order_are_pinned(self):
+        def change_sign_mask(data):
+            graph = _graph(data)
+            item = _raw_item(data, "Fun", graph.index()[operator._ROOT_KEY][1])
+            changes = 0
+            for node in _walk(item["body"]):
+                if "BinaryOp" not in node:
+                    continue
+                operation = node["BinaryOp"]
+                if not isinstance(operation, list) or len(operation) != 3 \
+                        or not isinstance(operation[0], dict) or "Shl" not in operation[0]:
+                    continue
+                left = [scalar for child in _walk(operation[1]) for scalar in
+                        child.get("Const", {}).get("kind", {}).get("Literal", {}).get("Scalar", {}).values()
+                        if isinstance(scalar, list) and scalar == ["U64", "1"]]
+                right = [scalar for child in _walk(operation[2]) for scalar in
+                         child.get("Const", {}).get("kind", {}).get("Literal", {}).get("Scalar", {}).values()
+                         if isinstance(scalar, list) and scalar == ["I32", "63"]]
+                if left and right:
+                    left[0][1] = "2"
+                    changes += 1
+            if changes != 1:
+                raise AssertionError("rate_error's unique sign-mask shift changed shape")
+
+        def reorder_diffusion(data):
+            graph = _graph(data)
+            indexed = graph.index()
+            over = indexed[_function_key(graph,
+                "navier.hybrid.reference_episode.fixed_probe.check.over")][1]
+            times = indexed[_function_key(graph,
+                "navier.hybrid.reference_episode.fixed_probe.check.times")][1]
+            root = _raw_item(data, "Fun", indexed[operator._ROOT_KEY][1])
+            over_calls = [node for node in _walk(root["body"])
+                          if _regular_target(node) == over and _line(node) == 105]
+            times_calls = [node for node in _walk(root["body"])
+                           if _regular_target(node) == times and _line(node) == 105]
+            if len(over_calls) != 2 or len(times_calls) != 2:
+                raise AssertionError("rate_error diffusion chain changed expected call sites")
+            _set_regular_target(over_calls[0], times)
+            _set_regular_target(times_calls[0], over)
+
+        self.refuse("sign-mask", change_sign_mask)
+        self.refuse("D-over-L-times-N-over-L-times-N-order", reorder_diffusion)
+
+    def test_stored_right_and_left_rate_words_cannot_be_swapped(self):
+        def swap_stored_words(data):
+            graph = _graph(data)
+            indexed = graph.index()
+            bound = indexed[_function_key(graph,
+                "navier.hybrid.reference_episode.fixed_probe.check.bound")][1]
+            root = _raw_item(data, "Fun", indexed[operator._ROOT_KEY][1])
+            calls = [node for node in _walk(root["body"]) if _regular_target(node) == bound
+                     and _line(node) in (120, 121)]
+            by_line = {line: [node for node in calls if _line(node) == line] for line in (120, 121)}
+            if any(len(by_line[line]) != 2 for line in by_line):
+                raise AssertionError("rate_error stored-rate call sites changed shape")
+            locals_by_line = {line: {_operand_local(_call_spec(node)["args"][0])
+                                     for node in by_line[line]} for line in by_line}
+            if any(len(locals_by_line[line]) != 1 for line in locals_by_line):
+                raise AssertionError("stored-rate source words no longer share one local per slot")
+            right_local = next(iter(locals_by_line[120]))
+            left_local = next(iter(locals_by_line[121]))
+            if right_local == left_local:
+                raise AssertionError("right and left stored-rate locals unexpectedly coincide")
+            for node in by_line[120]:
+                _call_spec(node)["args"][0]["Move"]["kind"]["Local"] = left_local
+            for node in by_line[121]:
+                _call_spec(node)["args"][0]["Move"]["kind"]["Local"] = right_local
+
+        self.refuse("stored-right-left-rate-swap", swap_stored_words)
+
+    def test_predecessor_saturation_and_interval_fields_are_pinned(self):
+        def remove_predecessor_saturation(data):
+            graph = _graph(data)
+            indexed = graph.index()
+            predecessor = indexed[_function_key(graph,
+                "navier.reference.observation.upper.predecessor")][1]
+            non_saturating = indexed[_function_key(graph, "core.num.overflowing_sub")][1]
+            item = _raw_item(data, "Fun", predecessor)
+            calls = [node for node in _walk(item["body"]) if _regular_target(node) is not None
+                     and graph.key("Fun", _regular_target(node)).startswith("Fun:core.num.saturating_sub#")]
+            if len(calls) != 1:
+                raise AssertionError("UpperBound predecessor saturation call changed shape")
+            _set_regular_target(calls[0], non_saturating)
+
+        def change_interval_fields(data):
+            graph = _graph(data)
+            key = next((key for key in graph.index()
+                        if key.startswith("Type:navier.hybrid.reference_episode.fixed_probe.check.Interval#")), None)
+            if key is None:
+                raise AssertionError("Interval type declaration is missing")
+            item = _raw_item(data, "Type", graph.index()[key][1])
+            fields = item["kind"]["Struct"]
+            if [field.get("name") for field in fields] != ["lower", "upper"]:
+                raise AssertionError("Interval source fields changed shape")
+            fields[0]["name"] = "lower_edge"
+
+        self.refuse("saturating-predecessor", remove_predecessor_saturation)
+        self.refuse("Interval-fields", change_interval_fields)
+
+    def test_missing_opaque_or_reordered_operator_dependencies_are_rejected(self):
+        def remove_rate_helper(data):
+            graph = _graph(data)
+            identity = graph.index()[_function_key(graph,
+                "navier.hybrid.reference_episode.fixed_probe.check.point")][1]
+            table = data["translated"]["fun_decls"]
+            for index, item in enumerate(table):
+                if item is not None and item.get("def_id") == identity:
+                    table[index] = None
+                    return
+            raise AssertionError("rate_error point helper was not retained")
+
+        def make_root_opaque(data):
+            graph = _graph(data)
+            _raw_item(data, "Fun", graph.index()[operator._ROOT_KEY][1])["body"] = None
+
+        def make_helper_opaque(data):
+            graph = _graph(data)
+            identity = graph.index()[_function_key(graph,
+                "navier.hybrid.reference_episode.fixed_probe.check.over")][1]
+            _raw_item(data, "Fun", identity)["body"] = None
+
+        def reorder_dependency(data):
+            graph = _graph(data)
+            indexed = graph.index()
+            over = indexed[_function_key(graph,
+                "navier.hybrid.reference_episode.fixed_probe.check.over")][1]
+            root = indexed[operator._ROOT_KEY][1]
+            entries = data["translated"]["ordered_decls"]
+
+            def find(kind, identity):
+                matches = [entry for entry in entries if kind in entry and
+                           (entry[kind].get("NonRec") == identity or identity in entry[kind].get("Rec", []))]
+                if len(matches) != 1:
+                    raise AssertionError("operator dependency has no unique order entry")
+                return matches[0]
+
+            dependency_entry, root_entry = find("Fun", over), find("Fun", root)
+            entries.remove(dependency_entry)
+            entries.insert(entries.index(root_entry) + 1, dependency_entry)
+
+        self.refuse("missing-rate-helper", remove_rate_helper)
+        self.refuse("opaque-rate_error", make_root_opaque)
+        self.refuse("opaque-operator-helper", make_helper_opaque)
+        self.refuse("reordered-operator-dependency", reorder_dependency)
+
+    def test_unknown_recursive_runtime_group_is_rejected(self):
+        def mark_rate_error_recursive(data):
+            graph = _graph(data)
+            identity = graph.index()[operator._ROOT_KEY][1]
+            entries = data["translated"]["ordered_decls"]
+            matches = [entry for entry in entries if "Fun" in entry and entry["Fun"].get("NonRec") == identity]
+            if len(matches) != 1:
+                raise AssertionError("rate_error lacks its unique nonrecursive order entry")
+            matches[0]["Fun"] = {"Rec": [identity]}
+
+        self.refuse("recursive-runtime-root", mark_rate_error_recursive)
+
+
+if __name__ == "__main__":
+    unittest.main()

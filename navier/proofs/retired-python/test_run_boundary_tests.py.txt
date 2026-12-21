@@ -1,0 +1,797 @@
+"""Exercise the launcher with tiny actual unittest subprocess modules."""
+
+import json
+from collections import Counter
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+
+LAUNCHER = Path(__file__).with_name("run_boundary_tests.py")
+HEAVY = "test_guarded_interval_models.py"
+ACTUAL = "GuardedIntervalActualTests"
+
+COMMON = """
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import time
+import unittest
+
+ROOT = Path(os.environ["NAVIER_BOUNDARY_TEST_ROOT"])
+
+def record(name):
+    value = {"name": name, "pid": os.getpid(), "group": os.getpgrp()}
+    with (ROOT / "events.jsonl").open("a") as output:
+        print(json.dumps(value), file=output, flush=True)
+"""
+
+FIXTURES = {
+    "test_fast.py": """
+class Fast(unittest.TestCase):
+    def test_first(self):
+        record("fast.first")
+    def test_second(self):
+        record("fast.second")
+""",
+    "test_other.py": """
+class Other(unittest.TestCase):
+    def test_other(self):
+        record("other")
+""",
+    "test_failure.py": """
+class Failure(unittest.TestCase):
+    def test_failure(self):
+        record("failure")
+        print("discarded diagnostic prefix: " + "x" * 7000, flush=True)
+        self.assertEqual(1, 2)
+""",
+    "test_hold.py": """
+class Hold(unittest.TestCase):
+    def test_hold(self):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        record("hold")
+        time.sleep(60)
+""",
+    "test_limited.py": """
+def update(change):
+    with (ROOT / "counter.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = ROOT / "counter.json"
+        state = json.loads(path.read_text()) if path.exists() else {
+            "active": 0, "peak": 0, "released": False}
+        state["active"] += change
+        state["peak"] = max(state["peak"], state["active"])
+        if state["active"] >= int(os.environ["NAVIER_BOUNDARY_EXPECTED_JOBS"]):
+            state["released"] = True
+        path.write_text(json.dumps(state))
+        return state
+
+class Limited(unittest.TestCase):
+    def test_limited(self):
+        update(1)
+        try:
+            deadline = time.monotonic() + 5
+            while not update(0)["released"] and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(update(0)["released"])
+            time.sleep(0.1)
+            record("limited")
+        finally:
+            update(-1)
+""",
+}
+
+
+class BoundaryLauncher(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="navier-boundary-launcher-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        for name, body in FIXTURES.items():
+            (self.root / name).write_text(textwrap.dedent(COMMON) + textwrap.dedent(body))
+        self.environment = {**os.environ, "NAVIER_BOUNDARY_TEST_ROOT": str(self.root),
+                            "PYTHONDONTWRITEBYTECODE": "1"}
+
+    def command(self, output, modules, jobs=None):
+        command = [sys.executable, "-B", str(LAUNCHER), "--output", str(output)]
+        if jobs is not None:
+            command += ["--jobs", str(jobs)]
+        return command + modules
+
+    def launch(self, output, modules, jobs=None, environment=None):
+        process = subprocess.Popen(self.command(output, modules, jobs), cwd=self.root,
+                                   env=self.environment if environment is None else environment,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, start_new_session=True)
+        self.addCleanup(self.cleanup_process, process)
+        return process
+
+    def cleanup_process(self, process):
+        if process.poll() is None:
+            # This session belongs only to this test's launcher and fixture children.
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+    def completed(self, output, modules, jobs=None, environment=None):
+        process = self.launch(output, modules, jobs, environment)
+        log, _ = process.communicate(timeout=15)
+        return process, log, json.loads((output / "results.json").read_text())
+
+    def events(self):
+        path = self.root / "events.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_every_module_and_repeat_runs_with_normal_order_and_separate_logs(self):
+        modules = ["test_fast.py", "test_other.py", "test_fast.py"]
+        output = self.root / "logs"
+        process, _, report = self.completed(output, modules)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["jobs"], 4)
+        self.assertEqual([item["module"] for item in report["invocations"]], modules)
+        self.assertEqual([item["log"] for item in report["invocations"]],
+                         ["0001.log", "0002.log", "0003.log"])
+        self.assertTrue(all(item["status"] == "passed" and item["returncode"] == 0
+                            for item in report["invocations"]))
+        events = self.events()
+        first = [event for event in events if event["name"] == "fast.first"]
+        self.assertEqual(len(first), 2)
+        self.assertEqual(len({event["pid"] for event in first}), 2)
+        self.assertEqual(len(events), 5)
+        self.assertTrue(all(event["group"] == process.pid for event in events))
+        for event in first:
+            self.assertEqual([item["name"] for item in events if item["pid"] == event["pid"]],
+                             ["fast.first", "fast.second"])
+        for item in report["invocations"]:
+            self.assertIn("OK", (output / item["log"]).read_text())
+
+    def test_failure_propagates_and_remaining_modules_still_run(self):
+        output = self.root / "logs"
+        process, diagnostic, report = self.completed(output, ["test_failure.py", "test_other.py"], jobs=1)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual([item["status"] for item in report["invocations"]], ["failed", "passed"])
+        self.assertEqual([item["returncode"] for item in report["invocations"]], [1, 0])
+        retained = (output / "0001.log").read_text()
+        self.assertIn("FAILED", retained)
+        self.assertIn("AssertionError: 1 != 2", retained)
+        self.assertIn("AssertionError: 1 != 2", diagnostic)
+        self.assertIn("AssertionError: 1 != 2", diagnostic[-6000:])
+        self.assertIn(str(output / "0001.log"), diagnostic)
+        self.assertIn(retained[-6000:], diagnostic)
+        self.assertIn("discarded diagnostic prefix: ", retained)
+        self.assertNotIn("discarded diagnostic prefix: ", diagnostic)
+        self.assertIn("OK", (output / "0002.log").read_text())
+        self.assertEqual([event["name"] for event in self.events()], ["failure", "other"])
+
+    def test_requested_concurrency_is_reached_but_never_exceeded(self):
+        for jobs in (1, 2, 4, 8):
+            with self.subTest(jobs=jobs):
+                (self.root / "counter.json").unlink(missing_ok=True)
+                output = self.root / f"logs-{jobs}"
+                environment = {**self.environment, "NAVIER_BOUNDARY_EXPECTED_JOBS": str(jobs)}
+                count = max(6, jobs + 2)
+                process, _, report = self.completed(output, ["test_limited.py"] * count, jobs, environment)
+                self.assertEqual(process.returncode, 0)
+                self.assertEqual(report["status"], "passed")
+                state = json.loads((self.root / "counter.json").read_text())
+                self.assertEqual(state["peak"], jobs)
+                self.assertEqual(state["active"], 0)
+                self.assertEqual(len(report["invocations"]), count)
+
+    def test_interruption_retains_completed_results_and_reaps_active_children(self):
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=signum):
+                (self.root / "events.jsonl").unlink(missing_ok=True)
+                output = self.root / f"logs-{signum}"
+                process = self.launch(output, ["test_fast.py", "test_hold.py", "test_hold.py", "test_other.py"], jobs=2)
+                unrelated = subprocess.Popen([sys.executable, "-B", "-m", "unittest", "test_hold.py"],
+                                             cwd=self.root, env=self.environment, stdout=subprocess.DEVNULL,
+                                             stderr=subprocess.STDOUT, start_new_session=True)
+                self.addCleanup(self.cleanup_process, unrelated)
+                deadline = time.monotonic() + 5
+                report = None
+                while time.monotonic() < deadline:
+                    result = output / "results.json"
+                    if result.exists():
+                        report = json.loads(result.read_text())
+                        active = [item for item in report["invocations"] if item["status"] == "running"]
+                        holds = {event["pid"] for event in self.events() if event["name"] == "hold"}
+                        if (report["invocations"][0]["status"] == "passed" and len(active) == 2
+                                and all(item["pid"] in holds for item in active)):
+                            break
+                    time.sleep(0.02)
+                else:
+                    self.fail("tiny fixtures did not reach the interruption boundary")
+                process.send_signal(signum)
+                log, _ = process.communicate(timeout=8)
+                self.assertEqual(process.returncode, 128 + signum, log)
+                final = json.loads((output / "results.json").read_text())
+                self.assertEqual(final["status"], "interrupted")
+                self.assertEqual(final["signal"], signum)
+                self.assertEqual(final["invocations"][0]["status"], "passed")
+                self.assertEqual(final["invocations"][0]["returncode"], 0)
+                self.assertEqual([item["status"] for item in final["invocations"][1:]],
+                                 ["interrupted", "interrupted", "pending"])
+                for item in active:
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(item["pid"], 0)
+                self.assertIsNone(unrelated.poll())
+                self.assertIn("OK", (output / "0001.log").read_text())
+
+    def test_invalid_job_limits_are_refused_before_launch(self):
+        for jobs in (0, 9):
+            with self.subTest(jobs=jobs):
+                output = self.root / f"logs-{jobs}"
+                process = self.launch(output, ["test_other.py"], jobs)
+                log, _ = process.communicate(timeout=5)
+                self.assertEqual(process.returncode, 2, log)
+                self.assertFalse(output.exists())
+
+    def heavy(self, body):
+        (self.root / HEAVY).write_text(textwrap.dedent(COMMON) + textwrap.dedent(body))
+
+    def batched_fixture(self):
+        self.heavy("""
+class Methods:
+    def test_00_inherited(self):
+        self.assertEqual(self.value, 7)
+        record("inherited")
+
+class GuardedIntervalActualTests(Methods, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.value = 7
+        record("actual.setup")
+    @classmethod
+    def tearDownClass(cls):
+        record("actual.teardown")
+    def test_01_subtests(self):
+        for value in range(3):
+            with self.subTest(value=value):
+                record("subtest")
+                self.assertEqual(self.value, 7)
+    def test_02_second(self):
+        record("second")
+    def test_03_third(self):
+        record("third")
+    def test_04_fourth(self):
+        record("fourth")
+    def test_05_fifth(self):
+        record("fifth")
+
+class Portable(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        record("portable.setup")
+    @classmethod
+    def tearDownClass(cls):
+        record("portable.teardown")
+    def test_portable(self):
+        record("portable")
+""")
+
+    def test_batches_preserve_inherited_methods_subtests_fixtures_and_module_repeats(self):
+        self.batched_fixture()
+        output = self.root / "batches"
+        process, _, report = self.completed(output, [HEAVY, HEAVY], jobs=4)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["methods_per_batch"], 2)
+        for occurrence in (1, 2):
+            rows = [row for row in report["invocations"] if row["index"] == occurrence]
+            discovery = next(row for row in rows if row["phase"] == "discovery")
+            batches = [row for row in rows if row["phase"] == "batch"]
+            self.assertEqual(len(batches), 4)
+            self.assertEqual(Counter(discovery["case_ids"]), Counter(
+                identity for row in batches for identity in row["case_ids"]))
+            self.assertEqual(Counter(discovery["case_ids"]), Counter(
+                identity for row in batches for identity in row["execution"]["executed_ids"]))
+            self.assertEqual(sum(row["execution"]["tests_run"] for row in batches), 7)
+            self.assertEqual(sum(row["execution"]["subtests"] for row in batches), 3)
+            self.assertTrue(all(len(row["case_ids"]) <= 2 for row in batches if row["mode"] == "methods"))
+            self.assertIn("test_guarded_interval_models.GuardedIntervalActualTests.test_00_inherited",
+                          discovery["case_ids"])
+        events = self.events()
+        self.assertEqual(Counter(event["name"] for event in events), Counter({
+            "actual.setup": 6, "actual.teardown": 6,
+            "portable.setup": 2, "portable.teardown": 2, "portable": 2,
+            "inherited": 2, "subtest": 6, "second": 2, "third": 2, "fourth": 2, "fifth": 2}))
+        self.assertTrue(all(event["group"] == process.pid for event in events))
+        self.assertEqual(len({row["log"] for row in report["invocations"]}), 10)
+
+    def test_duplicate_discovered_case_ids_are_preserved(self):
+        self.batched_fixture()
+        with (self.root / HEAVY).open("a") as output:
+            output.write("\nAlias = GuardedIntervalActualTests\n")
+        process, _, report = self.completed(self.root / "duplicates", [HEAVY])
+        self.assertEqual(process.returncode, 0)
+        discovery = next(row for row in report["invocations"] if row["phase"] == "discovery")
+        self.assertEqual(len(discovery["case_ids"]), 13)
+        self.assertEqual(Counter(discovery["case_ids"]), Counter(
+            identity for row in report["invocations"] if row["phase"] == "batch"
+            for identity in row["execution"]["executed_ids"]))
+
+    def reviewed_portable_fixture(self):
+        self.batched_fixture()
+        with (self.root / HEAVY).open("a") as output:
+            output.write(textwrap.dedent("""
+class PortableMethods:
+    def test_00_inherited(self):
+        self.assertEqual(self.value, 13)
+        record("reviewed.inherited")
+
+class GuardedIntervalPortableTests(PortableMethods, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.value = 13
+        record("reviewed.setup")
+    @classmethod
+    def tearDownClass(cls):
+        del cls.value
+        record("reviewed.teardown")
+    def test_01_subtests(self):
+        for value in range(3):
+            with self.subTest(value=value):
+                self.assertEqual(self.value, 13)
+                record("reviewed.subtest")
+    def test_02_second(self):
+        record("reviewed.second")
+    def test_03_third(self):
+        record("reviewed.third")
+    def test_04_fourth(self):
+        record("reviewed.fourth")
+"""))
+
+    def test_reviewed_portable_batches_preserve_fixtures_inheritance_subtests_repeats_and_duplicates(self):
+        self.reviewed_portable_fixture()
+        with (self.root / HEAVY).open("a") as output:
+            output.write("\nAlias = GuardedIntervalPortableTests\n")
+        output = self.root / "reviewed-portable"
+        process, _, report = self.completed(output, [HEAVY, HEAVY], jobs=2)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["jobs"], 2)
+        for occurrence in (1, 2):
+            rows = [row for row in report["invocations"] if row["index"] == occurrence]
+            discovery = next(row for row in rows if row["phase"] == "discovery")
+            batches = [row for row in rows if row["phase"] == "batch"]
+            self.assertEqual(len(discovery["case_ids"]), 17)
+            self.assertEqual(Counter(discovery["case_ids"]), Counter(
+                identity for row in batches for identity in row["execution"]["executed_ids"]))
+            portable = [row for row in batches if row["class"] == "GuardedIntervalPortableTests"]
+            self.assertEqual(len(portable), 5)
+            self.assertTrue(all(row["mode"] == "methods" and len(row["case_ids"]) == 2 for row in portable))
+            for row in portable:
+                execution = row["execution"]
+                self.assertEqual(execution["selected_ids"], row["case_ids"])
+                self.assertEqual(execution["tests_run"], 2)
+                self.assertEqual((execution["failures"], execution["errors"], execution["skips"], execution["fixture_skips"]), (0, 0, 0, 0))
+                self.assertEqual(execution, json.loads((output / row["plan"]).with_suffix(".run.json").read_text()))
+            self.assertEqual(sum(row["execution"]["subtests"] for row in portable), 6)
+            unregistered = next(row for row in batches if row["class"] == "Portable")
+            self.assertEqual(unregistered["mode"], "class")
+        events = self.events()
+        counts = Counter(event["name"] for event in events)
+        self.assertEqual(counts["reviewed.setup"], 10)
+        self.assertEqual(counts["reviewed.teardown"], 10)
+        self.assertEqual(counts["reviewed.inherited"], 4)
+        self.assertEqual(counts["reviewed.subtest"], 12)
+        self.assertTrue(all(event["group"] == process.pid for event in events))
+
+    def test_portable_method_policy_leaves_unregistered_classes_and_other_heavy_modules_whole(self):
+        import run_boundary_tests as launcher
+        for module, actual in (("test_guarded_interval_models", "GuardedIntervalActualTests"),
+                               ("test_manifest_guard_models", "ActualManifestGuardTests")):
+            with self.subTest(module=module):
+                classes = {actual: 3, "GuardedIntervalPortableTests": 5, "UnregisteredPortable": 5, "Metadata": 4}
+                cases = [{"id": f"{module}.{class_name}.test_{index}", "class": class_name}
+                         for class_name, count in classes.items() for index in range(count)]
+                batches = launcher._partitions({"module_name": module, "cases": cases})
+                self.assertEqual(Counter(case["id"] for case in cases), Counter(
+                    identity for row in batches for identity in row["case_ids"]))
+                for class_name, count in classes.items():
+                    rows = [row for row in batches if row["class"] == class_name]
+                    methods = class_name == actual or (module == "test_guarded_interval_models" and class_name == "GuardedIntervalPortableTests")
+                    self.assertEqual(len(rows), (count + 1) // 2 if methods else 1)
+                    self.assertTrue(all(row["mode"] == ("methods" if methods else "class") for row in rows))
+
+    def test_failed_reviewed_portable_batch_retains_context_and_runs_remaining_batches(self):
+        self.reviewed_portable_fixture()
+        path = self.root / HEAVY
+        path.write_text(path.read_text().replace('record("reviewed.third")',
+            'record("reviewed.third")\n        self.fail("reviewed portable assertion")'))
+        output = self.root / "failed-portable"
+        process, diagnostic, report = self.completed(output, [HEAVY, "test_other.py"], jobs=2)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertEqual(report["status"], "failed")
+        failed = next(row for row in report["invocations"] if row["status"] == "failed")
+        self.assertEqual(failed["class"], "GuardedIntervalPortableTests")
+        self.assertEqual(failed["mode"], "methods")
+        self.assertIn("reviewed portable assertion", diagnostic)
+        self.assertIn("reviewed portable assertion", (output / failed["log"]).read_text())
+        self.assertTrue(all(row["status"] == "passed" for row in report["invocations"] if row is not failed))
+        self.assertIn("other", [event["name"] for event in self.events()])
+
+    def producer_fixture(self):
+        (self.root / "test_episode_producer_graph.py").write_text(textwrap.dedent(COMMON) + textwrap.dedent("""
+class ActualProducerGraph(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if "NAVIER_EPISODE_PRODUCER_LLBC" not in os.environ:
+            raise unittest.SkipTest("producer fixture unavailable")
+        cls.value = 7
+        cls.addClassCleanup(record, cls.__name__ + ".cleanup")
+        record(cls.__name__ + ".setup")
+    @classmethod
+    def tearDownClass(cls):
+        record(cls.__name__ + ".teardown")
+        del cls.value
+    def check(self, name):
+        self.assertEqual(self.value, 13 if type(self).__name__ == "PortableProducerGraph" else 7)
+        record(type(self).__name__ + "." + name)
+    def test_00_first(self):
+        self.check("first")
+    def test_01_subtests(self):
+        for value in range(3):
+            with self.subTest(value=value):
+                self.check("subtest")
+    def test_02_second(self):
+        self.check("second")
+    def test_03_third(self):
+        self.check("third")
+    def test_04_fourth(self):
+        self.check("fourth")
+
+class PortableProducerGraph(ActualProducerGraph):
+    @classmethod
+    def setUpClass(cls):
+        cls.value = 13
+        cls.addClassCleanup(record, cls.__name__ + ".cleanup")
+        record(cls.__name__ + ".setup")
+"""))
+
+    def test_producer_batches_preserve_inherited_cases_fixtures_subtests_and_repeats(self):
+        self.producer_fixture()
+        module = "test_episode_producer_graph.py"
+        environment = {**self.environment, "NAVIER_EPISODE_PRODUCER_LLBC": "/explicit/producer/input"}
+        output = self.root / "producer-batches"
+        process, _, report = self.completed(output, [module, module], jobs=2, environment=environment)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["jobs"], 2)
+        for occurrence in (1, 2):
+            rows = [row for row in report["invocations"] if row["index"] == occurrence]
+            discovery = next(row for row in rows if row["phase"] == "discovery")
+            batches = [row for row in rows if row["phase"] == "batch"]
+            self.assertEqual(len(discovery["case_ids"]), 10)
+            self.assertEqual(len(batches), 6)
+            self.assertEqual(Counter(discovery["case_ids"]), Counter(
+                identity for row in batches for identity in row["execution"]["executed_ids"]))
+            self.assertEqual(sum(row["execution"]["subtests"] for row in batches), 6)
+            for class_name in ("ActualProducerGraph", "PortableProducerGraph"):
+                selected = [row for row in batches if row["class"] == class_name]
+                self.assertEqual([len(row["case_ids"]) for row in selected], [2, 2, 1])
+                self.assertTrue(all(row["mode"] == "methods" for row in selected))
+                methods = {identity.rsplit(".", 1)[-1] for row in selected for identity in row["case_ids"]}
+                self.assertEqual(methods, {"test_00_first", "test_01_subtests", "test_02_second",
+                                           "test_03_third", "test_04_fourth"})
+            for row in batches:
+                execution = row["execution"]
+                self.assertEqual(execution["selected_ids"], row["case_ids"])
+                self.assertEqual((execution["failures"], execution["errors"], execution["skips"], execution["fixture_skips"]),
+                                 (0, 0, 0, 0))
+                self.assertTrue(execution["actual_input_configured"])
+                self.assertEqual(execution, json.loads((output / row["plan"]).with_suffix(".run.json").read_text()))
+        counts = Counter(event["name"] for event in self.events())
+        for class_name in ("ActualProducerGraph", "PortableProducerGraph"):
+            for fixture in ("setup", "teardown", "cleanup"):
+                self.assertEqual(counts[class_name + "." + fixture], 6)
+            self.assertEqual(counts[class_name + ".first"], 2)
+            self.assertEqual(counts[class_name + ".subtest"], 6)
+        self.assertTrue(all(event["group"] == process.pid for event in self.events()))
+
+    def test_producer_input_variable_controls_actual_fixture_skip_refusal(self):
+        self.producer_fixture()
+        for configured in (False, True):
+            with self.subTest(configured=configured):
+                environment = {**self.environment, "NAVIER_GUARDED_INTERVAL_LLBC": "/other/input"}
+                environment.pop("NAVIER_EPISODE_PRODUCER_LLBC", None)
+                if configured:
+                    environment["NAVIER_EPISODE_PRODUCER_LLBC"] = "/explicit/producer/input"
+                    path = self.root / "test_episode_producer_graph.py"
+                    path.write_text(path.read_text().replace('cls.value = 7',
+                        'raise unittest.SkipTest("configured producer fixture refused")\n        cls.value = 7'))
+                process, diagnostic, report = self.completed(self.root / f"producer-skip-{configured}",
+                    ["test_episode_producer_graph.py"], jobs=2, environment=environment)
+                self.assertEqual(process.returncode == 0, not configured)
+                if configured:
+                    self.assertIn("configured actual-source batch did not execute", diagnostic)
+                actual = [row for row in report["invocations"]
+                          if row.get("class") == "ActualProducerGraph"]
+                portable = [row for row in report["invocations"]
+                            if row.get("class") == "PortableProducerGraph"]
+                self.assertEqual([row["status"] for row in actual], ["failed" if configured else "passed"] * 3)
+                self.assertTrue(all(row["status"] == "passed" and row["execution"]["tests_run"] == len(row["case_ids"])
+                                    and row["execution"]["skips"] == 0 for row in portable))
+                if not configured:
+                    self.assertTrue(all(row["execution"]["fixture_skips"] == 1
+                                        and not row["execution"]["actual_input_configured"] for row in actual))
+
+    def test_producer_classification_keeps_exact_coverage_and_unregistered_classes_whole(self):
+        import run_boundary_tests as launcher
+        module = "test_episode_producer_graph"
+        self.assertEqual(launcher.HEAVY_MODULES[module], "ActualProducerGraph")
+        self.assertEqual(launcher.ACTUAL_INPUTS[module], "NAVIER_EPISODE_PRODUCER_LLBC")
+        self.assertEqual(launcher.PORTABLE_METHOD_CLASSES[module], ("PortableProducerGraph",))
+        classes = {"ActualProducerGraph": 3, "PortableProducerGraph": 5, "OtherPortable": 4}
+        cases = [{"id": f"{module}.{name}.test_{index}", "class": name}
+                 for name, count in classes.items() for index in range(count)]
+        batches = launcher._partitions({"module_name": module, "cases": cases})
+        ids = [case["id"] for case in cases]
+        self.assertEqual(Counter(ids), Counter(identity for row in batches for identity in row["case_ids"]))
+        self.assertEqual([len(row["case_ids"]) for row in batches], [2, 1, 2, 2, 1, 4])
+        self.assertEqual(batches[-1]["mode"], "class")
+        with self.assertRaisesRegex(ValueError, "coverage differs"):
+            launcher._coverage(ids, batches[:-1])
+
+    def test_discovery_import_errors_and_unsupported_suites_fail_closed(self):
+        for index, body in enumerate((
+                'raise RuntimeError("fixture import refused")\n',
+                'def load_tests(loader, tests, pattern):\n    return tests\n',
+                'class Portable(unittest.TestCase):\n    def test_only(self):\n        record("unexpected")\n',
+                'def setUpModule():\n    record("unexpected fixture")\n')):
+            with self.subTest(index=index):
+                self.heavy(body)
+                process, diagnostic, report = self.completed(self.root / f"bad-{index}", [HEAVY, "test_other.py"])
+                self.assertNotEqual(process.returncode, 0)
+                self.assertEqual(report["status"], "failed")
+                self.assertEqual([row["status"] for row in report["invocations"]], ["failed", "passed"])
+                self.assertFalse(any(row["phase"] == "batch" for row in report["invocations"]))
+                self.assertIn(("fixture import refused", "custom load_tests", "missing reviewed actual-source",
+                               "unexpected module fixtures")[index], diagnostic)
+
+    def test_other_modules_retain_whole_module_fixtures(self):
+        name = "test_module_fixture.py"
+        (self.root / name).write_text(textwrap.dedent(COMMON) + textwrap.dedent("""
+def setUpModule():
+    record("module.setup")
+def tearDownModule():
+    record("module.teardown")
+class First(unittest.TestCase):
+    def test_first(self):
+        record("first")
+class Second(unittest.TestCase):
+    def test_second(self):
+        record("second")
+"""))
+        process, _, report = self.completed(self.root / "module-fixtures", [name])
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(len(report["invocations"]), 1)
+        self.assertEqual(report["invocations"][0]["phase"], "module")
+        self.assertEqual([event["name"] for event in self.events()],
+                         ["module.setup", "first", "second", "module.teardown"])
+
+    def test_child_refuses_coverage_mismatch_and_missing_selectors_before_fixtures(self):
+        self.batched_fixture()
+        output = self.root / "validated"
+        process, _, report = self.completed(output, [HEAVY])
+        self.assertEqual(process.returncode, 0)
+        batch = next(row for row in report["invocations"] if row["phase"] == "batch")
+        original = json.loads((output / batch["plan"]).read_text())
+        count = len(self.events())
+        for index in (0, 1):
+            plan = json.loads(json.dumps(original))
+            if index == 0:
+                plan["partitions"][0]["case_ids"].pop()
+                message = "coverage differs"
+            else:
+                before = plan["partitions"][0]["case_ids"][0]
+                after = before + "_missing"
+                plan["partitions"][0]["case_ids"][0] = after
+                plan["discovered_ids"][plan["discovered_ids"].index(before)] = after
+                message = "missing unittest batch selector"
+            path = self.root / f"tampered-{index}.json"
+            path.write_text(json.dumps(plan))
+            child = subprocess.run([sys.executable, "-B", str(LAUNCHER), "--batch-child", str(path)],
+                cwd=self.root, env=self.environment, capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(child.returncode, 0)
+            self.assertIn(message, child.stderr)
+        self.assertEqual(len(self.events()), count)
+
+    def test_failed_batch_retains_assertion_context_and_runs_all_other_batches(self):
+        self.batched_fixture()
+        path = self.root / HEAVY
+        path.write_text(path.read_text().replace('record("third")', 'record("third")\n        self.fail("batched original assertion")'))
+        output = self.root / "failed-batch"
+        process, diagnostic, report = self.completed(output, [HEAVY, "test_other.py"], jobs=1)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(len([row for row in report["invocations"] if row["phase"] == "batch"]), 4)
+        self.assertTrue(all(row["status"] in ("passed", "failed") for row in report["invocations"]))
+        failed = next(row for row in report["invocations"] if row["status"] == "failed")
+        self.assertIn("batched original assertion", diagnostic)
+        self.assertIn("batched original assertion", (output / failed["log"]).read_text())
+        self.assertIn("portable", [event["name"] for event in self.events()])
+        self.assertIn("other", [event["name"] for event in self.events()])
+
+    def test_dropped_execution_and_tampered_execution_receipt_are_refused(self):
+        for index, body in enumerate(("""
+class GuardedIntervalActualTests(unittest.TestCase):
+    def test_missing(self):
+        record("unexpected")
+    def run(self, result=None):
+        return result
+""", """
+import atexit
+import sys
+@atexit.register
+def tamper():
+    if sys.argv[1] == "--batch-child":
+        path = Path(sys.argv[2]).with_suffix(".run.json")
+        if path.exists():
+            receipt = json.loads(path.read_text())
+            if all(".GuardedIntervalActualTests." in identity for identity in receipt["selected_ids"]):
+                receipt["executed_ids"] = []
+                path.write_text(json.dumps(receipt))
+class GuardedIntervalActualTests(unittest.TestCase):
+    def test_actual(self):
+        record("actual")
+""")):
+            for class_name in ("GuardedIntervalActualTests", "GuardedIntervalPortableTests"):
+                for configured in (False, True):
+                    with self.subTest(index=index, class_name=class_name, configured=configured):
+                        selected = body.replace("GuardedIntervalActualTests", class_name)
+                        if class_name == "GuardedIntervalPortableTests":
+                            selected += "\nclass GuardedIntervalActualTests(unittest.TestCase):\n    def test_actual(self):\n        record(\"actual\")\n"
+                        self.heavy(selected)
+                        environment = dict(self.environment)
+                        environment.pop("NAVIER_GUARDED_INTERVAL_LLBC", None)
+                        if configured:
+                            environment["NAVIER_GUARDED_INTERVAL_LLBC"] = "/explicit/configured/input"
+                        output = self.root / f"dropped-{index}-{class_name}-{int(configured)}"
+                        process, diagnostic, report = self.completed(output, [HEAVY], jobs=2, environment=environment)
+                        self.assertNotEqual(process.returncode, 0)
+                        self.assertEqual(report["status"], "failed")
+                        message = ("configured actual-source batch did not execute" if configured and class_name == "GuardedIntervalActualTests"
+                                   else "coverage differs")
+                        self.assertIn(message, diagnostic)
+                        failed = next(row for row in report["invocations"] if row["status"] == "failed")
+                        self.assertEqual(failed["class"], class_name)
+
+    def test_missing_actual_fixture_skip_is_explicit_and_configured_skip_is_refused(self):
+        self.heavy("""
+class GuardedIntervalActualTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        raise unittest.SkipTest("actual fixture unavailable")
+    def test_actual(self):
+        record("unexpected")
+""")
+        for configured in (False, True):
+            with self.subTest(configured=configured):
+                environment = dict(self.environment)
+                environment.pop("NAVIER_GUARDED_INTERVAL_LLBC", None)
+                if configured:
+                    environment["NAVIER_GUARDED_INTERVAL_LLBC"] = "/explicit/configured/input"
+                output = self.root / f"skip-{configured}"
+                process, diagnostic, report = self.completed(output, [HEAVY], environment=environment)
+                if configured:
+                    self.assertNotEqual(process.returncode, 0)
+                    self.assertIn("configured actual-source batch did not execute", diagnostic)
+                else:
+                    self.assertEqual(process.returncode, 0)
+                    row = next(row for row in report["invocations"] if row["phase"] == "batch")
+                    self.assertEqual(row["execution"]["executed_ids"], [])
+                    self.assertEqual(row["execution"]["fixture_skips"], 1)
+                    self.assertFalse(row["execution"]["actual_input_configured"])
+                self.assertEqual(self.events(), [])
+
+    def test_batch_worker_cap_reaches_eight(self):
+        helpers = FIXTURES["test_limited.py"].split("class Limited")[0]
+        body = helpers + """
+class GuardedIntervalActualTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        update(1)
+        deadline = time.monotonic() + 5
+        while not update(0)["released"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        if not update(0)["released"]:
+            raise AssertionError("batch workers did not reach the requested cap")
+    @classmethod
+    def tearDownClass(cls):
+        update(-1)
+"""
+        for index in range(18):
+            body += f'\n    def test_{index:02d}(self):\n        time.sleep(0.1)\n        record("batched.limited")\n'
+        self.heavy(body)
+        environment = {**self.environment, "NAVIER_BOUNDARY_EXPECTED_JOBS": "8"}
+        process, _, report = self.completed(self.root / "cap-eight", [HEAVY], jobs=8, environment=environment)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(report["jobs"], 8)
+        state = json.loads((self.root / "counter.json").read_text())
+        self.assertEqual(state, {"active": 0, "peak": 8, "released": True})
+        self.assertEqual(sum(row["execution"]["tests_run"] for row in report["invocations"] if row["phase"] == "batch"), 18)
+
+    def test_interruption_reaps_discovery_and_eight_active_batch_children(self):
+        for phase, jobs, signum in (("discovery", 1, signal.SIGTERM), ("batch", 8, signal.SIGINT)):
+            with self.subTest(phase=phase):
+                (self.root / "events.jsonl").unlink(missing_ok=True)
+                hold = 'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n' \
+                       'signal.signal(signal.SIGINT, signal.SIG_IGN)\n' \
+                       'record("hold")\ntime.sleep(60)\n'
+                if phase == "discovery":
+                    self.heavy(hold)
+                else:
+                    body = "class GuardedIntervalActualTests(unittest.TestCase):\n"
+                    for index in range(18):
+                        body += f"    def test_{index:02d}(self):\n" + textwrap.indent(hold, "        ")
+                    self.heavy(body)
+                output = self.root / ("stop-" + phase)
+                process = self.launch(output, [HEAVY], jobs=jobs)
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    path = output / "results.json"
+                    if path.exists():
+                        report = json.loads(path.read_text())
+                        active = [row for row in report["invocations"] if row["status"] == "running"]
+                        holds = {event["pid"] for event in self.events() if event["name"] == "hold"}
+                        if len(active) == jobs and all(row["pid"] in holds for row in active):
+                            break
+                    time.sleep(0.02)
+                else:
+                    self.fail("children did not reach the tracked interruption boundary")
+                process.send_signal(signum)
+                diagnostic, _ = process.communicate(timeout=8)
+                self.assertEqual(process.returncode, 128 + signum, diagnostic)
+                final = json.loads((output / "results.json").read_text())
+                self.assertEqual(final["status"], "interrupted")
+                self.assertFalse(any(row["status"] == "running" for row in final["invocations"]))
+                for row in active:
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(row["pid"], 0)
+
+    def test_interruption_reaps_reviewed_portable_batches(self):
+        body = "class GuardedIntervalActualTests(unittest.TestCase):\n    def test_actual(self):\n        record(\"actual\")\n\nclass GuardedIntervalPortableTests(unittest.TestCase):\n"
+        hold = 'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n' \
+               'signal.signal(signal.SIGINT, signal.SIG_IGN)\n' \
+               'record("portable.hold")\ntime.sleep(60)\n'
+        for index in range(4):
+            body += f"    def test_{index:02d}(self):\n" + textwrap.indent(hold, "        ")
+        self.heavy(body)
+        output = self.root / "stop-portable"
+        process = self.launch(output, [HEAVY], jobs=2)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if (output / "results.json").exists():
+                report = json.loads((output / "results.json").read_text())
+                active = [row for row in report["invocations"] if row["status"] == "running"]
+                holds = {event["pid"] for event in self.events() if event["name"] == "portable.hold"}
+                if len(active) == 2 and all(row["class"] == "GuardedIntervalPortableTests" and row["pid"] in holds for row in active):
+                    break
+            time.sleep(0.02)
+        else:
+            self.fail("reviewed portable children did not reach the tracked interruption boundary")
+        process.send_signal(signal.SIGTERM)
+        diagnostic, _ = process.communicate(timeout=8)
+        self.assertEqual(process.returncode, 128 + signal.SIGTERM, diagnostic)
+        final = json.loads((output / "results.json").read_text())
+        self.assertEqual(final["status"], "interrupted")
+        self.assertFalse(any(row["status"] == "running" for row in final["invocations"]))
+        for row in active:
+            with self.assertRaises(ProcessLookupError):
+                os.kill(row["pid"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

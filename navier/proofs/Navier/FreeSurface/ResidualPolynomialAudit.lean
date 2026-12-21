@@ -114,7 +114,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("scope", toJson "All five emitted polynomial helpers and generated loops; native authority and whole-evaluator soundness remain open.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_POLYNOMIAL_AUDIT") then
-      unless path.startsWith "/" do throwError "polynomial audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "polynomial audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_residual_polynomial

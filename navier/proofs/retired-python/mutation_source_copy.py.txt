@@ -1,0 +1,67 @@
+"""Copy complete mutation graphs without changing their transport or order."""
+
+import copy
+import json
+
+
+def same_transport(first, second):
+    """Python equality alone loses Bool/int distinctions and dictionary order."""
+    if type(first) is not type(second):
+        return False
+    if isinstance(first, dict):
+        return list(first) == list(second) and all(
+            same_transport(first[key], second[key]) for key in first)
+    if isinstance(first, (list, tuple)):
+        return len(first) == len(second) and all(
+            same_transport(a, b) for a, b in zip(first, second))
+    return first == second
+
+
+class MutationSourceCopy:
+    """Cache native JSON in insertion order; preserve fixture tuples exactly.
+
+    The original and copied baseline both pass the complete supplied guard.
+    Every mutation receives the entire graph, including sparse declaration
+    slots. Reports are never substituted for validation of a mutated graph.
+    """
+
+    def __init__(self, source, guard, *, report=None):
+        self._source = source
+        self.report = guard(source) if report is None else report
+        self.mode = "deepcopy"
+        self._encoded = None
+        try:
+            encoded = json.dumps(source)
+            candidate = json.loads(encoded)
+        except (TypeError, ValueError):
+            pass
+        else:
+            if same_transport(candidate, source):
+                self.mode = "json"
+                self._encoded = encoded
+        # Sorting is only a mutation-difference check, never a copy format.
+        self._sorted_source = json.dumps(source, sort_keys=True)
+        baseline = self.copy()
+        self.copy_report = guard(baseline)
+        if not same_transport(self.copy_report, self.report):
+            raise AssertionError("copied mutation baseline changed the complete guard report")
+
+    def copy(self):
+        if self.mode == "json":
+            result = json.loads(self._encoded)
+            # JSON encoding preserves scalar types and key traversal order;
+            # equality also detects tuple/list substitutions. Together these
+            # checks assert fidelity of every native copy before mutation.
+            faithful = result == self._source and json.dumps(result) == self._encoded
+        else:
+            result = copy.deepcopy(self._source)
+            faithful = same_transport(result, self._source)
+        if not faithful:
+            raise AssertionError("mutation copy changed baseline values, types or traversal order")
+        return result
+
+    def assert_changed(self, result):
+        if (result == self._source
+                and json.dumps(result, sort_keys=True) == self._sorted_source
+                and same_transport(result, self._source)):
+            raise AssertionError("regression must alter the accepted typed graph")

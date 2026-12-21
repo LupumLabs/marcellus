@@ -1,0 +1,150 @@
+"""Scoped parsing preserves source custody and rejects the same malformed types."""
+
+from copy import deepcopy
+import unittest
+
+from extract_grid3 import expanded_types, type_expansion_scope
+
+
+def graph():
+    return {"definition": {"HashConsedValue": [7, {"Ref": ["region", "ty", "Mut"]}]},
+            "use": {"Deduplicated": 7}, "metadata": (False, 0, [None, True])}
+
+
+class TypeExpansionScopeTests(unittest.TestCase):
+    def test_composed_guards_reject_malformed_roots_before_copying(self):
+        import guarded_interval_models
+        import manifest_guard_models
+        import polygon_construction_models
+        deep = {}
+        for _ in range(5000):
+            deep = {"nested": deep}
+        source = {"has_errors": True, "translated": {}, "metadata": deep}
+        for guard in (guarded_interval_models, manifest_guard_models, polygon_construction_models):
+            with self.subTest(guard=guard.__name__):
+                with self.assertRaisesRegex(ValueError, "incomplete actual"):
+                    guard.guard_data(source)
+
+    def test_composed_guards_normalize_copy_recursion_failures(self):
+        import guarded_interval_models
+        import manifest_guard_models
+        import polygon_construction_models
+        deep = {}
+        for _ in range(5000):
+            deep = {"nested": deep}
+        source = {"has_errors": False, "translated": {}, "metadata": deep}
+        for guard in (guarded_interval_models, manifest_guard_models, polygon_construction_models):
+            with self.subTest(guard=guard.__name__):
+                with self.assertRaisesRegex(ValueError, "malformed") as failure:
+                    guard.guard_data(source)
+                self.assertIsInstance(failure.exception.__cause__, RecursionError)
+
+    def test_default_expansion_returns_independent_results(self):
+        source = graph()
+        first, second = expanded_types(source), expanded_types(source)
+        self.assertEqual(first, second)
+        first["definition"]["Ref"][0] = "changed"
+        self.assertEqual(second["definition"]["Ref"][0], "region")
+        self.assertEqual(source, graph())
+
+    def test_expanded_owned_graph_retains_its_private_custody(self):
+        source = expanded_types(graph())
+        retained = deepcopy(source)
+        with type_expansion_scope(source) as snapshot:
+            self.assertIsNot(snapshot, source)
+            expanded = expanded_types(snapshot)
+            self.assertIs(expanded, snapshot)
+            source["use"]["Ref"][0] = "external mutation"
+            self.assertEqual(expanded, retained)
+            with type_expansion_scope(expanded) as nested:
+                self.assertIs(nested, expanded)
+                self.assertIs(expanded_types(nested), expanded)
+
+    def test_unowned_expanded_graph_still_returns_independent_results(self):
+        source = expanded_types(graph())
+        first, second = expanded_types(source), expanded_types(source)
+        self.assertIsNot(first, source)
+        self.assertIsNot(second, first)
+        first["use"]["Ref"][0] = "changed"
+        self.assertEqual(second, source)
+
+    def test_scope_owns_snapshot_and_preserves_order_and_metadata(self):
+        source, retained = graph(), graph()
+        with type_expansion_scope(source) as snapshot:
+            self.assertIsNot(snapshot, source)
+            self.assertEqual(snapshot, retained)
+            self.assertEqual(list(snapshot), list(retained))
+            self.assertIs(type(snapshot["metadata"]), tuple)
+            self.assertIs(type(snapshot["metadata"][0]), bool)
+            self.assertIs(type(snapshot["metadata"][1]), int)
+            source["definition"]["HashConsedValue"][1]["Ref"][0] = "external mutation"
+            expanded = expanded_types(snapshot)
+            self.assertEqual(expanded["use"]["Ref"][0], "region")
+            self.assertIs(expanded_types(snapshot), expanded)
+            self.assertIs(expanded_types(expanded), expanded)
+        self.assertEqual(retained, graph())
+
+    def test_nested_same_snapshot_reuses_parsing(self):
+        with type_expansion_scope(graph()) as outer:
+            first = expanded_types(outer)
+            with type_expansion_scope(outer) as inner:
+                self.assertIs(inner, outer)
+                self.assertIs(expanded_types(inner), first)
+            self.assertIs(expanded_types(outer), first)
+
+    def test_distinct_nested_source_restores_outer_scope(self):
+        with type_expansion_scope(graph()) as outer:
+            first = expanded_types(outer)
+            other = graph()
+            other["definition"]["HashConsedValue"][1]["Ref"][0] = "other"
+            with type_expansion_scope(other) as inner:
+                second = expanded_types(inner)
+                self.assertEqual(second["use"]["Ref"][0], "other")
+                self.assertIsNot(second, first)
+            self.assertIs(expanded_types(outer), first)
+
+    def test_unowned_input_is_never_cached(self):
+        with type_expansion_scope(graph()):
+            other = graph()
+            first = expanded_types(other)
+            other["definition"]["HashConsedValue"][1]["Ref"][0] = "changed"
+            second = expanded_types(other)
+            self.assertEqual(first["use"]["Ref"][0], "region")
+            self.assertEqual(second["use"]["Ref"][0], "changed")
+
+    def test_exception_releases_scope_and_later_calls_see_changes(self):
+        source = graph()
+        with self.assertRaisesRegex(RuntimeError, "failed guard"):
+            with type_expansion_scope(source) as snapshot:
+                first = expanded_types(snapshot)
+                raise RuntimeError("failed guard")
+        source["definition"]["HashConsedValue"][1]["Ref"][0] = "after failure"
+        with type_expansion_scope(source) as snapshot:
+            second = expanded_types(snapshot)
+        self.assertEqual(first["use"]["Ref"][0], "region")
+        self.assertEqual(second["use"]["Ref"][0], "after failure")
+
+    def test_unchanged_source_is_not_modified_by_expansion(self):
+        source = graph()
+        before = deepcopy(source)
+        with type_expansion_scope(source) as snapshot:
+            expanded_types(snapshot)
+            expanded_types(snapshot)
+            self.assertEqual(snapshot, before)
+        self.assertEqual(source, before)
+
+    def test_missing_and_conflicting_identities_fail_inside_and_outside_scope(self):
+        for source, message in (({"use": {"Deduplicated": 9}}, "missing"),
+                                ({"a": {"HashConsedValue": [7, "a"]},
+                                  "b": {"HashConsedValue": [7, "b"]}}, "conflicting")):
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    expanded_types(source)
+                with type_expansion_scope(source) as snapshot:
+                    for _ in range(2):
+                        with self.assertRaisesRegex(ValueError, message):
+                            expanded_types(snapshot)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Diagnose checked gate construction without publishing models or assurance."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import signal
+
+from audited_models import surface
+import extract
+from extract_endpoint_caller import compiler
+from extract_release_caller import selected_methods
+from verify import snapshot
+
+MODULE = ("minerva", "metis", "petri")
+NAMESPACE = "NavierConstructionProbe"
+DIRECTORY = "Navier/ConstructionProbe"
+ROOTS = {"validation": "check", "startup": "start"}
+COPY = (*MODULE, "copy_marking")
+
+
+def references(source: str, name: str, callee: str) -> int:
+    """Count generated references, never infer effect correspondence from equality."""
+    tokens = [value for kind, value in surface(source) if kind == "code"]
+    starts = [index for index in range(len(tokens) - 1)
+              if tokens[index:index + 2] == ["def", name]]
+    if len(starts) != 1:
+        raise ValueError(f"missing unique emitted definition: {name}")
+    start = starts[0] + 2
+    end = next((index for index in range(start, len(tokens))
+                if tokens[index] in ("def", "theorem", "axiom", "structure", "inductive", "end")), len(tokens))
+    body = tokens[start:end]
+    if ":=" not in body:
+        raise ValueError(f"missing emitted body: {name}")
+    return body[body.index(":=") + 1:].count(callee)
+
+
+def copy_calls(llbc: Path, selected: int) -> int:
+    translated = json.loads(llbc.read_text())["translated"]
+    functions = [item for item in translated["fun_decls"] if item]
+    copies = [item for item in functions
+              if item["item_meta"]["name"] == [{"Ident": [name, 0]} for name in COPY]]
+    if len(copies) != 1 or "Structured" not in copies[0].get("body", {}):
+        raise ValueError("missing unique actual copy_marking body")
+    callers = [item for item in functions if item["def_id"] == selected]
+    if len(callers) != 1:
+        raise ValueError("missing unique selected startup body")
+
+    def count(value: object) -> int:
+        if isinstance(value, dict):
+            call = value.get("Call", {}).get("call", {})
+            function = call.get("func", {}).get("Regular", {}).get("kind", {}).get("Fun", {})
+            found = int(function.get("Regular") == copies[0]["def_id"])
+            return found + sum(count(child) for key, child in value.items() if key != "on_unwind")
+        if isinstance(value, list):
+            return sum(map(count, value))
+        return 0
+
+    calls = count(callers[0]["body"])
+    if calls != 2:
+        raise ValueError(f"startup allocation call graph changed: {calls} copy_marking calls")
+    return calls
+
+
+def translate(output: Path, llbc: Path, method: str, binary: Path, calls: int | None) -> dict:
+    output.mkdir()
+    result = {"native_assurance": False, "lean_checked": False}
+    try:
+        extract.run(output, "aeneas", [str(binary), "-backend", "lean", "-split-files", "-sequential",
+            "-warnings-as-errors", "-abort-on-error", "-checks", "-no-progress-bar",
+            "-namespace", NAMESPACE, "-subdir", DIRECTORY, "-dest", str(output), str(llbc)],
+            cwd=extract.MINERVA)
+    except extract.CommandFailure as error:
+        if error.returncode < 0:
+            raise
+        return {**result, "translation": "failed", "error": str(error)}
+    generated = output / DIRECTORY
+    functions = (generated / "Funs.lean").read_text()
+    occurrences = references(functions, "metis.petri.PetriNet." + method, "metis.petri.copy_marking")
+    result.update(translation="emitted",
+                  external_templates=sorted(path.name for path in generated.glob("*_Template.lean")),
+                  generated_files_sha256={path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                          for path in sorted(generated.glob("*.lean"))})
+    if calls is not None:
+        # Matching static counts would still leave allocator outcomes and control flow unproved.
+        result["allocation"] = {"source_copy_calls": calls, "emitted_copy_references": occurrences,
+                                "counts_agree": calls == occurrences,
+                                "independent_failure_correspondence": False}
+    return result
+
+
+def probe(output: Path, method: str, binaries: dict[str, Path], charon: Path) -> dict:
+    output.mkdir()
+    llbc = output / "source.llbc"
+    extract.run(output, "charon", [str(charon), "cargo", "--preset=aeneas",
+        "--error-on-warnings", "--abort-on-error", "--start-from", "crate::metis::petri::_::" + method,
+        "--dest-file", str(llbc), "--", "--manifest-path", "Cargo.toml", "--locked", "--offline",
+        "--lib", "--no-default-features"], cwd=extract.MINERVA)
+    selected = selected_methods(llbc, (((*MODULE, "PetriNet"), MODULE, method, None),),
+                                (COPY,) if method == "start" else (), region_parameters=1)
+    calls = copy_calls(llbc, selected[0]) if method == "start" else None
+    return {"selected_method": method, "selected_function_id": selected[0],
+            "llbc_sha256": hashlib.sha256(llbc.read_bytes()).hexdigest(),
+            "profiles": {name: translate(output / name, llbc, method, binary, calls)
+                         for name, binary in binaries.items()}}
+
+
+def diagnose(output: Path, compiler_root: Path | None = None) -> None:
+    output.mkdir(parents=True, exist_ok=False)
+    aeneas, charon, pins = extract.tool_pins()
+    binaries = {"pinned": aeneas}
+    if compiler_root is not None:
+        binaries["reviewed"] = compiler(compiler_root)
+    binary_hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in binaries.items()}
+    before = snapshot()
+    results = {name: probe(output / name, method, binaries, charon) for name, method in ROOTS.items()}
+    if extract.tool_pins() != (aeneas, charon, pins):
+        raise ValueError("translator pins changed during constructor diagnosis")
+    if compiler_root is not None and compiler(compiler_root) != binaries["reviewed"]:
+        raise ValueError("reviewed compiler changed during constructor diagnosis")
+    if any(hashlib.sha256(path.read_bytes()).hexdigest() != binary_hashes[name] for name, path in binaries.items()):
+        raise ValueError("compiler executable changed during constructor diagnosis")
+    if snapshot() != before:
+        raise ValueError("inputs changed during constructor diagnosis")
+    report = {"status": "diagnostic_complete", "native_assurance": False, "lean_checked": False,
+              "scope": "actual Minerva validation and startup; no model publication or constructor theorem",
+              "translator_invariant_checks": True, "translator_pins": pins,
+              "compiler_files_sha256": binary_hashes, "source_files_sha256": before, "results": results,
+              "limits": ["Generated references are not an effect trace or a correspondence proof.",
+                         "Allocator refusals require independent outcomes at the two native calls.",
+                         "No external template is discharged and no Lean compilation is attempted."]}
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    for name, result in results.items():
+        for profile, outcome in result["profiles"].items():
+            print(f"{name}/{profile}: {outcome['translation']}; {outcome.get('allocation', {})}")
+    print(f"Diagnostic only, no constructor assurance: {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True, help="new directory for retained diagnostic evidence")
+    parser.add_argument("--compiler-root", type=Path, help="also compare the pinned reviewed compiler")
+    args = parser.parse_args()
+    diagnose(args.output.resolve(), args.compiler_root.resolve() if args.compiler_root else None)
+
+
+if __name__ == "__main__":
+    main()

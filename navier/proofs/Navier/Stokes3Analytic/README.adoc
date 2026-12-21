@@ -374,7 +374,9 @@ competitor. The `_wiener` corollaries restate the uniqueness clauses of `Gluing.
 of the headline `Error.exists_through_fixture_referenceC_real`, of `Global.solves_halfline` and
 of `Global.global_from_terminal_wtrap` with the competitor in `PathIn 0`, the weakest premise
 the lane can state. Not here: the classical bridge (a periodic classical solution is mild), the
-Lei-Lin class, and weak solutions.
+Lei-Lin class, and weak solutions (the energy-from-zero coefficient class is defined in
+`WeakStrongDefs.lean`, uniqueness in it is `WeakStrong.lean`, section Weak-strong uniqueness
+below).
 
 `Energy.lean` (namespace `Navier.Stokes3Analytic.Energy`): the energy form and Schur
 completion, at the coefficient level. `energy w = sum |w l|^2` and `enstrophy w = sum |kappa
@@ -3700,9 +3702,13 @@ to be instantiated. Rust admits reference orders through 16 and requires
 `2*N <= 16` for residual evaluation.
 
 Other open parts include
-the continuity of the coefficients of `g` and `B(u, u)` on `[0, delta]` and the solenoidality of
-`u t` from the class path alone (`momentum_balance_of_class` and `pressure_is_physical_class`
-take them as hypotheses, as `coeff_mild` does), the
+the solenoidality of `u t` for a class path that is not a `Solves` path
+(`momentum_balance_of_class` and `pressure_is_physical_class` take it as a hypothesis; `Solves`
+carries it; its derivation from the mild equation with a solenoidal datum and forcing is not
+formalised), the coefficient continuity of `B(u, u)` for paths in `X_0` alone (`coeff_mild`
+takes the continuity of `g` and `B(u, u)` as hypotheses; `PathIn.continuousOn_coeff` supplies that
+of `g` at every radius and `PathIn.continuousOn_B` that of `B(u, u)` at `rho > 0`, which
+discharges both for the two class theorems), the
 Rust dyadic `beta_upper` itself (`fixture_beta_le` bounds `beta` by the exact rational it
 rounds up, which suffices since rounding only enlarges it), the angular `from_angular` row
 `P = 8/5`, the identification of the reference pressure with `pressure v v + f`,
@@ -4309,3 +4315,350 @@ Apple M3 Max the datum's gates take under 0.01 s and each sector 3.9 s (25 MB), 
 0.4 s and each sector 8.0 s (118 MB peak resident); `manifests/centre-energy.json` records the runs.
 The commit adding them was built with `lake build Navier.Stokes3Analytic` and `lake build
 schurcheck`, clean under `warningAsError`.
+
+== Exact centres
+
+Theorem G at an exact steady centre, proved in the kernel: no record, no native verdict, no `Bool`
+premise. It holds on every lattice `Λ`, the full lattice `⊤` included, where the data carry no
+sublattice condition. Global stability near an energy-stable exact steady state is classical; the
+gain here is explicit radii, exponential convergence and a kernel-checked proof.
+
+=== ExactCentre
+
+* `residual_steady`: `residual nu L (viscous nu L z + B L z z) z = 0`; `residualTail_zero`:
+  `residualTail nu σ L N 0 = 0`; `energy_zero`: `energy 0 = 0`.
+* `steady_forcing`: `0 <= σ`, `FiniteSupport s0 z`, `Solenoidal L z`, `IsReal z`, `MeanZero z` and
+  `Supported Λ z` give `InX σ L`, `IsReal`, `MeanZero`, `Solenoidal L` and `Supported Λ` for the
+  steady forcing `viscous nu L z + B L z z`.
+* `exact_centre_global` (Theorem G at an exact centre): `0 < nu`, `0 < σ`, `0 < N`; `InX σ L uT`,
+  `IsReal uT`, `MeanZero uT`, `Solenoidal L uT`, `Supported Λ uT`; `Supported Λ z`, `FiniteSupport
+  s0 z`, `Solenoidal L z`, `IsReal z`, `MeanZero z`; `g0 = viscous nu L z + B L z z`; `Coercive nu
+  L Λ z α`, `0 < α`; `normRho σ L z <= S`; `0 < δ`; `lowConst σ L Λ N * δ <= x`; `normRho σ L
+  (highPart L N (uT - z)) <= d`; `0 < R`; `x + d + tailJ nu N * (2 S R + R^2) < R`; `sqrt (energy
+  (uT - z)) <= δ`. They give `u` with `Solves nu σ L (S + R) uT (fun _ => g0) T u` for every `T >=
+  0`; for every `t >= 0` the three bounds of `global_trap` (`sqrt (energy (u t - z)) <= δ`,
+  `normRho σ L (highPart L N (u t - z)) < R - x`, `normRho σ L (u t) <= S + R`) and the
+  convergence `sqrt (energy (u t - z)) <= exp (-(α t)) * sqrt (energy (uT - z))`; and `v t = u t`
+  on `[0, T]` for every `v` with `PathIn σ L T v`, solenoidal values and `v = mild nu L uT (fun _
+  => g0) v` on `[0, T]`. Here `tailJ nu N = 5 / (4 nu N)`. The proof is `global_trap` with `ε = 0`
+  and `E = 0` (the residual of `z` vanishes), and `energy_decay` with `ε = 0` on `[0, t]` from `u
+  0 = uT`.
+* `exact_centre_global_of_B`: the hypotheses of `exact_centre_global` with `B L z z = 0` in place
+  of `g0 = viscous nu L z + B L z z` give its conclusions for the forcing `viscous nu L z`.
+* `lowModes_mono`, `lowConst_mono`: `Λ <= Λ'` gives `lowModes L Λ N ⊆ lowModes L Λ' N` and
+  `lowConst σ L Λ N <= lowConst σ L Λ' N`.
+* `lowModes_subset_box`: `N * L.L i < 2π (n + 1)` for every `i` puts `lowModes L Λ N` in the box
+  `|l_i| <= n` without the origin.
+* `lowConst_le_box`: `0 <= σ` and `N * L.L i < 2π (n + 1)` for every `i` give `lowConst σ L Λ N
+  <= sqrt ((2 n + 1)^3 - 1) * exp (σ N)`, on every torus and every lattice, with no checker:
+  `(2 n + 1)^3 - 1` bounds the number of low modes and `exp (σ N)` each weight.
+  `lowConst_le_cube`: the same bound for `L.L i = 2π` (every `i`) and `N < n + 1`.
+
+`ExactCentre.lean` builds in about 3 seconds; the commit adding it was built with `lake build
+Navier.Stokes3Analytic`, clean under `warningAsError`.
+
+=== KolmogorovGlobal
+
+On the cube `primitiveLengths` of side `2π` (`kappa l = l`) and the full lattice `⊤`.
+
+* `kolmogorov A = (A : ℂ) • shear`, the coefficients of `z_A = (A sin y, 0, 0)`.
+  `kolmogorov_finiteSupport` (on `shearSupport = {e_y, -e_y}`), `kolmogorov_meanZero`,
+  `kolmogorov_isReal`, `kolmogorov_solenoidal`, `kolmogorov_supported` (on `⊤`);
+  `kolmogorov_self_advection : B primitiveLengths (kolmogorov A) (kolmogorov A) = 0`;
+  `energy_kolmogorov : energy (kolmogorov A) = A^2 / 2`; `normRho_kolmogorov : normRho σ
+  primitiveLengths (kolmogorov A) = |A| * exp σ`; `H_zero_kolmogorov : H 0 primitiveLengths
+  (kolmogorov A) = |A|`; `viscous_kolmogorov : viscous nu primitiveLengths (kolmogorov A) =
+  kolmogorov (nu * A)` (`-Δ z_A = z_A`), so the steady forcing is `(nu A sin y, 0, 0)`.
+* `kolmogorov_coercive_crude`: `0 <= nu` gives `Coercive nu primitiveLengths ⊤ (kolmogorov A) (nu
+  - |A| / 2)` (`strain_le` and `primitive_energy_le_enstrophy`).
+* `abs_pairTerm_le`: for `m = ±e_y`, `|pairTerm primitiveLengths (kolmogorov A) w w m l| <= |A| / 2
+  * (|w l 0| * |w (l - m) 1|)`. `axis_y_zero`: for solenoidal mean-zero `w`, `k 0 = 0` and `k 2 =
+  0` give `w k 1 = 0`.
+* `kolmogorov_coercive_weight` (Schur test): a weight `p` with `1 <= p l <= K` for every `l`, `α <=
+  nu * |kappa l|^2` for every `l ≠ 0`, and `α + |A| / 4 * ((p (l - e_y) + p (l + e_y)) / p l) <=
+  nu * |kappa l|^2` for every `l` with `¬ (l 0 = 0 ∧ l 2 = 0)` give `Coercive nu primitiveLengths ⊤
+  (kolmogorov A) α`.
+* `kolmogorov_coercive`: `0 <= nu` and `17 * |A| <= 64 * nu` give `Coercive nu primitiveLengths ⊤
+  (kolmogorov A) (nu - 17 * |A| / 64)`, by the weight `kolmogorovWeight` (`8` at `l 1 = 0` and
+  `17/4` at `l 1 = ±1` on the chains `l 0^2 + l 2^2 = 1`, `1` elsewhere) and `chain_bound`. This
+  is an improved sufficient bound, not an optimal one: for `nu > 0` the level is positive when `|A|
+  / nu < 64/17` (about `3.76`), where the crude bound needs `|A| / nu < 2`.
+* `kolmogorov_global`: `0 < nu`, `17 * |A| < 64 * nu`, `0 < σ`, `N : ℕ` with `0 < N`, `0 < δ`,
+  `0 < R`, the gate `sqrt ((2 N + 1)^3 - 1) * exp (σ N) * δ + d + 5 / (4 nu N) * (2 (|A| exp σ) R +
+  R^2) < R`, and a datum `u0` with `InX σ primitiveLengths u0`, `IsReal u0`, `MeanZero u0`,
+  `Solenoidal primitiveLengths u0`, `sqrt (energy (u0 - kolmogorov A)) <= δ` and `normRho σ
+  primitiveLengths (highPart primitiveLengths N (u0 - kolmogorov A)) <= d` give `u` with `Solves nu
+  σ primitiveLengths (|A| exp σ + R) u0 (fun _ => viscous nu primitiveLengths (kolmogorov A)) T u`
+  for every `T >= 0`; for every `t >= 0`, `sqrt (energy (u t - kolmogorov A)) <= δ`, `normRho σ
+  primitiveLengths (highPart primitiveLengths N (u t - kolmogorov A)) < R - sqrt ((2 N + 1)^3 - 1)
+  * exp (σ N) * δ`, `normRho σ primitiveLengths (u t) <= |A| exp σ + R` and `sqrt (energy (u t -
+  kolmogorov A)) <= exp (-((nu - 17 |A| / 64) t)) * sqrt (energy (u0 - kolmogorov A))`; and `v t =
+  u t` on `[0, T]` for every `v` with `PathIn σ primitiveLengths T v`, solenoidal values and `v =
+  mild nu primitiveLengths u0 (fun _ => viscous nu primitiveLengths (kolmogorov A)) v` on `[0, T]`.
+  It is `exact_centre_global_of_B` with `Λ = ⊤`, `S = |A| exp σ`, `x = sqrt ((2 N + 1)^3 - 1) *
+  exp (σ N) * δ` (`lowConst_le_cube`) and `α = nu - 17 |A| / 64`.
+* `kolmogorov_instance`: at `nu = 3/5`, `A = 1`, `σ = 1/50`, `N = 16`, a datum `u0` with `InX (1/50)
+  primitiveLengths u0`, `IsReal u0`, `MeanZero u0`, `Solenoidal primitiveLengths u0`, `sqrt (energy
+  (u0 - kolmogorov 1)) <= 39/10000` and `normRho (1/50) primitiveLengths (highPart primitiveLengths
+  16 (u0 - kolmogorov 1)) <= 1/100` gives `u` with `Solves (3/5) (1/50) primitiveLengths (77/20) u0
+  (fun _ => viscous (3/5) primitiveLengths (kolmogorov 1)) T u` for every `T >= 0`, `sqrt (energy
+  (u t - kolmogorov 1)) <= 39/10000` and `sqrt (energy (u t - kolmogorov 1)) <= exp (-(107/320 * t))
+  * sqrt (energy (u0 - kolmogorov 1))` for every `t >= 0`, and the uniqueness of
+  `kolmogorov_global` in `X_(1/50)`. The gate closes by `norm_num` at `δ = 39/10000`, `d = 1/100`,
+  `R = 141/50` from `exp (1/50) <= 50/49` (`Real.exp_bound_div_one_sub_of_interval`) and `sqrt
+  35936 <= 18957/100`. The radius `39/10000` is about `0.55 %` of `sqrt (energy (kolmogorov 1)) = 1
+  / sqrt 2`.
+
+`kolmogorov_instance` has no premise beyond the stated hypotheses on the datum: no record, no
+native verdict, no `Bool` premise. With these enclosures and `d = 1/100` the gate admits radii up
+to about `3.91e-3`.
+
+`KolmogorovGlobal.lean` builds in about 30 seconds; the commit adding it was built with `lake build
+Navier.Stokes3Analytic`, clean under `warningAsError`.
+
+=== Beltrami and ABCGlobal
+
+* `kcross L l v`: the cross product `kappa_l × v`; `curl L z`: the coefficients `i kappa_l × z_l`;
+  `bdot a b = sum a_i b_i` (no conjugation).
+* `term_add_term`: `kcross L k (z k) = μ • z k` for every mode `k` gives `term L z z l m + term L z
+  z l (l - m) = (i * bdot (z (l - m)) (z m)) • kappaC L l`.
+* `convolve_eq_smul`: `FiniteSupport s z` and the same relation give `convolve L z z l = ((1/2) *
+  sum' m, i * bdot (z (l - m)) (z m)) • kappaC L l`.
+* `leray_smul_kappaC`: `leray L l (c • kappaC L l) = 0`.
+* `B_eq_zero_of_kcross`: `FiniteSupport s z` and `kcross L k (z k) = μ • z k` for every `k` give
+  `B L z z = 0`. `B_eq_zero_of_curl` (the Beltrami lemma): `FiniteSupport s z` and `curl L z = lam
+  • z` (`lam : ℂ`) give `B L z z = 0`, on every torus `L`; reality, solenoidality and a single shell
+  are not needed.
+* `abc a = (a : ℂ) • abcOne`, `a` times the ABC flow `(sin z + cos y, sin x + cos z, sin y + cos x)`
+  (`A = B = C = 1`) on the cube `primitiveLengths`, supported on `abcSupport = {±e_x, ±e_y,
+  ±e_z}`. `abc_finiteSupport`, `abc_meanZero`, `abc_isReal`, `abc_solenoidal`; `abc_curl : curl
+  primitiveLengths (abc a) = (1 : ℂ) • abc a`; `abc_self_advection : B primitiveLengths (abc a)
+  (abc a) = 0`; `energy_abc : energy (abc a) = 3 * a^2`; `normRho_abc : normRho σ primitiveLengths
+  (abc a) = 3 * sqrt 2 * |a| * exp σ`; `H_zero_abc : H 0 primitiveLengths (abc a) = 3 * sqrt 2 *
+  |a|`; `viscous_abc : viscous nu primitiveLengths (abc a) = abc (nu * a)` (`-Δ z_a = z_a`).
+* `abc_coercive`: `0 <= nu` gives `Coercive nu primitiveLengths ⊤ (abc a) (nu - 3 * sqrt 2 * |a| /
+  2)` (`strain_le` and `primitive_energy_le_enstrophy`); for `nu > 0` the level is positive when
+  `|a| / nu < sqrt 2 / 3` (about `0.47`).
+* `abc_global`: `0 < nu`, `3 * sqrt 2 * |a| < 2 * nu`, `0 < σ`, `N : ℕ` with `0 < N`, `0 < δ`, `0 <
+  R`, the gate `sqrt ((2 N + 1)^3 - 1) * exp (σ N) * δ + d + 5 / (4 nu N) * (2 (3 sqrt 2 |a| exp
+  σ) R + R^2) < R`, and a datum `u0` with `InX σ primitiveLengths u0`, `IsReal u0`, `MeanZero u0`,
+  `Solenoidal primitiveLengths u0`, `sqrt (energy (u0 - abc a)) <= δ` and `normRho σ
+  primitiveLengths (highPart primitiveLengths N (u0 - abc a)) <= d` give `u` with `Solves nu σ
+  primitiveLengths (3 sqrt 2 |a| exp σ + R) u0 (fun _ => viscous nu primitiveLengths (abc a)) T u`
+  for every `T >= 0`; for every `t >= 0`, `sqrt (energy (u t - abc a)) <= δ`, `normRho σ
+  primitiveLengths (highPart primitiveLengths N (u t - abc a)) < R - sqrt ((2 N + 1)^3 - 1) * exp
+  (σ N) * δ`, `normRho σ primitiveLengths (u t) <= 3 sqrt 2 |a| exp σ + R` and `sqrt (energy (u t
+  - abc a)) <= exp (-((nu - 3 sqrt 2 |a| / 2) t)) * sqrt (energy (u0 - abc a))`; and `v t = u t` on
+  `[0, T]` for every `v` with `PathIn σ primitiveLengths T v`, solenoidal values and `v = mild nu
+  primitiveLengths u0 (fun _ => viscous nu primitiveLengths (abc a)) v` on `[0, T]`.
+* `abc_instance`: at `nu = 3`, `a = 1`, `σ = 1/50`, `N = 14`, a datum `u0` with `InX (1/50)
+  primitiveLengths u0`, `IsReal u0`, `MeanZero u0`, `Solenoidal primitiveLengths u0`, `sqrt (energy
+  (u0 - abc 1)) <= 21/1000` and `normRho (1/50) primitiveLengths (highPart primitiveLengths 14 (u0
+  - abc 1)) <= 1/10` gives `u` with `Solves 3 (1/50) primitiveLengths 17 u0 (fun _ => viscous 3
+  primitiveLengths (abc 1)) T u` for every `T >= 0`, `sqrt (energy (u t - abc 1)) <= 21/1000` and
+  `sqrt (energy (u t - abc 1)) <= exp (-(87/100 * t)) * sqrt (energy (u0 - abc 1))` for every `t >=
+  0`, and the uniqueness of `abc_global` in `X_(1/50)`. The gate closes by `norm_num` at `δ =
+  21/1000`, `d = 1/10`, `R = 25/2` from `exp (1/50) <= 50/49`, `sqrt 24388 <= 15618/100` and `sqrt
+  2 <= 141422/100000`; `87/100` is a rational lower bound of the rate `3 - 3 sqrt 2 / 2`. The radius
+  `21/1000` is about `1.2 %` of `sqrt (energy (abc 1)) = sqrt 3`.
+
+`abc_instance`, like `kolmogorov_instance`, has no premise beyond the stated hypotheses on the
+datum: no record, no native verdict, no `Bool` premise. With these enclosures and `d = 1/10` the
+gate admits radii up to about `2.18e-2`.
+
+`Beltrami.lean` builds in about 17 seconds and `ABCGlobal.lean` in about 37; the commit adding them
+was built with `lake build Navier.Stokes3Analytic`, clean under `warningAsError`.
+
+== Weak-strong uniqueness
+
+The Fourier form of Leray-Hopf weak-strong uniqueness on the torus with side lengths `L`, generic in
+`nu` and `L`; no sublattice enters. Forced Leray-Hopf non-uniqueness on the cubic torus is known
+(Albritton-Brue-Colombo, Annals of PDE 9 (2023)), so uniqueness among continuous solenoidal mild
+paths (`Uniqueness.unique_wiener`) does not by itself exclude a second weak solution. The claims
+here are for the energy-from-zero coefficient class `CoeffEnergySolution` only. The class contains
+complex coefficient paths. The cited correspondence (the Fourier equivalence of the RQ207 report,
+hypothesis H5) is for real paths (`IsReal (w t)` at every time) with a mean-zero datum and forcing,
+matched with real distributional Leray-Hopf solutions on the torus that satisfy the energy
+inequality from zero; it is not formalised.
+
+=== WeakStrongDefs
+
+`WeakStrongDefs.lean` (namespace `Navier.Stokes3Analytic.WeakStrong`): the class.
+
+* `modeDiss L w = sum ENNReal.ofReal (|kappa l|^2 |w l|^2)` and
+  `diss L w t = ∫⁻ s in Ioc 0 t, modeDiss L (w s)`, both in `ℝ≥0∞`, meaningful without
+  summability.
+* `CoeffEnergySolution nu L T u0 g w`, for every `t ∈ [0, T]` and mode `l`: `t ↦ w t l` continuous
+  on `[0, T]`; `InE (w t)`; `energy (w t) <= C` for one `C`; `Solenoidal L (w t)`;
+  `diss L w T != ∞`; `w t l = u0 l + ∫_0^t (-nu |kappa l|^2 w s l - B(w s, w s) l + g l)`;
+  `energy (w t) + 2 nu (diss L w t).toReal <= energy u0 + 2 ∫_0^t energyPair g (w s)`. The forcing
+  `g` is time-independent. No reality, mean zero, `ℓ¹` bound, norm continuity in `ℓ²` or pointwise
+  enstrophy is asked of `w`. The force work is a real sum; finite energy of `g` makes it
+  absolutely convergent and is a separate hypothesis of the theorems that use it (the lemmas of
+  `WeakStrongDefs.lean` do not need it).
+* `tsum_mul_le_sqrt`: Cauchy-Schwarz for nonnegative families with summable squares.
+* `norm_B_le`: for solenoidal `a` and `a`, `b` of finite energy, `m ↦ |term L a b l m|` is summable
+  and `|B L a b l| <= |kappa l| sqrt E(a) sqrt E(b)`.
+* `aestronglyMeasurable_tsum`, `aestronglyMeasurable_B`, `aemeasurable_modeDiss`: on a measurable
+  set where a path has continuous modes (and, for `B`, is solenoidal of finite energy),
+  `s ↦ B(w s, w s) l` is almost everywhere strongly measurable, as the limit along finite sets of
+  modes of continuous partial sums, and the dissipation density is almost everywhere measurable.
+* `CoeffEnergySolution.integrableOn_rhs`, `intervalIntegrable_rhs`: the mode integrand is
+  integrable on `[0, T]`, bounded by `|nu| |kappa l|^2 sqrt C + |kappa l| sqrt C sqrt C + |g l|`
+  for an energy bound `C`, so the equation is never satisfied through the value `0` of a
+  nonintegrable interval integral.
+* `CoeffEnergySolution.initial` (`w 0 = u0` for `0 <= T`), `meanZero` (every time is mean zero for
+  a mean-zero `u0` and `g`), `mono` (restriction to `[0, T']`, `T' <= T`).
+
+`WeakStrongDefs.lean` elaborates in about 5 seconds (Apple M3 Max, machine load about 80).
+
+=== WeakStrong
+
+`WeakStrong.lean` (namespace `Navier.Stokes3Analytic.WeakStrong`): uniqueness in the class.
+
+* `unique_weak`: `0 < nu`, `InE g`, `CoeffEnergySolution nu L T u0 g u`,
+  `CoeffEnergySolution nu L T u0 g w`, and for every `t ∈ [0, T]` `IsReal (u t)`,
+  `Summable fun l => |u t l|` and `sum |u t l| <= M` give `w t = u t` for every `t ∈ [0, T]`.
+  Nothing beyond the class is asked of `w`: no reality, `ℓ¹` bound, pointwise enstrophy or restart
+  inequality. The criterion on `u` is the uniform Wiener bound `A_0(u t) <= M`, the form `Solves`
+  paths carry; the integrated form `∫ A_0(u)^2 < ∞` of the report is not formalised.
+* `unique_weak_halfline`: the hypotheses on every `[0, T]`, with one `M` for all `t >= 0`, give
+  `w t = u t` for every `t >= 0`.
+* `relative_energy_le`: under the hypotheses of `unique_weak`,
+  `E(w t - u t) <= M^2 / (2 nu) ∫_0^t E(w s - u s)` for every `t ∈ [0, T]`. This is the zero-start
+  relative energy inequality; the stability form with two different data is not formalised, since
+  the class fixes one datum.
+* `gronwall_zero`: for `kappa >= 0`, a function on `[0, T]` that is nonnegative, bounded, integrable
+  on `(0, T]` and satisfies `f t <= kappa ∫_0^t f` vanishes there. Proved by Picard iteration
+  (`f t <= B (kappa t)^n / n!`) instead of the partition of the intake; Mathlib at this pin has no
+  integral Gronwall lemma.
+* The trilinear form: `triTerm L a c e (l, m) = Re ⟪e l, i (kappa m . a (l - m)) c m⟫` and its
+  absolute majorant `major`. `summable_major_out` (`a` of finite energy, `c` in `D`, `e` in
+  `ℓ¹`: `sum major <= A_0(e) sqrt E(a) sqrt D(c)`) and `summable_major_adv` (`e` of finite
+  energy, `c` in `D`, `a` in `ℓ¹`:
+  `sum major <= A_0(a) sqrt E(e) sqrt D(c)`); `tsum_inner_B` (for solenoidal `a` and `e` and `a`, `c`
+  of finite energy, once the double family is summable, the Leray projector drops against `e` and
+  `sum Re ⟪e l, B(a, c) l⟫` is the double sum);
+  `tsum_triTerm_self` (`sum triTerm a u u = 0` for solenoidal, possibly complex `a` and real `u`);
+  `tsum_triTerm_swap` (`sum triTerm a e c = -sum triTerm a c e` for real solenoidal `a`);
+  `nonlinear_eq` (`sum Re ⟪w, B(u, u)⟫ + sum Re ⟪u, B(w, w)⟫ = sum triTerm (w - u) (w - u) u` for
+  real `u` in `ℓ¹`, both solenoidal of finite energy and enstrophy, no reality of `w`); `relative_le`
+  (the pointwise bound of the relative energy integrand by `A_0(u)^2 / (2 nu) E(w - u)`).
+* Time integration: `primitive_mul` (integration by parts for primitives of interval integrable
+  real functions, by absolute continuity and Lebesgue differentiation), `re_inner_primitive` (the
+  same for `Re ⟪., .⟫` on `ℂ³`, by its six real coordinates), `CoeffEnergySolution.mode_cross`
+  (`Re ⟪u t l, w t l⟫ = |u0 l|^2 + ∫_0^t cross l`), `CoeffEnergySolution.hasSum_integral_cross`
+  (the mode sum commutes with the time integral under the majorant of `sum_abs_cross_le`,
+  integrable by the two finite dissipations), `CoeffEnergySolution.cross_identity`. No series is
+  differentiated.
+
+`WeakStrong.lean` elaborates in about 12 seconds (Apple M3 Max, machine load about 80).
+
+=== WeakStrongFixture
+
+`WeakStrongFixture.lean` (namespace `Navier.Stokes3Analytic.WeakStrong`): the strong side and the
+fixture.
+
+* `coeffEnergySolution_of_solves`: `0 < rho`, `InX rho L g0` and
+  `Solves nu rho L M u0 (fun _ => g0) T u` give `CoeffEnergySolution nu L T u0 g0 u`, so the class
+  is not vacuous. The mode equation is the fundamental theorem of calculus for
+  `Momentum.coeff_momentum`, the energy inequality is `EnergyIdentity.energy_identity_forced` (an
+  equality), the dissipation is finite by a summable bound on `|kappa l|^2 |u r l|^2` uniform on
+  `[0, T]`.
+* `wiener_of_solves`: for `0 <= rho`, a `Solves nu rho L M u0 g T u` path has `sum |u t l|`
+  summable and at most `M` at every `t ∈ [0, T]` (the weights `exp(rho |kappa l|)` are at least
+  `1`). This is the uniform Wiener bound that `unique_weak` asks of `u`.
+* `solves_unique_weak`: with `0 < nu`, `0 < rho` and `InX rho L g0`, every `w` with
+  `CoeffEnergySolution nu L T u0 g0 w` equals the `Solves` path at every `t ∈ [0, T]`.
+* `fixture_forcing_inX`: `viscous (1/20) fixtureLengths fixtureU` is in every `X_rho` (finite
+  support).
+* `fixture_certified_unique_weak`: the hypotheses of `fixture_certified` (`hF` and its twelve record
+  verdicts) give `u` solving from `fixtureU` with the forcing `nu A fixtureU` on every `[0, T]` in
+  the ball `2` at radius `1/50`, with `u` in
+  `CoeffEnergySolution (1/20) fixtureLengths T fixtureU (nu A fixtureU)` on every `[0, T]`, and every
+  `w` in that class on `[0, T]` equal to `u` at every `t ∈ [0, T]`.
+* `fixture_gronwall_rate`: the coefficient `M^2 / (2 nu)` of `relative_energy_le` is `40` per second
+  at `M = 2`, `nu = 1/20`.
+
+Claim: under the hypotheses of `fixture_certified`, for the datum `fixtureU` and the forcing
+`nu A fixtureU`, every weak solution in the energy-from-zero coefficient class on any `[0, T]`,
+`0 <= T`, agrees at every time of `[0, T]` with the certified solution. The statement carries the
+hypotheses of `fixture_certified` unchanged, so the trust ledger above applies as it stands: the
+frame `hF` and the twelve record verdicts are hypotheses here, as there, and six of them
+(`h_conv`, `h_tube`, `h_conv100`, `h_entry`, `h_rows`, `h_resid`) have status `evidence`, pending
+the owner's adoption. Boundary: not distributional or `C_t L^2` solutions without the energy
+inequality from zero, not other data or forces. The correspondence of real coefficient paths with a
+mean-zero datum and forcing to real distributional Leray-Hopf solutions on the torus with the energy
+inequality from zero, and the inclusion of Leray-Hopf solutions defined with restart energy
+inequalities, are the report's ordinary mathematics (H5), cited and not formalised.
+
+`WeakStrongFixture.lean` elaborates in about 10 seconds from the library oleans (Apple M3 Max,
+machine load about 80).
+
+== Classical reading of certified solutions
+
+`ClassicalSolution.lean` (namespace `Navier.Stokes3Analytic.ClassicalSolution`) discharges, for a
+`Solves` path at `rho > 0` and a forcing path in `X_rho`, the hypotheses of
+`momentum_balance_of_class` and `pressure_is_physical_class` on the coefficient continuity of `g`
+and `B(u, u)` and on the solenoidality of `u t`, and identifies the termwise operators of the
+balance with true derivatives. `Solves` carries `Solenoidal L (u t)` at every time of `[0, T]`;
+a forcing path in `X_rho` has continuous coefficients (`PathIn.continuousOn_coeff`).
+`FixtureClassical.lean` (namespace `Navier.Stokes3Analytic.BernsteinDefect`) applies the result
+to the solution of `fixture_certified`. Classical here is pointwise: the time derivative at each
+`x`, the spatial derivatives at each `t`, the pressure partials along coordinate lines. Joint
+continuity of the derivatives in `(t, x)` and a Fréchet derivative of `p` are not stated.
+
+* `B_sub_left_of`, `B_sub_right_of`: `B L a b l - B L a' b l = B L (a - a') b l` and
+  `B L a b l - B L a b' l = B L a (b - b') l` when both inner sums `m -> |term L _ _ l m|` are
+  summable; no solenoidality. `inH_sub`, `H_nonneg`.
+* `normRho_B_sub_le`: for `0 <= sigma`, `InX sigma` of `a`, `a'` and `InH sigma` of `b`, `b'`,
+  `InX sigma L (B L a b - B L a' b')` and `normRho sigma (B a b - B a' b') <= normRho sigma
+  (a - a') H sigma b + normRho sigma a' H sigma (b - b')`.
+* `PathIn.bilinear`: for `0 <= sigma < rho` and `PathIn rho L delta` paths `a`, `b`,
+  `s -> B L (a s) (b s)` is a `PathIn sigma L delta` path (`H_sigma <= A_rho / (e (rho -
+  sigma))` and the bounds of `A_rho` on `[0, delta]` from compactness).
+* `PathIn.continuousOn_B`: for `0 < rho` and `PathIn rho L delta` paths `a`, `b`, every
+  coefficient `s -> B L (a s) (b s) l` is continuous on `[0, delta]`. Without solenoidality the
+  route needs a finite first moment, which a path in `X_0` need not have, so `rho = 0` is not
+  covered.
+* `Solves.continuousOn_B`: for `0 <= rho` and `Solves nu rho L M u0 g T u`, every coefficient
+  `s -> B L (u s) (u s) l` is continuous on `[0, T]` (`Admissible.continuousOn_B` with the
+  solenoidality and the bound `M` carried by `Solves`).
+* `summable_second`: for `0 < rho` and `InX rho L z`, `|kappa l|^2 |z l|` is summable.
+* `laplacian_eq_fderiv`: for `0 < rho` and `InX rho L z`, every partial derivative
+  `y -> fderiv R (field L z) y e_j` is differentiable and `laplacian L z x = sum_j fderiv R
+  (y -> fderiv R (field L z) y e_j) x e_j` at every `x`.
+* `convection_eq_fderiv`: under `InX 0 L b` and `InH 0 L b`, `convection L a b x = sum_i
+  field L a x i . fderiv R (field L b) x e_i`.
+* `pressure_hasDerivAt`: for `0 < rho`, `InX rho L z` and `Solenoidal L z`,
+  `s -> pressureField L (pressure L z z) (x + s e_j)` has derivative
+  `pressureGradient L (pressure L z z) x j` at `0`.
+* `divergence_eq_zero`: under `InX 0 L z`, `InH 0 L z` and `Solenoidal L z`,
+  `sum_i (fderiv R (field L z) x e_i) i = 0` at every `x`.
+* `Solves.classical`: for `0 < nu`, `0 < rho`, `Solves nu rho L M u0 g T u`,
+  `PathIn rho L T g` and `t` in `(0, T)`, at every `x`: `s -> field L (u s) x` has derivative
+  `nu laplacian (u t) x - convection (u t) (u t) x - pressureGradient (pressure (u t) (u t)) x +
+  field (g t) x` at `t`; the identities of `laplacian_eq_fderiv`, `convection_eq_fderiv`,
+  `pressure_hasDerivAt` and `divergence_eq_zero` hold for `u t` at `x`; `field L (u t)` and its
+  partial derivatives `y -> fderiv R (field L (u t)) y e_j` are differentiable; the components
+  of `field L (u t) x` and `pressureField L (pressure L (u t) (u t)) x` are real. A
+  `ForcingPath` supplies the forcing path by `.path`, a constant forcing `g0` with
+  `InX rho L g0` by `EnergyIdentity.pathIn_const`.
+* `Solves.pressure_is_physical`: under the hypotheses of `Solves.classical`, a mean-zero `q` with
+  `InX 0 L (gradCoeff L q)` closes the balance at `t` for every `x` if and only if
+  `q = pressure (u t) (u t)`.
+* `inX_fixtureForcing`: `viscous (1/20) fixtureLengths fixtureU` is in `X_rho` for every `rho`;
+  `fixtureU` vanishes off the six modes `+-(1, 1, 1)`, `+-(1, -1, 2)`, `+-(2, 1, -1)`.
+* `fixture_classical`: the hypotheses of `fixture_certified` (its frame and twelve record
+  verdicts, with the statuses of the trust ledger) give `u` solving from `fixtureU` with the
+  forcing `nu A fixtureU` on every `[0, T]` in the ball `2` of `X_(1/50)`, unique among continuous
+  solenoidal mild solutions in `X_0`, such that at every `t > 0` and every `x` the conclusions
+  of `Solves.classical` and `Solves.pressure_is_physical` hold with `nu = 1/20`,
+  `L = fixtureLengths` and the forcing field of `viscous (1/20) fixtureLengths fixtureU`
+  (both applied on `[0, t + 1]`).
+
+In `ClassicalSolution.lean` every theorem and in `FixtureClassical.lean` `inX_fixtureForcing` and
+`fixture_classical` are guarded and expect exactly the three axioms. `ClassicalSolution.lean`
+builds in about 3 seconds and `FixtureClassical.lean` in about 2 seconds from the library oleans;
+the commit adding them was built with `lake build Navier.Stokes3Analytic`, clean under
+`warningAsError`.

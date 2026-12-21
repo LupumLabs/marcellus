@@ -1,0 +1,1038 @@
+"""Retain the actual affine cell caller, its debit and borrowed report custody.
+
+The existing scalar, finite-admission, history-delay and budget proof seams stay
+mandatory in the publication runners. This guard reuses their typed inventories
+and checks the complete actual caller graph, including its new error conversions
+and standard slice witnesses. Fresh AffineCellGuard Lean proofs establish the
+mathematical correspondence. Source-family association and outer continuation
+remain caller premises; whole paths and installation are outside this boundary.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+ROOTS = ("crate::reference::transport::periodic::audit::affine::time::guard::evaluate",)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/AffineCellGuard", "Arithmetic/AffineCellGuardRegressions")
+_MODULE = "navier.reference.transport.periodic.audit.affine.time.guard"
+_AUDIT = "navier.reference.transport.periodic.audit"
+_BOOL = {"Literal": "Bool"}
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+
+
+def _helpers():
+    # extract imports selectors before its shared helpers have finished loading.
+    import affine_guard_models as affine
+    import affine_finite_guard_models as finite
+    import guard_budget_models as budget
+    import history_models as history
+    import history_delay_models as delay
+    import polygon_endpoint_guard_models as endpoint
+    import polygon_traversal_models as traversal
+    import release_time_models as shared
+    return affine, finite, budget, history, delay, endpoint, traversal, shared
+
+
+def _type_ids(translated):
+    *_, shared = _helpers()
+    names = {
+        "register": "navier.reference.Register", "audit": _AUDIT + ".Audit",
+        "duration": "navier.reference.duration.Duration", "bound": _AUDIT + ".affine.time.AffineBound",
+        "threshold": "navier.reference.observation.Threshold", "amount": "navier.reference.history.AmountRadius",
+        "budget": _MODULE + ".CellGuardBudget", "option": "core.option.Option", "ordering": "core.cmp.Ordering",
+        "result": "core.result.Result", "control": "core.ops.control_flow.ControlFlow", "infallible": "core.convert.Infallible",
+        "words": "navier.reference.rhs.Words", "finite": "navier.binary64.Finite", "nonnegative": "navier.binary64.Nonnegative",
+        "range": "core.ops.range.RangeTo", "invalid": "navier.binary64.InvalidWord",
+        "quantity": "navier.reference.history.HistoryQuantity", "history_error": "navier.reference.history.HistoryError",
+        "capacity": "navier.reference.signed.Capacity", "sum": "navier.reference.signed.SignedSum",
+        "field": _MODULE + ".CellGuardField", "error": _MODULE + ".CellGuardError",
+        "report": _MODULE + ".CellGuardBound", "conclusion": _MODULE + ".CellGuardConclusion",
+    }
+    declarations = {key: shared._named(translated["type_decls"], name) for key, name in names.items()}
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _with_regions(ty, regions):
+    return {"Adt": {**ty["Adt"], "generics": {**ty["Adt"]["generics"], "regions": list(regions)}}}
+
+
+def _check_types(declarations, ids):
+    _, finite, _, _, delay, endpoint, _, shared = _helpers()
+    endpoint._check_types(declarations, ids)
+    finite._check_types({key: declarations[key] for key in finite._type_specs(ids)}, ids)
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    free = lambda index: {"Var": {"Free": index}}
+    ref = lambda index, ty: {"Ref": [free(index), ty, "Shared"]}
+    v = {"TypeVar": {"Free": 0}}
+    specs = {
+        "audit": (True, (), (("source", {"Array": [_U64, shared._const(64)]}, False),
+            ("derivative", {"Array": [_U64, shared._const(64)]}, False), ("cells", _USIZE, False),
+            ("right_rate", _U64, False), ("left_rate", _U64, False), ("numerator", r(66), False))),
+        "duration": (True, (), (("bits", _U64, False), ("decoded", a("nonnegative"), False))),
+        "amount": (True, (), ((None, r(132), False),)), "budget": (True, (), (("remaining", _USIZE, False),)),
+        "bound": (True, ("'a",), (("audit", ref(0, a("audit")), False),
+            ("duration", a("duration"), False), ("numerator", r(132), False))),
+        "threshold": (True, (), (("bits", _U64, False), ("decoded", a("finite"), False))),
+        "words": (True, ("'a",), (("source", ref(0, {"Slice": _U64}), True),
+            ("derivative", ref(0, {"Slice": _U64}), True), ("right_rate", _U64, True), ("left_rate", _U64, True))),
+        "range": (False, (), (("end", v, True),)),
+        "report": (True, ("'a", "'r"), (("audit", ref(0, a("audit")), False),
+            ("inherited", ref(1, a("amount")), False), ("duration", a("duration"), False), ("cell", _USIZE, False),
+            ("threshold", a("threshold"), False), ("local", r(132), False), ("total", a("amount"), False),
+            ("conclusion", a("conclusion"), False))),
+    }
+    for key, (local, regions, fields) in specs.items():
+        item, meta = declarations[key], declarations[key]["item_meta"]
+        if (meta.get("is_local") is not local or meta.get("opacity") != ("Transparent" if local else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not True or item.get("src") != "TopLevel"
+                or set(item.get("kind", {})) != {"Struct"}
+                or [(f.get("name"), f.get("ty"), f.get("attr_info", {}).get("public")) for f in item["kind"]["Struct"]]
+                    != list(fields)):
+            raise ValueError("changed affine-cell concrete record custody or private fields: " + key)
+        delay._parameters(item, regions=len(regions), types=("Idx",) if key == "range" else ())
+        if item["generics"]["regions"] != [{"index": i, "name": name, "variance": "Covariant", "mutability": "Shared"}
+                for i, name in enumerate(regions)]:
+            raise ValueError("changed affine-cell retained record lifetime: " + key)
+    item = declarations["conclusion"]
+    meta = item["item_meta"]
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or meta.get("attr_info", {}).get("public") is not True or item.get("src") != "TopLevel"
+            or set(item.get("kind", {})) != {"Enum"} or len(item["kind"]["Enum"]) != 2):
+        raise ValueError("changed affine-cell conclusion ownership")
+    delay._parameters(item)
+    for index, (variant, name) in enumerate(zip(item["kind"]["Enum"], ("StrictlyBelow", "Unresolved"))):
+        if (variant.get("id") != index or variant.get("name") != name or variant.get("fields") != []
+                or variant.get("attr_info", {}).get("public") is not True
+                or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}):
+            raise ValueError("changed affine-cell conclusion variants")
+
+
+def _signature(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    f = lambda i: {"Var": {"Free": i}}
+    return shared._signature([{"Ref": [f(2), _with_regions(a("bound"), (f(0),)), "Shared"]}, _USIZE,
+        {"Ref": [f(1), a("amount"), "Shared"]}, a("threshold"), {"Ref": [f(3), a("budget"), "Mut"]}],
+        shared._adt(ids["result"], (_with_regions(a("report"), (f(0), f(1))), a("error"))))
+
+
+def _schemas(ids):
+    affine, _, _, _, delay, _, _, shared = _helpers()
+    schemas = affine._schemas(ids)
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    v = lambda index: {"TypeVar": {"Free": index}}
+    def add(key, owner, name, inputs, output, *, receiver=None, regions=0, consts=(), types=(),
+            local=True, public=False, trait=False, extras=False):
+        schemas[key] = {"owner": owner, "name": name, "receiver": receiver, "regions": regions,
+            "consts": consts, "types": types, "local": local, "public": public, "trait": trait,
+            "extras": extras, "signature": shared._signature(inputs, output)}
+    # Keep distinct names for the history checked sum and the signed arithmetic sum.
+    history_result = lambda value: shared._adt(ids["result"], (value, a("history_error")))
+    add("amount_delay", "navier.reference.history.delay", "after_delay", [shared._ref(0, a("amount")), shared._ref(1, r(132))],
+        history_result(a("amount")), receiver=a("amount"), regions=2)
+    add("history_sum", "navier.reference.history", "checked_sum", [shared._ref(i, r(("var", 0))) for i in range(2)] +
+        [a("quantity")], history_result(r(("var", 0))), regions=2, consts=("LIMBS",))
+    add("clone", "navier.reference", "clone", [shared._ref(0, r(("var", 0)))], r(("var", 0)),
+        regions=1, consts=("LIMBS",), public=True, trait=True)
+    array = {"Array": [v(0), shared._const(("var", 0))]}
+    add("array_clone", "core.array", "clone", [shared._ref(0, array)], array, regions=1,
+        consts=("N",), types=("T",), local=False, public=True, trait=True, extras=True)
+    add("words", _AUDIT, "words", [shared._ref(0, a("audit"))],
+        _with_regions(a("words"), ({"Var": {"Free": 0}},)), receiver=a("audit"), regions=1, public=True)
+    add("threshold_bits", "navier.reference.observation", "to_bits", [a("threshold")], _U64, receiver=a("threshold"), public=True)
+    add("duration_magnitude", "navier.reference.duration", "magnitude", [a("duration")], a("nonnegative"), receiver=a("duration"))
+    add("amount_numerator", "navier.reference.history", "numerator", [shared._ref(0, a("amount"))],
+        shared._ref(0, r(132)), receiver=a("amount"), regions=1, public=True)
+    add("charge", _MODULE, "charge", [shared._ref(0, a("budget"), "Mut")],
+        shared._adt(ids["result"], (shared._tuple(), a("error"))), receiver=a("budget"), regions=1)
+    add("slice_len", "core.slice", "len", [shared._ref(0, {"Slice": v(0)})], _USIZE,
+        receiver={"Slice": v(0)}, regions=1, types=("T",), local=False, public=True, extras=True)
+    add("array_index", "core.array", "index", [shared._ref(0, {"Array": [v(0), shared._const(("var", 0))]}), v(1)],
+        shared._ref(0, v(2)), regions=1, types=("T", "I", "Clause0_Output"), consts=("N",),
+        local=False, public=True, trait=True, extras=True)
+    return schemas
+
+
+def _select_functions(translated, ids):
+    _, finite, _, history, delay, _, _, shared = _helpers()
+    items = delay._declarations(translated, "fun_decls")
+    schemas, functions = _schemas(ids), {}
+    for key, spec in schemas.items():
+        def matches(item):
+            name = item["item_meta"]["name"]
+            if key == "slice_len":
+                receiver = {"Slice": {"TypeVar": {"Bound": [0, 0]}}}
+                return (name[:-2] == shared._path("core.slice") and name[-1:] == shared._path("len")
+                    and name[-2].get("Impl", {}).get("Ty", {}).get("skip_binder") == receiver)
+            if spec["receiver"] is not None:
+                return shared._method(item, spec["owner"], spec["name"], spec["receiver"])
+            if spec["trait"]:
+                return (name[:-2] == shared._path(spec["owner"]) and name[-1:] == shared._path(spec["name"])
+                    and len(name) == len(shared._path(spec["owner"])) + 2
+                    and type(name[-2].get("Impl", {}).get("Trait")) is int
+                    and item.get("signature") == spec["signature"])
+            return name == shared._path(spec["owner"] + "." + spec["name"])
+        candidates = [item for item in items if matches(item)]
+        if len(candidates) != 1:
+            raise ValueError("missing unique affine-cell reachable function: " + key)
+        item, meta = candidates[0], candidates[0]["item_meta"]
+        if (item.get("signature") != spec["signature"] or meta.get("is_local") is not spec["local"]
+                or meta.get("opacity") != ("Transparent" if spec["local"] else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not spec["public"]
+                or key != "one_initializer" and item.get("is_global_initializer") is not None
+                or not spec["trait"] and item.get("src") != "TopLevel"):
+            raise ValueError("changed affine-cell reachable typed source/effect: " + key)
+        delay._parameters(item, regions=spec["regions"], types=spec["types"], consts=spec["consts"], extras=spec["extras"])
+        if spec["receiver"] is not None:
+            delay._parameters({"generics": meta["name"][-2]["Impl"]["Ty"]["params"]}, types=spec["types"], consts=spec["consts"])
+        if spec["local"]:
+            history._complete_local_body(item, len(spec["signature"]["inputs"]))
+        elif item.get("body") != "Opaque":
+            raise ValueError("changed affine-cell exact standard boundary body: " + key)
+        functions[key] = item
+    functions.update(finite._select_functions(translated, ids))
+    root = shared._named(items, _MODULE + ".evaluate")
+    meta = root["item_meta"]
+    if (root.get("signature") != _signature(ids) or meta.get("is_local") is not True
+            or meta.get("opacity") != "Transparent" or meta.get("attr_info", {}).get("public") is not False
+            or root.get("src") != "TopLevel" or root.get("is_global_initializer") is not None):
+        raise ValueError("changed affine-cell actual shared inputs, mutable budget, retained report or effect")
+    delay._parameters(root, regions=4, extras=True)
+    if (root["generics"]["regions"] != [
+            {"index": 0, "name": "'a", "variance": "Invariant", "mutability": "Unknown"},
+            {"index": 1, "name": "'r", "variance": "Invariant", "mutability": "Unknown"},
+            {"index": 2, "name": None, "variance": "Covariant", "mutability": "Unknown"},
+            {"index": 3, "name": None, "variance": "Covariant", "mutability": "Unknown"}]
+            or root["generics"]["regions_outlive"] != [{"regions": [], "skip_binder": [{"Var": {"Free": 0}}, {"Var": {"Free": 2}}]}]
+            or any(root["generics"][key] for key in ("trait_clauses", "types_outlive", "trait_type_constraints"))):
+        raise ValueError("changed affine-cell caller independent lifetimes or constraints")
+    history._complete_local_body(root, 5)
+    functions["evaluate"] = root
+    return functions, schemas
+
+
+def _root_local_types(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    b = lambda n: {"Body": n}
+    ref = lambda n, ty, mut="Shared": {"Ref": [b(n), ty, mut]}
+    report = lambda x, y: _with_regions(a("report"), (b(x), b(y)))
+    result = lambda ty, error="error": shared._adt(ids["result"], (ty, a(error)))
+    residual = lambda error="error": result(a("infallible"), error)
+    control = lambda ty, error="error": shared._adt(ids["control"], (residual(error), ty))
+    finite, amount = a("finite"), a("amount")
+    reg = shared._adt(ids["register"], constants=(shared._const(132),))
+    slice_ = {"Slice": _U64}
+    erased = lambda ty: {"Ref": ["Erased", ty, "Shared"]}
+    return [result(report(4, 5)), ref(9, _with_regions(a("bound"), (b(10),))), _USIZE, ref(12, amount), a("threshold"),
+        ref(14, a("budget"), "Mut"), control(shared._tuple()), result(shared._tuple()), ref(15, a("budget"), "Mut"),
+        residual(), residual(), shared._tuple(), _with_regions(a("words"), (b(17),)), ref(19, a("audit")),
+        _BOOL, _USIZE, _USIZE, ref(21, slice_), a("error"), _USIZE, _USIZE, ref(22, slice_), finite,
+        control(finite), result(finite), _U64, _USIZE, a("field"), _USIZE, residual(), residual(), finite, finite,
+        control(finite), result(finite), _U64, _USIZE, a("field"), _USIZE, residual(), residual(), finite, finite,
+        control(finite), result(finite), _U64, a("threshold"), a("field"), _USIZE, residual(), residual(), finite,
+        amount, control(amount, "history_error"), result(amount, "history_error"), ref(23, amount), ref(25, reg), ref(26, reg),
+        residual("history_error"), residual("history_error"), amount, _BOOL, control(_BOOL, "capacity"), result(_BOOL, "capacity"),
+        finite, finite, a("nonnegative"), a("duration"), ref(27, reg), ref(28, reg), ref(29, amount), finite,
+        residual("capacity"), residual("capacity"), _BOOL, report(30, 31), ref(32, a("audit")), ref(33, amount),
+        a("duration"), _USIZE, a("threshold"), reg, ref(34, reg), amount, a("conclusion"), _BOOL,
+        erased(slice_), erased(_U64), erased(slice_), erased(_U64)]
+
+
+def _root_actions(ids):
+    """Exact debit, first refusal, borrowed inputs and complete successful report."""
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    move, copy = lambda n: ("Move", n), lambda n: ("Copy", n)
+    field = lambda base, key, variant, index: ("field", base, ids[key], variant, index)
+    use = lambda target, operand: ("assign", target, ("use", operand))
+    ref = lambda target, source, mut="Shared": ("assign", target, ("ref", mut, source))
+    call = lambda key, target, args, unwind=None: ("call", key, target, tuple(args), ["UnwindResume"] if unwind is None else unwind)
+    agg = lambda target, ty, variant, operands: ("assign", target, ("aggregate", {"Adt": [ty["Adt"], variant, None]}, tuple(operands)))
+    result = lambda x, y: shared._adt(ids["result"], (_with_regions(a("report"), ({"Body": x}, {"Body": y})), a("error")))
+    error = lambda control, residual, forwarded: [use(residual, ("Move", field(control, "control", 1, 0))),
+        use(forwarded, move(residual)), call("residual", 0, (move(forwarded),))]
+    good = [use(74, ("Copy", field(62, "control", 0, 0))), use(61, copy(74)),
+        ref(76, ("deref", field(("deref", 1), "bound", None, 0))), ref(77, ("deref", 3)),
+        use(78, ("Copy", field(("deref", 1), "bound", None, 1))), use(79, copy(2)), use(80, copy(4)),
+        ref(82, field(("deref", 1), "bound", None, 2)), call("clone", 81, (move(82),)), use(83, move(52)), use(85, copy(61)),
+        ("if", move(85), [agg(84, a("conclusion"), 0, ())], [agg(84, a("conclusion"), 1, ())]),
+        agg(75, _with_regions(a("report"), ({"Body": 93}, {"Body": 94})), None, tuple(move(i) for i in range(76, 85) if i != 82)),
+        agg(0, result(95, 96), 0, (move(75),)), "Return"]
+    below = [use(60, ("Move", field(53, "control", 0, 0))), use(52, move(60)), use(64, copy(22)), use(65, copy(32)),
+        use(67, ("Copy", field(("deref", 1), "bound", None, 1))), call("duration_magnitude", 66, (move(67),)),
+        ref(70, 52), call("amount_numerator", 69, (move(70),)), ref(68, ("deref", 69)), use(71, copy(42)),
+        call("below", 63, tuple(move(i) for i in (64, 65, 66, 68, 71))), call("branch", 62, (move(63),)),
+        ("match", 62, (((0,), good), ((1,), error(62, 72, 73))))]
+    delayed = [use(51, ("Copy", field(43, "control", 0, 0))), use(42, copy(51)), ref(55, ("deref", 3)),
+        ref(57, field(("deref", 1), "bound", None, 2)), ref(56, ("deref", 57)),
+        call("amount_delay", 54, (move(55), move(56))), call("branch", 53, (move(54),)),
+        ("match", 53, (((0,), below), ((1,), error(53, 58, 59))))]
+    threshold = [use(41, ("Copy", field(33, "control", 0, 0))), use(32, copy(41)), use(46, copy(4)),
+        call("threshold_bits", 45, (move(46),)), agg(47, a("field"), 2, ()), use(48, copy(2)),
+        call("finite", 44, tuple(move(i) for i in (45, 47, 48))), call("branch", 43, (move(44),)),
+        ("match", 43, (((0,), delayed), ((1,), error(43, 49, 50))))]
+    indexed = lambda word, index, slice_ref, output_ref, which: [use(index, copy(2)),
+        ref(slice_ref, ("deref", field(12, "words", None, which))),
+        call("slice_index", output_ref, (move(slice_ref), copy(index)), [("abort", "UndefinedBehavior")]),
+        use(word, ("Copy", ("deref", output_ref)))]
+    derivative = [use(31, ("Copy", field(23, "control", 0, 0))), use(22, copy(31)),
+        *indexed(35, 36, 86, 87, 1), agg(37, a("field"), 1, ()), use(38, copy(2)),
+        call("finite", 34, tuple(move(i) for i in (35, 37, 38))), call("branch", 33, (move(34),)),
+        ("match", 33, (((0,), threshold), ((1,), error(33, 39, 40))))]
+    source = [*indexed(25, 26, 88, 89, 0), agg(27, a("field"), 0, ()), use(28, copy(2)),
+        call("finite", 24, tuple(move(i) for i in (25, 27, 28))), call("branch", 23, (move(24),)),
+        ("match", 23, (((0,), derivative), ((1,), error(23, 29, 30))))]
+    bounds = [use(19, copy(2)), ref(21, ("deref", field(12, "words", None, 0))), call("slice_len", 20, (move(21),)),
+        agg(18, a("error"), 1, (move(19), move(20))), agg(0, result(52, 53), 1, (move(18),))]
+    return [ref(8, ("deref", 5), "TwoPhaseMut"), call("charge", 7, (move(8),)), call("branch", 6, (move(7),)),
+        ("match", 6, (((0,), []), ((1,), [*error(6, 9, 10), "Return"]))),
+        use(11, ("Copy", field(6, "control", 0, 0))), ref(13, ("deref", field(("deref", 1), "bound", None, 0))),
+        call("words", 12, (move(13),)), use(15, copy(2)), ref(17, ("deref", field(12, "words", None, 0))),
+        call("slice_len", 16, (move(17),)), ("assign", 14, ("binary", "Ge", move(15), move(16))),
+        ("if", move(14), bounds, source), "Return"]
+
+
+def _accessor_bodies(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    ref = lambda region, ty: {"Ref": [{"Body": region}, ty, "Shared"]}
+    return {
+        "threshold_bits": (0, [_U64, a("threshold")], [
+            ("assign", 0, ("use", ("Copy", ("field", 1, ids["threshold"], None, 0)))), "Return"]),
+        "duration_magnitude": (0, [a("nonnegative"), a("duration")], [
+            ("assign", 0, ("use", ("Copy", ("field", 1, ids["duration"], None, 1)))), "Return"]),
+        "amount_numerator": (5, [ref(1, r(132)), ref(3, a("amount")), ref(4, r(132))], [
+            ("assign", 2, ("ref", "Shared", ("field", ("deref", 1), ids["amount"], None, 0))),
+            ("assign", 0, ("ref", "Shared", ("deref", 2))), "Return"]),
+    }
+
+
+def _words_body(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    ref = lambda n, ty: {"Ref": [{"Body": n}, ty, "Shared"]}
+    slice_ = {"Slice": _U64}
+    array = {"Array": [_U64, shared._const(64)]}
+    range_ = shared._adt(ids["range"], (_USIZE,))
+    locals_ = [_with_regions(a("words"), ({"Body": 1},)), ref(3, a("audit")), ref(5, slice_), ref(6, slice_),
+        ref(7, slice_), ref(9, array), range_, _USIZE, ref(10, slice_), ref(11, slice_), ref(12, slice_),
+        ref(13, array), range_, _USIZE, _U64, _U64]
+    field = lambda index: ("field", ("deref", 1), ids["audit"], None, index)
+    actions = []
+    for index, array_ref, length, range_local, result, reborrow, output in ((0, 5, 7, 6, 4, 3, 2), (1, 11, 13, 12, 10, 9, 8)):
+        actions.extend([("assign", array_ref, ("ref", "Shared", field(index))),
+            ("assign", length, ("use", ("Copy", field(2)))), ("assign", range_local, ("aggregate",
+                {"Adt": [range_["Adt"], None, None]}, (("Move", length),))),
+            ("call", "array_index", result, (("Move", array_ref), ("Move", range_local)), ["UnwindResume"]),
+            ("assign", reborrow, ("ref", "Shared", ("deref", result))), ("assign", output, ("ref", "Shared", ("deref", reborrow)))])
+    actions.extend([("assign", 14, ("use", ("Copy", field(3)))), ("assign", 15, ("use", ("Copy", field(4)))),
+        ("assign", 0, ("aggregate", {"Adt": [_with_regions(a("words"), ({"Body": 18},))["Adt"], None, None]},
+            tuple(("Move", i) for i in (2, 8, 14, 15)))), "Return"])
+    return 19, locals_, actions
+
+
+def _local_conversions(translated, functions, ids, from_trait):
+    _, _, _, history, delay, _, _, shared = _helpers()
+    empty = history._empty_generics()
+    impls = delay._declarations(translated, "trait_impls")
+    a = lambda key: shared._adt(ids[key])
+    owners, references = [], {}
+    for key, payload, variant in (("from_history", "history_error", 4), ("from_capacity", "capacity", 3)):
+        arguments = [a("error"), a(payload)]
+        matches = [item for item in impls if item.get("impl_trait") == {"id": from_trait, "generics": {**empty, "types": arguments}}
+            and item.get("item_meta", {}).get("name", [])[:-1] == shared._path(_MODULE)]
+        if len(matches) != 1:
+            raise ValueError("missing unique affine-cell local error conversion owner: " + key)
+        impl = matches[0]
+        identity = impl["def_id"]
+        history._impl_by_id({item["def_id"]: item for item in impls}, identity, _MODULE, from_trait, arguments)
+        if (impl["item_meta"].get("is_local") is not True or impl["item_meta"].get("opacity") != "Transparent"
+                or impl["item_meta"].get("attr_info", {}).get("public") is not False
+                or any(impl.get(field) != [] for field in ("consts", "types", "implied_trait_refs")) or impl.get("vtable") is not None
+                or len(impl.get("methods", [])) != 1):
+            raise ValueError("changed affine-cell local error conversion owner or effect")
+        delay._parameters(impl)
+        method = impl["methods"][0]
+        delay._parameters({"generics": method.get("params")})
+        target = method.get("skip_binder", {}).get("id")
+        item = next((item for item in translated["fun_decls"] if item and item["def_id"] == target), None)
+        if not item:
+            raise ValueError("missing affine-cell local conversion method body")
+        history._expect_target(item, name=shared._path(_MODULE) + [{"Impl": {"Trait": identity}}] + shared._path("from"),
+            signature=shared._signature([a(payload)], a("error")), local=True, generic_spec=(0, (), ()))
+        delay._parameters(item)
+        if (method.get("kind") != {"TraitMethod": [from_trait, 0]} or method.get("skip_binder") != {"id": target, "generics": empty}
+                or item.get("src") != {"TraitImpl": {"impl_ref": {"id": identity, "generics": empty},
+                    "trait_ref": impl["impl_trait"], "item_id": {"Method": 0}, "reuses_default": True}}
+                or item["item_meta"].get("attr_info", {}).get("public") is not True or item.get("is_global_initializer") is not None):
+            raise ValueError("changed affine-cell local From method or owner binding")
+        history._complete_local_body(item, 1)
+        if shared._calls(item["body"]):
+            raise ValueError("unreviewed affine-cell local error conversion call or dynamic effect")
+        body = item["body"]["Structured"]
+        expected = [("assign", 0, ("aggregate", {"Adt": [a("error")["Adt"], variant, None]}, ()))]
+        locals_ = [a("error"), a(payload)]
+        if key == "from_history":
+            locals_.append(a(payload))
+            expected = [("assign", 2, ("use", ("Move", 1))),
+                ("assign", 0, ("aggregate", {"Adt": [a("error")["Adt"], variant, None]}, (("Move", 2),)))]
+        functions[key] = item
+        references[key] = delay._trait_ref("TraitImpl", identity, from_trait, arguments)
+        owners.append(identity)
+        if (body.get("bound_body_regions") != 0 or [local.get("ty") for local in body["locals"]["locals"]] != locals_
+                or _helpers()[6]._actions(body["body"], {item["def_id"]: key}) != [*expected, "Return"]):
+            raise ValueError("changed affine-cell exact conversion payload or error variant")
+    return owners, references
+
+
+def _named_metadata(translated, kind, name):
+    """Compiler intrinsic metadata must be named, without invented definitions."""
+    matches = [entry for entry in translated.get("item_names", []) if isinstance(entry, dict)
+        and entry.get("value") == name and set(entry.get("key", {})) == {kind}]
+    if len(matches) != 1 or type(matches[0]["key"][kind]) is not int or matches[0]["key"][kind] < 0:
+        raise ValueError("missing unique affine-cell intrinsic metadata identity")
+    return matches[0]["key"][kind]
+
+
+def _slice_boundaries(translated, functions, ids):
+    """Exact standard Index/SliceIndex/Sealed declarations and emitted witnesses.
+
+    Foreign trait vtables occur only as metadata in the canonical LLBC, never as
+    body dependencies. Validate their names and bindings separately; do not turn
+    them into unordered runtime declarations or a general opaque-call escape.
+    """
+    _, _, _, history, delay, _, _, shared = _helpers()
+    empty = history._empty_generics()
+    v = lambda index: {"TypeVar": {"Free": index}}
+    free = {"Var": {"Free": 0}}
+    bound = {"Var": {"Bound": [0, 0]}}
+    ref = lambda ty, mut="Shared", region=free: {"Ref": [region, ty, mut]}
+    slice_ = lambda ty: {"Slice": ty}
+    range_ = shared._adt(ids["range"], (_USIZE,))
+    option = lambda ty: shared._adt(ids["option"], (ty,))
+    traits = {key: shared._named(translated["trait_decls"], name) for key, name in (
+        ("index", "core.ops.index.Index"), ("slice", "core.slice.index.SliceIndex"),
+        ("sealed", "core.slice.index.private_slice_index.Sealed"))}
+    t = {key: item["def_id"] for key, item in traits.items()}
+    signatures = [shared._signature([v(0), ref(v(1), mut, bound)], option(ref(v(2), mut, bound))) for mut in ("Shared", "Mut")]
+    signatures.extend([{**shared._signature([v(0), {"RawPtr": [v(1), mut]}], {"RawPtr": [v(2), mut]}), "is_unsafe": True}
+        for mut in ("Shared", "Mut")])
+    signatures.extend([shared._signature([v(0), ref(v(1), mut, bound)], ref(v(2), mut, bound)) for mut in ("Shared", "Mut")])
+    method_names = ("get", "get_mut", "get_unchecked", "get_unchecked_mut", "index", "index_mut")
+    metadata_types, metadata_globals = [], []
+    for key, types, names, expected in (
+        ("index", ("Self", "Idx", "Self_Output"), ("index",), (shared._signature([ref(v(0), region=bound), v(1)], ref(v(2), region=bound)),)),
+        ("slice", ("Self", "T", "Self_Output"), method_names, signatures), ("sealed", ("Self",), (), ()),
+    ):
+        item, meta = traits[key], traits[key]["item_meta"]
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign" or meta.get("attr_info", {}).get("public") is not True
+                or item.get("consts") != [] or item.get("types") != ([None] if key != "sealed" else [])
+                or len(item.get("methods", [])) != len(names)):
+            raise ValueError("changed affine-cell standard slice trait ownership or layout")
+        delay._parameters(item, types=types)
+        clauses = [{"clause_id": 0, "origin": "WhereClauseOnTrait", "trait_": {"regions": [], "skip_binder": {
+            "id": t["sealed"], "generics": {**empty, "types": [v(0)]}}}}] if key == "slice" else []
+        if [{field: clause.get(field) for field in ("clause_id", "origin", "trait_")} for clause in item.get("implied_clauses", [])] != clauses:
+            raise ValueError("changed affine-cell standard sealed trait obligation")
+        for slot, (name, signature, method) in enumerate(zip(names, expected, item["methods"])):
+            declaration = method.get("skip_binder", {})
+            m = declaration.get("item_meta", {})
+            regions = 0 if key == "slice" and slot in (2, 3) else 1
+            delay._parameters({"generics": method.get("params")}, regions=regions)
+            if (method.get("kind") != {"TraitMethod": [t[key], slot]} or declaration.get("name") != name
+                    or declaration.get("signature") != signature or declaration.get("default") is not None
+                    or m.get("name") != meta["name"] + shared._path(name) or m.get("is_local") is not False
+                    or m.get("opacity") != "Foreign" or m.get("attr_info", {}).get("public") is not True):
+                raise ValueError("changed affine-cell standard slice method signature or identity")
+        metadata_id = _named_metadata(translated, "Type", meta["name"] + shared._path("{vtable}"))
+        arguments = [v(1), v(2)] if key != "sealed" else []
+        if item.get("vtable") != {"id": {"Adt": metadata_id}, "generics": {**empty, "types": arguments}}:
+            raise ValueError("changed affine-cell intrinsic trait vtable binding")
+        metadata_types.append(metadata_id)
+    impl_items = delay._declarations(translated, "trait_impls")
+    implementations = {}
+    for key, owner, trait, arguments in (
+        ("array", "core.array", "index", [{"Array": [v(0), shared._const(("var", 0))]}, v(1), v(2)]),
+        ("slice", "core.slice.index", "index", [slice_(v(0)), v(1), v(2)]),
+        ("range", "core.slice.index", "slice", [range_, slice_(v(0)), slice_(v(0))]),
+        ("sealed", "core.slice.index.private_slice_index", "sealed", [range_]),
+    ):
+        matches = [item for item in impl_items if item.get("item_meta", {}).get("name", [])[:-1] == shared._path(owner)
+            and item.get("impl_trait") == {"id": t[trait], "generics": {**empty, "types": arguments}}]
+        if len(matches) != 1:
+            raise ValueError("missing unique affine-cell exact slice implementation")
+        impl = matches[0]
+        history._impl_by_id({item["def_id"]: item for item in impl_items}, impl["def_id"], owner, t[trait], arguments)
+        meta = impl["item_meta"]
+        types = ("T", "I", "Clause0_Output") if key in ("array", "slice") else ("T",) if key == "range" else ()
+        consts = ("N",) if key == "array" else ()
+        delay._parameters(impl, types=types, consts=consts, extras=key in ("array", "slice"))
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not False or impl.get("consts") != []
+                or impl.get("types") != ([None] if key != "sealed" else [])):
+            raise ValueError("changed affine-cell slice implementation ownership or associated types")
+        implementations[key] = impl
+    i = {key: item["def_id"] for key, item in implementations.items()}
+    refs = lambda trait, arguments: {"regions": [], "skip_binder": {"id": t[trait], "generics": {**empty, "types": arguments}}}
+    clauses = {"array": refs("index", [slice_(v(0)), v(1), v(2)]), "slice": refs("slice", [v(1), slice_(v(0)), v(2)])}
+    sealed = delay._trait_ref("TraitImpl", i["sealed"], t["sealed"], [range_])
+    methods = []
+    for key, impl in implementations.items():
+        c = [{"kind": {"Clause": {"Free": 0}}, "trait_decl_ref": clauses[key]}] if key in clauses else []
+        parameters = impl["generics"]
+        expected_clauses = [{"clause_id": 0, "origin": "WhereClauseOnImpl", "trait_": clauses[key]}] if c else []
+        if ([{field: clause.get(field) for field in ("clause_id", "origin", "trait_")} for clause in parameters["trait_clauses"]] != expected_clauses
+                or any(parameters[field] for field in ("regions_outlive", "types_outlive", "trait_type_constraints"))
+                or impl.get("implied_trait_refs") != ([sealed] if key == "range" else [])):
+            raise ValueError("changed affine-cell slice implementation constraints or sealed witness")
+        bindings = {**empty, "types": [v(n) for n in range(len(parameters["types"]))],
+            "const_generics": [shared._const(("var", 0))] if key == "array" else [], "trait_refs": c}
+        global_id = _named_metadata(translated, "Global", impl["item_meta"]["name"] + shared._path("{vtable}"))
+        vt_bindings = {**bindings, "types": bindings["types"][:2] if key in ("array", "slice") else bindings["types"]}
+        if impl.get("vtable") != {"id": global_id, "generics": vt_bindings}:
+            raise ValueError("changed affine-cell intrinsic implementation vtable binding")
+        metadata_globals.append(global_id)
+        expected_names = ("index",) if key in ("array", "slice") else method_names if key == "range" else ()
+        if len(impl.get("methods", [])) != len(expected_names):
+            raise ValueError("changed affine-cell emitted slice witness method count")
+        for slot, (name, method) in enumerate(zip(expected_names, impl["methods"])):
+            trait = "slice" if key == "range" else "index"
+            regions = 0 if key == "range" and slot in (2, 3) else 1
+            delay._parameters({"generics": method.get("params")}, regions=regions)
+            target = method.get("skip_binder", {}).get("id")
+            item = next((item for item in translated["fun_decls"] if item and item["def_id"] == target), None)
+            if item is None:
+                raise ValueError("missing affine-cell emitted standard slice method declaration")
+            if key == "array":
+                signature = functions["array_index"]["signature"]
+            elif key == "slice":
+                signature = shared._signature([ref(slice_(v(0))), v(1)], ref(v(2)))
+            else:
+                signature = signatures[slot]
+                signature = _helpers()[6]._substitute(signature, {**empty, "regions": [free],
+                    "types": [range_, slice_(v(0)), slice_(v(0))]})
+                # Method signatures use free lifetimes after the trait binder.
+                def unbind(value):
+                    if value == bound:
+                        return free
+                    if isinstance(value, dict):
+                        return {k: unbind(child) for k, child in value.items()}
+                    if isinstance(value, list):
+                        return [unbind(child) for child in value]
+                    return value
+                signature = unbind(signature)
+            generics = item.get("generics", {})
+            delay._parameters(item, regions=regions, types=tuple(p["name"] for p in parameters["types"]),
+                consts=tuple(p["name"] for p in parameters["const_generics"]), extras=True)
+            outlive = [{"regions": [], "skip_binder": [v(n), free]} for n in ((0, 2, 1) if key in ("array", "slice") else (0,))] if regions else []
+            if (generics["types_outlive"] != outlive or generics["regions_outlive"] or generics["trait_type_constraints"]
+                    or generics["trait_clauses"] != parameters["trait_clauses"]
+                    or item.get("signature") != signature or item["item_meta"].get("name") != impl["item_meta"]["name"] + shared._path(name)
+                    or item["item_meta"].get("is_local") is not False or item["item_meta"].get("opacity") != "Foreign"
+                    or item["item_meta"].get("attr_info", {}).get("public") is not True or item.get("body") != "Opaque"
+                    or item.get("is_global_initializer") is not None
+                    or method.get("kind") != {"TraitMethod": [t[trait], slot]}
+                    or method.get("skip_binder") != {"id": target, "generics": {**bindings, "regions": [bound] if regions else []}}
+                    or item.get("src") != {"TraitImpl": {"impl_ref": {"id": i[key], "generics": bindings},
+                        "trait_ref": impl["impl_trait"], "item_id": {"Method": slot}, "reuses_default": True}}):
+                raise ValueError("changed affine-cell emitted slice method owner, signature, lifetime or effect")
+            methods.append(item)
+    range_ref = delay._trait_ref("TraitImpl", i["range"], t["slice"], [range_, slice_(_U64), slice_(_U64)], types=(_U64,))
+    index_ref = delay._trait_ref("TraitImpl", i["slice"], t["index"], [slice_(_U64), range_, slice_(_U64)],
+        types=(_U64, range_, slice_(_U64)))
+    index_ref["kind"]["TraitImpl"]["generics"]["trait_refs"] = [range_ref]
+    return t, i, methods, [index_ref], metadata_types, metadata_globals
+
+
+def _root_bindings(ids, traits, same, conversions):
+    _, _, _, history, delay, _, _, shared = _helpers()
+    empty = history._empty_generics()
+    a = lambda key: shared._adt(ids[key])
+    report = lambda x, y: _with_regions(a("report"), ({"Body": x}, {"Body": y}))
+    same_ref = delay._trait_ref("TraitImpl", same, traits["from"], [a("error")] * 2, types=(a("error"),))
+    branch = lambda ty, error="error": {**empty, "types": [ty, a(error)]}
+    residual = lambda x, y, error="error", witness=same_ref: {**empty, "types": [report(x, y), a(error), a("error")], "trait_refs": [witness]}
+    region = lambda *values: {**empty, "regions": [{"Body": n} for n in values]}
+    return [region(36), branch(shared._tuple()), residual(46, 47), region(40),
+        {**region(43), "types": [_U64]}, {**region(50), "types": [_U64]},
+        {**empty, "regions": ["Erased"], "types": [_U64]}, empty, branch(a("finite")),
+        {**empty, "regions": ["Erased"], "types": [_U64]}, empty, branch(a("finite")), empty, empty, branch(a("finite")),
+        region(68, 69), branch(a("amount"), "history_error"), empty, region(76), region(82), branch(_BOOL, "capacity"),
+        {**region(88), "const_generics": [shared._const(132)]}, residual(91, 92, "capacity", conversions["from_capacity"]),
+        residual(79, 80, "history_error", conversions["from_history"]), residual(72, 73), residual(63, 64), residual(59, 60)]
+
+
+def _result_owner_metadata(translated, functions, ids, traits, same):
+    """Retain the pinned Try/Residual owner obligations without runtime edges."""
+    _, _, _, history, delay, _, _, shared = _helpers()
+    empty = history._empty_generics()
+    v = lambda n: {"TypeVar": {"Free": n}}
+    bind = lambda trait, types: {"regions": [], "skip_binder": {"id": trait, "generics": {**empty, "types": types}}}
+    result = lambda left, right: shared._adt(ids["result"], (left, right))
+    residual = result(shared._adt(ids["infallible"]), v(1))
+    value = result(v(0), v(1))
+    items = delay._declarations(translated, "trait_decls")
+    residual_trait = shared._named(items, "core.ops.try_trait.Residual")
+    residual_id = residual_trait["def_id"]
+    implementations = {item["def_id"]: item for item in delay._declarations(translated, "trait_impls")}
+    branch_owner = functions["branch"]["item_meta"]["name"][-2]["Impl"]["Trait"]
+    residual_owner = functions["residual"]["item_meta"]["name"][-2]["Impl"]["Trait"]
+    candidates = [item for item in implementations.values() if item["item_meta"]["name"][:-1] == shared._path("core.result")
+        and item.get("impl_trait") == {"id": residual_id, "generics": {**empty, "types": [residual, v(0), value]}}]
+    if len(candidates) != 1:
+        raise ValueError("missing affine-cell exact intrinsic Result Residual owner")
+    owner = candidates[0]
+    identity = owner["def_id"]
+    history._impl_by_id(implementations, identity, "core.result", residual_id, [residual, v(0), value])
+    for item, types in ((residual_trait, ("Self", "O", "Self_TryType")), (owner, ("T", "E"))):
+        delay._parameters(item, types=types, extras=item is residual_trait)
+        meta = item["item_meta"]
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not (item is residual_trait) or item.get("consts") != []
+                or item.get("types") != [None] or item.get("methods") != [] or item.get("vtable") is not None):
+            raise ValueError("changed affine-cell intrinsic Result Residual ownership or layout")
+    associated = lambda n: {"TraitType": [{"kind": "SelfId", "trait_decl_ref": bind(traits["try"], [v(0)])}, n, empty]}
+    try_decl = shared._named(items, "core.ops.try_trait.Try")
+    expected = [
+        {"clause_id": 0, "origin": "WhereClauseOnTrait", "trait_": bind(traits["residual"], [v(0), associated(1)])},
+        {"clause_id": 1, "origin": {"TraitItem": 1}, "trait_": bind(residual_id, [associated(1), associated(0), associated(2)])},
+    ]
+    if [{k: clause.get(k) for k in ("clause_id", "origin", "trait_")} for clause in try_decl.get("implied_clauses", [])] != expected:
+        raise ValueError("changed affine-cell intrinsic Try parent obligations")
+    parent = {"kind": {"ParentClause": [{"kind": "SelfId", "trait_decl_ref": bind(residual_id, [v(0), v(1), v(2)])}, 0]},
+        "trait_decl_ref": bind(traits["try"], [v(2)])}
+    constraints = [{"regions": [], "skip_binder": {"trait_ref": parent, "type_id": i, "ty": v(1 - i)}} for i in range(2)]
+    if (residual_trait["generics"]["trait_type_constraints"] != constraints
+            or any(residual_trait["generics"][key] for key in ("trait_clauses", "regions_outlive", "types_outlive"))
+            or [{k: clause.get(k) for k in ("clause_id", "origin", "trait_")} for clause in residual_trait.get("implied_clauses", [])]
+                != [{"clause_id": 0, "origin": {"TraitItem": 0}, "trait_": bind(traits["try"], [v(2)])}]):
+        raise ValueError("changed affine-cell intrinsic Residual associated type equalities")
+    same_ref = delay._trait_ref("TraitImpl", same, traits["from"], [v(1)] * 2, types=(v(1),))
+    from_ref = delay._trait_ref("TraitImpl", residual_owner, traits["residual"], [value, residual], types=(v(0), v(1), v(1)))
+    from_ref["kind"]["TraitImpl"]["generics"]["trait_refs"] = [same_ref]
+    residual_ref = delay._trait_ref("TraitImpl", identity, residual_id, [residual, v(0), value], types=(v(0), v(1)))
+    if (implementations[branch_owner].get("implied_trait_refs") != [from_ref, residual_ref]
+            or owner.get("implied_trait_refs") != [delay._trait_ref("TraitImpl", branch_owner, traits["try"], [value], types=(v(0), v(1)))]):
+        raise ValueError("changed affine-cell exact Result Try/Residual owner cycle")
+    method = try_decl["methods"][0]
+    declaration = method.get("skip_binder", {}) if isinstance(method, dict) else {}
+    meta = declaration.get("item_meta", {})
+    delay._parameters({"generics": method.get("params")})
+    if (method.get("kind") != {"TraitMethod": [traits["try"], 0]} or declaration.get("name") != "from_output"
+            or declaration.get("signature") != shared._signature([associated(0)], v(0)) or declaration.get("default") is not None
+            or meta.get("name") != try_decl["item_meta"]["name"] + shared._path("from_output")
+            or meta.get("is_local") is not False or meta.get("opacity") != "Foreign" or meta.get("attr_info", {}).get("public") is not True):
+        raise ValueError("changed affine-cell unused intrinsic Try owner method declaration")
+    method = implementations[branch_owner]["methods"][0]
+    delay._parameters({"generics": method.get("params")})
+    target = method.get("skip_binder", {}).get("id")
+    item = next((item for item in translated["fun_decls"] if item and item["def_id"] == target), None)
+    if not item:
+        raise ValueError("missing affine-cell declared standard from_output owner method")
+    bindings = {**empty, "types": [v(0), v(1)]}
+    history._expect_target(item, name=implementations[branch_owner]["item_meta"]["name"] + shared._path("from_output"),
+        signature=shared._signature([v(0)], value), local=False, generic_spec=(0, ("T", "E"), ()))
+    delay._parameters(item, types=("T", "E"))
+    if (item.get("src") != {"TraitImpl": {"impl_ref": {"id": branch_owner, "generics": bindings},
+                "trait_ref": implementations[branch_owner]["impl_trait"], "item_id": {"Method": 0}, "reuses_default": True}}
+            or method.get("kind") != {"TraitMethod": [traits["try"], 0]} or method.get("skip_binder") != {"id": target, "generics": bindings}
+            or item["item_meta"].get("attr_info", {}).get("public") is not True or item.get("is_global_initializer") is not None):
+        raise ValueError("changed affine-cell declared from_output concrete standard owner")
+    return residual_id, identity, item
+
+
+def _reference_metadata(item):
+    _, _, _, _, delay, _, _, shared = _helpers()
+    for node in delay._walk(item["body"]["Structured"]["body"]):
+        reference = node.get("Ref")
+        if not isinstance(reference, dict):
+            continue
+        if set(reference) != {"place", "kind", "ptr_metadata"}:
+            raise ValueError("changed affine-cell borrow metadata fields or effect")
+        place = reference["place"]
+        expected = {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}
+        if "Slice" in place.get("ty", {}):
+            projection = place.get("kind", {}).get("Projection")
+            if not isinstance(projection, list) or projection[1] != "Deref":
+                raise ValueError("unreviewed affine-cell slice borrow provenance")
+            expected = {"Copy": {"kind": {"Projection": [projection[0], "PtrMetadata"]}, "ty": _USIZE}}
+        if reference["ptr_metadata"] != expected:
+            raise ValueError("changed affine-cell exact pointer metadata custody")
+
+
+def _integer_bindings(item):
+    _, _, _, _, delay, _, _, _ = _helpers()
+    for node in delay._walk(item):
+        if type(node.get("id")) is bool:
+            raise ValueError("malformed affine-cell declaration/reference identity")
+        if "index" in node and type(node["index"]) is not int:
+            raise ValueError("malformed affine-cell parameter/local identity")
+        for key in ("TypeVar", "Var"):
+            value = node.get(key)
+            if not isinstance(value, dict):
+                continue
+            if set(value) == {"Free"} and (type(value["Free"]) is not int or value["Free"] < 0):
+                raise ValueError("malformed affine-cell free binding identity")
+            if set(value) == {"Bound"} and (not isinstance(value["Bound"], list) or len(value["Bound"]) != 2
+                    or any(type(i) is not int or i < 0 for i in value["Bound"])):
+                raise ValueError("malformed affine-cell bound binding identity")
+        match = node.get("Match")
+        if isinstance(match, list) and len(match) == 3:
+            variants = [i for ids_, _ in match[1] for i in ids_]
+            if any(type(i) is not int or i < 0 for i in variants) or len(set(variants)) != len(variants):
+                raise ValueError("malformed affine-cell enum branch identity")
+        enum = node.get("Enum")
+        if isinstance(enum, list) and any(type(variant.get("id")) is not int for variant in enum):
+            raise ValueError("malformed affine-cell retained enum identity")
+
+
+def _typed_call(reference, call, functions):
+    _, _, _, _, _, endpoint, traversal, _ = _helpers()
+    if isinstance(reference.get("Builtin"), dict) and "Index" in reference["Builtin"]:
+        index = reference["Builtin"]["Index"]
+        if type(index.get("is_array")) is not bool or type(index.get("is_range")) is not bool:
+            raise ValueError("malformed affine-cell builtin index identity")
+    if reference == {"Builtin": {"Index": {"is_array": False, "mutability": "Shared", "is_range": False}}}:
+        generics = call["func"]["Regular"]["generics"]
+        expected = {"regions": ["Erased"], "types": [_U64], "const_generics": [], "trait_refs": []}
+        inputs = [{"Ref": ["Erased", {"Slice": _U64}, "Shared"]}, _USIZE]
+        output = {"Ref": ["Erased", _U64, "Shared"]}
+        if (generics != expected or [next(iter(operand.values())).get("ty") for operand in call["args"]] != inputs
+                or call["dest"].get("ty") != output):
+            raise ValueError("changed affine-cell actual immutable slice index boundary")
+    else:
+        endpoint._typed_call(reference, call, functions)
+    generics = call["func"]["Regular"]["generics"]
+    if "Regular" in reference:
+        if type(reference["Regular"]) is not int:
+            raise ValueError("malformed affine-cell concrete callee identity")
+        target = functions[reference["Regular"]]
+        parameters = target["generics"]
+        if (len(generics["regions"]) != len(parameters["regions"]) or len(generics["types"]) != len(parameters["types"])
+                or len(generics["const_generics"]) != len(parameters["const_generics"])):
+            raise ValueError("changed affine-cell regular call generic arity")
+    # Type erasure is allowed only for nested reborrow regions; actual callers'
+    # full generated locals and region instantiations are checked independently.
+    if traversal._erase_regions(call["dest"].get("ty")) is None:
+        raise ValueError("missing affine-cell generated call result type")
+
+
+def _inventory(ids):
+    affine, _, _, _, _, _, _, shared = _helpers()
+    inventory = affine._inventory(ids)
+    old = shared._inventory({**ids, "error": ids["history_error"]})
+    inventory.update(history_sum=old["sum"], clone=old["clone"], charge=[], threshold_bits=[],
+        duration_magnitude=[], amount_numerator=[], from_history=[], from_capacity=[])
+    return inventory
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    affine, finite, budget, history, delay, endpoint, traversal, shared = _helpers()
+    if not isinstance(data, dict) or data.get("has_errors") is not False:
+        raise ValueError("incomplete affine-cell actual source graph")
+    translated = expanded_types(data)["translated"]
+    tables = {kind: {item["def_id"]: item for item in delay._declarations(translated, table)} for kind, table in (
+        ("Fun", "fun_decls"), ("Type", "type_decls"), ("Global", "global_decls"),
+        ("TraitDecl", "trait_decls"), ("TraitImpl", "trait_impls"))}
+    if any(identity < 0 for table in tables.values() for identity in table):
+        raise ValueError("malformed affine-cell declaration identity")
+    positions, recursive = delay._positions(translated)
+    if any(not set(positions[kind]).issubset(table) for kind, table in tables.items()):
+        raise ValueError("affine-cell ordered declaration has no retained definition")
+    # Reuse the reviewed scalar and finite source boundaries without a synthetic
+    # body substitution. History-delay/budget leaf guards remain publication gates.
+    scalar = affine.guard_data(data)
+    finite_report = finite.guard_data(data)
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions, schemas = _select_functions(translated, ids)
+    # Reject dynamic or malformed call forms at the call boundary, before any
+    # structured action comparison reads a static function identity.
+    for key, item in functions.items():
+        if item["item_meta"]["is_local"]:
+            try:
+                shared._calls(item["body"])
+            except ValueError as error:
+                raise ValueError("unreviewed affine-cell static call boundary: " + key) from error
+    _, traits, standard_owners, same, same_function = endpoint._standard_boundaries(translated, functions, schemas, ids)
+    clone_refs, history_refs, clone_traits, clone_owners, witnesses, witness_functions = delay._trait_boundaries(
+        translated, functions, schemas, {**ids, "error": ids["history_error"]})
+    traits.update(clone=clone_traits["clone"])
+    residual_trait, residual_owner, owner_method = _result_owner_metadata(translated, functions, ids, traits, same)
+    traits["result_residual"] = residual_trait
+    conversion_owners, conversions = _local_conversions(translated, functions, ids, traits["from"])
+    slice_traits, slice_owners, slice_methods, index_refs, metadata_types, metadata_globals = _slice_boundaries(translated, functions, ids)
+    traits.update({"slice_" + key: identity for key, identity in slice_traits.items()})
+    functions["same_from"] = same_function
+    for identity in witness_functions:
+        functions["witness_" + str(identity)] = tables["Fun"][identity]
+    for item in slice_methods:
+        functions["slice_method_" + str(item["def_id"])] = item
+    by_id = {item["def_id"]: item for item in functions.values()}
+    require_nonrecursive_functions(positions, recursive, by_id, "affine-cell")
+    if owner_method["def_id"] in positions["Fun"]:
+        require_nonrecursive_functions(positions, recursive, (owner_method["def_id"],), "affine-cell emitted owner method")
+    # The array Index declaration is also a method entry, so retain one key per
+    # definition and keep its runtime key stable for caller action comparison.
+    keys = {item["def_id"]: key for key, item in reversed(list(functions.items()))}
+    if (any(identity not in positions["Fun"] for identity in by_id)
+            or any(identity not in positions["Type"] for identity in ids.values())):
+        raise ValueError("discarded affine-cell actual/reachable function or type declaration")
+    intrinsic_traits = {identity for identity in traits.values() if identity not in positions["TraitDecl"]}
+    owners = set((*standard_owners, *clone_owners, *conversion_owners, *slice_owners.values(), *witnesses, residual_owner))
+    intrinsic_owners = owners.difference(positions["TraitImpl"])
+    mandatory_traits = {traits["from"], traits["clone"], *slice_traits.values()}
+    mandatory_owners = {*witnesses, *conversion_owners, slice_owners["slice"], slice_owners["range"], slice_owners["sealed"]}
+    if (not mandatory_traits.issubset(positions["TraitDecl"]) or not mandatory_owners.issubset(positions["TraitImpl"])):
+        raise ValueError("discarded affine-cell actual generic witness declaration")
+    for identity in owners:
+        impl = tables["TraitImpl"][identity]
+        trait = impl["impl_trait"]["id"]
+        if identity not in positions["TraitImpl"]:
+            continue
+        if trait in positions["TraitDecl"] and positions["TraitDecl"][trait] >= positions["TraitImpl"][identity]:
+            raise ValueError("affine-cell emitted implementation trait missing or out of order")
+        for method in impl["methods"]:
+            if method is not None and positions["Fun"][method["skip_binder"]["id"]] >= positions["TraitImpl"][identity]:
+                raise ValueError("affine-cell emitted witness method missing or out of order")
+    for identity in metadata_types:
+        if identity in tables["Type"] or identity in positions["Type"]:
+            raise ValueError("unreviewed affine-cell emitted intrinsic vtable type")
+    for identity in metadata_globals:
+        if identity in tables["Global"] or identity in positions["Global"]:
+            raise ValueError("unreviewed affine-cell emitted intrinsic vtable global")
+    root = functions["evaluate"]
+    for item in (*by_id.values(), owner_method, *declarations.values(), *(tables["TraitDecl"][i] for i in traits.values()),
+            *(tables["TraitImpl"][i] for i in owners)):
+        _integer_bindings(item)
+    # from_output is an intrinsic owner interface, never a caller/callee edge.
+    # The pinned compiler keeps its declaration but does not emit it. If an
+    # order entry is present, its retained types must precede that declaration.
+    if (owner_method["def_id"] in positions["Fun"] and any(positions["Type"][target] >= positions["Fun"][owner_method["def_id"]]
+            for target in delay._type_references(owner_method))):
+        raise ValueError("affine-cell emitted standard from_output type out of order")
+    body = root["body"]["Structured"]
+    if (body.get("bound_body_regions") != 97 or [local.get("ty") for local in body["locals"]["locals"]] != _root_local_types(ids)
+            or traversal._actions(body["body"], keys) != _root_actions(ids)):
+        raise ValueError("changed affine-cell charge-first, refusal precedence, budget custody or successful report wiring")
+    calls = shared._calls(root["body"])
+    expected_keys = ("charge", "branch", "residual", "words", "slice_len", "slice_len", "slice_index", "finite", "branch",
+        "slice_index", "finite", "branch", "threshold_bits", "finite", "branch", "amount_delay", "branch", "duration_magnitude",
+        "amount_numerator", "below", "branch", "clone", "residual", "residual", "residual", "residual", "residual")
+    observed = [keys.get(reference.get("Regular")) if "Regular" in reference else traversal._builtin_key(reference["Builtin"])
+        for reference, _ in calls]
+    if (tuple(observed) != expected_keys
+            or [call["func"]["Regular"]["generics"] for _, call in calls] != _root_bindings(ids, traits, same, conversions)):
+        raise ValueError("changed affine-cell exact caller call order, lifetime or conversion witness")
+    expected_bodies = {**_accessor_bodies(ids), "words": _words_body(ids)}
+    cell_ids = {"cell_budget": ids["budget"], "cell_error": ids["error"], "result": ids["result"]}
+    expected_bodies["charge"] = (2, budget._local_types(cell_ids, "cell_charge"), budget._expected_actions(cell_ids, "cell_charge"))
+    for key, (regions, locals_, actions) in expected_bodies.items():
+        emitted = functions[key]["body"]["Structured"]
+        if (emitted.get("bound_body_regions") != regions or [local.get("ty") for local in emitted["locals"]["locals"]] != locals_
+                or traversal._actions(emitted["body"], keys) != actions):
+            raise ValueError("changed affine-cell actual input accessor, slice prefix or debit body: " + key)
+    old_ids = {**ids, "error": ids["history_error"]}
+    amount_body = functions["amount_delay"]["body"]["Structured"]
+    old_keys = {identity: "sum" if key == "history_sum" else key for identity, key in keys.items()}
+    if (amount_body.get("bound_body_regions") != 11
+            or [local.get("ty") for local in amount_body["locals"]["locals"]] != delay._root_local_types(old_ids, "amount_delay")
+            or delay._actions(amount_body["body"], old_keys) != delay._expected_actions(old_ids, "amount_delay")):
+        raise ValueError("changed affine-cell inherited-radius addition input, tag or first refusal")
+    if functions["slice_len"]["generics"]["types_outlive"] != [{"regions": [], "skip_binder": [
+            {"TypeVar": {"Free": 0}}, {"Var": {"Free": 0}}]}] or any(functions["slice_len"]["generics"][key]
+                for key in ("trait_clauses", "regions_outlive", "trait_type_constraints")):
+        raise ValueError("changed affine-cell immutable standard slice length lifetime")
+    empty = history._empty_generics()
+    words_calls = shared._calls(functions["words"]["body"])
+    for (_, call), region in zip(words_calls, (15, 17)):
+        if call["func"]["Regular"]["generics"] != {**empty, "regions": [{"Body": region}],
+                "types": [_U64, shared._adt(ids["range"], (_USIZE,)), {"Slice": _U64}],
+                "const_generics": [shared._const(64)], "trait_refs": index_refs}:
+            raise ValueError("changed affine-cell source/derivative prefix exact standard witnesses")
+    edges, type_edges, witness_edges = set(), set(), set()
+    globals_ = set(scalar["reachable_global_ids"])
+    if len(globals_) != 1 or not globals_.issubset(positions["Global"]):
+        raise ValueError("discarded affine-cell reviewed scalar global declaration")
+    global_edges = set()
+    for caller, global_id, initializer in scalar["global_edges"]:
+        global_edges.update((("Fun", caller, global_id), ("Global", global_id, initializer)))
+    inventory = _inventory(ids)
+    finite_functions = set(finite_report["reachable_function_ids"])
+    local_types = {item["def_id"]: item for item in declarations.values()}
+    for identity, item in by_id.items():
+        key = keys[identity]
+        dependencies = delay._type_references(item)
+        if not dependencies.issubset(ids.values()):
+            raise ValueError("unreviewed affine-cell reachable function/body type")
+        for target in dependencies:
+            if positions["Type"][target] >= positions["Fun"][identity]:
+                raise ValueError("affine-cell reachable function type missing or out of order")
+            type_edges.add(("Fun", identity, target))
+        if item["item_meta"]["is_local"] is not True:
+            continue
+        traversal._check_locals(item, local_types, tables["Global"])
+        delay._body_effects(item)
+        _reference_metadata(item)
+        if key != "evaluate" and identity not in finite_functions:
+            endpoint._effects(item)
+        # Literal/function constants, projections and storage identities are
+        # checked even in reused arithmetic seams; no new effect is admitted.
+        for node in delay._walk(item["body"]["Structured"]):
+            kind = node.get("kind", {})
+            if isinstance(kind, dict) and set(kind) in ({"StorageLive"}, {"StorageDead"}):
+                local = next(iter(kind.values()))
+                if type(local) is not int or not 0 <= local < len(item["body"]["Structured"]["locals"]["locals"]):
+                    raise ValueError("malformed affine-cell storage identity")
+        actual_globals = affine._globals(item["body"])
+        expected_globals = [entry[2] for entry in global_edges if entry[0] == "Fun" and entry[1] == identity]
+        if any(reference["id"] not in expected_globals or reference["generics"] != empty for reference in actual_globals):
+            raise ValueError("unreviewed affine-cell global dependency or effect")
+        observed = []
+        for reference, call in shared._calls(item["body"]):
+            generics = call["func"]["Regular"]["generics"]
+            if "Regular" in reference:
+                target = reference["Regular"]
+                if target not in by_id or positions["Fun"][target] >= positions["Fun"][identity]:
+                    raise ValueError("affine-cell callee missing, unreviewed, opaque or out of order")
+                callee = keys[target]
+                edges.add((identity, target))
+            else:
+                callee = traversal._builtin_key(reference["Builtin"])
+            _typed_call(reference, call, by_id)
+            for region in generics["regions"]:
+                if region != "Erased" and (not isinstance(region, dict) or set(region) != {"Body"}
+                        or type(region["Body"]) is not int or not 0 <= region["Body"] < item["body"]["Structured"]["bound_body_regions"]):
+                    raise ValueError("changed affine-cell call lifetime instantiation")
+            expected_refs = []
+            if callee == "array_clone":
+                expected_refs = clone_refs
+            elif callee == "array_index":
+                expected_refs = index_refs
+            elif callee == "residual":
+                if key == "evaluate":
+                    expected_refs = generics["trait_refs"]  # The full ordered root list was checked above.
+                elif key == "amount_delay":
+                    expected_refs = history_refs
+                else:
+                    expected_refs = delay._trait_ref("TraitImpl", same, traits["from"], [shared._adt(ids["capacity"])] * 2,
+                        types=(shared._adt(ids["capacity"]),))
+                    expected_refs = [expected_refs]
+            if generics["trait_refs"] != expected_refs:
+                raise ValueError("changed affine-cell exact reachable trait witness")
+            for reference_ in delay._walk(generics["trait_refs"]):
+                witness = reference_.get("kind", {}).get("TraitImpl", {}).get("id") if isinstance(reference_.get("kind"), dict) else None
+                if witness is not None:
+                    if witness not in owners or witness not in positions["TraitImpl"] or positions["TraitImpl"][witness] >= positions["Fun"][identity]:
+                        raise ValueError("affine-cell generic witness missing, changed or out of order")
+                    witness_edges.add((identity, witness))
+            observed.append((callee, tuple(json.dumps(c, sort_keys=True) for c in generics["const_generics"]),
+                tuple(json.dumps(ty, sort_keys=True) for ty in generics["types"])))
+        if key in inventory and identity not in finite_functions and Counter(observed) != Counter(inventory[key]):
+            raise ValueError("changed affine-cell complete reused callee inventory: " + key)
+    for item in declarations.values():
+        for target in delay._type_references(item["kind"]):
+            if target not in local_types or positions["Type"][target] >= positions["Type"][item["def_id"]]:
+                raise ValueError("affine-cell retained field/payload type missing or out of order")
+            type_edges.add(("Type", item["def_id"], target))
+    trait_edges = set()
+    for kind, identities in (("TraitDecl", set(traits.values())), ("TraitImpl", owners)):
+        for identity in identities:
+            item = tables[kind][identity]
+            # Exact vtable metadata was checked separately. Remaining generic,
+            # method, associated-type and implied-witness payloads are actual
+            # retained type dependencies, never silently inferred from a use.
+            value = {key: child for key, child in item.items() if key not in ("item_meta", "vtable")}
+            for target in delay._type_references(value):
+                if target not in local_types or identity in positions[kind] and positions["Type"][target] >= positions[kind][identity]:
+                    raise ValueError("affine-cell trait/implementation payload type missing or out of order")
+                type_edges.add((kind, identity, target))
+            dependencies = [("TraitDecl", clause["trait_"]["skip_binder"]["id"])
+                for clause in (*item.get("implied_clauses", []), *item["generics"]["trait_clauses"])]
+            if kind == "TraitImpl":
+                dependencies.append(("TraitDecl", item["impl_trait"]["id"]))
+                for node in delay._walk(item["implied_trait_refs"]):
+                    witness = node.get("kind", {}).get("TraitImpl", {}).get("id") if isinstance(node.get("kind"), dict) else None
+                    if witness is not None:
+                        dependencies.append(("TraitImpl", witness))
+                    if "trait_decl_ref" in node:
+                        dependencies.append(("TraitDecl", node["trait_decl_ref"]["skip_binder"]["id"]))
+            for target_kind, target in dependencies:
+                allowed = set(traits.values()) if target_kind == "TraitDecl" else owners
+                if (target not in allowed or identity in positions[kind] and target in positions[target_kind]
+                        and positions[target_kind][target] >= positions[kind][identity]):
+                    raise ValueError("affine-cell trait/implementation witness dependency missing or out of order")
+                trait_edges.add((kind, identity, target_kind, target))
+    for global_id in globals_:
+        global_ = tables["Global"][global_id]
+        for target in delay._type_references(global_):
+            if target not in local_types or positions["Type"][target] >= positions["Global"][global_id]:
+                raise ValueError("affine-cell global type missing or out of order")
+            type_edges.add(("Global", global_id, target))
+    for kind, caller, target in global_edges:
+        if (kind == "Fun" and positions["Global"][target] >= positions["Fun"][caller]
+                or kind == "Global" and positions["Fun"][target] >= positions["Global"][caller]):
+            raise ValueError("affine-cell runtime global or initializer missing or out of order")
+    # Every emitted direct standard owner is ordered if the pinned compiler
+    # supplies an entry. Only the exact validated intrinsic owners lack entries.
+    for item in by_id.values():
+        src = item.get("src", {})
+        if not isinstance(src, dict) or "TraitImpl" not in src:
+            continue
+        owner = src["TraitImpl"]["impl_ref"]["id"]
+        trait = src["TraitImpl"]["trait_ref"]["id"]
+        if trait in positions["TraitDecl"] and positions["TraitDecl"][trait] >= positions["Fun"][item["def_id"]]:
+            raise ValueError("affine-cell emitted standard method trait out of order")
+        if owner in positions["TraitImpl"] and any(positions["TraitImpl"][owner] >= positions["Fun"][caller]
+                for caller, target in edges if target == item["def_id"]):
+            raise ValueError("affine-cell emitted standard method owner out of order")
+    seen = set()
+    def visit(identity):
+        if identity in seen:
+            return
+        seen.add(identity)
+        for caller, target in edges:
+            if caller == identity:
+                visit(target)
+        for kind, caller, global_id in global_edges:
+            if kind == "Fun" and caller == identity:
+                visit(next(target for owner, source, target in global_edges if owner == "Global" and source == global_id))
+        for caller, witness in witness_edges:
+            if caller == identity:
+                for method in tables["TraitImpl"][witness]["methods"]:
+                    if method is not None:
+                        visit(method["skip_binder"]["id"])
+    visit(root["def_id"])
+    if seen != set(by_id):
+        raise ValueError("affine-cell selected declarations outside the actual closed call/witness graph")
+    return {"selected_function_ids": [root["def_id"]], "reachable_function_ids": sorted(seen),
+        "reachable_local_function_ids": sorted(identity for identity in seen if by_id[identity]["item_meta"]["is_local"]),
+        "reachable_type_ids": sorted(ids.values()), "reachable_global_ids": sorted(globals_),
+        "reachable_trait_declaration_ids": sorted(traits.values()), "reachable_trait_implementation_ids": sorted(owners),
+        "trait_witness_function_ids": sorted(set((*witness_functions, *(item["def_id"] for item in slice_methods),
+            *(functions[key]["def_id"] for key in conversions)))),
+        "intrinsic_trait_declaration_ids": sorted(intrinsic_traits), "intrinsic_trait_implementation_ids": sorted(intrinsic_owners),
+        "intrinsic_metadata_type_ids": sorted(metadata_types), "intrinsic_metadata_global_ids": sorted(metadata_globals),
+        "standard_owner_method_declaration_ids": [owner_method["def_id"]],
+        "intrinsic_owner_method_declaration_ids": [owner_method["def_id"]] if owner_method["def_id"] not in positions["Fun"] else [],
+        "call_edges": [list(edge) for edge in sorted(edges)], "global_edges": [list(edge) for edge in sorted(global_edges)],
+        "type_edges": [list(edge) for edge in sorted(type_edges)], "trait_witness_edges": [list(edge) for edge in sorted(witness_edges)],
+        "trait_dependency_edges": [list(edge) for edge in sorted(trait_edges)]}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete affine-cell actual LLBC graph") from error

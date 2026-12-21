@@ -1,0 +1,128 @@
+"""Regressions for faithful full-graph mutation copying and baseline custody."""
+
+import copy
+import json
+import unittest
+from unittest.mock import patch
+
+from mutation_source_copy import MutationSourceCopy, same_transport
+
+
+class MutationSourceCopyTests(unittest.TestCase):
+    def test_native_clone_preserves_drop_and_unwind_projection_order(self):
+        source = {"place": {"field": 2}, "fn_ptr": {"id": 8}, "kind": "Precise",
+                  "on_unwind": {"place": {"field": 3}}}
+        def guard(data):
+            if list(data) != ["place", "fn_ptr", "kind", "on_unwind"]:
+                raise ValueError("changed projection traversal order")
+            return {"projections": [data["place"]["field"], data["on_unwind"]["place"]["field"]]}
+        sorted_clone = json.loads(json.dumps(source, sort_keys=True))
+        self.assertEqual(sorted_clone, source)
+        with self.assertRaises(ValueError):
+            guard(sorted_clone)
+        copies = MutationSourceCopy(source, guard)
+        self.assertEqual(copies.mode, "json")
+        clone = copies.copy()
+        self.assertTrue(same_transport(clone, source))
+        self.assertEqual(guard(clone), copies.report)
+
+    def test_portable_tuple_metadata_uses_exact_deepcopy(self):
+        source = {"regions": (0, {"Body": 1}), "fields": [{"variant": False}, None]}
+        observed = []
+        def guard(data):
+            observed.append(type(data["regions"]))
+            return {"tuple": isinstance(data["regions"], tuple), "width": len(data["fields"])}
+        copies = MutationSourceCopy(source, guard)
+        self.assertEqual(copies.mode, "deepcopy")
+        self.assertEqual(observed, [tuple, tuple])
+        clone = copies.copy()
+        self.assertTrue(same_transport(clone, source))
+        clone["regions"][1]["Body"] = 7
+        self.assertEqual(source["regions"][1]["Body"], 1)
+
+    def test_complete_graph_and_sparse_slots_survive_independent_copies(self):
+        source = {"translated": {"fun_decls": [None, {"def_id": 5, "body": [0, 1]}],
+                                 "type_decls": [None, {"def_id": 8}],
+                                 "unused": {"global": 99}}, "has_errors": False}
+        copies = MutationSourceCopy(source, lambda data: {"complete": list(data["translated"])})
+        first, second = copies.copy(), copies.copy()
+        self.assertTrue(same_transport(first, source))
+        first["translated"]["fun_decls"][1]["body"][0] = 4
+        self.assertEqual(second["translated"]["fun_decls"][1]["body"], [0, 1])
+        self.assertEqual(first["translated"]["unused"], {"global": 99})
+        self.assertIsNone(first["translated"]["type_decls"][0])
+
+    def test_copied_baseline_runs_full_guard_and_compares_full_report(self):
+        source = {"id": 4}
+        observed = []
+        def guard(data):
+            observed.append(data)
+            return {"roots": [data["id"]], "types": [1, 8], "calls": [[4, 9]]}
+        copies = MutationSourceCopy(source, guard)
+        self.assertEqual(len(observed), 2)
+        self.assertIs(observed[0], source)
+        self.assertIsNot(observed[1], source)
+        self.assertEqual(copies.report, copies.copy_report)
+        with self.assertRaisesRegex(AssertionError, "complete guard report"):
+            MutationSourceCopy(source, guard, report={"roots": [4], "types": [1, 8], "calls": [[4, 10]]})
+
+    def test_guard_refusal_of_unchanged_clone_is_a_setup_failure(self):
+        source = {"id": 4}
+        def guard(data):
+            if data is not source:
+                raise ValueError("copied baseline refused")
+            return {"roots": [4]}
+        with self.assertRaisesRegex(ValueError, "copied baseline refused"):
+            MutationSourceCopy(source, guard)
+
+    def test_boolean_integer_mutations_remain_meaningful(self):
+        for integer, boolean in ((0, False), (1, True)):
+            with self.subTest(integer=integer):
+                source = {"variant": integer}
+                copies = MutationSourceCopy(source, lambda data: {"variant": data["variant"]})
+                clone = copies.copy()
+                with self.assertRaisesRegex(AssertionError, "alter"):
+                    copies.assert_changed(clone)
+                clone["variant"] = boolean
+                self.assertEqual(clone, source)
+                self.assertFalse(same_transport(clone, source))
+                copies.assert_changed(clone)
+
+    def test_order_only_mutation_remains_meaningful_and_reaches_guard(self):
+        source = {"body": {"place": 2, "fn_ptr": 8, "on_unwind": 3}}
+        def guard(data):
+            if list(data["body"]) != ["place", "fn_ptr", "on_unwind"]:
+                raise ValueError("changed projection traversal order")
+            return {"projections": list(data["body"].values())}
+        copies = MutationSourceCopy(source, guard)
+        clone = copies.copy()
+        clone["body"]["place"] = clone["body"].pop("place")
+        self.assertEqual(clone, source)
+        self.assertEqual(json.dumps(clone, sort_keys=True), json.dumps(source, sort_keys=True))
+        self.assertFalse(same_transport(clone, source))
+        copies.assert_changed(clone)
+        with self.assertRaisesRegex(ValueError, "projection traversal order"):
+            guard(clone)
+
+    def test_native_copy_fidelity_rejects_sorted_keys_and_bool_coercion(self):
+        source = {"z": 0, "a": {"variant": 1}}
+        copies = MutationSourceCopy(source, lambda data: {"fields": list(data)})
+        wrong_order = json.loads(json.dumps(source, sort_keys=True))
+        wrong_type = copy.deepcopy(source)
+        wrong_type["z"] = False
+        for wrong in (wrong_order, wrong_type):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(wrong, source)
+                with patch("mutation_source_copy.json.loads", return_value=wrong):
+                    with self.assertRaisesRegex(AssertionError, "traversal order"):
+                        copies.copy()
+
+    def test_transport_comparison_preserves_type_order_and_none(self):
+        self.assertFalse(same_transport({"a": 0, "b": None}, {"b": None, "a": 0}))
+        self.assertFalse(same_transport({"value": (1, 2)}, {"value": [1, 2]}))
+        self.assertFalse(same_transport([False, True], [0, 1]))
+        self.assertTrue(same_transport([None, (0, {"Body": 1})], [None, (0, {"Body": 1})]))
+
+
+if __name__ == "__main__":
+    unittest.main()

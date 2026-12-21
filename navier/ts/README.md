@@ -18,7 +18,9 @@ runtime npm dependencies. Other targets can build from the bundled source.
 
 ## Build from a checkout
 
-Use Node.js 20.5 or newer, npm, and Rust 1.98 or newer.
+Use Node.js 20.5 or newer, npm, Rust 1.98 or newer, and the same pinned sibling
+checkout as the parent Rust workspace. The companion directory is
+`../minerva-1a6fbccb4a0d3893bb3269114093d3d383c1e7de` relative to the repository root.
 
 ```sh
 cd ts

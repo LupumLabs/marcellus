@@ -1,0 +1,156 @@
+"""Reject drift in RHS acquisition types and its two external capabilities."""
+
+from pathlib import Path
+import re
+import json
+import tempfile
+
+from extract_audited import selected_rhs_graph
+import unittest
+
+from audited_models import block
+from rhs_caller_models import EXTERNALS, LOCAL, NAMESPACE, PRELUDE, SHARED, bind_rhs_caller
+
+LANE = Path(__file__).parent
+CANONICAL = {name: (LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+BOUND = (LANE / "Navier/RhsCallerSource/Types.lean").read_text()
+
+
+def raw_caller() -> dict[str, str]:
+    declarations = [block(CANONICAL[module], name)[0] for module, names in SHARED.items() for name in names]
+    declarations += [block(BOUND, name)[0] for name in LOCAL]
+    types = (f"import Aeneas\nimport Navier.RhsCallerSource.TypesExternal\n{PRELUDE}\n"
+             f"namespace {NAMESPACE}\n\n" + "\n\n".join(declarations) + f"\n\nend {NAMESPACE}\n")
+    functions = f"namespace {NAMESPACE}\ndef actual_call := unchanged_body\nend {NAMESPACE}\n"
+    return {**EXTERNALS, "Types.lean": types, "Funs.lean": functions}
+
+
+class RhsCallerModelTests(unittest.TestCase):
+    def test_shared_identity_and_only_parameterized_functions(self):
+        raw = raw_caller()
+        result = bind_rhs_caller(raw, CANONICAL)
+        self.assertEqual(result["Funs.lean"], raw["Funs.lean"].replace(
+            f"namespace {NAMESPACE}\n", f"namespace {NAMESPACE}\n\nvariable [NavierSource.PublicTypes] [Operations]\n"))
+        for module, names in SHARED.items():
+            for name in names:
+                self.assertIn(f"abbrev {name} := Navier{module}.{name}", result["Types.lean"])
+
+    def test_shared_and_local_type_drift(self):
+        for before, after in (("values : alloc.vec.Vec F64", "values : Slice F64"),
+                              ("limbs : Array Std.U64 LIMBS", "limbs : Array Std.U64 1#usize"),
+                              ("numerator : reference.Register 66#usize", "numerator : reference.Register 65#usize"),
+                              ("| Exhausted :", "| Refunded :"),
+                              ("[navier::reference::rhs::Words]", "[navier::unrelated::Words]"),
+                              ("[navier::periodic::audit::RhsAudit]", "[navier::unrelated::RhsAudit]")):
+            raw = raw_caller()
+            self.assertIn(before, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(before, after, 1)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                bind_rhs_caller(raw, CANONICAL)
+
+    def test_external_capability_drift(self):
+        for before, after in (("Slice F64 → F64", "Slice Std.U64 → F64"),
+                              ("to_bits\"]", "to_bits /- hidden -/\"]"),
+                              ("alloc.vec.Vec F64", "Slice F64"),
+                              ("to_bits : F64 → Result Std.U64", "to_bits : F64 → Result Bool")):
+            raw = raw_caller()
+            name = "FunsExternal_Template.lean"
+            self.assertIn(before, raw[name])
+            raw[name] = raw[name].replace(before, after, 1)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_rhs_caller(raw, CANONICAL)
+        for name in EXTERNALS:
+            for extra in ("axiom unchecked : False", "axiom core.f64.F64.is_finite : F64 → Result Bool"):
+                raw = raw_caller()
+                raw[name] += f"\n{extra}\n"
+                with self.subTest(name=name, extra=extra), self.assertRaises(ValueError):
+                    bind_rhs_caller(raw, CANONICAL)
+
+    def test_unreviewed_context_and_files(self):
+        for command in ("axiom unchecked : True", "attribute [simp] Nat.add_comm",
+                        "set_option autoImplicit true", "namespace Other"):
+            raw = raw_caller()
+            raw["Types.lean"] = raw["Types.lean"].replace(f"namespace {NAMESPACE}\n", f"namespace {NAMESPACE}\n{command}\n", 1)
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                bind_rhs_caller(raw, CANONICAL)
+        raw = raw_caller()
+        raw["Other.lean"] = ""
+        with self.assertRaises(ValueError):
+            bind_rhs_caller(raw, CANONICAL)
+        raw = raw_caller()
+        raw["Funs.lean"] += f"namespace {NAMESPACE}\n"
+        with self.assertRaises(ValueError):
+            bind_rhs_caller(raw, CANONICAL)
+
+    def test_unique_declarations_inside_namespace(self):
+        for transform in (lambda source, decl: source + decl + "\n\n",
+                          lambda source, decl: decl + "\n\n" + source.replace(decl, "", 1)):
+            raw = raw_caller()
+            decl = block(raw["Types.lean"], "reference.rhs.Words")[0]
+            raw["Types.lean"] = transform(raw["Types.lean"], decl)
+            with self.assertRaises(ValueError):
+                bind_rhs_caller(raw, CANONICAL)
+        for module in SHARED:
+            canonical = dict(CANONICAL)
+            canonical[module] *= 2
+            with self.subTest(module=module), self.assertRaises(ValueError):
+                bind_rhs_caller(raw_caller(), canonical)
+
+    def test_selected_graph_requires_actual_shared_receiver(self):
+        def path(*names):
+            return [{"Ident": [name, 0]} for name in names]
+
+        receiver = {"Adt": {"id": {"Adt": 0},
+            "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+        implementation = {"Impl": {"Ty": {"kind": "InherentImplBlock", "params": {"types": []},
+            "skip_binder": {"Deduplicated": 1}}}}
+        caller = {"def_id": 0, "body": {"Structured": {}},
+            "item_meta": {"name": path("navier", "periodic", "audit") + [implementation] + path("rhs_audited")},
+            "signature": {"inputs": [{"Ref": ["Erased", {"HashConsedValue": [1, receiver]}, "Shared"]}]}}
+        wrappers = []
+        for index, name in enumerate(("rhs", "check_field"), 1):
+            wrapper = json.loads(json.dumps(caller))
+            wrapper["def_id"] = index
+            wrapper["item_meta"]["name"] = path("navier", "periodic") + [implementation] + path(name)
+            wrappers.append(wrapper)
+        base = {"has_errors": False, "translated": {"fun_decls": [caller, *wrappers],
+            "type_decls": [{"def_id": 0, "item_meta": {"name": path("navier", "periodic", "PeriodicTransport")}}],
+            "ordered_decls": [{"Fun": {"NonRec": index}} for index in range(3)]}}
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "source.llbc"
+            target.write_text(json.dumps(base))
+            self.assertEqual(selected_rhs_graph(target), 0)
+            for change in ("errors", "missing", "opaque", "unordered", "duplicate", "foreign", "mutable", "receiver", "rhs_opaque", "check_opaque"):
+                data = json.loads(json.dumps(base))
+                graph = data["translated"]
+                root = graph["fun_decls"][0]
+                if change == "errors":
+                    data["has_errors"] = True
+                elif change == "missing":
+                    graph["fun_decls"] = []
+                elif change == "opaque":
+                    root["body"] = "Opaque"
+                elif change == "unordered":
+                    graph["ordered_decls"] = []
+                elif change == "duplicate":
+                    graph["fun_decls"].append(root)
+                elif change == "foreign":
+                    root["item_meta"]["name"][1] = {"Ident": ["unrelated", 0]}
+                elif change == "mutable":
+                    root["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                elif change == "receiver":
+                    graph["type_decls"][0]["item_meta"]["name"] = path("navier", "other", "PeriodicTransport")
+                else:
+                    graph["fun_decls"][1 if change == "rhs_opaque" else 2]["body"] = "Opaque"
+                target.write_text(json.dumps(data))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    selected_rhs_graph(target)
+
+    def test_source_coordinates_may_move(self):
+        raw = raw_caller()
+        raw["Types.lean"] = re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-999:1", raw["Types.lean"])
+        bind_rhs_caller(raw, CANONICAL)
+
+
+if __name__ == "__main__":
+    unittest.main()

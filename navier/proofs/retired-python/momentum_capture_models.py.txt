@@ -1,0 +1,63 @@
+"""Bind the selected field reader to existing word types and binary64 representation."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/MomentumCaptureSource"
+NAMESPACE = "NavierMomentumCaptureSource"
+GENERATED = ("Types.lean", "Funs.lean", "FunsExternal_Template.lean")
+EXTERNAL = (f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.Types\n{PRELUDE}"
+            f"open {NAMESPACE}\n"
+            '@[rust_fun "core::f64::{f64}::to_bits"]\n'
+            "axiom core.f64.F64.to_bits : F64 → Result Std.U64\n")
+SHARED = {
+    "Grid3Source": "cartesian.grid3.stencil.MomentumStencil3",
+    "ArithmeticSource": "reference.momentum.MomentumWords",
+}
+LOCAL_NAME = "cartesian.stokes3.momentum.capture.MomentumFields3"
+LOCAL = f"""structure {LOCAL_NAME} where
+  velocity : Slice F64
+  source : Slice F64
+  force : Slice F64
+  pressure : Slice F64
+  timestep : F64
+  inverse_spacing : Array F64 3#usize
+  rates : Array F64 3#usize"""
+LOCAL_IDENTITY = """/-- [navier::cartesian::stokes3::momentum::capture::MomentumFields3]
+    Source: 'src/cartesian/stokes3/momentum/capture.rs' -/
+"""
+
+
+def bind_capture(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != set(GENERATED):
+        raise ValueError("unexpected momentum capture generated files")
+    if surface(raw["FunsExternal_Template.lean"]) != surface(EXTERNAL):
+        raise ValueError("unreviewed momentum capture external surface")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    if len(names) != 3 or set(names) != {LOCAL_NAME, *SHARED.values()}:
+        raise ValueError("unexpected momentum capture type surface")
+    local = block(source, LOCAL_NAME)
+    if local["declaration"] != LOCAL or identity(local) != LOCAL_IDENTITY:
+        raise ValueError("changed momentum capture field binding")
+    remainder = source
+    for name in names:
+        declaration = block(remainder, name)
+        remainder = remainder[:declaration.start()] + remainder[declaration.end():]
+    context = (f"import Aeneas\n{PRELUDE}namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(context):
+        raise ValueError("unexpected momentum capture type context")
+    for module, name in SHARED.items():
+        actual, expected = block(source, name), block(canonical[module], name)
+        if (actual["declaration"] != expected["declaration"]
+                or identity(actual) != identity(expected)):
+            raise ValueError(f"changed canonical momentum capture type: {name}")
+        target = f"Navier{module}.{name}"
+        alias = (f"abbrev {name} := {target}\nnamespace {name}\n"
+                 f"export {target} (mk)\nend {name}")
+        source = source[:actual.start()] + alias + source[actual.end():]
+    source = source.replace("import Aeneas\n", "import Aeneas\nimport Navier.MomentumCaptureSource.TypesExternal\n", 1)
+    return {"Types.lean": source, "Funs.lean": raw["Funs.lean"]}

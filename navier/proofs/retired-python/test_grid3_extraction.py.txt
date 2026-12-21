@@ -1,0 +1,264 @@
+"""Integer renewal refuses unmodeled graphs, stale inputs, and proof failure."""
+
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import extract
+import extract_grid3 as grid3
+
+
+def graph():
+    module = [{"Ident": [name, 0]} for name in ("navier", "cartesian", "grid3")]
+    types, functions, ordered = [], [], []
+    for index, receiver in enumerate(("Layout3", "Axis3")):
+        prefix = module + ([{"Ident": ["layout", 0]}] if index == 0 else [])
+        types.append({"def_id": index, "item_meta": {"name": prefix + [{"Ident": [receiver, 0]}]}})
+    types.append({"def_id": 2, "item_meta": {"name": [{"Ident": [name, 0]} for name in ("core", "option", "Option")]}})
+    word = {"Literal": {"UInt": "Usize"}}
+    wide = {"Literal": {"UInt": "U128"}}
+
+    def adt(identity, arguments=()):
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": [], "types": list(arguments), "const_generics": [], "trait_refs": []}}}
+
+    def signature(inputs, output):
+        return {"inputs": inputs, "output": output, "is_unsafe": False, "abi": "Rust", "is_variadic": False}
+
+    shape = {"Array": [word, {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "3"]}}}, "ty": word}]}
+    for index, name in enumerate((*grid3.METHODS, "new", "index")):
+        receiver = {"Adt": {"id": {"Adt": int(name == "index")}, "generics": {
+            "regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+        prefix = module + ([{"Ident": ["layout", 0]}] if name != "index" else [])
+        functions.append({"def_id": index,
+            "item_meta": {"name": prefix + [{"Impl": {"Ty": {
+                "kind": "InherentImplBlock", "params": {"regions": [], "types": []},
+                "skip_binder": receiver}}}, {"Ident": [name, 0]}]},
+            "signature": signature([shape], adt(2, (adt(0),))) if name == "new" else
+                {"inputs": [{"Ref": [{"Var": {"Free": 0}}, receiver, "Shared"]}], "is_unsafe": False},
+            "body": {"Structured": {}}})
+        ordered.append({"Fun": {"NonRec": index}})
+    primitive_name = [{"Ident": [name, 0]} for name in ("core", "num")]
+    primitive_name += [{"Impl": {"Ty": {"kind": "InherentImplBlock",
+        "params": {"regions": [], "types": []}, "skip_binder": word}}}, {"Ident": ["checked_mul", 0]}]
+    functions.append({"def_id": 6, "item_meta": {"name": primitive_name},
+        "signature": signature([word, word], adt(2, (word,))), "body": "Opaque"})
+    functions.append({"def_id": 7, "item_meta": {"name": functions[4]["item_meta"]["name"] +
+        [{"Ident": ["MAX_EXACT_AXIS_COUNT", 0]}]}, "signature": signature([], wide), "body": {"Structured": {}}})
+    ordered += [{"Fun": {"NonRec": 6}}, {"Fun": {"NonRec": 7}}]
+    stencil = adt(3)
+    types.append({"def_id": 3, "item_meta": {"name": module + [
+        {"Ident": ["stencil", 0]}, {"Ident": ["MomentumStencil3", 0]}]},
+        "kind": {"Struct": [{"name": name, "ty": shape if name in ("ahead", "back") else word}
+                            for name in grid3.STENCIL_METHODS]}})
+    for index, name in enumerate(("cells", "face_count", "new", *grid3.STENCIL_METHODS), 8):
+        layout_method = index < 10
+        receiver = adt(0) if layout_method else stencil
+        prefix = module + [{"Ident": ["layout" if layout_method else "stencil", 0]}]
+        shared = {"Ref": [{"Var": {"Free": 0}}, receiver, "Shared"]}
+        inputs = [{"Ref": [{"Var": {"Free": 0}}, adt(0), "Shared"]}, word] if index == 10 else [shared]
+        output = adt(2, (stencil,)) if index == 10 else shape if name in ("ahead", "back") else word
+        functions.append({"def_id": index,
+            "item_meta": {"name": prefix + [{"Impl": {"Ty": {
+                "kind": "InherentImplBlock", "params": {"regions": [], "types": []},
+                "skip_binder": receiver}}}, {"Ident": [name, 0]}]},
+            "signature": signature(inputs, output), "body": {"Structured": {}}})
+        ordered.append({"Fun": {"NonRec": index}})
+    return {"has_errors": False, "translated": {
+        "type_decls": types, "fun_decls": functions, "ordered_decls": ordered}}
+
+
+class Grid3ExtractionTests(unittest.TestCase):
+    def test_selected_graph_requires_actual_receivers_and_all_bodies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source.llbc"
+            source.write_text(json.dumps(graph()))
+            self.assertEqual(grid3.selected_graph(source), [*range(6), 7, *range(8, 17)])
+            for defect in ("incomplete", "opaque", "wrong_receiver", "extra", "unsafe",
+                           "constructor_shape", "constructor_return", "borrowed_constructor",
+                           "unmodeled_builtin", "builtin_signature", "opaque_initializer",
+                           "stencil_layout", "stencil_mutable", "stencil_return", "getter_mutable",
+                           "getter_shape", "stencil_field", "stencil_opaque"):
+                with self.subTest(defect=defect):
+                    changed = graph()
+                    functions = changed["translated"]["fun_decls"]
+                    if defect == "incomplete":
+                        changed["has_errors"] = True
+                    elif defect == "opaque":
+                        functions[0]["body"] = None
+                    elif defect == "wrong_receiver":
+                        functions[0]["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                    elif defect == "extra":
+                        foreign = copy.deepcopy(functions[0])
+                        foreign["def_id"] = 8
+                        functions.append(foreign)
+                    elif defect == "unsafe":
+                        functions[0]["signature"]["is_unsafe"] = True
+                    elif defect == "constructor_shape":
+                        functions[4]["signature"]["inputs"][0]["Array"][1]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "2"
+                    elif defect == "constructor_return":
+                        functions[4]["signature"]["output"] = {"Literal": {"UInt": "Usize"}}
+                    elif defect == "borrowed_constructor":
+                        functions[4]["signature"]["inputs"] = [{"Ref": ["region", {}, "Shared"]}]
+                    elif defect == "unmodeled_builtin":
+                        functions[6]["item_meta"]["name"][-1] = {"Ident": ["wrapping_mul", 0]}
+                    elif defect == "builtin_signature":
+                        functions[6]["signature"]["inputs"][0] = {"Literal": {"UInt": "U32"}}
+                    elif defect == "opaque_initializer":
+                        functions[7]["body"] = "Opaque"
+                    elif defect == "stencil_layout":
+                        functions[10]["signature"]["inputs"][0]["Ref"][1]["Adt"]["id"]["Adt"] = 3
+                    elif defect == "stencil_mutable":
+                        functions[10]["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                    elif defect == "stencil_return":
+                        functions[10]["signature"]["output"]["Adt"]["generics"]["types"] = []
+                    elif defect == "getter_mutable":
+                        functions[11]["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                    elif defect == "getter_shape":
+                        functions[15]["signature"]["output"]["Array"][1]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "4"
+                    elif defect == "stencil_field":
+                        changed["translated"]["type_decls"][3]["kind"]["Struct"][0]["name"] = "other"
+                    else:
+                        functions[10]["body"] = "Opaque"
+                    source.write_text(json.dumps(changed))
+                    with self.assertRaises(ValueError):
+                        grid3.selected_graph(source)
+
+    def test_external_template_cannot_enter_selected_lane(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            (source / "Types.lean").write_text("generated types\n")
+            names = [f"cartesian.grid3.layout.Layout3.{name}" for name in
+                     (*grid3.METHODS, "new", "new.MAX_EXACT_AXIS_COUNT", "impl.cells", "face_count")]
+            names.append("cartesian.grid3.Axis3.index")
+            names.append("cartesian.grid3.stencil.MomentumStencil3.new")
+            names += [f"cartesian.grid3.stencil.MomentumStencil3.impl.{name}" for name in grid3.STENCIL_METHODS]
+            (source / "Funs.lean").write_text("".join(f"def {name} := generated\n" for name in names))
+            self.assertEqual(set(grid3.generated_files(source)), set(extract.GENERATED))
+            (source / "FunsExternal.lean").write_text("opaque function\n")
+            with self.assertRaisesRegex(ValueError, "external templates"):
+                grid3.generated_files(source)
+
+    def test_failed_proof_cannot_publish_or_report_success(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "renewal"
+            files = {name: "retained\n" for name in extract.GENERATED}
+            with (patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                  patch.object(grid3, "dependencies"),
+                  patch.object(grid3, "snapshot", return_value={}), patch.object(extract, "run"),
+                  patch.object(grid3, "retained_files", return_value={k: v.encode() for k, v in files.items()}),
+                  patch.object(extract, "translate", return_value=Path("raw")) as translate,
+                  patch.object(grid3, "selected_graph", return_value=list(range(5))),
+                  patch.object(grid3, "generated_files", return_value=files),
+                  patch.object(grid3, "prove", side_effect=RuntimeError("proof failed"))):
+                with self.assertRaisesRegex(RuntimeError, "proof failed"):
+                    grid3.verify(output)
+                self.assertEqual(translate.call_args.args[1], grid3.ROOTS)
+                self.assertNotIn("opaque", translate.call_args.kwargs)
+            self.assertFalse((output / "report.json").exists())
+
+    def test_concurrent_generated_change_is_preserved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "renewal"
+            files = {name: "retained\n" for name in extract.GENERATED}
+            lane = Path(temporary) / "proofs"
+            target = lane / grid3.DIRECTORY / "Funs.lean"
+            target.parent.mkdir(parents=True)
+            for name, content in files.items():
+                (target.parent / name).write_text(content)
+            with (patch.object(extract, "LANE", lane),
+                  patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                  patch.object(grid3, "dependencies"),
+                  patch.object(grid3, "snapshot", return_value={}), patch.object(extract, "run"),
+                  patch.object(extract, "translate", return_value=Path("raw")),
+                  patch.object(grid3, "selected_graph", return_value=list(range(5))),
+                  patch.object(grid3, "generated_files", return_value=files),
+                  patch.object(grid3, "prove", side_effect=lambda *_: target.write_text("concurrent source\n"))):
+                with self.assertRaisesRegex(ValueError, "targets changed"):
+                    grid3.verify(output)
+            self.assertEqual(target.read_text(), "concurrent source\n")
+            self.assertFalse((output / "report.json").exists())
+
+    def test_generation_publishes_only_after_fresh_proof_and_stable_inputs(self):
+        for failure in (None, "proof", "inputs", "targets"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "renewal"
+                files = {name: "renewed\n" for name in extract.GENERATED}
+                retained = {name: b"retained\n" for name in extract.GENERATED}
+                events = []
+
+                def translate(raw, *_args, **_kwargs):
+                    raw.mkdir()
+                    (raw / "source.llbc").write_text("source graph\n")
+                    return raw
+
+                def prove(*_args):
+                    events.append("proof")
+                    if failure == "proof":
+                        raise RuntimeError("proof failed")
+                    return ["Navier.Grid3.MomentumMeaning"]
+
+                def publish(graphs):
+                    self.assertEqual(graphs, {grid3.DIRECTORY: files})
+                    events.append("publish")
+
+                with (patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                      patch.object(grid3, "dependencies"), patch.object(extract, "run"),
+                      patch.object(grid3, "snapshot", side_effect=[{}, {"changed": "input"} if failure == "inputs" else {}]),
+                      patch.object(grid3, "retained_files", side_effect=[retained, {} if failure == "targets" else retained]),
+                      patch.object(extract, "translate", side_effect=translate),
+                      patch.object(grid3, "selected_graph", return_value=[0]),
+                      patch.object(grid3, "generated_files", return_value=files),
+                      patch.object(grid3, "prove", side_effect=prove),
+                      patch("extract_release_caller.publish", side_effect=publish) as published):
+                    if failure:
+                        with self.assertRaises((RuntimeError, ValueError)):
+                            grid3.verify(output, mode="generate")
+                        published.assert_not_called()
+                        self.assertFalse((output / "report.json").exists())
+                    else:
+                        grid3.verify(output, mode="generate")
+                        self.assertEqual(events, ["proof", "publish"])
+                        self.assertEqual(json.loads((output / "report.json").read_text())["mode"], "generate")
+
+    def test_owned_objects_are_excluded_from_fresh_compilation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lane, output = root / "proofs", root / "renewal"
+            output.mkdir()
+            cross_lane = ("Navier.ArithmeticSource.Types", "Navier.ArithmeticSource.Funs",
+                          "Navier.Arithmetic.MomentumAssembly")
+            ordered = (*grid3.MODULES[:2], *cross_lane, *grid3.MODULES[2:])
+            for module in ordered[2:]:
+                proof = lane / (module.replace(".", "/") + ".lean")
+                proof.parent.mkdir(parents=True, exist_ok=True)
+                proof.write_text("owned proof\n")
+            owned = lane / ".lake/build/lib/lean"
+            external = root / "dependencies"
+
+            def capture(_cwd, *command):
+                return str(owned) + ":" + str(external) if command[-1] == "LEAN_PATH" else "lean"
+
+            def run(directory, label, command, *, cwd, environment):
+                self.assertEqual(environment["LEAN_PATH"], str(output / "fresh") + ":" + str(external.resolve()))
+                self.assertIn("-DwarningAsError=true", command)
+                self.assertIn("-DautoImplicit=false", command)
+                (directory / (label + ".log")).write_text("")
+
+            with (patch.object(extract, "LANE", lane), patch.object(extract, "capture", side_effect=capture),
+                  patch.object(extract, "owned_proof_closure", return_value=list(ordered)),
+                  patch.object(extract, "run", side_effect=run) as compiled):
+                self.assertEqual(grid3.prove(output, {name: "generated\n" for name in extract.GENERATED}), list(ordered))
+                self.assertEqual(compiled.call_count, len(ordered))
+                self.assertEqual([call.args[1] for call in compiled.call_args_list],
+                                 [module.replace(".", "-") for module in ordered])
+                for module in ordered[2:]:
+                    staged = output / "fresh" / (module.replace(".", "/") + ".lean")
+                    self.assertEqual(staged.read_text(), "owned proof\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

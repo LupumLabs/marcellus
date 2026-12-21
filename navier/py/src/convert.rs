@@ -13,7 +13,8 @@ use pyo3::{
     prelude::*,
     sync::PyOnceLock,
     types::{
-        PyByteArray, PyBytes, PyDict, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple, PyType,
+        PyBool, PyByteArray, PyBytes, PyDict, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple,
+        PyType,
     },
 };
 
@@ -246,6 +247,34 @@ pub(crate) fn extract_bounded_pyref_vec<'py, T: pyo3::PyClass>(
         .collect()
 }
 
+pub(crate) fn extract_f64_strict(obj: &Bound<'_, PyAny>, name: &str) -> PyResult<f64> {
+    if obj.is_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err(format!(
+            "{name} must be a float or int, not bool"
+        )));
+    }
+    obj.extract::<f64>()
+}
+
+pub(crate) fn extract_bool(obj: &Bound<'_, PyAny>, name: &str) -> PyResult<bool> {
+    if !obj.is_exact_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err(format!("{name} must be a bool")));
+    }
+    obj.extract::<bool>()
+}
+
+pub(crate) fn extract_i16(obj: &Bound<'_, PyAny>, name: &str) -> PyResult<i16> {
+    require_exact_int(obj, name)?;
+    obj.extract::<i16>()
+        .map_err(|_| PyOverflowError::new_err(format!("{name} out of i16 range")))
+}
+
+pub(crate) fn extract_i64(obj: &Bound<'_, PyAny>, name: &str) -> PyResult<i64> {
+    require_exact_int(obj, name)?;
+    obj.extract::<i64>()
+        .map_err(|_| PyOverflowError::new_err(format!("{name} out of i64 range")))
+}
+
 pub(crate) fn extract_u32(obj: &Bound<'_, PyAny>, name: &str) -> PyResult<u32> {
     require_exact_int(obj, name)?;
     obj.extract::<u32>()
@@ -359,6 +388,144 @@ fn bigint_to_py(py: Python<'_>, value: &BigInt) -> PyResult<Py<PyAny>> {
     kwargs.set_item("signed", true)?;
     let py_int = int_ty.call_method("from_bytes", (bytes.as_slice(), "little"), Some(&kwargs))?;
     Ok(py_int.unbind())
+}
+
+pub(crate) fn extract_big_int(
+    obj: &Bound<'_, PyAny>,
+    name: &str,
+    max_bits: usize,
+) -> PyResult<BigInt> {
+    require_exact_int(obj, name)?;
+    let bit_len: usize = obj.call_method0("bit_length")?.extract()?;
+    if bit_len > max_bits {
+        return Err(PyOverflowError::new_err(format!(
+            "{name} bit length {bit_len} exceeds cap {max_bits}"
+        )));
+    }
+    let byte_len = (bit_len / 8) + 1;
+    let kwargs = PyDict::new(obj.py());
+    kwargs.set_item("signed", true)?;
+    let bytes: Vec<u8> = obj
+        .call_method("to_bytes", (byte_len, "little"), Some(&kwargs))?
+        .extract()?;
+    Ok(BigInt::from_signed_bytes_le(&bytes))
+}
+
+/// Maximum character length allowed for short discriminator/tag strings before
+/// copying them into Rust.
+pub(crate) const MAX_TAG_STR_LEN: usize = 64;
+
+/// Extracts a short exact Python `str` (`<= MAX_TAG_STR_LEN` chars) without
+/// dispatching to subclass `__len__` or allocating oversized strings.
+pub(crate) fn extract_tag_str(obj: &Bound<'_, PyAny>, name: &str) -> PyResult<String> {
+    if !obj.is_exact_instance_of::<PyString>() {
+        return Err(PyTypeError::new_err(format!("{name} must be an exact str")));
+    }
+    let py_str = obj.cast::<PyString>()?;
+    let len = py_str.len()?;
+    if len > MAX_TAG_STR_LEN {
+        return Err(PyValueError::new_err(format!(
+            "{name} exceeds maximum tag length of {MAX_TAG_STR_LEN} characters"
+        )));
+    }
+    py_str.extract::<String>()
+}
+
+/// Unnormalized rational components extracted under the GIL without running
+/// expensive GCD reduction. Exact `int` and exact `fractions.Fraction` values
+/// are already canonical (`needs_reduce == false`); `(num, den)` tuples and
+/// `Fraction` subclasses carry `needs_reduce == true` and are reduced off-GIL
+/// only after budget checks.
+#[derive(Clone, Debug)]
+pub(crate) struct RawRational {
+    pub(crate) num: BigInt,
+    pub(crate) den: BigInt,
+    pub(crate) needs_reduce: bool,
+}
+
+impl RawRational {
+    /// Conservative 64-bit word count of numerator and denominator magnitudes.
+    pub(crate) fn words(&self) -> u64 {
+        let nw = self.num.bits().div_ceil(64).max(1);
+        let dw = self.den.bits().div_ceil(64).max(1);
+        nw.saturating_add(dw)
+    }
+
+    /// Conservative quadratic GCD work bound (`0` when already canonical).
+    pub(crate) fn gcd_work(&self) -> u64 {
+        if !self.needs_reduce {
+            return 0;
+        }
+        let w = self.words();
+        w.saturating_mul(w)
+    }
+
+    /// Converts into a canonical `BigRational`, performing GCD reduction only
+    /// when `needs_reduce` is `true` (intended to run off the GIL).
+    pub(crate) fn into_canonical(self) -> BigRational {
+        if self.needs_reduce {
+            BigRational::new(self.num, self.den)
+        } else {
+            BigRational::new_raw(self.num, self.den)
+        }
+    }
+}
+
+/// Extracts exact rational components without running GCD under the GIL.
+pub(crate) fn extract_raw_rational(
+    obj: &Bound<'_, PyAny>,
+    name: &str,
+    max_bits: usize,
+) -> PyResult<RawRational> {
+    if obj.is_exact_instance_of::<PyInt>() {
+        return Ok(RawRational {
+            num: extract_big_int(obj, name, max_bits)?,
+            den: BigInt::from(1u8),
+            needs_reduce: false,
+        });
+    }
+    if obj.is_exact_instance_of::<PyTuple>() {
+        let tup = obj.cast::<PyTuple>()?;
+        if tup.len() != 2 {
+            return Err(PyValueError::new_err(format!(
+                "{name} tuple must have length 2 (numerator, denominator)"
+            )));
+        }
+        let num = extract_big_int(&tup.get_item(0)?, &format!("{name}.numerator"), max_bits)?;
+        let den = extract_big_int(&tup.get_item(1)?, &format!("{name}.denominator"), max_bits)?;
+        if den == BigInt::from(0u8) {
+            return Err(PyValueError::new_err(format!(
+                "{name} denominator must be nonzero"
+            )));
+        }
+        return Ok(RawRational {
+            num,
+            den,
+            needs_reduce: true,
+        });
+    }
+    let fraction_cls = resolve_fraction_cls(obj.py())?;
+    if obj.is_instance(&fraction_cls)? {
+        let exact_fraction = obj.get_type().is(&fraction_cls);
+        let num_obj = obj.getattr("numerator")?;
+        let den_obj = obj.getattr("denominator")?;
+        let num = extract_big_int(&num_obj, &format!("{name}.numerator"), max_bits)?;
+        let den = extract_big_int(&den_obj, &format!("{name}.denominator"), max_bits)?;
+        if den == BigInt::from(0u8) {
+            return Err(PyValueError::new_err(format!(
+                "{name} denominator must be nonzero"
+            )));
+        }
+        let positive_den = den > BigInt::from(0u8);
+        return Ok(RawRational {
+            num,
+            den,
+            needs_reduce: !(exact_fraction && positive_den),
+        });
+    }
+    Err(PyTypeError::new_err(format!(
+        "{name} must be an exact int, fractions.Fraction, or (num, den) tuple"
+    )))
 }
 
 pub(crate) fn big_rational_to_fraction(py: Python<'_>, value: &BigRational) -> PyResult<Py<PyAny>> {

@@ -1,0 +1,555 @@
+"""Closed admission boundaries for the actual checker and numerical delay builder.
+
+Only source coordinates may move in the reviewed raw templates and functions.
+The binding replaces reviewed shared types with their Source identities, removes
+Source-comment line coordinates and adds operation parameters. Every generated
+function body and all other layout remain byte-identical.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import hashlib
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORIES = {"state": "Navier/StateAdmissionSource", "delay": "Navier/DelayAdmissionSource"}
+NAMESPACES = {"state": "NavierStateAdmissionSource", "delay": "NavierDelayAdmissionSource"}
+SHARED = {
+    "state": (
+        "minerva.metis.petri.execution.PetriSelectionError",
+        "minerva.metis.petri.PetriAllocationError", "hybrid.Particle", "hybrid.State",
+        "hybrid.MassTolerance", "hybrid.Occurrence", "hybrid.Acceptance", "NumericalError",
+        "inventory.InventorySide", "inventory.InventoryError", "hybrid.HybridError",
+        "periodic.PeriodicTransport",
+    ),
+    "delay": (
+        "minerva.metis.petri.execution.PetriSelectionError",
+        "minerva.metis.petri.PetriAllocationError", "periodic.PeriodicTransport",
+        "hybrid.MassTolerance", "hybrid.interval.DelayInterval", "hybrid.delay.DelayBuilder",
+        "NumericalError", "inventory.InventorySide", "inventory.InventoryError",
+        "hybrid.HybridError", "hybrid.Occurrence", "hybrid.Acceptance",
+        "hybrid.Particle", "hybrid.State",
+    ),
+}
+FUNCTIONS = {
+    "state": (
+        "hybrid.HybridError.Insts.CoreConvertFromNumericalError.from",
+        "hybrid.HybridError.Insts.CoreConvertFromNumericalError",
+        "periodic.PeriodicTransport.impl.cells", "hybrid.Simulation.check_state",
+    ),
+    "delay": (
+        "periodic.PeriodicTransport.impl.cells",
+        "hybrid.HybridError.Insts.CoreConvertFromNumericalError.from",
+        "hybrid.HybridError.Insts.CoreConvertFromNumericalError",
+        "hybrid.Simulation.check_state", "hybrid.interval.DelayInterval.impl.target_time",
+        "hybrid.delay.DelayBuilder.build",
+    ),
+}
+# Reviewed declaration and normalized Rust provenance digests, independent of
+# generated/canonical agreement: changing both sides cannot expand this boundary.
+TYPE_FINGERPRINTS = {
+    'minerva.metis.petri.execution.PetriSelectionError': (
+        '7b3ee4266c855e69801ee2d0f431d660c8f2395b794463259966b9c251438ea3',
+        '0e52352e3811963605d1605a8a48b6edf608324e8c463355959ed7f23f31d24b',
+    ),
+    'minerva.metis.petri.PetriAllocationError': (
+        '2d3696d31e68ae21d9223dcca97e4b4e9a9945aa7fda5238978027693db15174',
+        '13653155c4fa4bf7057f20ab092beefd97c2772c6d23d9eab34276aab306d533',
+    ),
+    'periodic.PeriodicTransport': (
+        '429f1e8fda4a7b2ff640495b20d4f08a353ab4ccc72c2a987708548c4f4ebf91',
+        '5265eb5a71b8f234b2c15b1468d37c7932b310b3726c7ddb8b37fa26e5b2d5bc',
+    ),
+    'hybrid.MassTolerance': (
+        '99cad38a965f764d16f7c52b711e4dc45ef2fab63d1fd2930c7428f347deb565',
+        'c056e2a0c4eaf7c6f5ad171f8a4752ddcebe3cce665d4f0c67906cfc432e1c85',
+    ),
+    'hybrid.interval.DelayInterval': (
+        '3254f3c671ff22886a7f12136ff0dc814fd09c767590de695b0be9b6b56fea50',
+        '40b78ceb85e3f53e3c22fd63e1e6ca645e6c31a7ad359526c8e6b335d4880121',
+    ),
+    'hybrid.delay.DelayBuilder': (
+        'db548de5e8a1835cbee8b5cceab232dd11022c8b01510ac246bab7850e6700ad',
+        '972df84eb35d51fa20347037e44446d1918e7e2793e35d6b99e500838bcdeed1',
+    ),
+    'NumericalError': (
+        'b12f6aa49a82cbd268eb4e4f3af316f02adc0fbb0a9f346935199d4d4b1b4922',
+        '39397aa6d465ff1574ba250524e23612c14e074191db47c01966ebf5519ce3b9',
+    ),
+    'inventory.InventorySide': (
+        '854cc618ba308f68e83ccdc35d55b39ecf70c3e827c289fe32ed686b9dc9f102',
+        '8a8db8eb7a5e46a5e6a38733890a36a45ae4d402f32679a85bf147eb0c6a0002',
+    ),
+    'inventory.InventoryError': (
+        '325701a6d6bc04db38be0944af217f7721c5d4ec64e48ddf59fadfd03e8bc929',
+        '2aa17cce9c7971826ecd0dd1e662b9cc59d5d015fedd41bc5989fb3e331813b7',
+    ),
+    'hybrid.HybridError': (
+        '730004c9ac0d7b431714f45ac2bb7a25dbf3dce49ebdbf9b6c6a82b7dc75bdef',
+        'cc0261a4af07c93c0f951611f7a597a4d66b699fcda5459d836c4317b9b610d3',
+    ),
+    'hybrid.Occurrence': (
+        'cd157804db80918b674f357176ae39b3b740ed9b738a42352f76c8fc3482c6fd',
+        '2256b6add2898c8382a9d48041599cbeba771bedac0e9d9d8536f2982285b44e',
+    ),
+    'hybrid.Acceptance': (
+        '3a62c79587b4d82cddad9d77bce1537c211deea7432570422b9bf52f3cc2de33',
+        'cfd0004c6f809b7fc4ba1a5f336bf24c6c02acad44ce0922691b33a657a01f3e',
+    ),
+    'hybrid.Particle': (
+        '7bc7040af9d7b5502f34f32beb1e99b5730696ef28a510c2e3eb05a472765af2',
+        '36fbb6cbacaf958e012a61c40e6e63ec899945c9dde9c577cdc4e8dc6a0ddf54',
+    ),
+    'hybrid.State': (
+        '0ac6e4b7aaa4fc7415b4cacf1edb93946b59ede69c711a32b49bde58763edcde',
+        '1873a254620474e346d1292ad412fe961bad1fe6de3f3fd06b33e58cb2db9f8f',
+    ),
+}
+
+STATE_TYPE_TEMPLATE = """-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: external types.
+-- This is a template file: rename it to "TypesExternal.lean" and fill the holes.
+import Aeneas
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+
+/-- [navier::periodic::TransformPlans]
+    Source: 'src/periodic.rs', lines 20:0-23:1 -/
+axiom periodic.TransformPlans : Type
+
+"""
+
+STATE_FUNCTION_TEMPLATE = """-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: external functions.
+-- This is a template file: rename it to "FunsExternal.lean" and fill the holes.
+import Aeneas
+import Navier.StateAdmissionSource.Types
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+open NavierStateAdmissionSource
+
+/-- [navier::hybrid::{navier::hybrid::Simulation}::assess_state_values]:
+    Source: 'src/hybrid.rs', lines 539:4-573:5 -/
+axiom hybrid.Simulation.assess_state_values
+  :
+  F64 → hybrid.MassTolerance → hybrid.State → hybrid.Occurrence → Result
+    (core.result.Result hybrid.Acceptance hybrid.HybridError)
+
+"""
+
+STATE_FUNCTION_SOURCE = """-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: function definitions
+import Aeneas
+import Navier.StateAdmissionSource.Types
+import Navier.StateAdmissionSource.FunsExternal
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
+
+namespace NavierStateAdmissionSource
+
+/-- [navier::hybrid::{impl core::convert::From<navier::NumericalError> for navier::hybrid::HybridError}::from]:
+    Source: 'src/hybrid.rs', lines 176:16-176:32
+    Visibility: public -/
+def hybrid.HybridError.Insts.CoreConvertFromNumericalError.from
+  (source : NumericalError) : Result hybrid.HybridError := do
+  ok (hybrid.HybridError.Numerical source)
+
+/-- Trait implementation: [navier::hybrid::{impl core::convert::From<navier::NumericalError> for navier::hybrid::HybridError}]
+    Source: 'src/hybrid.rs', lines 181:14-181:21 -/
+@[reducible]
+def hybrid.HybridError.Insts.CoreConvertFromNumericalError : core.convert.From
+  hybrid.HybridError NumericalError := {
+  «from» := hybrid.HybridError.Insts.CoreConvertFromNumericalError.from
+}
+
+/-- [navier::periodic::{navier::periodic::PeriodicTransport}::cells]:
+    Source: 'src/periodic.rs', lines 78:4-80:5
+    Visibility: public -/
+def periodic.PeriodicTransport.impl.cells
+  (self : periodic.PeriodicTransport) : Result Std.Usize := do
+  ok self.cells
+
+/-- [navier::hybrid::{navier::hybrid::Simulation}::check_state]:
+    Source: 'src/hybrid.rs', lines 522:4-537:5 -/
+def hybrid.Simulation.check_state
+  (model : periodic.PeriodicTransport) (initial_inventory : F64)
+  (tolerance : hybrid.MassTolerance) (state : hybrid.State)
+  (occurrence : hybrid.Occurrence) :
+  Result (core.result.Result hybrid.Acceptance hybrid.HybridError)
+  := do
+  let i := alloc.vec.Vec.len state.dissolved
+  let i1 ← periodic.PeriodicTransport.impl.cells model
+  if i != i1
+  then
+    let i2 := alloc.vec.Vec.len state.dissolved
+    let he ←
+      core.convert.IntoFrom.into
+        hybrid.HybridError.Insts.CoreConvertFromNumericalError
+        (NumericalError.Shape i1 i2)
+    ok (core.result.Result.Err he)
+  else
+    hybrid.Simulation.assess_state_values initial_inventory tolerance state
+      occurrence
+
+end NavierStateAdmissionSource
+"""
+
+STATE_BOUND_TYPES_EXTERNAL = """import Navier.Source.PublicTypes
+import Navier.Source.Types
+
+namespace NavierStateAdmissionSource
+
+abbrev F64 := NavierSource.F64
+abbrev periodic.TransformPlans [NavierSource.PublicTypes] := NavierSource.periodic.TransformPlans
+
+end NavierStateAdmissionSource
+"""
+
+STATE_BOUND_FUNCTIONS_EXTERNAL = """import Navier.StateAdmissionSource.Types
+
+/-! Only the measured floating assessment is an explicit external effect.
+The actual shape guard remains generated and independent of its outcome. -/
+
+namespace NavierStateAdmissionSource
+
+open Aeneas Aeneas.Std Result
+
+class MeasuredOperations [NavierSource.PublicTypes] where
+  assess_state_values : F64 → hybrid.MassTolerance → hybrid.State → hybrid.Occurrence →
+    Result (core.result.Result hybrid.Acceptance hybrid.HybridError)
+
+variable [NavierSource.PublicTypes] [operations : MeasuredOperations]
+
+def hybrid.Simulation.assess_state_values := operations.assess_state_values
+
+end NavierStateAdmissionSource
+"""
+
+DELAY_TYPE_TEMPLATE = """-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: external types.
+-- This is a template file: rename it to "TypesExternal.lean" and fill the holes.
+import Aeneas
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+
+/-- [navier::periodic::TransformPlans]
+    Source: 'src/periodic.rs', lines 20:0-23:1 -/
+axiom periodic.TransformPlans : Type
+
+"""
+
+DELAY_FUNCTION_TEMPLATE = """-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: external functions.
+-- This is a template file: rename it to "FunsExternal.lean" and fill the holes.
+import Aeneas
+import Navier.DelayAdmissionSource.Types
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+open NavierDelayAdmissionSource
+
+/-- [navier::hybrid::{navier::hybrid::Simulation}::assess_state_values]:
+    Source: 'src/hybrid.rs', lines 539:4-573:5 -/
+axiom hybrid.Simulation.assess_state_values
+  :
+  F64 → hybrid.MassTolerance → hybrid.State → hybrid.Occurrence → Result
+    (core.result.Result hybrid.Acceptance hybrid.HybridError)
+
+/-- [navier::hybrid::delay::{navier::hybrid::delay::DelayBuilder<'a>}::propose_state]:
+    Source: 'src/hybrid/delay.rs', lines 50:4-73:5 -/
+axiom hybrid.delay.DelayBuilder.propose_state
+  :
+  hybrid.delay.DelayBuilder → hybrid.State → Result (core.result.Result
+    hybrid.State hybrid.HybridError)
+
+"""
+
+DELAY_FUNCTION_SOURCE = """-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: function definitions
+import Aeneas
+import Navier.DelayAdmissionSource.Types
+import Navier.DelayAdmissionSource.FunsExternal
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
+
+namespace NavierDelayAdmissionSource
+
+/-- [navier::periodic::{navier::periodic::PeriodicTransport}::cells]:
+    Source: 'src/periodic.rs', lines 78:4-80:5
+    Visibility: public -/
+def periodic.PeriodicTransport.impl.cells
+  (self : periodic.PeriodicTransport) : Result Std.Usize := do
+  ok self.cells
+
+/-- [navier::hybrid::{impl core::convert::From<navier::NumericalError> for navier::hybrid::HybridError}::from]:
+    Source: 'src/hybrid.rs', lines 176:16-176:32
+    Visibility: public -/
+def hybrid.HybridError.Insts.CoreConvertFromNumericalError.from
+  (source : NumericalError) : Result hybrid.HybridError := do
+  ok (hybrid.HybridError.Numerical source)
+
+/-- Trait implementation: [navier::hybrid::{impl core::convert::From<navier::NumericalError> for navier::hybrid::HybridError}]
+    Source: 'src/hybrid.rs', lines 181:14-181:21 -/
+@[reducible]
+def hybrid.HybridError.Insts.CoreConvertFromNumericalError : core.convert.From
+  hybrid.HybridError NumericalError := {
+  «from» := hybrid.HybridError.Insts.CoreConvertFromNumericalError.from
+}
+
+/-- [navier::hybrid::{navier::hybrid::Simulation}::check_state]:
+    Source: 'src/hybrid.rs', lines 522:4-537:5 -/
+def hybrid.Simulation.check_state
+  (model : periodic.PeriodicTransport) (initial_inventory : F64)
+  (tolerance : hybrid.MassTolerance) (state : hybrid.State)
+  (occurrence : hybrid.Occurrence) :
+  Result (core.result.Result hybrid.Acceptance hybrid.HybridError)
+  := do
+  let i := alloc.vec.Vec.len state.dissolved
+  let i1 ← periodic.PeriodicTransport.impl.cells model
+  if i != i1
+  then
+    let i2 := alloc.vec.Vec.len state.dissolved
+    let he ←
+      core.convert.IntoFrom.into
+        hybrid.HybridError.Insts.CoreConvertFromNumericalError
+        (NumericalError.Shape i1 i2)
+    ok (core.result.Result.Err he)
+  else
+    hybrid.Simulation.assess_state_values initial_inventory tolerance state
+      occurrence
+
+/-- [navier::hybrid::interval::{navier::hybrid::interval::DelayInterval}::target_time]:
+    Source: 'src/hybrid/interval.rs', lines 34:4-36:5 -/
+def hybrid.interval.DelayInterval.impl.target_time
+  (self : hybrid.interval.DelayInterval) : Result F64 := do
+  ok self.target_time
+
+/-- [navier::hybrid::delay::{navier::hybrid::delay::DelayBuilder<'a>}::build]:
+    Source: 'src/hybrid/delay.rs', lines 35:4-48:5 -/
+def hybrid.delay.DelayBuilder.build
+  (self : hybrid.delay.DelayBuilder) (source : hybrid.State) :
+  Result (core.result.Result (hybrid.State × hybrid.Acceptance)
+    hybrid.HybridError)
+  := do
+  let r ← hybrid.delay.DelayBuilder.propose_state self source
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let fl ← hybrid.interval.DelayInterval.impl.target_time self.interval
+    let r1 ←
+      hybrid.Simulation.check_state self.model self.initial_inventory
+        self.tolerance val (hybrid.Occurrence.Delay source.time fl)
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      ok (core.result.Result.Ok (val, val1))
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+        (hybrid.State × hybrid.Acceptance) (core.convert.FromSame
+        hybrid.HybridError) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+      (hybrid.State × hybrid.Acceptance) (core.convert.FromSame
+      hybrid.HybridError) residual
+
+end NavierDelayAdmissionSource
+"""
+
+DELAY_BOUND_TYPES_EXTERNAL = """import Navier.Source.PublicTypes
+import Navier.Source.Types
+
+namespace NavierDelayAdmissionSource
+
+abbrev F64 := NavierSource.F64
+abbrev periodic.TransformPlans [NavierSource.PublicTypes] := NavierSource.periodic.TransformPlans
+
+end NavierDelayAdmissionSource
+"""
+
+DELAY_BOUND_FUNCTIONS_EXTERNAL = """import Navier.DelayAdmissionSource.Types
+import Navier.StateAdmissionSource.FunsExternal
+
+/-! Numerical proposal is independent of the generated candidate checker. -/
+
+namespace NavierDelayAdmissionSource
+
+open Aeneas Aeneas.Std Result
+
+class ProposalOperations [NavierSource.PublicTypes] where
+  propose_state : hybrid.delay.DelayBuilder → hybrid.State →
+    Result (core.result.Result hybrid.State hybrid.HybridError)
+
+variable [NavierSource.PublicTypes] [NavierStateAdmissionSource.MeasuredOperations]
+variable [operations : ProposalOperations]
+
+abbrev hybrid.Simulation.assess_state_values :=
+  NavierStateAdmissionSource.hybrid.Simulation.assess_state_values
+
+def hybrid.delay.DelayBuilder.propose_state := operations.propose_state
+
+end NavierDelayAdmissionSource
+"""
+
+EXTERNALS = {
+    "state": {"TypesExternal_Template.lean": STATE_TYPE_TEMPLATE,
+              "FunsExternal_Template.lean": STATE_FUNCTION_TEMPLATE},
+    "delay": {"TypesExternal_Template.lean": DELAY_TYPE_TEMPLATE,
+              "FunsExternal_Template.lean": DELAY_FUNCTION_TEMPLATE},
+}
+REVIEWED_FUNCTIONS = {"state": STATE_FUNCTION_SOURCE, "delay": DELAY_FUNCTION_SOURCE}
+BOUND_EXTERNALS = {
+    "state": {"TypesExternal.lean": STATE_BOUND_TYPES_EXTERNAL,
+              "FunsExternal.lean": STATE_BOUND_FUNCTIONS_EXTERNAL},
+    "delay": {"TypesExternal.lean": DELAY_BOUND_TYPES_EXTERNAL,
+              "FunsExternal.lean": DELAY_BOUND_FUNCTIONS_EXTERNAL},
+}
+FUNCTION_CONTEXT = {
+    "state": "variable [NavierSource.PublicTypes] [MeasuredOperations]",
+    "delay": "variable [NavierSource.PublicTypes] [NavierStateAdmissionSource.MeasuredOperations] [ProposalOperations]",
+}
+
+
+def normalize_source_coordinates(source: str) -> str:
+    """Remove only generated Source-comment coordinates, retaining its exact path."""
+    return re.sub(
+        r"(?m)^(    Source: '[^'\n]+'), lines [0-9]+:[0-9]+-[0-9]+:[0-9]+( -/)?$",
+        r"\1\2", source,
+    )
+
+
+def declaration_block(source: str, name: str) -> re.Match[str]:
+    try:
+        return block(source, name)
+    except ValueError:
+        # Charon's allocation-error Unit synonym can continue without indentation.
+        pattern = (r"(?m)^/-- \[[^\n]+\]\n(?:    [^\n]+\n)+"
+                   r"(?:@\[[^\n]+\]\n)?"
+                   + r"(?P<declaration>def " + re.escape(name)
+                   + r"(?=\s)[\s\S]*?)(?=\n\n)")
+        matches = list(re.finditer(pattern, source))
+        declarations = re.findall(r"(?m)^def " + re.escape(name) + r"(?=\s)", source)
+        if (len(matches) != 1 or len(declarations) != 1
+                or not re.search(r":=\s*Unit$", matches[0]["declaration"])):
+            raise ValueError("unsupported shared admission declaration: " + name)
+        return matches[0]
+
+
+def bind_admission(raw: Mapping[str, str], canonical_source: str, kind: str) -> dict[str, str]:
+    """Bind only the two reviewed actual source graphs; never add a local type."""
+    if kind not in DIRECTORIES:
+        raise ValueError("select state or delay admission")
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS[kind]}:
+        raise ValueError("unexpected admission lowering files")
+    for name, expected in EXTERNALS[kind].items():
+        if normalize_source_coordinates(raw[name]) != normalize_source_coordinates(expected):
+            raise ValueError("unreviewed admission external template: " + name)
+    functions = raw["Funs.lean"]
+    names = re.findall(r"(?m)^def ([^\s(]+)", functions)
+    if (tuple(names) != FUNCTIONS[kind]
+            or normalize_source_coordinates(functions) != normalize_source_coordinates(REVIEWED_FUNCTIONS[kind])):
+        raise ValueError("unreviewed admission function surface, body or scope")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    if len(names) != len(SHARED[kind]) or set(names) != set(SHARED[kind]):
+        raise ValueError("unexpected admission type surface")
+    namespace = NAMESPACES[kind]
+    opening = "namespace " + namespace + "\n"
+    closing = "end " + namespace + "\n"
+    if source.count(opening) != 1 or source.count(closing) != 1:
+        raise ValueError("unexpected admission type namespace")
+    start, end = source.index(opening) + len(opening), source.index(closing)
+    remainder = source
+    for name in names:
+        actual = declaration_block(source, name)
+        if not start <= actual.start() < actual.end() <= end:
+            raise ValueError("declaration outside admission namespace: " + name)
+        expected = declaration_block(canonical_source, name)
+        fingerprint = (hashlib.sha256(expected["declaration"].encode()).hexdigest(),
+                       hashlib.sha256(identity(expected).encode()).hexdigest())
+        if fingerprint != TYPE_FINGERPRINTS[name]:
+            raise ValueError("unreviewed canonical Source admission type: " + name)
+        if (actual["declaration"] != expected["declaration"]
+                or identity(actual) != identity(expected)):
+            raise ValueError("shared admission declaration/provenance differs: " + name)
+        erased = declaration_block(remainder, name)
+        remainder = remainder[:erased.start()] + remainder[erased.end():]
+    context = ("import Aeneas\nimport " + DIRECTORIES[kind].replace("/", ".")
+               + ".TypesExternal\n" + PRELUDE + opening + closing)
+    if surface(remainder) != surface(context):
+        raise ValueError("unexpected admission type context")
+    for name in names:
+        actual = declaration_block(source, name)
+        target = "NavierSource." + name
+        alias = "abbrev " + name + " := " + target
+        declaration = actual["declaration"]
+        constructors = (["mk"] if declaration.startswith("structure ") else
+                        re.findall(r"(?m)^\| (\w+) :", declaration)
+                        if declaration.startswith("inductive ") else [])
+        if constructors:
+            alias += ("\nnamespace " + name + "\nexport " + target + " ("
+                      + " ".join(constructors) + ")\nend " + name)
+        source = source[:actual.start()] + alias + source[actual.end():]
+    source = source.replace(opening, opening + "\nvariable [NavierSource.PublicTypes]\n")
+    inserted = opening + "\n" + FUNCTION_CONTEXT[kind] + "\n"
+    normalized_functions = normalize_source_coordinates(functions)
+    bound_functions = normalized_functions.replace(opening, inserted)
+    if bound_functions.replace(inserted, opening) != normalized_functions:
+        raise ValueError("generated admission functions changed during binding")
+    return {"Types.lean": normalize_source_coordinates(source),
+            "Funs.lean": bound_functions, **BOUND_EXTERNALS[kind]}

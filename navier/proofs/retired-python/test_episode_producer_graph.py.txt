@@ -1,0 +1,665 @@
+"""Exercise portable selector shapes and the explicitly configured actual LLBC."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import episode_producer_graph as graph
+
+VARIABLE = "NAVIER_EPISODE_PRODUCER_LLBC"
+
+
+def portable_graph():
+    """Small selector fixture; actual-source acceptance uses the configured graph."""
+    endpoint = ("navier", "hybrid", "endpoint")
+    episode = ("navier", "hybrid", "reference_episode")
+    guarded = (*episode, "guarded")
+    run = (*guarded, "run")
+    program = ("navier", "hybrid", "program")
+    polygon = ("navier", "reference", "transport", "periodic", "audit", "polygon")
+    cell_guard = ("navier", "reference", "transport", "periodic", "audit", "affine", "time", "guard")
+    names = (
+        (*endpoint, "AuditedDelayOwner"), (*episode, "EpisodeDelayOwner"),
+        (*episode, "StageOrdinal"), (*episode, "NextDelayLedger"),
+        (*episode, "StagedEpisodeDelay"), (*guarded, "PreparedGuardedDelay"),
+        (*guarded, "PendingGuardedDelay"), (*guarded, "IntervalSource"),
+        (*guarded, "PendingPhase"), (*guarded, "GuardedInterval"),
+        (*guarded, "Manifest"), (*guarded, "DelayRequest"),
+        (*polygon, "PolygonSlab"), (*polygon, "PolygonBudget"),
+        (*polygon, "PolygonCaptureBudget"), (*polygon, "OwnedPolygonBound"),
+        (*guarded, "GuardedAnalysisError"), (*guarded, "GuardedAnalysisRefusal"),
+        (*guarded, "GuardedDelayProgress"), (*guarded, "GuardedDelayStatus"),
+        (*cell_guard, "CellGuardBudget"), ("core", "result", "Result"),
+        (*guarded, "ManifestCheckpoint"), (*polygon, "OwnedPolygonSlab"), (*polygon, "OwnedPolygonGeometry"),
+        (*run, "GuardedRun"), (*program, "Fuel"),
+    )
+    identities = {name: index for index, name in enumerate(names)}
+
+    def path(name):
+        return [{"Ident": [part, 0]} for part in name]
+
+    def adt(name, regions=(), types=(), bound=False):
+        return {"Adt": {"id": {"Adt": identities[name]}, "generics": {
+            "regions": [{"Var": {"Bound": [0, i]} if bound else {"Free": i}} for i in regions],
+            "types": list(types), "const_generics": [], "trait_refs": []}}}
+
+    def ref(region, value, kind):
+        return {"Ref": [{"Var": {"Free": region}}, value, kind]}
+
+    def parameters(regions, outlives=()):
+        return {"regions": [{"index": i, "name": name, "variance": variance, "mutability": "Unknown"}
+                            for i, (name, variance) in enumerate(regions)],
+                "types": [], "const_generics": [], "trait_clauses": [],
+                "regions_outlive": [{"regions": [], "skip_binder": [
+                    {"Var": {"Free": a}}, {"Var": {"Free": b}}]} for a, b in outlives],
+                "types_outlive": [], "trait_type_constraints": []}
+
+    owner = (("'a", "Unknown"),)
+    unnamed = ((None, "Unknown"),)
+    borrowed = (None, "Covariant")
+    status_region = (None, "Invariant")
+    slab_region = ("'p", "Covariant")
+    pending = (*guarded, "PendingGuardedDelay")
+    source = (*guarded, "IntervalSource")
+    phase = (*guarded, "PendingPhase")
+    interval = (*guarded, "GuardedInterval")
+    staged = adt((*episode, "StagedEpisodeDelay"), (0,))
+    manifest = adt((*guarded, "Manifest"))
+    analysis = adt((*polygon, "OwnedPolygonBound"))
+    polygon_budget = adt((*polygon, "PolygonBudget"))
+    capture_budget = adt((*polygon, "PolygonCaptureBudget"))
+    slab_slice = ref(1, {"Slice": adt((*polygon, "PolygonSlab"), (1,))}, "Shared")
+    integer = {"Literal": {"UInt": "U64"}}
+    body = {"Structured": {"body": {"statements": [{"kind": "Return"}]}}}
+    functions = []
+
+    def method(receiver, module, name, impl_regions, generic_regions, inputs, output, outlives=()):
+        index = len(functions)
+        functions.append({"def_id": index, "item_meta": {"name": [
+            *path(module), {"Impl": {"Ty": {"params": parameters(impl_regions),
+                "skip_binder": adt(receiver, range(len(impl_regions)), bound=True),
+                "kind": "InherentImplBlock"}}}, *path((name,))]},
+            "generics": parameters(generic_regions, outlives),
+            "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                          "inputs": list(inputs), "output": output}, "body": copy.deepcopy(body)})
+
+    # The original boundary checks the first input and arity of these six methods.
+    for receiver, module, name, first, arity, regions in (
+            ((*endpoint, "AuditedDelayOwner"), endpoint, "prepare_until_audited",
+             adt((*endpoint, "AuditedDelayOwner"), (0,)), 5, owner),
+            ((*episode, "EpisodeDelayOwner"), episode, "stage",
+             adt((*episode, "EpisodeDelayOwner"), (0,)), 5, owner),
+            ((*episode, "StageOrdinal"), episode, "new", ref(0, integer, "Mut"), 1, owner),
+            ((*episode, "NextDelayLedger"), episode, "snapshot",
+             ref(0, adt((*episode, "NextDelayLedger")), "Shared"), 6, ()),
+            ((*guarded, "PreparedGuardedDelay"), guarded, "check_staged", staged, 5, owner),
+            ((*guarded, "PreparedGuardedDelay"), guarded, "commit",
+             adt((*guarded, "PreparedGuardedDelay"), (0,)), 1, owner)):
+        method(receiver, module, name, regions, regions, (first, *([integer] * (arity - 1))), integer)
+
+    method(pending, guarded, "from_staged", owner, owner,
+           (staged, manifest, adt((*guarded, "DelayRequest"))), adt(pending, (0,)))
+    method(source, guarded, "check_owned_analysis", unnamed,
+           (*unnamed, slab_region, borrowed, borrowed, borrowed),
+           (ref(2, adt(source, (0,)), "Shared"), slab_slice,
+            ref(3, polygon_budget, "Mut"), ref(4, capture_budget, "Mut")),
+           adt(("core", "result", "Result"), types=(analysis, adt((*guarded, "GuardedAnalysisError")))),
+           ((0, 2),))
+    method(pending, guarded, "replace_analysis", owner, (*owner, slab_region, borrowed, borrowed),
+           (adt(pending, (0,)), slab_slice, ref(2, polygon_budget, "Mut"), ref(3, capture_budget, "Mut")),
+           adt(("core", "result", "Result"), types=(adt(pending, (0,)),
+               adt((*guarded, "GuardedAnalysisRefusal"), (0,)))))
+    method(pending, guarded, "resume", owner, (*owner, borrowed),
+           (adt(pending, (0,)), ref(1, adt((*cell_guard, "CellGuardBudget")), "Mut")),
+           adt((*guarded, "GuardedDelayProgress"), (0,)))
+    method(phase, guarded, "status", (), (status_region,),
+           (ref(0, adt(phase), "Shared"),), adt((*guarded, "GuardedDelayStatus"), (0,)))
+    method(pending, guarded, "status", owner, (*owner, status_region),
+           (ref(1, adt(pending, (0,)), "Shared"),), adt((*guarded, "GuardedDelayStatus"), (1,)), ((0, 1),))
+    method(interval, guarded, "capture_owned", (), (borrowed, borrowed),
+           (ref(0, adt((*episode, "StagedEpisodeDelay"), (1,)), "Shared"), manifest, analysis),
+           adt(interval), ((1, 0),))
+    method((*run, "GuardedRun"), run, "from_pending", owner, owner,
+           (adt(pending, (0,)), adt((*program, "Fuel"))), adt((*run, "GuardedRun"), (0,)))
+    method((*program, "Fuel"), program, "charge", (), (borrowed,),
+           (ref(0, adt((*program, "Fuel")), "Mut"),), {"Literal": "Bool"})
+    method((*run, "GuardedRun"), run, "cancel", owner, owner,
+           (adt((*run, "GuardedRun"), (0,)),), adt((*program, "Fuel")))
+    functions[-1]["item_meta"].update(source_text="pub fn cancel(self) -> Fuel { }",
+                                      attr_info={"public": True})
+    for name in (("navier", "hybrid", "preparation", "prepare_delay"), (*endpoint, "assess_prepared")):
+        functions.append({"def_id": len(functions), "item_meta": {"name": path(name)},
+                          "body": copy.deepcopy(body)})
+    types = [{"def_id": identities[name], "item_meta": {"name": path(name)}} for name in names]
+    # Portable metadata exercises the privacy contract; v5 remains the source baseline.
+    for name, (public, shape, members, declaration) in graph._CAPSULES.items():
+        item = types[identities[name]]
+        item["item_meta"].update(source_text=declaration, attr_info={"public": public})
+
+        def fields(names):
+            return [{"name": name, "ty": integer, "attr_info": {"public": False}} for name in names]
+
+        item["kind"] = {shape: fields(members) if shape == "Struct" else [
+            {"name": variant, "fields": fields(names), "attr_info": {"public": False}}
+            for variant, names in members]}
+    for slot, header in graph._PRIVATE_FACTORY_HEADERS.items():
+        functions[slot]["item_meta"].update(source_text=header + " { }", attr_info={"public": False})
+    return {"has_errors": False, "translated": {
+        "type_decls": types,
+        "fun_decls": functions,
+        "ordered_decls": [{"Fun": {"NonRec": item["def_id"]}} for item in functions],
+        "options": {"start_from": list(graph.ROOTS), "include": list(graph.INCLUDE), "opaque": list(graph.OPAQUE),
+                    "start_from_if_exists": [], "start_from_attribute": [], "start_from_pub": False,
+                    "exclude": [], "skip_borrowck": False, "no_typecheck": False,
+                    "no_reorder_decls": False, "abort_on_error": True, "error_on_warnings": True}}}
+
+
+class ActualProducerGraph(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        configured = os.environ.get(VARIABLE)
+        if configured is None:
+            raise unittest.SkipTest(f"set {VARIABLE} to the canonical producer LLBC")
+        cls.load_source(Path(configured))
+
+    @classmethod
+    def load_source(cls, source):
+        cls.source = source
+        cls.data = json.loads(cls.source.read_text())
+        cls.selected = graph.selected_graph(cls.source)
+        functions = cls.data["translated"]["fun_decls"]
+        helper_names = (
+            [{"Ident": [part, 0]} for part in ("navier", "hybrid", "preparation", "prepare_delay")],
+            [{"Ident": [part, 0]} for part in ("navier", "hybrid", "endpoint", "assess_prepared")],
+        )
+        cls.helpers = [next(item["def_id"] for item in functions
+                            if item and item["item_meta"]["name"] == name) for name in helper_names]
+        cls.required = cls.selected + cls.helpers
+
+    def changed(self):
+        return copy.deepcopy(self.data)
+
+    def method(self, data, index):
+        return next(item for item in data["translated"]["fun_decls"] if item and item["def_id"] == index)
+
+    def capsule(self, data, name):
+        return next(item for item in data["translated"]["type_decls"]
+                    if item and item["item_meta"]["name"] == graph._path(name))
+
+    def refused(self, data):
+        with tempfile.TemporaryDirectory(prefix="navier-episode-producer-graph-") as directory:
+            source = Path(directory) / "source.llbc"
+            source.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                graph.selected_graph(source)
+
+    def test_source_selects_sixteen_concrete_methods_and_two_helpers(self):
+        self.assertEqual(len(self.selected), 16)
+        self.assertEqual(len(set(self.required)), 18)
+        self.assertEqual(graph.selected_graph(self.source), self.selected)
+        options = self.data["translated"]["options"]
+        self.assertEqual(tuple(options["start_from"]), graph.ROOTS)
+        self.assertEqual(tuple(options["include"]), graph.INCLUDE)
+        self.assertEqual(tuple(options["opaque"]), graph.OPAQUE)
+
+    def test_empty_graph_is_refused(self):
+        data = self.changed()
+        data["translated"]["fun_decls"] = []
+        data["translated"]["ordered_decls"] = []
+        self.refused(data)
+
+    def test_every_missing_method_or_helper_is_refused(self):
+        for index in self.required:
+            with self.subTest(index=index):
+                data = self.changed()
+                data["translated"]["fun_decls"] = [item for item in data["translated"]["fun_decls"]
+                                                      if not item or item["def_id"] != index]
+                self.refused(data)
+
+    def test_wrong_receiver_identity_is_refused(self):
+        for index in self.selected:
+            with self.subTest(index=index):
+                data = self.changed()
+                binder = self.method(data, index)["item_meta"]["name"][-2]["Impl"]["Ty"]
+                binder["skip_binder"] = {"Adt": {"id": {"Adt": -1}, "generics": {
+                    "regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+                self.refused(data)
+
+    def test_trait_impl_or_changed_region_binder_is_refused(self):
+        for change in ("trait", "region", "bound_region", "type_parameter"):
+            with self.subTest(change=change):
+                data = self.changed()
+                binder = self.method(data, self.selected[0])["item_meta"]["name"][-2]["Impl"]["Ty"]
+                if change == "trait":
+                    binder["kind"] = "TraitImpl"
+                elif change == "region":
+                    binder["params"]["regions"][0]["index"] = 1
+                elif change == "bound_region":
+                    receiver = graph._resolver(data)(binder["skip_binder"])
+                    receiver["Adt"]["generics"]["regions"] = [{"Var": {"Bound": [1, 0]}}]
+                    binder["skip_binder"] = receiver
+                else:
+                    binder["params"]["types"] = [{"index": 0}]
+                self.refused(data)
+
+    def test_consumed_self_and_associated_inputs_are_checked(self):
+        for slot in (0, 1, 2, 4, 5):
+            for change in ("first", "arity"):
+                with self.subTest(slot=slot, change=change):
+                    data = self.changed()
+                    inputs = self.method(data, self.selected[slot])["signature"]["inputs"]
+                    if change == "first":
+                        inputs[0] = {"Literal": {"UInt": "U64"}}
+                    else:
+                        inputs.pop()
+                    self.refused(data)
+
+    def test_snapshot_requires_the_actual_shared_receiver(self):
+        for change in ("mutable", "free_region"):
+            with self.subTest(change=change):
+                data = self.changed()
+                method = self.method(data, self.selected[3])
+                receiver = graph._resolver(data)(method["signature"]["inputs"][0])
+                receiver["Ref"][2 if change == "mutable" else 0] = (
+                    "Mut" if change == "mutable" else {"Var": {"Free": 9}})
+                method["signature"]["inputs"][0] = receiver
+                self.refused(data)
+
+    def test_opaque_unstructured_or_empty_selected_bodies_are_refused(self):
+        for index in self.required:
+            for body in (None, {"Unstructured": {}}, {"Structured": {}},
+                         {"Structured": {"body": {"statements": []}}}):
+                with self.subTest(index=index, body=body):
+                    data = self.changed()
+                    self.method(data, index)["body"] = body
+                    self.refused(data)
+
+    def test_translator_error_flag_is_refused(self):
+        data = self.changed()
+        data["has_errors"] = True
+        self.refused(data)
+
+    def test_loss_or_duplication_of_selected_ordering_is_refused(self):
+        for index in self.required:
+            for change in ("missing", "duplicate"):
+                with self.subTest(index=index, change=change):
+                    data = self.changed()
+                    ordered = data["translated"]["ordered_decls"]
+                    entry = next(item for item in ordered if item.get("Fun", {}).get("NonRec") == index)
+                    if change == "missing":
+                        ordered.remove(entry)
+                    else:
+                        ordered.append(copy.deepcopy(entry))
+                    self.refused(data)
+
+    def test_duplicate_selected_rust_identity_is_refused(self):
+        for index in self.required:
+            with self.subTest(index=index):
+                data = self.changed()
+                data["translated"]["fun_decls"].append(copy.deepcopy(self.method(data, index)))
+                self.refused(data)
+
+    def test_root_include_or_effect_contract_drift_is_refused(self):
+        for key in ("start_from", "include", "opaque"):
+            for change in ("missing", "extra"):
+                with self.subTest(key=key, change=change):
+                    data = self.changed()
+                    contract = data["translated"]["options"][key]
+                    if change == "missing":
+                        contract.pop()
+                    else:
+                        contract.append("crate::hybrid::reference_episode::_::replacement")
+                    self.refused(data)
+
+    def test_disabled_translation_checks_are_refused(self):
+        for key in ("skip_borrowck", "no_typecheck", "no_reorder_decls"):
+            with self.subTest(key=key):
+                data = self.changed()
+                data["translated"]["options"][key] = True
+                self.refused(data)
+
+    def test_every_continuation_input_and_arity_is_checked(self):
+        for index in self.selected[6:]:
+            original = self.method(self.data, index)["signature"]["inputs"]
+            for slot in range(len(original)):
+                with self.subTest(index=index, input=slot):
+                    data = self.changed()
+                    self.method(data, index)["signature"]["inputs"][slot] = {"Literal": {"UInt": "U64"}}
+                    self.refused(data)
+            with self.subTest(index=index, change="arity"):
+                data = self.changed()
+                self.method(data, index)["signature"]["inputs"].pop()
+                self.refused(data)
+
+    def test_every_continuation_output_type_and_region_is_checked(self):
+        for index in self.selected[6:14]:
+            for change in ("type", "region"):
+                with self.subTest(index=index, change=change):
+                    data = self.changed()
+                    method = self.method(data, index)
+                    output = graph._resolver(data)(method["signature"]["output"])
+                    if change == "type":
+                        output = {"Literal": {"UInt": "U64"}}
+                    else:
+                        output["Adt"]["generics"]["regions"] = [{"Var": {"Free": 9}}]
+                    method["signature"]["output"] = output
+                    self.refused(data)
+
+    def test_fuel_charge_requires_boolean_output(self):
+        data = self.changed()
+        self.method(data, self.selected[14])["signature"]["output"] = {"Literal": {"UInt": "Usize"}}
+        self.refused(data)
+
+    def test_continuation_inherent_parameters_are_exact(self):
+        for index in self.selected[6:]:
+            for change in ("name", "variance", "mutability"):
+                with self.subTest(index=index, change=change):
+                    data = self.changed()
+                    params = self.method(data, index)["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]
+                    if not params["regions"]:
+                        params["regions"].append({"index": 0, "name": None,
+                                                  "variance": "Unknown", "mutability": "Unknown"})
+                    else:
+                        params["regions"][0][change] = "changed"
+                    self.refused(data)
+
+    def test_continuation_method_parameters_are_exact(self):
+        for index in self.selected[6:]:
+            for change in ("missing_region", "index", "type_parameter", "trait_clause"):
+                with self.subTest(index=index, change=change):
+                    data = self.changed()
+                    params = self.method(data, index)["generics"]
+                    if change == "missing_region":
+                        params["regions"].pop()
+                    elif change == "index":
+                        params["regions"][0]["index"] = False
+                    elif change == "type_parameter":
+                        params["types"].append({"index": 0})
+                    else:
+                        params["trait_clauses"].append({"clause_id": 0})
+                    self.refused(data)
+
+    def test_continuation_outlives_predicates_are_exact(self):
+        for index in self.selected[6:]:
+            original = self.method(self.data, index)["generics"]["regions_outlive"]
+            changes = ("missing", "duplicate", "reversed", "bound") if original else ("extra",)
+            for change in changes:
+                with self.subTest(index=index, change=change):
+                    data = self.changed()
+                    params = self.method(data, index)["generics"]
+                    predicates = params["regions_outlive"]
+                    if change == "missing":
+                        predicates.clear()
+                    elif change == "duplicate":
+                        predicates.append(copy.deepcopy(predicates[0]))
+                    elif change == "reversed":
+                        predicates[0]["skip_binder"].reverse()
+                    elif change == "bound":
+                        predicates[0]["skip_binder"][0] = {"Var": {"Bound": [0, 0]}}
+                    else:
+                        predicates.append({"regions": [], "skip_binder": [
+                            {"Var": {"Free": 0}}, {"Var": {"Free": 0}}]})
+                    self.refused(data)
+
+    def test_slab_and_budget_loans_keep_their_exact_regions(self):
+        for index in self.selected[7:9]:
+            for change in ("slice", "slab", "polygon_budget", "capture_budget"):
+                with self.subTest(index=index, change=change):
+                    data = self.changed()
+                    method = self.method(data, index)
+                    inputs = graph._resolver(data)(method["signature"]["inputs"])
+                    if change == "slice":
+                        inputs[1]["Ref"][0] = {"Var": {"Free": 0}}
+                    elif change == "slab":
+                        inputs[1]["Ref"][1]["Slice"]["Adt"]["generics"]["regions"] = [{"Var": {"Free": 0}}]
+                    else:
+                        inputs[2 if change == "polygon_budget" else 3]["Ref"][0] = {"Var": {"Free": 1}}
+                    method["signature"]["inputs"] = inputs
+                    self.refused(data)
+
+    def test_borrowed_status_output_is_tied_to_the_receiver_loan(self):
+        for slot in (10, 11):
+            with self.subTest(slot=slot):
+                data = self.changed()
+                method = self.method(data, self.selected[slot])
+                output = graph._resolver(data)(method["signature"]["output"])
+                output["Adt"]["generics"]["regions"] = [{"Var": {"Free": 1 if slot == 10 else 0}}]
+                method["signature"]["output"] = output
+                self.refused(data)
+
+    def test_terminal_capture_distinguishes_view_and_staged_owner_regions(self):
+        for change in ("loan", "owner", "mutable"):
+            with self.subTest(change=change):
+                data = self.changed()
+                method = self.method(data, self.selected[12])
+                receiver = graph._resolver(data)(method["signature"]["inputs"][0])
+                if change == "loan":
+                    receiver["Ref"][0] = {"Var": {"Free": 1}}
+                elif change == "owner":
+                    receiver["Ref"][1]["Adt"]["generics"]["regions"] = [{"Var": {"Free": 0}}]
+                else:
+                    receiver["Ref"][2] = "Mut"
+                method["signature"]["inputs"][0] = receiver
+                self.refused(data)
+
+    def test_replacement_returns_the_pending_and_refusal_with_the_owner_lifetime(self):
+        for change in ("swapped", "detached_refusal"):
+            with self.subTest(change=change):
+                data = self.changed()
+                method = self.method(data, self.selected[8])
+                output = graph._resolver(data)(method["signature"]["output"])
+                payloads = output["Adt"]["generics"]["types"]
+                if change == "swapped":
+                    payloads.reverse()
+                else:
+                    payloads[1]["Adt"]["generics"]["regions"] = [{"Var": {"Free": 1}}]
+                method["signature"]["output"] = output
+                self.refused(data)
+
+    def test_continuation_signature_flags_are_checked(self):
+        for offset, index in enumerate(self.selected[6:]):
+            for change in ("flag", "extra_field"):
+                with self.subTest(index=index, change=change):
+                    data = self.changed()
+                    signature = self.method(data, index)["signature"]
+                    if change == "extra_field":
+                        signature["unreviewed"] = True
+                    else:
+                        key, value = (("is_unsafe", True), ("abi", "C"), ("is_variadic", True))[offset % 3]
+                        signature[key] = value
+                    self.refused(data)
+
+    def test_other_status_receiver_is_ignored_but_cannot_replace_either_selected_status(self):
+        data = self.changed()
+        other = copy.deepcopy(self.method(data, self.selected[10]))
+        other["def_id"] = max(item["def_id"] for item in data["translated"]["fun_decls"] if item) + 1
+        manifest = next(item for item in data["translated"]["type_decls"] if item and
+                        item["item_meta"]["name"] == [{"Ident": [part, 0]} for part in
+                            ("navier", "hybrid", "reference_episode", "guarded", "Manifest")])
+        manifest_type = {"Adt": {"id": {"Adt": manifest["def_id"]}, "generics": {
+            "regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+        other["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"] = manifest_type
+        receiver = graph._resolver(data)(other["signature"]["inputs"][0])
+        receiver["Ref"][1] = manifest_type
+        other["signature"]["inputs"][0] = receiver
+        data["translated"]["fun_decls"].append(other)
+        data["translated"]["ordered_decls"].append({"Fun": {"NonRec": other["def_id"]}})
+        with tempfile.TemporaryDirectory(prefix="navier-other-status-") as directory:
+            source = Path(directory) / "source.llbc"
+            source.write_text(json.dumps(data))
+            self.assertEqual(graph.selected_graph(source), self.selected)
+        for index in self.selected[10:12]:
+            with self.subTest(missing=index):
+                changed = copy.deepcopy(data)
+                changed["translated"]["fun_decls"] = [item for item in changed["translated"]["fun_decls"]
+                                                        if not item or item["def_id"] != index]
+                self.refused(changed)
+
+    def test_new_result_type_identities_must_be_present_and_unique(self):
+        for name in ("GuardedAnalysisRefusal", "GuardedDelayStatus", "GuardedDelayProgress"):
+            for change in ("missing", "duplicate"):
+                with self.subTest(name=name, change=change):
+                    data = self.changed()
+                    types = data["translated"]["type_decls"]
+                    declaration = next(item for item in types if item and
+                        item["item_meta"]["name"] == [{"Ident": [part, 0]} for part in
+                            ("navier", "hybrid", "reference_episode", "guarded", name)])
+                    if change == "missing":
+                        types.remove(declaration)
+                    else:
+                        types.append(copy.deepcopy(declaration))
+                    self.refused(data)
+
+    def test_private_capsule_type_widening_is_refused_even_with_public_false(self):
+        for name, (public, shape, members, declaration) in graph._CAPSULES.items():
+            if public or declaration.startswith("pub(crate)"):
+                continue
+            for visibility in ("pub(crate)", "pub(super)", "pub"):
+                with self.subTest(name=name, visibility=visibility):
+                    data = self.changed()
+                    meta = self.capsule(data, name)["item_meta"]
+                    meta["source_text"] = visibility + " " + meta["source_text"]
+                    # Restricted visibility has the same Charon flag as private.
+                    meta["attr_info"]["public"] = visibility == "pub"
+                    self.refused(data)
+
+    def test_owned_analysis_type_keeps_exact_crate_visibility(self):
+        for visibility in ("pub", "pub(super)", "pub(in crate)", ""):
+            with self.subTest(visibility=visibility):
+                data = self.changed()
+                meta = self.capsule(data, (*graph._POLYGON, "OwnedPolygonBound"))["item_meta"]
+                meta["source_text"] = meta["source_text"].replace("pub(crate) ", visibility + " " if visibility else "", 1)
+                meta["attr_info"]["public"] = visibility == "pub"
+                self.refused(data)
+
+    def test_every_struct_capsule_field_remains_module_private(self):
+        for name, (public, shape, members, declaration) in graph._CAPSULES.items():
+            if shape != "Struct":
+                continue
+            for field in members:
+                with self.subTest(name=name, field=field):
+                    data = self.changed()
+                    meta = self.capsule(data, name)["item_meta"]
+                    meta["source_text"] = meta["source_text"].replace(field + ":", "pub(crate) " + field + ":", 1)
+                    self.assertNotEqual(meta["source_text"], self.capsule(self.data, name)["item_meta"]["source_text"])
+                    self.refused(data)
+
+    def test_phase_field_and_checkpoint_schema_widening_cannot_forge_cursor(self):
+        data = self.changed()
+        for name in ("PendingPhase", "ManifestCheckpoint"):
+            meta = self.capsule(data, (*graph._GUARDED, name))["item_meta"]
+            meta["source_text"] = "pub(crate) " + meta["source_text"]
+        meta = self.capsule(data, (*graph._GUARDED, "PendingGuardedDelay"))["item_meta"]
+        meta["source_text"] = meta["source_text"].replace("phase:", "pub(crate) phase:", 1)
+        self.refused(data)
+
+    def test_capsule_source_and_structured_metadata_must_agree(self):
+        for change in ("public_flag", "field_public", "variant_public", "enum_field_public", "schema"):
+            with self.subTest(change=change):
+                data = self.changed()
+                item = self.capsule(data, (*graph._GUARDED, "PendingGuardedDelay"))
+                if change == "public_flag":
+                    item["item_meta"]["attr_info"]["public"] = False
+                elif change == "field_public":
+                    item["kind"]["Struct"][-1]["attr_info"]["public"] = True
+                elif change == "variant_public":
+                    self.capsule(data, (*graph._GUARDED, "PendingPhase"))["kind"]["Enum"][-1]["attr_info"]["public"] = True
+                elif change == "enum_field_public":
+                    self.capsule(data, (*graph._GUARDED, "PendingPhase"))["kind"]["Enum"][-1]["fields"][-1]["attr_info"]["public"] = True
+                else:
+                    item["kind"]["Struct"][-1]["name"] = "unreviewed_checkpoint"
+                self.refused(data)
+
+    def test_private_factories_reject_module_visibility_widening(self):
+        for slot in graph._PRIVATE_FACTORY_HEADERS:
+            for visibility in ("pub(crate)", "pub(super)", "pub"):
+                with self.subTest(slot=slot, visibility=visibility):
+                    data = self.changed()
+                    meta = self.method(data, self.selected[slot])["item_meta"]
+                    meta["source_text"] = visibility + " " + meta["source_text"]
+                    meta["attr_info"]["public"] = visibility == "pub"
+                    self.refused(data)
+
+    def test_cancel_requires_public_consuming_header(self):
+        for change in ("restricted", "borrowed", "missing_source", "integer_flag"):
+            with self.subTest(change=change):
+                data = self.changed()
+                meta = self.method(data, self.selected[15])["item_meta"]
+                if change == "restricted":
+                    meta["source_text"] = meta["source_text"].replace("pub fn", "pub(crate) fn", 1)
+                    meta["attr_info"]["public"] = False
+                elif change == "borrowed":
+                    meta["source_text"] = meta["source_text"].replace("(self)", "(&self)", 1)
+                elif change == "missing_source":
+                    del meta["source_text"]
+                else:
+                    meta["attr_info"]["public"] = 1
+                self.refused(data)
+
+    def test_cancel_returns_exact_fuel_type_without_regions(self):
+        for change in ("integer", "owner", "region"):
+            with self.subTest(change=change):
+                data = self.changed()
+                signature = self.method(data, self.selected[15])["signature"]
+                output = graph._resolver(data)(signature["output"])
+                if change == "integer":
+                    output = {"Literal": {"UInt": "Usize"}}
+                elif change == "owner":
+                    output = copy.deepcopy(signature["inputs"][0])
+                else:
+                    output["Adt"]["generics"]["regions"] = [{"Var": {"Free": 0}}]
+                signature["output"] = output
+                self.refused(data)
+
+    def test_missing_source_and_boolean_impostors_are_refused(self):
+        for target in ("type", "field", "factory"):
+            for change in ("missing", "integer_flag"):
+                with self.subTest(target=target, change=change):
+                    data = self.changed()
+                    item = self.capsule(data, (*graph._GUARDED, "PendingGuardedDelay"))
+                    meta = item["item_meta"]
+                    if target == "field":
+                        attributes = item["kind"]["Struct"][-1]["attr_info"]
+                    elif target == "factory":
+                        meta = self.method(data, self.selected[6])["item_meta"]
+                        attributes = meta["attr_info"]
+                    else:
+                        attributes = meta["attr_info"]
+                    if change == "missing" and target != "field":
+                        del meta["source_text"]
+                    elif change == "missing":
+                        del attributes["public"]
+                    else:
+                        attributes["public"] = 1 if target == "type" else 0
+                    self.refused(data)
+
+    def test_retained_source_whitespace_is_not_visibility(self):
+        data = self.changed()
+        for name in graph._CAPSULES:
+            meta = self.capsule(data, name)["item_meta"]
+            meta["source_text"] = "\n\t" + "\n ".join(meta["source_text"].split()) + "\n"
+        for slot in graph._PRIVATE_FACTORY_HEADERS:
+            meta = self.method(data, self.selected[slot])["item_meta"]
+            header, opening, body = meta["source_text"].partition("{")
+            meta["source_text"] = "\n ".join(header.split()) + opening + body
+        with tempfile.TemporaryDirectory(prefix="navier-custody-source-whitespace-") as directory:
+            source = Path(directory) / "source.llbc"
+            source.write_text(json.dumps(data))
+            self.assertEqual(graph.selected_graph(source), self.selected)
+
+
+class PortableProducerGraph(ActualProducerGraph):
+    @classmethod
+    def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory(prefix="navier-portable-producer-graph-")
+        cls.addClassCleanup(directory.cleanup)
+        source = Path(directory.name) / "source.llbc"
+        source.write_text(json.dumps(portable_graph()))
+        cls.load_source(source)
+
+
+if __name__ == "__main__":
+    unittest.main()

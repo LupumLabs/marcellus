@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Replay actual state and delay admission on the canonical pinned translators.
+
+This standalone lane checks or publishes eight bound sources. It retains raw
+graphs, translator logs and refusals, and does not build the upstream Lean closure
+or change the native Rust runtime. Cargo work and evidence must stay on Helio.
+Generate requires the destination proof lane on Helio because publication stages
+replacement files beside the sources; check can run in the main checkout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+
+import extract
+from admission_models import DIRECTORIES, NAMESPACES, SHARED, bind_admission
+from extract_release_caller import publish, selected_methods
+
+HELIO = Path("/Volumes/helio")
+INCLUDE = ("core::result::_::map_err", "core::option::_::map")
+ROOTS = {"state": "crate::hybrid::_::check_state", "delay": "crate::hybrid::delay::_::build"}
+OPAQUE = {
+    "state": (*extract.PUBLIC_OPAQUE, "crate::hybrid::_::assess_state_values"),
+    "delay": (*(name for name in extract.PUBLIC_OPAQUE
+                if name != "crate::hybrid::delay::_::build"),
+              "crate::hybrid::_::assess_state_values", "crate::hybrid::delay::_::propose_state"),
+}
+BOUND_FILES = ("Types.lean", "Funs.lean", "TypesExternal.lean", "FunsExternal.lean")
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def helio_path(path: Path) -> Path:
+    resolved = path.resolve()
+    volume = HELIO.resolve()
+    if resolved == volume or not resolved.is_relative_to(volume):
+        raise ValueError("admission evidence and Cargo directories must be below /Volumes/helio")
+    if resolved.is_relative_to(extract.ROOT.resolve()):
+        raise ValueError("admission evidence must be outside the native repository")
+    return resolved
+
+
+def selected_graph(llbc: Path, kind: str) -> list[int]:
+    """Require exact inherent receiver identities and actual ordered structured bodies."""
+    if kind not in ROOTS:
+        raise ValueError("select state or delay admission")
+    try:
+        checker = (("navier", "hybrid", "Simulation"), ("navier", "hybrid"), "check_state", None)
+        selected = []
+        if kind == "delay":
+            selected += selected_methods(llbc, (
+                (("navier", "hybrid", "delay", "DelayBuilder"),
+                 ("navier", "hybrid", "delay"), "build", None),), region_parameters=1)
+        selected += selected_methods(llbc, (checker,))
+        data = json.loads(llbc.read_text())["translated"]
+        for identifier in selected:
+            item = next(item for item in data["fun_decls"] if item and item["def_id"] == identifier)
+            structured = item["body"]["Structured"]
+            statements = structured.get("body", {}).get("statements")
+            if (item["item_meta"].get("is_local") is not True
+                    or item["item_meta"].get("opacity") != "Transparent"
+                    or not isinstance(statements, list) or not statements
+                    or any(not isinstance(statement, dict) or not statement.get("kind")
+                           for statement in statements)):
+                raise ValueError("selected admission graph has no actual local structured body")
+        return selected
+    except (KeyError, TypeError, IndexError, StopIteration) as error:
+        raise ValueError("malformed actual admission graph") from error
+
+
+def input_snapshot() -> dict:
+    """Pin dirty inputs and index/HEAD without requiring or altering a clean checkout."""
+    result = {}
+    environment = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    for label, repository in (("navier", extract.ROOT), ("minerva", extract.MINERVA)):
+        def git(*command: str) -> bytes:
+            return subprocess.check_output(["git", *command], cwd=repository,
+                                           env=environment, timeout=60)
+        names = git("ls-files", "-c", "-o", "--exclude-standard", "-z").decode().split("\0")
+        names += [".cargo/config", ".cargo/config.toml"]
+        index = Path(git("rev-parse", "--git-path", "index").decode().strip())
+        if not index.is_absolute():
+            index = repository / index
+        result[label] = {
+            "head": git("rev-parse", "HEAD").decode().strip(),
+            "index_sha256": sha(index) if index.is_file() else None,
+            "cached_diff_sha256": hashlib.sha256(git("diff", "--cached", "--binary")).hexdigest(),
+            "files": {name: sha(repository / name) for name in sorted(set(names))
+                      if name and (repository / name).is_file()},
+        }
+    return result
+
+
+def target_snapshot() -> dict[str, str | None]:
+    result = {}
+    lane = extract.LANE.resolve()
+    for directory in DIRECTORIES.values():
+        for name in BOUND_FILES:
+            relative = Path(directory) / name
+            target = extract.LANE / relative
+            if (not target.resolve().is_relative_to(lane)
+                    or any((extract.LANE / Path(*relative.parts[:count])).is_symlink()
+                           for count in range(1, len(relative.parts) + 1))
+                    or (target.exists() and not target.is_file())):
+                raise ValueError("invalid admission publication target: " + str(relative))
+            result[str(relative)] = sha(target) if target.exists() else None
+    return result
+
+
+def environment(output: Path, pins: dict[str, str], cargo_home: Path | None,
+                cargo_target: Path | None) -> dict[str, str]:
+    home = helio_path(cargo_home or Path(os.environ.get("CARGO_HOME", output / "cargo-home")))
+    target = helio_path(cargo_target or Path(os.environ.get("CARGO_TARGET_DIR", output / "cargo-target")))
+    for directory in (output / "tmp", output / "cache", home, target):
+        directory.mkdir(parents=True, exist_ok=True)
+    return dict(os.environ, GIT_OPTIONAL_LOCKS="0", CARGO_HOME=str(home),
+        CARGO_TARGET_DIR=str(target), CARGO_BUILD_JOBS="1", CARGO_NET_OFFLINE="true",
+        RUSTUP_TOOLCHAIN=pins["CHARON_RUST_TOOLCHAIN"], TMPDIR=str(output / "tmp"),
+        TMP=str(output / "tmp"), TEMP=str(output / "tmp"),
+        XDG_CACHE_HOME=str(output / "cache"), PYTHONDONTWRITEBYTECODE="1")
+
+
+def command(output: Path, label: str, arguments: list[str], env: dict[str, str],
+            receipts: dict) -> None:
+    log = output / (label + ".log")
+    receipt = {"command": arguments, "exit_code": None}
+    receipts[label] = receipt
+    start = time.monotonic()
+    try:
+        extract.run(output, label, arguments, environment=env, timeout_seconds=900)
+        receipt["exit_code"] = 0
+    except extract.CommandFailure as error:
+        receipt["exit_code"] = error.returncode
+        raise
+    except BaseException as error:
+        receipt["error"] = type(error).__name__ + ": " + str(error)
+        raise
+    finally:
+        receipt["seconds"] = round(time.monotonic() - start, 3)
+        receipt["log_sha256"] = sha(log) if log.exists() else None
+
+
+def translate(kind: str, output: Path, aeneas: Path, charon: Path,
+              env: dict[str, str], receipt: dict) -> dict[str, str]:
+    output.mkdir()
+    llbc = output / "source.llbc"
+    receipt.update(root=ROOTS[kind], include=INCLUDE, opaque=OPAQUE[kind], commands={})
+    arguments = [str(charon), "cargo", "--preset=aeneas", "--error-on-warnings", "--abort-on-error"]
+    for name in INCLUDE:
+        arguments += ["--include", name]
+    for name in OPAQUE[kind]:
+        arguments += ["--opaque", name]
+    arguments += ["--start-from", ROOTS[kind], "--dest-file", str(llbc), "--",
+                  "--manifest-path", "Cargo.toml", "--locked", "--lib",
+                  "--no-default-features", "--features", "simulation"]
+    try:
+        command(output, "charon", arguments, env, receipt["commands"])
+        selected = selected_graph(llbc, kind)
+        receipt["selected_function_ids"] = selected
+        data = json.loads(llbc.read_text())["translated"]
+        (output / "roots.json").write_text(json.dumps([
+            item for item in data["fun_decls"] if item and item["def_id"] in selected
+        ], indent=2) + "\n")
+        command(output, "aeneas", [str(aeneas), "-backend", "lean", "-split-files", "-sequential",
+            "-warnings-as-errors", "-abort-on-error", "-checks", "-no-progress-bar",
+            "-namespace", NAMESPACES[kind], "-subdir", DIRECTORIES[kind],
+            "-dest", str(output / "generated"), str(llbc)], env, receipt["commands"])
+        generated = output / "generated" / DIRECTORIES[kind]
+        raw = {path.name: path.read_text() for path in generated.iterdir()}
+        receipt["raw_sha256"] = {name: hashlib.sha256(text.encode()).hexdigest()
+                                 for name, text in raw.items()}
+        return raw
+    finally:
+        receipt["llbc_sha256"] = sha(llbc) if llbc.exists() else None
+        receipt["generated_sha256"] = {
+            str(path.relative_to(output)): sha(path)
+            for path in sorted((output / "generated").rglob("*.lean"))}
+
+
+def verify(mode: str, output: Path, *, cargo_home: Path | None = None,
+           cargo_target: Path | None = None) -> dict:
+    if mode not in ("check", "generate"):
+        raise ValueError("select check or generate")
+    output = helio_path(output)
+    output.mkdir(parents=True, exist_ok=False)
+    report = {"status": "refused", "mode": mode, "graphs": {}, "published": False,
+        "scope": "Actual state shape admission and numerical delay-builder source extraction/binding",
+        "normalization": "Only Source-comment line-coordinate suffixes and namespace class insertion; function bodies and other whitespace unchanged",
+        "proofs_recompiled": False,
+        "limits": ["Measured assessment and numerical proposal remain explicit operations.",
+                   "No construction availability, numerical or physical accuracy claim.",
+                   "This lane does not compile the Lean proof closure."]}
+    before = None
+    try:
+        if mode == "generate" and not extract.LANE.resolve().is_relative_to(HELIO.resolve()):
+            raise ValueError("generate requires a destination proof lane on Helio because publication "
+                             "staging is created beside source files; run generate from a Helio checkout "
+                             "or use check in this checkout")
+        tools = extract.tool_pins()
+        aeneas, charon, pins = tools
+        report["translator_pins"] = pins
+        env = environment(output, pins, cargo_home, cargo_target)
+        before = input_snapshot()
+        (output / "inputs.before.json").write_text(json.dumps(before, indent=2) + "\n")
+        retained = target_snapshot()
+        source = (extract.LANE / "Navier/Source/Types.lean").read_text()
+        report["canonical_source_sha256"] = hashlib.sha256(source.encode()).hexdigest()
+        bound_modules = {}
+        for kind, directory in DIRECTORIES.items():
+            receipt = {}
+            report["graphs"][kind] = receipt
+            raw = translate(kind, output / kind, aeneas, charon, env, receipt)
+            bound = bind_admission(raw, source, kind)
+            bound_modules[directory] = bound
+            candidate = output / "bound" / directory
+            candidate.mkdir(parents=True)
+            for name, text in bound.items():
+                (candidate / name).write_text(text)
+            receipt.update(shared_source_types=SHARED[kind], local_types=[],
+                function_bodies_unchanged=True, introduced_axioms=False,
+                bound_sha256={name: hashlib.sha256(text.encode()).hexdigest()
+                              for name, text in bound.items()})
+        if mode == "check":
+            for directory, files in bound_modules.items():
+                for name, text in files.items():
+                    target = extract.LANE / directory / name
+                    if not target.is_file() or target.read_bytes() != text.encode():
+                        raise ValueError("stale " + directory + "/" + name + "; run generate")
+        if input_snapshot() != before:
+            raise ValueError("admission repository inputs changed during extraction")
+        if extract.tool_pins() != tools:
+            raise ValueError("canonical translator paths or pins changed during extraction")
+        if target_snapshot() != retained:
+            raise ValueError("admission publication targets changed during extraction")
+        report.update(status="passed", repository_inputs_unchanged=True,
+                      translator_invariant_checks=True, published=mode == "generate")
+        receipt = (output / "report.json", json.dumps(report, indent=2) + "\n")
+        if mode == "generate":
+            publish(bound_modules, receipt=receipt)
+        else:
+            receipt[0].write_text(receipt[1])
+        return report
+    except BaseException as error:
+        report.update(status="refused", published=False,
+                      error=type(error).__name__ + ": " + str(error))
+        if before is not None:
+            try:
+                report["repository_inputs_unchanged"] = input_snapshot() == before
+            except BaseException as preservation_error:
+                report["preservation_error"] = str(preservation_error)
+        (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        raise
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "generate"))
+    parser.add_argument("--output", type=Path, required=True, help="new retained evidence directory on Helio")
+    parser.add_argument("--cargo-home", type=Path, help="existing offline Cargo home on Helio; otherwise CARGO_HOME")
+    parser.add_argument("--cargo-target-dir", type=Path, help="Cargo output on Helio; otherwise CARGO_TARGET_DIR")
+    args = parser.parse_args()
+    report = verify(args.mode, args.output, cargo_home=args.cargo_home, cargo_target=args.cargo_target_dir)
+    print("Admission " + args.mode + " passed: eight bound sources; " + str(args.output / "report.json"))
+    assert report["status"] == "passed"
+
+
+if __name__ == "__main__":
+    main()

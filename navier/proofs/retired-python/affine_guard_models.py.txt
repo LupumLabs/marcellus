@@ -1,0 +1,398 @@
+"""Guard the exact shared-radius affine-cell comparison source boundary."""
+
+from __future__ import annotations
+
+from collections import Counter
+import json
+from pathlib import Path
+
+ROOTS = ("crate::reference::transport::periodic::audit::affine::time::guard::below",)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/AffineGuard",)
+
+_MODULE = "navier.reference.transport.periodic.audit.affine.time.guard"
+_TIME = "navier.reference.transport.periodic.audit.affine.time"
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_U128 = {"Literal": {"UInt": "U128"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _helpers():
+    # extract imports this module for constants before the extraction helpers load.
+    import history_models as history
+    import release_time_models as shared
+    return history, shared
+
+
+def _type_ids(translated):
+    _, shared = _helpers()
+    names = {"register": "navier.reference.Register", "finite": "navier.binary64.Finite",
+        "nonnegative": "navier.binary64.Nonnegative", "sum": "navier.reference.signed.SignedSum",
+        "capacity": "navier.reference.signed.Capacity", "result": "core.result.Result",
+        "ordering": "core.cmp.Ordering", "control": "core.ops.control_flow.ControlFlow",
+        "infallible": "core.convert.Infallible"}
+    declarations = {key: shared._named(translated["type_decls"], name) for key, name in names.items()}
+    if len({item["def_id"] for item in declarations.values()}) != len(declarations):
+        raise ValueError("duplicate affine guard type identity")
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _check_types(declarations, ids):
+    history, shared = _helpers()
+    register = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    expected = {
+        "register": (("limbs", {"Array": [_U64, shared._const(("var", 0))]}),),
+        "nonnegative": (("significand", _U64), ("shift", _USIZE)),
+        "finite": (("magnitude", shared._adt(ids["nonnegative"])), ("negative", _BOOL)),
+        "sum": (("positive", register(66)), ("negative", register(66))),
+        "capacity": (),
+    }
+    for key, fields in expected.items():
+        item = declarations[key]
+        meta = item.get("item_meta", {})
+        actual = item.get("kind", {}).get("Struct")
+        if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or not isinstance(actual, list)
+                or [(field.get("name"), field.get("ty")) for field in actual] != list(fields)
+                or any(field.get("attr_info", {}).get("public") is not False for field in actual)):
+            raise ValueError("changed affine guard private fields or storage width: " + key)
+        history._function_generics(item, regions=0, consts=("LIMBS",) if key == "register" else ())
+
+
+def _schemas(ids):
+    """Reviewed source and standard-library declaration shapes, without arithmetic models."""
+    _, shared = _helpers()
+    a = lambda name: shared._adt(ids[name])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    v = lambda index: {"TypeVar": {"Free": index}}
+    unit = shared._tuple()
+    result = lambda value: shared._adt(ids["result"], (value, a("capacity")))
+    schemas = {}
+    def add(key, owner, name, inputs, output, *, receiver=None, regions=0, consts=(),
+            types=(), local=True, public=False, trait=False, extras=False):
+        schemas[key] = {"owner": owner, "name": name, "receiver": receiver, "trait": trait,
+            "signature": shared._signature(inputs, output), "regions": regions, "consts": consts,
+            "types": types, "local": local, "public": public, "extras": extras}
+    add("below", _MODULE, "below", [a("finite"), a("finite"), a("nonnegative"),
+        shared._ref(0, r(132)), a("finite")], result(_BOOL), regions=1)
+    add("signed_product", "navier.reference.signed", "product",
+        [shared._ref(0, a("sum"), "Mut"), a("nonnegative"), a("finite"), _BOOL], result(unit),
+        receiver=a("sum"), regions=1)
+    add("add", "navier.reference.signed", "add", [shared._ref(0, r(66), "Mut"), shared._ref(1, r(66))],
+        result(unit), regions=2)
+    add("product", "navier.reference.product", "product", [a("nonnegative")] * 2, r(66))
+    add("place", _TIME, "place", [shared._ref(0, r(66)), _USIZE], r(132), regions=1)
+    for key, name, output in (("magnitude", "magnitude", a("nonnegative")),
+                              ("negative", "is_negative", _BOOL)):
+        add(key, "navier.binary64", name, [a("finite")], output, receiver=a("finite"))
+    add("parts", "navier.binary64", "parts", [a("nonnegative")], shared._tuple(_U64, _USIZE),
+        receiver=a("nonnegative"))
+    add("one_initializer", "navier.binary64", "ONE", [], a("nonnegative"), receiver=a("nonnegative"))
+    register = r(("var", 0))
+    for key, inputs, output, regions, public in (
+        ("from_limbs", [{"Array": [_U64, shared._const(("var", 0))]}], register, 0, True),
+        ("compare", [shared._ref(i, register) for i in range(2)], a("ordering"), 2, False),
+        ("subtract", [shared._ref(0, register, "Mut"), shared._ref(1, register)], unit, 2, False),
+        ("overflowing_add", [shared._ref(0, register, "Mut"), shared._ref(1, register)], _BOOL, 2, True),
+        ("mul_word", [shared._ref(0, register), _U64], shared._tuple(register, _U64), 1, True),
+        ("shifted_limb", [shared._ref(0, register), _USIZE, _USIZE], _U64, 1, True),
+    ):
+        add(key, "navier.reference", key, inputs, output, receiver=register,
+            regions=regions, consts=("LIMBS",), public=public)
+    for key, name in (("add_word", "overflowing_add"), ("sub_word", "overflowing_sub")):
+        add(key, "core.num", name, [_U64, _U64], shared._tuple(_U64, _BOOL),
+            receiver=_U64, local=False, public=True)
+    for key, inputs, output in (("bool_u64", [_BOOL], _U64), ("u64_u128", [_U64], _U128)):
+        add(key, "core.convert.num", "from", inputs, output, local=False, public=True, trait=True)
+    add("branch", "core.result", "branch", [shared._adt(ids["result"], (v(0), v(1)))],
+        shared._adt(ids["control"], (shared._adt(ids["result"], (a("infallible"), v(1))), v(0))),
+        types=("T", "E"), local=False, public=True, trait=True)
+    add("residual", "core.result", "from_residual", [shared._adt(ids["result"], (a("infallible"), v(1)))],
+        shared._adt(ids["result"], (v(0), v(2))), types=("T", "E", "F"), local=False,
+        public=True, trait=True, extras=True)
+    return schemas
+
+
+def _select_functions(translated, ids):
+    history, shared = _helpers()
+    functions = [item for item in translated["fun_decls"] if item]
+    by_id = {item.get("def_id"): item for item in functions}
+    if len(by_id) != len(functions) or any(not isinstance(identity, int) for identity in by_id):
+        raise ValueError("duplicate or malformed affine guard function identity")
+    for item in functions:
+        if item.get("item_meta", {}).get("is_local") is True:
+            history._complete_local_body(item)
+    schemas = _schemas(ids)
+    selected = {}
+    for key, spec in schemas.items():
+        def matches(item):
+            if spec["receiver"] is not None:
+                return shared._method(item, spec["owner"], spec["name"], spec["receiver"])
+            name = item.get("item_meta", {}).get("name", [])
+            if spec["trait"]:
+                return (name[:-2] == shared._path(spec["owner"]) and name[-1:] == shared._path(spec["name"])
+                    and len(name) == len(shared._path(spec["owner"])) + 2
+                    and isinstance(name[-2].get("Impl", {}).get("Trait"), int)
+                    and item.get("signature") == spec["signature"])
+            return name == shared._path(spec["owner"] + "." + spec["name"])
+        candidates = [item for item in functions if matches(item)]
+        if len(candidates) != 1:
+            raise ValueError("missing unique selected affine guard function: " + key)
+        item = candidates[0]
+        meta = item.get("item_meta", {})
+        if (item.get("signature") != spec["signature"] or meta.get("is_local") is not spec["local"]
+                or meta.get("opacity") != ("Transparent" if spec["local"] else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not spec["public"]):
+            raise ValueError("changed affine guard signature, visibility or ownership: " + key)
+        if key != "one_initializer" and item.get("is_global_initializer") is not None:
+            raise ValueError("changed affine guard function effect: " + key)
+        history._function_generics(item, regions=spec["regions"], types=spec["types"],
+            consts=spec["consts"], allow_extras=spec["extras"])
+        if spec["receiver"] is not None:
+            history._function_generics({"generics": meta["name"][-2]["Impl"]["Ty"]["params"]},
+                regions=0, consts=spec["consts"])
+        if spec["local"]:
+            history._complete_local_body(item, len(spec["signature"]["inputs"]))
+        elif item.get("body") != "Opaque":
+            raise ValueError("changed reviewed affine guard standard boundary: " + key)
+        selected[key] = item
+    return selected, schemas
+
+
+def _inventory(ids):
+    _, shared = _helpers()
+    capacity = shared._adt(ids["capacity"])
+    def call(key, constants=(), types=(), count=1):
+        return [(key, tuple(json.dumps(shared._const(c), sort_keys=True) for c in constants),
+                 tuple(json.dumps(t, sort_keys=True) for t in types))] * count
+    index = lambda width, count=1: call("index_shared", (width,), (_U64,), count)
+    update = lambda width: call("index_mut", (width,), (_U64,))
+    repeat = lambda width, count=1: call("repeat", (width,), (_U64,), count)
+    var = ("var", 0)
+    return {
+        "below": repeat(66, 2) + call("signed_product", count=3) + call("negative") +
+            call("compare", (66,), count=2) + call("subtract", (66,), count=2) + call("place", count=2) +
+            call("compare", (132,), count=2) + call("branch", types=(shared._tuple(), capacity), count=3) +
+            call("residual", types=(_BOOL, capacity, capacity), count=3),
+        "signed_product": call("magnitude") + call("product") + call("negative") + call("add", count=2),
+        "add": call("overflowing_add", (66,)),
+        "product": call("parts", count=2) + call("from_limbs", (1,)) + call("from_limbs", (2,)) +
+            call("mul_word", (1,)) + index(1) + repeat(66) + call("shifted_limb", (2,)) + update(66),
+        "place": repeat(132) + call("shifted_limb", (66,)) + update(132),
+        "magnitude": [], "negative": [], "parts": [], "one_initializer": [], "from_limbs": [],
+        "compare": index(var, 4),
+        "subtract": index(var, 2) + update(var) + call("sub_word", count=2) + call("bool_u64"),
+        "overflowing_add": index(var, 2) + update(var) + call("add_word", count=2) + call("bool_u64"),
+        "mul_word": repeat(var) + index(var) + update(var) + call("u64_u128", count=2),
+        "shifted_limb": index(var, 2),
+    }
+
+
+def _globals(body):
+    found = []
+    def walk(value):
+        if isinstance(value, dict):
+            if "Global" in value:
+                reference = value["Global"]
+                if (set(value) != {"Global"} or not isinstance(reference, dict)
+                        or set(reference) != {"id", "generics"} or not isinstance(reference["id"], int)):
+                    raise ValueError("unreviewed affine guard global effect")
+                found.append(reference)
+                return
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(body["Structured"]["body"])
+    return found
+
+
+def _runtime_booleans(body):
+    found = Counter()
+    def walk(value):
+        if isinstance(value, dict):
+            literal = value.get("Const", {}).get("kind", {}).get("Literal", {})
+            if "Bool" in literal:
+                if not isinstance(literal["Bool"], bool):
+                    raise ValueError("malformed affine guard boolean literal")
+                found[literal["Bool"]] += 1
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(body["Structured"]["body"])
+    return found
+
+
+def _residual_boundary(translated, functions, ids):
+    history, shared = _helpers()
+    traits = [item for item in translated.get("trait_decls", []) if item]
+    implementations = [item for item in translated.get("trait_impls", []) if item]
+    impls = {item["def_id"]: item for item in implementations}
+    if (len(impls) != len(implementations)
+            or len({item.get("def_id") for item in traits}) != len(traits)
+            or any(not isinstance(item.get("def_id"), int) for item in (*traits, *implementations))):
+        raise ValueError("duplicate or malformed affine guard trait identity")
+    from_trait = shared._named(traits, "core.convert.From")["def_id"]
+    try_trait = shared._named(traits, "core.ops.try_trait.Try")["def_id"]
+    residual_trait = shared._named(traits, "core.ops.try_trait.FromResidual")["def_id"]
+    v = lambda index: {"TypeVar": {"Free": index}}
+    for key, owner, trait, types in (
+        ("bool_u64", "core.convert.num", from_trait, [_U64, _BOOL]),
+        ("u64_u128", "core.convert.num", from_trait, [_U128, _U64]),
+        ("branch", "core.result", try_trait, [shared._adt(ids["result"], (v(0), v(1)))]),
+        ("residual", "core.result", residual_trait, [shared._adt(ids["result"], (v(0), v(2))),
+            shared._adt(ids["result"], (shared._adt(ids["infallible"]), v(1)))]),
+    ):
+        identity = functions[key]["item_meta"]["name"][-2]["Impl"]["Trait"]
+        history._impl_by_id(impls, identity, owner, trait, types)
+    generics = functions["residual"]["generics"]
+    expected_bound = {"regions": [], "skip_binder": {"id": from_trait, "generics": {
+        "regions": [], "types": [v(2), v(1)], "const_generics": [], "trait_refs": []}}}
+    clauses = generics.get("trait_clauses", [])
+    if (len(clauses) != 1 or clauses[0].get("origin") != "WhereClauseOnImpl"
+            or clauses[0].get("trait_") != expected_bound
+            or any(generics.get(key) for key in ("regions_outlive", "types_outlive", "trait_type_constraints"))):
+        raise ValueError("changed reviewed affine guard residual trait boundary")
+    same = [item for item in impls.values() if item.get("item_meta", {}).get("name", [])[:-1] == shared._path("core.convert")
+        and item.get("impl_trait", {}).get("id") == from_trait
+        and item.get("impl_trait", {}).get("generics", {}).get("types") == [v(0), v(0)]]
+    if len(same) != 1:
+        raise ValueError("missing affine guard same-error residual conversion")
+    history._impl_by_id(impls, same[0]["def_id"], "core.convert", from_trait, [v(0), v(0)])
+    capacity = shared._adt(ids["capacity"])
+    return [{"kind": {"TraitImpl": {"id": same[0]["def_id"], "generics": {
+        "regions": [], "types": [capacity], "const_generics": [], "trait_refs": []}}},
+        "trait_decl_ref": {"regions": [], "skip_binder": {"id": from_trait, "generics": {
+            "regions": [], "types": [capacity, capacity], "const_generics": [], "trait_refs": []}}}}]
+
+
+def guard_data(data):
+    from extract_grid3 import expanded_types
+    history, shared = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete affine guard source graph")
+    translated = expanded_types(data)["translated"]
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions, schemas = _select_functions(translated, ids)
+    by_id = {item["def_id"]: key for key, item in functions.items()}
+    positions = {}
+    global_positions = {}
+    for position, entry in enumerate(translated.get("ordered_decls", [])):
+        if isinstance(entry, dict) and set(entry) in ({"Fun"}, {"Global"}):
+            kind = next(iter(entry))
+            declaration = entry[kind]
+            if isinstance(declaration, dict) and set(declaration) == {"NonRec"}:
+                identity = declaration["NonRec"]
+                table = positions if kind == "Fun" else global_positions
+                if identity in table:
+                    raise ValueError("duplicated affine guard declaration order")
+                table[identity] = position
+    if any(identity not in positions for identity in by_id):
+        raise ValueError("discarded affine guard reachable declaration")
+    residual_refs = _residual_boundary(translated, functions, ids)
+    global_declarations = [item for item in translated.get("global_decls", []) if item]
+    if (len({item.get("def_id") for item in global_declarations}) != len(global_declarations)
+            or any(not isinstance(item.get("def_id"), int) for item in global_declarations)):
+        raise ValueError("duplicate or malformed affine guard global identity")
+    globals_ = [item for item in global_declarations
+        if shared._method(item, "navier.binary64", "ONE", shared._adt(ids["nonnegative"]))]
+    if len(globals_) != 1:
+        raise ValueError("missing unique affine guard ONE global")
+    one = globals_[0]
+    one_id = one.get("def_id")
+    empty = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+    initializer = functions["one_initializer"]
+    expected_value = {"kind": {"Call": [{"kind": {"Fun": {"Regular": initializer["def_id"]}},
+        "generics": empty}, []]}, "ty": shared._adt(ids["nonnegative"])}
+    if (one.get("item_meta", {}).get("is_local") is not True or one.get("item_meta", {}).get("opacity") != "Transparent"
+            or one.get("ty") != expected_value["ty"] or one.get("value") != expected_value
+            or one.get("src") != "TopLevel" or one.get("global_kind") != "NamedConst"
+            or initializer.get("is_global_initializer") != one_id
+            or one_id not in global_positions
+            or not positions[initializer["def_id"]] < global_positions[one_id] < positions[functions["below"]["def_id"]]):
+        raise ValueError("changed, opaque or discarded affine guard ONE initializer")
+    history._function_generics(one, regions=0)
+    edges = []
+    global_edges = []
+    for key, inventory in _inventory(ids).items():
+        item = functions[key]
+        observed = []
+        for reference, call in shared._calls(item["body"]):
+            if "Regular" in reference:
+                identity = reference["Regular"]
+                if identity not in by_id:
+                    raise ValueError("affine guard reaches a missing or unreviewed callee")
+                callee = by_id[identity]
+                regions, region_kind = schemas[callee]["regions"], "Body"
+                arity = len(schemas[callee]["signature"]["inputs"])
+                if positions[identity] >= positions[item["def_id"]]:
+                    raise ValueError("affine guard callee missing or out of order")
+                edges.append((item["def_id"], identity))
+            else:
+                builtin = reference["Builtin"]
+                if builtin == "ArrayRepeat":
+                    callee, regions, region_kind, arity = "repeat", 0, "Body", 1
+                elif builtin in ({"Index": {"is_array": True, "mutability": "Shared", "is_range": False}},
+                                  {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}}):
+                    callee = "index_shared" if builtin["Index"]["mutability"] == "Shared" else "index_mut"
+                    regions, region_kind, arity = 1, "Erased", 2
+                else:
+                    raise ValueError("unapproved affine guard builtin")
+            generics = call["func"]["Regular"]["generics"]
+            if (not isinstance(generics, dict) or set(generics) != set(empty)
+                    or len(generics["regions"]) != regions or len(call["args"]) != arity):
+                raise ValueError("changed affine guard call arity or lifetimes")
+            for region in generics["regions"]:
+                if (region_kind == "Erased" and region != "Erased" or region_kind == "Body" and
+                        (not isinstance(region, dict) or set(region) != {"Body"} or not isinstance(region["Body"], int))):
+                    raise ValueError("changed affine guard call lifetime instantiation")
+            if generics["trait_refs"] != (residual_refs if callee == "residual" else []):
+                raise ValueError("changed affine guard residual conversion or effect")
+            observed.append((callee, tuple(json.dumps(c, sort_keys=True) for c in generics["const_generics"]),
+                tuple(json.dumps(t, sort_keys=True) for t in generics["types"])))
+        if Counter(observed) != Counter(inventory):
+            raise ValueError("changed affine guard call inventory, types or widths: " + key)
+        references = _globals(item["body"])
+        expected_refs = [{"id": one_id, "generics": empty}] * 2 if key == "below" else []
+        if references != expected_refs:
+            raise ValueError("unreviewed affine guard global dependency")
+        global_edges.extend((item["def_id"], one_id, initializer["def_id"]) for _ in references)
+    scalars = lambda values: Counter(json.dumps(value, sort_keys=True) for value in values)
+    if shared._runtime_constants(functions["below"]["body"]) != scalars(
+            [{"Unsigned": ["U64", "0"]}] * 2 + [{"Unsigned": ["Usize", "2149"]}] * 2):
+        raise ValueError("changed affine guard lattice alignment or zero initialization")
+    if _runtime_booleans(functions["below"]["body"]) != Counter({False: 7, True: 6}):
+        raise ValueError("changed affine guard subtraction or strict-decision literals")
+    if shared._runtime_constants(initializer["body"]) != scalars([
+            {"Unsigned": ["U64", "1"]}, {"Signed": ["I32", "52"]}, {"Unsigned": ["Usize", "1022"]}]):
+        raise ValueError("changed affine guard exact ONE constant")
+    root = functions["below"]["def_id"]
+    visited = set()
+    def visit(identity):
+        if identity in visited:
+            return
+        visited.add(identity)
+        for caller, callee in edges:
+            if caller == identity:
+                visit(callee)
+        for caller, _, callee in global_edges:
+            if caller == identity:
+                visit(callee)
+    visit(root)
+    if visited != set(by_id):
+        raise ValueError("affine guard selected declarations are outside the actual call closure")
+    return {"selected_function_ids": [root], "reachable_function_ids": sorted(visited),
+        "reachable_local_function_ids": sorted(identity for identity in visited if schemas[by_id[identity]]["local"]),
+        "reachable_global_ids": [one_id], "call_edges": sorted(set(edges)), "global_edges": sorted(set(global_edges))}
+
+
+def guard_llbc(path: Path):
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        raise ValueError("could not read a complete affine guard LLBC graph") from error

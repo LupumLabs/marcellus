@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Replay the bounded audited sequence against the existing generated callers."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+
+import extract
+from evolution_models import DIRECTORY, NAMESPACE, SHARED, bind_caller
+from extract_release_caller import selected_methods, publish
+from verify import dependencies, snapshot
+
+from extract_endpoint_caller import compiler, COMPILER_COMMIT, COMPILER_SHA256
+
+ROOTS = ("crate::hybrid::evolution::_::execute", "crate::hybrid::evolution::_::new")
+OPAQUE = (*extract.PUBLIC_OPAQUE, "crate::hybrid::_::advance_until_audited",
+          "crate::hybrid::audit::_::release_audited")
+PROOFS = ("Verification/AuditedSequence",)
+
+
+def selected_graph(llbc: Path) -> list[int]:
+    module = ("navier", "hybrid", "evolution")
+    return selected_methods(llbc, (
+        ((*module, "Sequence"), module, "execute", "Shared"),
+        ((*module, "Sequence"), module, "new", None),
+        ((*module, "Owner"), module, "apply", "Mut"),
+        (("navier", "hybrid", "program", "Fuel"), ("navier", "hybrid", "program"), "charge", "Mut")))
+
+
+def verify(mode: str, output: Path, compiler_root: Path) -> None:
+    output.mkdir(parents=True, exist_ok=False)
+    binary = compiler(compiler_root)
+    _, charon, pins = extract.tool_pins()
+    dependencies()
+    before = snapshot()
+    raw = extract.translate(output / "raw", ROOTS, binary, charon,
+        namespace=NAMESPACE, subdir=DIRECTORY, opaque=OPAQUE)
+    selected_graph(output / "raw/source.llbc")
+    raw_files = {path.name: path.read_text() for path in raw.iterdir()}
+    for name in ("hybrid.evolution.Sequence.new", "hybrid.evolution.Sequence.execute",
+                 "hybrid.evolution.Sequence.execute_loop", "hybrid.evolution.Sequence.execute_loop.body",
+                 "hybrid.evolution.Owner.apply", "hybrid.program.Fuel.charge"):
+        if not re.search(r"(?m)^def " + re.escape(name) + r"\s", raw_files["Funs.lean"]):
+            raise ValueError(f"missing actual generated sequence body: {name}")
+    canonical = {name: (extract.LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+    bound = bind_caller(raw_files, canonical)
+    bound_modules = {DIRECTORY: bound}
+    if mode == "check":
+        for directory, files in bound_modules.items():
+            for name, content in files.items():
+                if content.encode() != (extract.LANE / directory / name).read_bytes():
+                    raise ValueError(f"stale {directory}/{name}; run generate")
+    extract.run(output, "model-boundary", ["python3", "-m", "unittest", "test_evolution_models.py",
+        "test_release_caller_models.py", "test_endpoint_caller_models.py"], cwd=extract.LANE)
+    ordered, seen = [], set()
+
+    def visit(module: str) -> None:
+        if module in seen:
+            return
+        seen.add(module)
+        source = extract.LANE / (module.replace(".", "/") + ".lean")
+        for path in extract.capture(extract.LANE, "lake", "env", "lean", "--src-deps", str(source)).splitlines():
+            try:
+                relative = Path(path).resolve().relative_to(extract.LANE)
+            except ValueError:
+                continue
+            if relative.parts[0] == "Navier" or relative == Path("Navier.lean"):
+                visit(str(relative.with_suffix("")).replace("/", "."))
+        ordered.append(module)
+
+    for name in PROOFS:
+        visit("Navier." + name.replace("/", "."))
+    fresh = output / "fresh"
+    for module in ordered:
+        relative = Path(module.replace(".", "/") + ".lean")
+        destination = fresh / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(extract.LANE / relative, destination)
+    for directory, files in bound_modules.items():
+        for name, content in files.items():
+            (fresh / directory / name).write_text(content)
+    paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_PATH").split(os.pathsep)
+    owned_cache = (extract.LANE / ".lake/build/lib/lean").resolve()
+    paths = [str(Path(path).resolve()) for path in paths if Path(path).resolve() != owned_cache]
+    environment = dict(os.environ, LEAN_PATH=os.pathsep.join([str(fresh), *paths]))
+    lean = extract.capture(extract.LANE, "lake", "env", "which", "lean")
+    for module in ordered:
+        source = fresh / (module.replace(".", "/") + ".lean")
+        extract.run(output, module.replace(".", "-"), [lean, "-M8192", "-DwarningAsError=true",
+            "--root=" + str(fresh), "-o", str(source.with_suffix(".olean")), str(source)],
+            cwd=extract.LANE, environment=environment)
+        if "sorryAx" in (output / (module.replace(".", "-") + ".log")).read_text():
+            raise ValueError(f"proof hole in {module}")
+    if snapshot() != before:
+        raise ValueError("audited sequence inputs changed during verification")
+    compiler(compiler_root)
+    extract.tool_pins()
+    dependencies()
+    report = {"status": "passed", "mode": mode, "canonical_renewal": False,
+        "scope": "actual bounded sequence linked to generated audited delay and release callers",
+        "compiler_commit": COMPILER_COMMIT, "compiler_sha256": COMPILER_SHA256,
+        "canonical_pins": pins, "invariant_checks": True, "owned_cache_excluded": True,
+        "token_checked_trailing_layout": True,
+        "selected_function_ids": selected_graph(output / "raw/source.llbc"), "opaque": OPAQUE,
+        "llbc_sha256": hashlib.sha256((output / "raw/source.llbc").read_bytes()).hexdigest(),
+        "modules": ordered, "source_files_sha256": before,
+        "raw_files_sha256": {name: hashlib.sha256(value.encode()).hexdigest() for name, value in raw_files.items()},
+        "bound_files_sha256": {directory: {name: hashlib.sha256(value.encode()).hexdigest()
+            for name, value in files.items()} for directory, files in bound_modules.items()},
+        "limits": ["Native evolution and stored-bit correspondence remain external.",
+                   "The estimate targets the exact ODE at stored rates and stored duration, not a continuum PDE.",
+                   "A conclusion does not change the existing measured commit policy.",
+                   "Canonical compiler publication and pin migration are not performed.",
+                   "External dependency objects are reused; all owned proof modules are fresh."]}
+    if mode == "generate":
+        publish(bound_modules)
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Audited sequence {mode} passed: {len(ordered)} fresh modules; {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "generate"))
+    parser.add_argument("--compiler-root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    verify(args.mode, args.output.resolve(), args.compiler_root.resolve())
+
+
+if __name__ == "__main__":
+    main()

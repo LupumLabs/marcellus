@@ -1,0 +1,205 @@
+"""Reject drift in the audited sequence's generated boundary."""
+
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+
+import extract_evolution as replay
+from audited_models import block
+from evolution_models import DIRECTORY, EXTERNALS, LOCAL, NAMESPACE, SHARED, bind_caller
+from inventory_models import PRELUDE
+
+LANE = Path(__file__).parent
+CANONICAL = {name: (LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+
+
+def raw_sequence():
+    declarations = [block(CANONICAL[module], name)[0]
+                    for module, names in SHARED.items() for name in names]
+    return {
+        **EXTERNALS,
+        "Types.lean": f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.TypesExternal\n{PRELUDE}"
+        f"namespace {NAMESPACE}\n\n" + "\n\n".join([*declarations, *LOCAL.values()])
+        + f"\n\nend {NAMESPACE}\n",
+        "Funs.lean": f"namespace {NAMESPACE}\ndef actual_call := unchanged_body\nend {NAMESPACE}\n",
+    }
+
+
+def path(*names):
+    return [{"Ident": [name, 0]} for name in names]
+
+
+def selected_fixture():
+    specs = (
+        (("navier", "hybrid", "evolution", "Sequence"),
+         ("navier", "hybrid", "evolution"), "execute", "Shared", 0),
+        (("navier", "hybrid", "evolution", "Sequence"),
+         ("navier", "hybrid", "evolution"), "new", None, 0),
+        (("navier", "hybrid", "evolution", "Owner"),
+         ("navier", "hybrid", "evolution"), "apply", "Mut", 1),
+        (("navier", "hybrid", "program", "Fuel"),
+         ("navier", "hybrid", "program"), "charge", "Mut", 2),
+    )
+    types = [{"def_id": index, "item_meta": {"name": path(*receiver)}}
+             for index, receiver in enumerate((specs[0][0], specs[2][0], specs[3][0]))]
+    functions = []
+    for index, (receiver, module, method, borrow, receiver_id) in enumerate(specs):
+        ty = {"Adt": {"id": {"Adt": receiver_id},
+            "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+        implementation = {"Impl": {"Ty": {"kind": "InherentImplBlock",
+            "params": {"types": []}, "skip_binder": {"Deduplicated": index + 100}}}}
+        signature = {"inputs": []}
+        if borrow is not None:
+            signature["inputs"] = [{"Ref": ["Erased", {"HashConsedValue": [index + 100, ty]}, borrow]}]
+        else:
+            signature["output"] = {"HashConsedValue": [index + 100, ty]}
+        functions.append({"def_id": index, "body": {"Structured": {}},
+            "item_meta": {"name": path(*module) + [implementation] + path(method)},
+            "signature": signature})
+    return {"has_errors": False, "translated": {"fun_decls": functions, "type_decls": types,
+        "ordered_decls": [{"Fun": {"NonRec": index}} for index in range(len(specs))]}}
+
+
+class EvolutionBoundaryTests(unittest.TestCase):
+    def test_shared_owners_and_only_capability_insertion(self):
+        raw = raw_sequence()
+        bound = bind_caller(raw, CANONICAL)
+        insertion = ("\nvariable [NavierSource.PublicTypes] [NavierSource.PublicOperations] "
+                     "[NavierSource.ProgramOperations] [NavierReleaseCallerSource.Operations]\n")
+        opening = f"namespace {NAMESPACE}\n"
+        self.assertEqual(bound["Funs.lean"], raw["Funs.lean"].replace(opening, opening + insertion))
+        for module, names in SHARED.items():
+            for name in names:
+                self.assertIn(f"abbrev {name} := Navier{module}.{name}", bound["Types.lean"])
+        for declaration in LOCAL.values():
+            self.assertIn(declaration, bound["Types.lean"])
+        self.assertIn("variable [NavierSource.PublicTypes]", bound["Types.lean"])
+
+    def test_trailing_layout_is_removed_without_changing_tokens_or_literals(self):
+        raw = raw_sequence()
+        raw["Funs.lean"] = raw["Funs.lean"].replace("unchanged_body\n", "unchanged_body \t\n")
+        bound = bind_caller(raw, CANONICAL)
+        for value in bound.values():
+            self.assertFalse(re.search(r"[ \t]+$", value, re.MULTILINE))
+        for literal in ('"a \nb"', '"a\\\"b \nc"', '«a \nb»'):
+            raw = raw_sequence()
+            raw["Funs.lean"] = raw["Funs.lean"].replace("unchanged_body", literal)
+            with self.subTest(literal=literal), self.assertRaisesRegex(ValueError, "string literals"):
+                bind_caller(raw, CANONICAL)
+
+    def test_external_surface_drift(self):
+        for file, old, new in (
+            ("TypesExternal_Template.lean", '"alloc::collections::TryReserveError"', '"other::TryReserveError"'),
+            ("TypesExternal_Template.lean", "periodic.TransformPlans", "periodic.OtherPlans"),
+            ("FunsExternal_Template.lean", "hybrid.Simulation → reference.release.audit.AuditBudget",
+             "hybrid.State → reference.release.audit.AuditBudget"),
+            ("FunsExternal_Template.lean", "hybrid.endpoint.AuditedDelayError", "hybrid.endpoint.OtherDelayError"),
+        ):
+            raw = raw_sequence()
+            self.assertIn(old, raw[file])
+            raw[file] = raw[file].replace(old, new)
+            with self.subTest(file=file, old=old), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_caller(raw, CANONICAL)
+
+    def test_shared_and_local_type_shape_or_identity_drift(self):
+        for old, new in (
+            ("  significand : Std.U64", "  significand : Bool"),
+            ("[navier::binary64::Nonnegative]", "[foreign::Nonnegative]"),
+            ("  rhs : reference.rhs.AuditBudget", "  rhs : Std.Usize"),
+            ("[navier::hybrid::evolution::Owner]", "[foreign::Owner]"),
+            ("Source: 'src/hybrid/evolution.rs'", "Source: 'src/other.rs'"),
+        ):
+            raw = raw_sequence()
+            self.assertIn(old, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bind_caller(raw, CANONICAL)
+
+    def test_context_file_set_duplicates_and_source_coordinates(self):
+        raw = raw_sequence()
+        raw["Types.lean"] = re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-999:1", raw["Types.lean"])
+        bind_caller(raw, CANONICAL)
+        for file in ("Types.lean", *EXTERNALS):
+            changed = raw_sequence()
+            changed[file] += "\naxiom unchecked : False\n"
+            with self.subTest(file=file), self.assertRaises(ValueError):
+                bind_caller(changed, CANONICAL)
+        for file in ("Types.lean", "Funs.lean", *EXTERNALS):
+            changed = raw_sequence()
+            del changed[file]
+            with self.subTest(missing_file=file), self.assertRaises(ValueError):
+                bind_caller(changed, CANONICAL)
+        for command in ("abbrev hidden := True", "set_option autoImplicit true", "namespace Other"):
+            changed = raw_sequence()
+            changed["Types.lean"] = changed["Types.lean"].replace(
+                f"namespace {NAMESPACE}\n", f"namespace {NAMESPACE}\n{command}\n")
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                bind_caller(changed, CANONICAL)
+        declaration = next(iter(LOCAL.values()))
+        for mode in ("missing", "duplicate"):
+            changed = raw_sequence()
+            if mode == "missing":
+                changed["Types.lean"] = changed["Types.lean"].replace(declaration, "")
+            else:
+                changed["Types.lean"] += declaration + "\n\n"
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                bind_caller(changed, CANONICAL)
+        changed = raw_sequence()
+        changed["Extra.lean"] = ""
+        with self.assertRaises(ValueError):
+            bind_caller(changed, CANONICAL)
+
+    def test_selected_sequence_graph_and_rejections(self):
+        base = selected_fixture()
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "source.llbc"
+            destination.write_text(json.dumps(base))
+            self.assertEqual(replay.selected_graph(destination), [0, 1, 2, 3])
+            self.assertEqual(base["translated"]["fun_decls"][1]["signature"]["inputs"], [])
+            specs = ((0, 0, "Shared"), (1, 0, None), (2, 1, "Mut"), (3, 2, "Mut"))
+            for index, (function_id, receiver_id, borrow) in enumerate(specs):
+                for change in ("errors", "missing", "opaque", "unordered", "duplicate", "foreign",
+                               "wrong_impl", "trait", "missing_type", "type_identity", "unresolved",
+                               "borrowed_type", "borrow"):
+                    if change in ("borrowed_type", "borrow") and borrow is None:
+                        continue
+                    data = json.loads(json.dumps(base))
+                    graph = data["translated"]
+                    method = graph["fun_decls"][function_id]
+                    if change == "errors":
+                        data["has_errors"] = True
+                    elif change == "missing":
+                        graph["fun_decls"].pop(function_id)
+                    elif change == "opaque":
+                        method["body"] = None
+                    elif change == "unordered":
+                        graph["ordered_decls"].pop(function_id)
+                    elif change == "duplicate":
+                        graph["fun_decls"].append(method)
+                    elif change == "foreign":
+                        method["item_meta"]["name"][2] = {"Ident": ["other", 0]}
+                    elif change == "wrong_impl":
+                        method["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"] = {
+                            "Adt": {"id": {"Adt": 99}, "generics": {
+                                "regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+                    elif change == "trait":
+                        method["item_meta"]["name"][-2]["Impl"]["Ty"]["kind"] = "TraitImpl"
+                    elif change == "missing_type":
+                        graph["type_decls"].pop(receiver_id)
+                    elif change == "type_identity":
+                        graph["type_decls"][receiver_id]["item_meta"]["name"][-1] = {"Ident": ["other", 0]}
+                    elif change == "unresolved":
+                        method["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"] = {"Deduplicated": 999}
+                    elif change == "borrowed_type":
+                        method["signature"]["inputs"][0]["Ref"][1]["HashConsedValue"][1]["Adt"]["id"]["Adt"] = 99
+                    elif change == "borrow":
+                        method["signature"]["inputs"][0]["Ref"][2] = "Mut" if borrow == "Shared" else "Shared"
+                    destination.write_text(json.dumps(data))
+                    with self.subTest(index=index, change=change), self.assertRaises(ValueError):
+                        replay.selected_graph(destination)
+
+
+if __name__ == "__main__":
+    unittest.main()

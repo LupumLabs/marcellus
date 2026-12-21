@@ -1,0 +1,530 @@
+"""Bind actual episode producers to shared types, preserving emitted function bodies."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/EpisodeProducerSource"
+NAMESPACE = "NavierEpisodeProducerSource"
+
+SHARED = {'Source': ('minerva.metis.petri.execution.PetriSelectionError',
+            'minerva.metis.petri.PetriAllocationError',
+            'binary64.Nonnegative',
+            'binary64.InvalidWord',
+            'NumericalError',
+            'inventory.InventorySide',
+            'inventory.InventoryError',
+            'hybrid.HybridError',
+            'periodic.PeriodicTransport',
+            'hybrid.MassTolerance',
+            'hybrid.interval.DelayInterval',
+            'hybrid.delay.DelayBuilder',
+            'hybrid.Occurrence',
+            'hybrid.Acceptance',
+            'hybrid.Particle',
+            'hybrid.State',
+            'hybrid.PreparedDelay',
+            'hybrid.DelayBudget',
+            'hybrid.DelayRefusal',
+            'hybrid.preparation.PreparationError',
+            'hybrid.horizon.Horizon',
+            'hybrid.program.Fuel'),
+ 'ArithmeticSource': ('binary64.Finite',
+                      'reference.release.CoordinateError',
+                      'reference.release.audit.Component',
+                      'reference.release.audit.AuditError',
+                      'hybrid.audit.AuditedReleaseError',
+                      'reference.transport.periodic.Rate',
+                      'reference.transport.periodic.InputError',
+                      'reference.transport.FaceOverflow',
+                      'reference.transport.periodic.Overflow',
+                      'reference.rhs.Component',
+                      'reference.rhs.AuditError',
+                      'reference.transport.periodic.audit.AuditedError',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointField',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointError',
+                      'reference.transport.periodic.audit.endpoint.EndpointAuditError',
+                      'periodic.endpoint.EndpointAssessmentError',
+                      'reference.duration.DurationError',
+                      'hybrid.endpoint.AuditedDelayError',
+                      'reference.Register',
+                      'reference.transport.periodic.audit.Audit',
+                      'reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointConclusion',
+                      'reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit',
+                      'reference.duration.Duration',
+                      'reference.transport.periodic.audit.endpoint.EndpointReport',
+                      'hybrid.endpoint.PreparedAuditedDelay',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget',
+                      'reference.rhs.AuditBudget',
+                      'reference.operations.FiniteBinary64',
+                      'reference.transport.periodic.Periodic',
+                      'reference.transport.FaceUpdate',
+                      'reference.encoding.BinaryWord',
+                      'reference.encoding.Sign',
+                      'reference.NonZeroRegister',
+                      'reference.Division',
+                      'reference.BitPosition',
+                      'reference.encoding.BinaryFormat',
+                      'reference.encoding.BinaryLattice',
+                      'reference.encoding.LatticePoint',
+                      'reference.transport.periodic.Derivative',
+                      'reference.transport.periodic.audit.AuditedDerivative',
+                      'reference.signed.Capacity',
+                      'reference.signed.SignedSum',
+                      'reference.rhs.Admitted',
+                      'reference.rhs.Words',
+                      'reference.rhs.Residual',
+                      'reference.rhs.AuditAttempt',
+                      'reference.transport.periodic.audit.affine.AffineResidual',
+                      'reference.transport.periodic.audit.affine.time.AffineBound',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointBound',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointAttempt',
+                      'reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointAssessment',
+                      'hybrid.observation.amount.CellObservationError',
+                      'reference.observation.Threshold',
+                      'hybrid.reference_episode.guarded.CellDelayBoundary',
+                      'hybrid.reference_episode.guarded.Manifest',
+                      'reference.transport.periodic.audit.polygon.PolygonSlab',
+                      'reference.history.ElapsedTime',
+                      'reference.history.AmountRadius',
+                      'reference.transport.periodic.audit.polygon.PolygonBound',
+                      'reference.transport.periodic.audit.affine.time.guard.CellGuardBudget',
+                      'reference.transport.periodic.audit.affine.time.guard.CellGuardField',
+                      'reference.history.HistoryQuantity',
+                      'reference.history.HistoryError',
+                      'reference.transport.periodic.audit.affine.time.guard.CellGuardError',
+                      'hybrid.reference_episode.guarded.ManifestCheckError',
+                      'reference.transport.periodic.audit.affine.time.guard.CellGuardConclusion',
+                      'reference.transport.periodic.audit.polygon.PolygonCellGuard',
+                      'reference.triple.Error',
+                      'reference.transport.periodic.audit.polygon.PolygonEndpoint',
+                      'reference.transport.periodic.audit.polygon.PolygonError',
+                      'hybrid.reference_episode.EpisodeError',
+                      'hybrid.reference_episode.guarded.GuardedDelayError',
+                      'hybrid.reference_episode.guarded.CheckedSlab',
+                      'reference.history.PositionRadius',
+                      'hybrid.reference_episode.EpisodePacketStatus',
+                      'hybrid.reference_episode.EpisodeOrigin',
+                      'hybrid.reference_episode.EpisodeSnapshot',
+                      'hybrid.reference_episode.guarded.GuardedInterval',
+                      'hybrid.reference_episode.NextDelayLedger',
+                      'hybrid.reference_episode.StagedEpisodeDelay',
+                      'hybrid.reference_episode.guarded.PreparedGuardedDelay',
+                      'reference.transport.periodic.audit.polygon.PolygonBudget',
+                      'reference.transport.periodic.audit.polygon.PolygonHistory',
+                      'reference.transport.periodic.audit.polygon.PolygonInput',
+                      'reference.transport.periodic.audit.polygon.SlabUpdate',
+                      'reference.triple.SignedSum',
+                      'reference.triple.Decoded',
+                      'reference.triple.Admitted',
+                      'reference.triple.Term',
+                      'reference.triple.Row',
+                      'reference.transport.periodic.audit.polygon.CellWords',
+                      'hybrid.reference_episode.guarded.IntervalSource',
+                      'hybrid.reference_episode.EpisodeDelay',
+                      'hybrid.reference_episode.guarded.GuardedEpisodeDelay')}
+
+LOCAL = {'hybrid.endpoint.AuditedDelayOwner': ('structure hybrid.endpoint.AuditedDelayOwner where\n'
+                                       '  state : hybrid.State\n'
+                                       '  budget : hybrid.DelayBudget\n'
+                                       '  model : periodic.PeriodicTransport\n'
+                                       '  initial_inventory : F64\n'
+                                       '  tolerance : hybrid.MassTolerance',
+                                       '/-- [navier::hybrid::endpoint::AuditedDelayOwner]\n'
+                                       "    Source: 'src/hybrid/endpoint.rs' -/\n"),
+ 'hybrid.endpoint.AuditedDelayOwner.prepare_until_audited.closure': ('def '
+                                                                     'hybrid.endpoint.AuditedDelayOwner.prepare_until_audited.closure '
+                                                                     ':=\n'
+                                                                     '  periodic.PeriodicTransport '
+                                                                     '× F64 × hybrid.MassTolerance '
+                                                                     '×\n'
+                                                                     '  '
+                                                                     'hybrid.interval.DelayInterval',
+                                                                     '/-- '
+                                                                     "[navier::hybrid::endpoint::{navier::hybrid::endpoint::AuditedDelayOwner<'a>}::prepare_until_audited::closure]\n"
+                                                                     '    Source: '
+                                                                     "'src/hybrid/endpoint.rs' "
+                                                                     '-/\n'),
+ 'hybrid.reference_episode.EpisodeCut.capture.closure': ('def '
+                                                         'hybrid.reference_episode.EpisodeCut.capture.closure '
+                                                         ':= Unit',
+                                                         '/-- '
+                                                         "[navier::hybrid::reference_episode::{navier::hybrid::reference_episode::EpisodeCut<'_0>}::capture::closure]\n"
+                                                         '    Source: '
+                                                         "'src/hybrid/reference_episode.rs' -/\n"
+                                                         '@[reducible]\n'),
+ 'hybrid.reference_episode.EpisodeCut': ('structure hybrid.reference_episode.EpisodeCut where\n'
+                                         '  state : hybrid.State\n'
+                                         '  origin : hybrid.reference_episode.EpisodeOrigin\n'
+                                         '  radius : reference.history.AmountRadius\n'
+                                         '  elapsed : reference.history.ElapsedTime\n'
+                                         '  ordinal : Std.U64\n'
+                                         '  packet : hybrid.reference_episode.EpisodePacketStatus\n'
+                                         '  delays : hybrid.DelayBudget\n'
+                                         '  actions : Std.U64\n'
+                                         '  marking : Std.U64',
+                                         '/-- [navier::hybrid::reference_episode::EpisodeCut]\n'
+                                         "    Source: 'src/hybrid/reference_episode.rs' -/\n"),
+ 'hybrid.reference_episode.StageOrdinal': ('structure hybrid.reference_episode.StageOrdinal where\n'
+                                           '  current : Std.U64\n'
+                                           '  next : Std.U64',
+                                           '/-- [navier::hybrid::reference_episode::StageOrdinal]\n'
+                                           "    Source: 'src/hybrid/reference_episode.rs' -/\n"),
+ 'reference.history.CircleMotion': ('structure reference.history.CircleMotion where\n'
+                                    '  length : reference.Register 33#usize\n'
+                                    '  modulus : reference.NonZeroRegister 66#usize\n'
+                                    '  half_period : reference.Register 66#usize\n'
+                                    '  velocity : binary64.Finite',
+                                    '/-- [navier::reference::history::CircleMotion]\n'
+                                    "    Source: 'src/reference/history.rs' -/\n"),
+ 'hybrid.reference_episode.EpisodeDelayOwner': ('structure '
+                                                'hybrid.reference_episode.EpisodeDelayOwner where\n'
+                                                '  physical : hybrid.endpoint.AuditedDelayOwner\n'
+                                                '  origin : '
+                                                'hybrid.reference_episode.EpisodeOrigin\n'
+                                                '  motion : reference.history.CircleMotion\n'
+                                                '  radius : reference.history.AmountRadius\n'
+                                                '  elapsed : reference.history.ElapsedTime\n'
+                                                '  ordinal : '
+                                                'hybrid.reference_episode.StageOrdinal\n'
+                                                '  packet : '
+                                                'hybrid.reference_episode.EpisodePacketStatus\n'
+                                                '  actions : Std.U64\n'
+                                                '  marking : Std.U64',
+                                                '/-- '
+                                                '[navier::hybrid::reference_episode::EpisodeDelayOwner]\n'
+                                                "    Source: 'src/hybrid/reference_episode.rs' "
+                                                '-/\n')}
+
+SHARED["ArithmeticSource"] += ('reference.transport.periodic.audit.polygon.OwnedPolygonSlab',
+ 'reference.transport.periodic.audit.polygon.OwnedPolygonGeometry',
+ 'reference.transport.periodic.audit.polygon.OwnedPolygonBound',
+ 'reference.transport.periodic.audit.polygon.PolygonCaptureBudget',
+ 'reference.transport.periodic.audit.polygon.PolygonCaptureError')
+
+LOCAL.update({'hybrid.reference_episode.guarded.DelayRequest': ('structure '
+                                                   'hybrid.reference_episode.guarded.DelayRequest '
+                                                   'where\n'
+                                                   '  target_time : F64\n'
+                                                   '  limit :\n'
+                                                   '    '
+                                                   'reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit',
+                                                   '/-- '
+                                                   '[navier::hybrid::reference_episode::guarded::DelayRequest]\n'
+                                                   '    Source: '
+                                                   "'src/hybrid/reference_episode/guarded.rs' "
+                                                   '-/\n'),
+ 'hybrid.reference_episode.guarded.ManifestCheckpoint': ('inductive '
+                                                         'hybrid.reference_episode.guarded.ManifestCheckpoint '
+                                                         'where\n'
+                                                         '| Unpaid : Std.Usize → '
+                                                         'hybrid.reference_episode.guarded.ManifestCheckpoint\n'
+                                                         '| Unresolved :\n'
+                                                         '  Std.Usize →\n'
+                                                         '  Std.Usize →\n'
+                                                         '  '
+                                                         'hybrid.reference_episode.guarded.ManifestCheckpoint\n'
+                                                         '| GuardRefused :\n'
+                                                         '  Std.Usize →\n'
+                                                         '  '
+                                                         'reference.transport.periodic.audit.affine.time.guard.CellGuardError '
+                                                         '→\n'
+                                                         '  '
+                                                         'hybrid.reference_episode.guarded.ManifestCheckpoint',
+                                                         '/-- '
+                                                         '[navier::hybrid::reference_episode::guarded::ManifestCheckpoint]\n'
+                                                         '    Source: '
+                                                         "'src/hybrid/reference_episode/guarded.rs' "
+                                                         '-/\n'
+                                                         '@[discriminant isize]\n'),
+ 'hybrid.reference_episode.guarded.PendingPhase': ('inductive '
+                                                   'hybrid.reference_episode.guarded.PendingPhase '
+                                                   'where\n'
+                                                   '| NeedsAnalysis : '
+                                                   'hybrid.reference_episode.guarded.PendingPhase\n'
+                                                   '| Checked :\n'
+                                                   '  '
+                                                   'reference.transport.periodic.audit.polygon.OwnedPolygonBound '
+                                                   '→\n'
+                                                   '  '
+                                                   'hybrid.reference_episode.guarded.ManifestCheckpoint '
+                                                   '→\n'
+                                                   '  '
+                                                   'hybrid.reference_episode.guarded.PendingPhase',
+                                                   '/-- '
+                                                   '[navier::hybrid::reference_episode::guarded::PendingPhase]\n'
+                                                   '    Source: '
+                                                   "'src/hybrid/reference_episode/guarded.rs' -/\n"
+                                                   '@[discriminant isize]\n'),
+ 'hybrid.reference_episode.guarded.GuardedDelayStatus': ('inductive '
+                                                         'hybrid.reference_episode.guarded.GuardedDelayStatus '
+                                                         'where\n'
+                                                         '| NeedsAnalysis : '
+                                                         'hybrid.reference_episode.guarded.GuardedDelayStatus\n'
+                                                         '| NeedsGuardWork :\n'
+                                                         '  Std.Usize →\n'
+                                                         '  '
+                                                         'hybrid.reference_episode.guarded.GuardedDelayStatus\n'
+                                                         '| Unresolved :\n'
+                                                         '  Std.Usize →\n'
+                                                         '  Std.Usize →\n'
+                                                         '  '
+                                                         'hybrid.reference_episode.guarded.GuardedDelayStatus\n'
+                                                         '| GuardRefused :\n'
+                                                         '  Std.Usize →\n'
+                                                         '  '
+                                                         'reference.transport.periodic.audit.affine.time.guard.CellGuardError '
+                                                         '→\n'
+                                                         '  '
+                                                         'hybrid.reference_episode.guarded.GuardedDelayStatus',
+                                                         '/-- '
+                                                         '[navier::hybrid::reference_episode::guarded::GuardedDelayStatus]\n'
+                                                         '    Source: '
+                                                         "'src/hybrid/reference_episode/guarded.rs'\n"
+                                                         '    Visibility: public -/\n'
+                                                         '@[discriminant isize]\n'),
+ 'hybrid.reference_episode.guarded.GuardedAnalysisError': ('inductive '
+                                                           'hybrid.reference_episode.guarded.GuardedAnalysisError '
+                                                           'where\n'
+                                                           '| Operator :\n'
+                                                           '  '
+                                                           'reference.transport.periodic.InputError '
+                                                           '→\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.GuardedAnalysisError\n'
+                                                           '| Polygon :\n'
+                                                           '  '
+                                                           'reference.transport.periodic.audit.polygon.PolygonError '
+                                                           '→\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.GuardedAnalysisError\n'
+                                                           '| DurationHistory :\n'
+                                                           '  reference.history.HistoryError →\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.GuardedAnalysisError\n'
+                                                           '| DurationMismatch :\n'
+                                                           '  Std.U64 →\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.GuardedAnalysisError\n'
+                                                           '| Capture :\n'
+                                                           '  '
+                                                           'reference.transport.periodic.audit.polygon.PolygonCaptureError '
+                                                           '→\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.GuardedAnalysisError',
+                                                           '/-- '
+                                                           '[navier::hybrid::reference_episode::guarded::GuardedAnalysisError]\n'
+                                                           '    Source: '
+                                                           "'src/hybrid/reference_episode/guarded.rs'\n"
+                                                           '    Visibility: public -/\n'
+                                                           '@[discriminant isize]\n'),
+ 'hybrid.reference_episode.guarded.PendingGuardedDelay': ('structure '
+                                                          'hybrid.reference_episode.guarded.PendingGuardedDelay '
+                                                          'where\n'
+                                                          '  staged : '
+                                                          'hybrid.reference_episode.StagedEpisodeDelay\n'
+                                                          '  manifest : '
+                                                          'hybrid.reference_episode.guarded.Manifest\n'
+                                                          '  request : '
+                                                          'hybrid.reference_episode.guarded.DelayRequest\n'
+                                                          '  phase : '
+                                                          'hybrid.reference_episode.guarded.PendingPhase',
+                                                          '/-- '
+                                                          '[navier::hybrid::reference_episode::guarded::PendingGuardedDelay]\n'
+                                                          '    Source: '
+                                                          "'src/hybrid/reference_episode/guarded.rs'\n"
+                                                          '    Visibility: public -/\n'),
+ 'hybrid.reference_episode.guarded.GuardedAnalysisRefusal': ('structure '
+                                                             'hybrid.reference_episode.guarded.GuardedAnalysisRefusal '
+                                                             'where\n'
+                                                             '  pending : '
+                                                             'hybrid.reference_episode.guarded.PendingGuardedDelay\n'
+                                                             '  error : '
+                                                             'hybrid.reference_episode.guarded.GuardedAnalysisError',
+                                                             '/-- '
+                                                             '[navier::hybrid::reference_episode::guarded::GuardedAnalysisRefusal]\n'
+                                                             '    Source: '
+                                                             "'src/hybrid/reference_episode/guarded.rs'\n"
+                                                             '    Visibility: public -/\n'),
+ 'hybrid.reference_episode.guarded.GuardedDelayProgress': ('inductive '
+                                                           'hybrid.reference_episode.guarded.GuardedDelayProgress '
+                                                           'where\n'
+                                                           '| Ready :\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.PreparedGuardedDelay '
+                                                           '→\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.GuardedDelayProgress\n'
+                                                           '| Pending :\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.PendingGuardedDelay '
+                                                           '→\n'
+                                                           '  '
+                                                           'hybrid.reference_episode.guarded.GuardedDelayProgress',
+                                                           '/-- '
+                                                           '[navier::hybrid::reference_episode::guarded::GuardedDelayProgress]\n'
+                                                           '    Source: '
+                                                           "'src/hybrid/reference_episode/guarded.rs'\n"
+                                                           '    Visibility: public -/\n'
+                                                           '@[discriminant isize]\n')})
+
+LOCAL['hybrid.reference_episode.guarded.run.GuardedRun'] = (
+    'structure hybrid.reference_episode.guarded.run.GuardedRun where\n'
+    '  pending : hybrid.reference_episode.guarded.PendingGuardedDelay\n'
+    '  fuel : hybrid.program.Fuel',
+    '/-- [navier::hybrid::reference_episode::guarded::run::GuardedRun]\n'
+    "    Source: 'src/hybrid/reference_episode/guarded/run.rs'\n"
+    '    Visibility: public -/\n',
+)
+
+EXTERNALS = {
+    "TypesExternal_Template.lean": "import Aeneas\n" + PRELUDE + "axiom periodic.TransformPlans : Type\n",
+    "FunsExternal_Template.lean": "import Aeneas\nimport Navier.EpisodeProducerSource.Types\n" + PRELUDE + """
+open NavierEpisodeProducerSource
+@[rust_fun "core::f64::{f64}::to_bits"]
+axiom core.f64.F64.to_bits : F64 → Result Std.U64
+axiom hybrid.delay.DelayBuilder.build
+  : hybrid.delay.DelayBuilder → hybrid.State → Result (core.result.Result
+    (hybrid.State × hybrid.Acceptance) hybrid.HybridError)
+axiom hybrid.interval.duration_between : F64 → F64 → Result F64
+""",
+}
+
+REQUIRED_FUNCTIONS = (
+    "hybrid.preparation.prepare_delay",
+    "hybrid.endpoint.assess_prepared",
+    "hybrid.endpoint.AuditedDelayOwner.prepare_until_audited",
+    "hybrid.reference_episode.EpisodeCut.capture_loop.body",
+    "hybrid.reference_episode.EpisodeCut.capture_loop",
+    "hybrid.reference_episode.EpisodeCut.capture",
+    "hybrid.reference_episode.NextDelayLedger.snapshot",
+    "hybrid.reference_episode.StageOrdinal.new",
+    "hybrid.reference_episode.EpisodeDelayOwner.stage",
+    "hybrid.reference_episode.guarded.PreparedGuardedDelay.check_staged",
+    "hybrid.reference_episode.guarded.PreparedGuardedDelay.commit",
+)
+
+REQUIRED_FUNCTIONS += ('hybrid.reference_episode.guarded.PendingGuardedDelay.from_staged',
+ 'hybrid.reference_episode.guarded.PendingGuardedDelay.status',
+ 'hybrid.reference_episode.guarded.PendingPhase.status',
+ 'hybrid.reference_episode.guarded.PendingGuardedDelay.replace_analysis',
+ 'hybrid.reference_episode.guarded.PendingGuardedDelay.resume',
+ 'hybrid.reference_episode.guarded.IntervalSource.capture',
+ 'hybrid.reference_episode.guarded.IntervalSource.check_owned_analysis',
+ 'hybrid.reference_episode.guarded.Manifest.check_owned_from',
+ 'hybrid.reference_episode.guarded.GuardedInterval.capture_owned',
+ 'hybrid.reference_episode.guarded.capture_owned_slabs_from',
+ 'reference.transport.periodic.audit.polygon.PolygonBound.capture',
+ 'reference.transport.periodic.audit.polygon.PolygonBound.capture_geometry',
+ 'reference.transport.periodic.audit.polygon.capture_finite_prefix',
+ 'reference.transport.periodic.audit.polygon.capture_polygon_slabs',
+ 'reference.transport.periodic.audit.polygon.capture_polygon_history',
+ 'reference.transport.periodic.audit.polygon.OwnedPolygonBound.cell_guard_decision',
+ 'reference.transport.periodic.audit.polygon.OwnedPolygonBound.cell_guard_from',
+ 'reference.transport.periodic.audit.polygon.OwnedPolygonBound.check_cell_guard',
+ 'hybrid.reference_episode.guarded.run.GuardedRun.from_pending',
+ 'hybrid.reference_episode.guarded.run.GuardedRun.cancel',
+ 'hybrid.program.Fuel.charge')
+
+ARITHMETIC_OWNERS = (
+    "minerva.metis.petri.execution.PetriSelectionError",
+    "minerva.metis.petri.PetriAllocationError",
+    "NumericalError",
+    "inventory.InventorySide",
+    "inventory.InventoryError",
+    "hybrid.HybridError",
+    "hybrid.PreparedDelay",
+    "hybrid.Occurrence",
+    "hybrid.Acceptance",
+    "hybrid.Particle",
+    "hybrid.State",
+    "hybrid.DelayBudget",
+)
+
+
+def share_owner_types(arithmetic: str, canonical: str) -> str:
+    """Share the native custody carried by the integer lifecycle graph."""
+    for name in ARITHMETIC_OWNERS:
+        actual = block(arithmetic, name)
+        expected = block(canonical, name)
+        if (actual["declaration"] != expected["declaration"]
+                or identity(actual) != identity(expected)):
+            raise ValueError(f"arithmetic native owner differs from Source: {name}")
+        target = f"NavierSource.{name}"
+        alias = f"abbrev {name} := {target}"
+        if actual["declaration"].startswith("structure "):
+            constructors = ["mk"]
+        elif actual["declaration"].startswith("inductive "):
+            constructors = re.findall(r"(?m)^\| (\w+) :", actual["declaration"])
+        else:
+            constructors = []
+        if constructors:
+            alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+        arithmetic = arithmetic[:actual.start()] + alias + arithmetic[actual.end():]
+    return arithmetic
+
+
+def bind_producer(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected episode producer lowering files")
+    if set(canonical) != set(SHARED):
+        raise ValueError("unexpected episode producer canonical modules")
+    for name, expected in EXTERNALS.items():
+        if surface(raw[name]) != surface(expected):
+            raise ValueError(f"unreviewed episode producer external surface: {name}")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = set(LOCAL) | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected episode producer type surface")
+    starts = list(re.finditer(rf"(?m)^namespace {NAMESPACE}$", source))
+    ends = list(re.finditer(rf"(?m)^end {NAMESPACE}$", source))
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError("unexpected episode producer namespace")
+    remainder = source
+    for name in names:
+        declaration = block(source, name)
+        if not starts[0].end() < declaration.start() < declaration.end() < ends[0].start():
+            raise ValueError(f"declaration outside episode producer namespace: {name}")
+        removed = block(remainder, name)
+        remainder = remainder[:removed.start()] + remainder[removed.end():]
+    context = (f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.TypesExternal\n{PRELUDE}"
+               f"namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(context):
+        raise ValueError("unexpected episode producer type context")
+    for name, (declaration, provenance) in LOCAL.items():
+        actual = block(source, name)
+        if actual["declaration"] != declaration or identity(actual) != provenance:
+            raise ValueError(f"unexpected episode producer local declaration: {name}")
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual = block(source, name)
+            expected = block(canonical[module], name)
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"shared declaration differs from {module}: {name}")
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            if actual["declaration"].startswith("structure "):
+                constructors = ["mk"]
+            elif actual["declaration"].startswith("inductive "):
+                constructors = re.findall(r"(?m)^\| (\w+) :", actual["declaration"])
+            else:
+                constructors = []
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            source = source[:actual.start()] + alias + source[actual.end():]
+    opening = f"namespace {NAMESPACE}\n"
+    functions = raw["Funs.lean"]
+    if functions.count(opening) != 1:
+        raise ValueError("unexpected episode producer function namespace")
+    for name in REQUIRED_FUNCTIONS:
+        if not re.search(r"(?m)^def\s+" + re.escape(name) + r"\s", functions):
+            raise ValueError(f"missing actual generated producer body: {name}")
+    return {
+        "Types.lean": source.replace(opening, opening + "\nvariable [NavierSource.PublicTypes]\n"),
+        "Funs.lean": functions.replace(opening, opening +
+            "\nvariable [NavierSource.PublicTypes] [NavierSource.PublicOperations]\n"),
+    }

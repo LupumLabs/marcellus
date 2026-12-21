@@ -1,0 +1,617 @@
+"""Closed native row renewal rejects changed loans, erased polls and stale inputs."""
+
+import copy
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from audited_models import block
+import extract
+import extract_momentum_step as step
+from inventory_models import PRELUDE
+import momentum_step_models as models
+
+
+LANE = Path(__file__).resolve().parent
+
+
+def type_fixture():
+    canonical = {module: (LANE / f"Navier/{module}/Types.lean").read_text() for module in models.SHARED}
+    shared = "\n\n".join(block(canonical[module], name)[0]
+                         for module, names in models.SHARED.items() for name in names)
+    local = "\n\n".join(identity.replace("' -/", "', lines 0:0-1:0 -/") + declaration
+                        for declaration, identity in models.LOCAL.values())
+    source = (f"import Aeneas\n{PRELUDE}namespace {models.NAMESPACE}\n\n"
+              f"{shared}\n\n{local}\n\nend {models.NAMESPACE}\n")
+    return {"Types.lean": source, "Funs.lean": "def untouched := true\r\n",
+            "FunsExternal_Template.lean": models.EXTERNAL}, canonical
+
+
+def graph_fixture():
+    """Small bodies exercise the closure boundary, with real cancellation shapes."""
+    def path(name):
+        return [{"Ident": [part, 0]} for part in name.split(".")]
+
+    def generic(regions=(), types=(), const=(), traits=()):
+        return {"regions": list(regions), "types": list(types),
+                "const_generics": list(const), "trait_refs": list(traits)}
+
+    def params(regions=0, types=0, const=(), outlive=(), types_outlive=(), clauses=()):
+        return {"regions": [{"index": index} for index in range(regions)],
+                "types": [{"index": index} for index in range(types)],
+                "const_generics": [{"index": index, "ty": value} for index, value in enumerate(const)],
+                "trait_clauses": list(clauses), "regions_outlive": list(outlive),
+                "types_outlive": list(types_outlive), "trait_type_constraints": []}
+
+    def region(index, bound=False):
+        return {"Var": {"Bound": [0, index]}} if bound else {"Var": {"Free": index}}
+
+    def variable(index, bound=False):
+        return {"TypeVar": {"Bound": [0, index]}} if bound else {"TypeVar": {"Free": index}}
+
+    def adt(identity, regions=(), types=(), const=()):
+        return {"Adt": {"id": "Tuple" if identity == "Tuple" else {"Adt": identity},
+                        "generics": generic(regions, types, const)}}
+
+    def signature(inputs, output):
+        return {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                "inputs": list(inputs), "output": output}
+
+    word, wide = ({"Literal": {"UInt": kind}} for kind in ("Usize", "U64"))
+    float_word, boolean = {"Literal": {"Float": "F64"}}, {"Literal": "Bool"}
+    type_names = ["core.result.Result", "core.option.Option", "core.num.error.TryFromIntError",
+                  "core.ops.control_flow.ControlFlow", "core.convert.Infallible", "core.cmp.Ordering"]
+    type_names += ["navier." + name for names in models.SHARED.values() for name in names]
+    type_names += ["navier." + name for name in models.LOCAL]
+    types, type_ids = [], {}
+    for name in type_names:
+        identity = len(types)
+        type_ids[name] = identity
+        parameters = params(1) if name.endswith(("MomentumFields3", "triple.Row")) else (
+            params(const=(word,)) if name == "navier.reference.Register" else params())
+        types.append({"def_id": identity, "item_meta": {"name": path(name)},
+                      "generics": parameters, "kind": {"Struct": []}})
+
+    def ty(name, regions=(), types=(), const=()):
+        return adt(type_ids[name], regions, types, const)
+
+    result = lambda ok, error: ty("core.result.Result", types=(ok, error))
+    option = lambda value: ty("core.option.Option", types=(value,))
+    unit = adt("Tuple")
+    fields = types[type_ids["navier.cartesian.stokes3.momentum.capture.MomentumFields3"]]
+    three = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "3"]}}}, "ty": word}
+    entries = [(name, {"Ref": [region(0), {"Slice": float_word}, "Shared"]})
+               for name in ("velocity", "source", "force", "pressure")]
+    entries += [("timestep", float_word)]
+    entries += [(name, {"Ref": [region(0), {"Array": [float_word, three]}, "Shared"]})
+                for name in ("inverse_spacing", "rates")]
+    fields["kind"] = {"Struct": [{"name": name, "ty": value, "attr_info": {"public": False}}
+                                for name, value in entries]}
+    trait_names = ["core.convert.TryFrom", "core.convert.From", "core.ops.try_trait.Try",
+                   "core.ops.try_trait.FromResidual", "core.ops.try_trait.Residual",
+                   "core.clone.Clone", "core.marker.Destruct"]
+    traits = [{"def_id": identity, "item_meta": {"name": path(name)}}
+              for identity, name in enumerate(trait_names)]
+    trait_ids = {name: identity for identity, name in enumerate(trait_names)}
+
+    def trait(name, arguments):
+        return {"id": trait_ids[name], "generics": generic(types=arguments)}
+
+    def clause(name, arguments):
+        return {"clause_id": 0, "origin": "WhereClauseOnImpl",
+                "trait_": {"regions": [], "skip_binder": trait(name, arguments)}}
+
+    t, e, f = (variable(index) for index in range(3))
+    infallible, error = ty("core.convert.Infallible"), ty("core.num.error.TryFromIntError")
+    length = {"kind": {"Var": {"Free": 0}}, "ty": word}
+    array = {"Array": [t, length]}
+    from_clause, clone_clause = clause("core.convert.From", (f, e)), clause("core.clone.Clone", (t,))
+    type_outlive = [{"regions": [], "skip_binder": [t, region(0)]}]
+    implementation_specs = (
+        ("try_usize", "core.convert.num.ptr_try_from_impls", "core.convert.TryFrom", (word, wide, error), params()),
+        ("try_u64", "core.convert.num.ptr_try_from_impls", "core.convert.TryFrom", (wide, word, error), params()),
+        ("try_result", "core.result", "core.ops.try_trait.Try", (result(t, e),), params(types=2)),
+        ("from_residual", "core.result", "core.ops.try_trait.FromResidual", (result(t, f), result(infallible, e)), params(types=3, clauses=(from_clause,))),
+        ("from_identity", "core.convert", "core.convert.From", (t, t), params(types=1)),
+        ("register_clone", "navier.reference", "core.clone.Clone", (ty("navier.reference.Register", const=(length,)),), params(const=(word,))),
+        ("residual", "core.result", "core.ops.try_trait.Residual", (result(infallible, e), t, result(t, e)), params(types=2)),
+        ("from_u64", "core.convert.num", "core.convert.From", ({"Literal": {"UInt": "U128"}}, wide), params()),
+        ("array_clone", "core.array", "core.clone.Clone", (array,), params(types=1, const=(word,), clauses=(clone_clause,))),
+        ("u64_clone", "core.clone.impls", "core.clone.Clone", (wide,), params()),
+        ("from_bool", "core.convert.num", "core.convert.From", (wide, boolean), params()),
+    )
+    impls, impl_ids = [], {}
+    for key, module, trait_name, arguments, parameters in implementation_specs:
+        identity = len(impls)
+        impl_ids[key] = identity
+        impls.append({"def_id": identity, "item_meta": {"name": path(module) + [{"Impl": {"Trait": identity}}]},
+                      "impl_trait": trait(trait_name, arguments), "generics": parameters})
+
+    def complete():
+        return {"Structured": {"locals": {"arg_count": 0, "locals": [{"index": 0}]},
+                               "body": {"statements": [{"kind": "Return"}]}}}
+
+    def function(name, parameters=None, inputs=(), output=None, body=None):
+        identity = len(functions)
+        functions.append({"def_id": identity, "item_meta": {"name": name, "attr_info": {"public": False}},
+                          "generics": params() if parameters is None else parameters,
+                          "signature": signature(inputs, unit if output is None else output),
+                          "body": complete() if body is None else body})
+        return identity
+
+    def inherent(module, receiver, method):
+        item = types[type_ids[receiver]]
+        parameters = item["generics"]
+        receiver_type = ty(receiver, regions=(region(index, True) for index in range(len(parameters["regions"]))),
+                           types=(variable(index, True) for index in range(len(parameters["types"]))),
+                           const=({"kind": {"Var": {"Bound": [0, index]}}, "ty": value["ty"]}
+                                  for index, value in enumerate(parameters["const_generics"])))
+        return path(module) + [{"Impl": {"Ty": {"params": parameters,
+            "skip_binder": receiver_type, "kind": "InherentImplBlock"}}}] + path(method)
+
+    functions, project_keys = [], {}
+    sum_type = ty("navier.reference.squares.RowSquares")
+    next_id = function(path("navier.cartesian.stokes3.squares.step.next_face"), params(1),
+        ({"Ref": [region(0), sum_type, "Shared"]}, word),
+        result(option(word), ty("navier.cartesian.stokes3.squares.step.CursorError")))
+    row_id = function(path("navier.cartesian.stokes3.squares.step.step_row"),
+        params(5, outlive=({"regions": [], "skip_binder": [region(2), region(1)]},)),
+        ({"Ref": [region(0), ty("navier.cartesian.grid3.Grid3"), "Shared"]},
+         {"Ref": [region(1), ty("navier.cartesian.stokes3.momentum.capture.MomentumFields3", regions=(region(2),)), "Shared"]},
+         word, boolean, {"Ref": [region(3), wide, "Mut"]}, {"Ref": [region(4), sum_type, "Mut"]}),
+        result(unit, ty("navier.cartesian.stokes3.squares.step.StepError")))
+    debit_id = function(path("navier.cartesian.stokes3.work.debit"), params(1),
+        ({"Ref": [region(0), wide, "Mut"]}, word, boolean),
+        result(unit, ty("navier.cartesian.stokes3.work.DebitError")))
+    for name, identity in zip(step.PROJECT_FREE[:3], (next_id, row_id, debit_id)):
+        project_keys["navier." + name] = identity
+    for name in step.PROJECT_FREE[3:]:
+        project_keys["navier." + name] = function(path("navier." + name))
+    for module, receiver, methods in step.PROJECT_METHODS:
+        for method in methods:
+            key = f"navier.{module}.{{navier.{receiver}}}.{method}"
+            project_keys[key] = function(inherent("navier." + module, "navier." + receiver, method))
+    project_keys["navier.reference.{register_clone}.clone"] = function(
+        path("navier.reference") + [{"Impl": {"Trait": impl_ids["register_clone"]}}] + path("clone"))
+
+    opaque_specs = (
+        ("core.convert.num.ptr_try_from_impls", "try_usize", "try_from", (wide,), result(word, error), params()),
+        ("core.convert.num.ptr_try_from_impls", "try_u64", "try_from", (word,), result(wide, error), params()),
+        ("core.f64", float_word, "to_bits", (float_word,), wide, params()),
+        ("core.num", wide, "checked_sub", (wide, wide), option(wide), params()),
+        ("core.result", "try_result", "branch", (result(t, e),), ty("core.ops.control_flow.ControlFlow", types=(result(infallible, e), t)), params(types=2)),
+        ("core.result", "from_residual", "from_residual", (result(infallible, e),), result(t, f), params(types=3, clauses=(from_clause,))),
+        ("core.slice", {"Slice": variable(0, True)}, "len", ({"Ref": [region(0), {"Slice": t}, "Shared"]},), word, params(1, 1, types_outlive=type_outlive)),
+        ("core.result", "try_result", "from_output", (t,), result(t, e), params(types=2)),
+        ("core.convert", "from_identity", "from", (t,), t, params(types=1)),
+        ("core.convert.num", "from_u64", "from", (wide,), {"Literal": {"UInt": "U128"}}, params()),
+        ("core.array", "array_clone", "clone", ({"Ref": [region(0), array, "Shared"]},), array, params(1, 1, (word,), clauses=(clone_clause,), types_outlive=type_outlive)),
+        ("core.num", wide, "overflowing_add", (wide, wide), adt("Tuple", types=(wide, boolean)), params()),
+        ("core.convert.num", "from_bool", "from", (boolean,), wide, params()),
+        ("core.clone.impls", "u64_clone", "clone", ({"Ref": [region(0), wide, "Shared"]},), wide, params(1)),
+        ("core.num", wide, "overflowing_sub", (wide, wide), adt("Tuple", types=(wide, boolean)), params()),
+    )
+    opaque_ids = []
+    for module, receiver, method, inputs, output, parameters in opaque_specs:
+        binder = ({"Impl": {"Trait": impl_ids[receiver]}} if isinstance(receiver, str) else
+                  {"Impl": {"Ty": {"params": params(types=1) if module == "core.slice" else params(),
+                                     "skip_binder": receiver, "kind": "InherentImplBlock"}}})
+        opaque_ids.append(function(path(module) + [binder] + path(method), parameters, inputs, output, "Opaque"))
+
+    def local(identity, value=boolean):
+        return {"kind": {"Local": identity}, "ty": value}
+
+    def assignment(identity, operand):
+        return {"kind": {"Assign": [local(identity), {"Use": [operand, "Yes"]}]}}
+
+    def call(identity, args=()):
+        return {"kind": {"Call": {"call": {"func": {"Regular": {
+            "kind": {"Fun": {"Regular": identity}}, "generics": generic()}}, "args": list(args)}}}}
+
+    one = {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "1"]}}}, "ty": word}}
+    row_statements = [assignment(9, {"Copy": local(4)}),
+                      call(debit_id, ({"Move": local(8, wide)}, one, {"Move": local(9)}))]
+    row_statements += [call(identity) for identity in project_keys.values() if identity != row_id]
+    row_statements += [call(identity) for identity in opaque_ids]
+    row_statements += [{"kind": {"Call": {"call": {"func": {"Regular": {
+        "kind": {"Fun": {"Builtin": builtin}}, "generics": generic()}}, "args": []}}}}
+                       for builtin in step.DIRECT_BUILTINS]
+    row_statements.append({"kind": "Return"})
+    functions[row_id]["body"] = {"Structured": {"locals": {"arg_count": 6, "locals": [{"index": 0}]},
+                                                "body": {"statements": row_statements}}}
+    debit_error = ty("navier.cartesian.stokes3.work.DebitError")
+    debit_result = result(unit, debit_error)
+    debit_statements = [assignment(4, {"Copy": local(3)}),
+        {"kind": {"Switch": {"If": [{"Move": local(4)}, {"statements": []},
+            {"statements": [call(opaque_ids[1]), call(opaque_ids[3]), {"kind": "Return"}]}]}}},
+        {"kind": {"Assign": [local(5, debit_error), {"Aggregate": [{"Adt": [debit_error["Adt"], 0, None]}, []]}]}},
+        {"kind": {"Assign": [local(0, debit_result), {"Aggregate": [{"Adt": [debit_result["Adt"], 1, None]}, [{"Move": local(5, debit_error)}]]}]}},
+        {"kind": "Return"}]
+    functions[debit_id]["body"] = {"Structured": {"locals": {"arg_count": 3, "locals": [{"index": 0}]},
+                                                  "body": {"statements": debit_statements}}}
+    global_keys = ("navier.reference.momentum.ONE", "navier.reference.triple.{navier.reference.triple.Decoded}.ZERO",
+                   "navier.reference.{navier.reference.Register}.ZERO", "navier.binary64.{navier.binary64.Finite}.ZERO")
+    globals_ = [{"def_id": identity, "item_meta": copy.deepcopy(functions[project_keys[key]]["item_meta"]),
+                 "value": {"kind": {"Fun": {"Regular": project_keys[key]}}}}
+                for identity, key in enumerate(global_keys)]
+    ordered = opaque_ids + [identity for identity in project_keys.values() if identity not in (0, 1, 2)] + [0, 2, 1]
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+        "trait_decls": traits, "trait_impls": impls, "global_decls": globals_,
+        "ordered_decls": [{"Fun": {"NonRec": identity}} for identity in ordered]}}
+
+
+class MomentumStepModels(unittest.TestCase):
+    def test_all_transitive_types_are_shared_and_function_bytes_are_identical(self):
+        raw, canonical = type_fixture()
+        bound = models.bind_step(raw, canonical)
+        self.assertEqual(bound["Funs.lean"].encode(), raw["Funs.lean"].encode())
+        self.assertIn("import Navier.MomentumStepSource.TypesExternal", bound["Types.lean"])
+        for module, names in models.SHARED.items():
+            for name in names:
+                self.assertIn(f"abbrev {name} := Navier{module}.{name}", bound["Types.lean"])
+        for declaration, _ in models.LOCAL.values():
+            self.assertIn(declaration, bound["Types.lean"])
+        self.assertIn("export NavierArithmeticSource.reference.squares.Error", bound["Types.lean"])
+
+    def test_rejects_changed_types_paths_constructors_and_context(self):
+        mutations = (("velocity : Slice F64", "velocity : Slice Std.U64"),
+            ("volume : F64", "volume : Std.U64"),
+            ("rates : Array F64 3#usize", "rates : Array F64 4#usize"),
+            ("cartesian::stokes3::squares::step::CursorError", "cartesian::other::CursorError"),
+            ("src/cartesian/grid3.rs", "src/other/grid3.rs"),
+            ("| Capture :", "| Other :"),
+            ("| Budget :", "| Quota :"),
+            (f"namespace {models.NAMESPACE}", f"namespace {models.NAMESPACE}\naxiom unchecked : False"),
+            ("import Aeneas", "import Aeneas\nimport Unreviewed"))
+        for before, after in mutations:
+            raw, canonical = type_fixture()
+            self.assertIn(before, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(before, after)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                models.bind_step(raw, canonical)
+
+    def test_rejects_changed_canonical_declaration(self):
+        raw, canonical = type_fixture()
+        canonical["MomentumCaptureSource"] = canonical["MomentumCaptureSource"].replace("pressure : Slice F64", "pressure : Slice Std.U64")
+        with self.assertRaises(ValueError):
+            models.bind_step(raw, canonical)
+
+    def test_rejects_changed_external_operation_and_extra_axiom(self):
+        for replacement in (models.EXTERNAL.replace("to_bits", "from_bits"),
+                            models.EXTERNAL.replace("F64 →", "Bool →"),
+                            models.EXTERNAL.replace("TryFrom<usize, u64,", "TryFrom<usize, u32,"),
+                            models.EXTERNAL.replace("Std.U64 → Result", "Std.U32 → Result", 1),
+                            models.EXTERNAL + "axiom unchecked : False\n"):
+            raw, canonical = type_fixture()
+            raw["FunsExternal_Template.lean"] = replacement
+            with self.subTest(replacement=replacement[-80:]), self.assertRaises(ValueError):
+                models.bind_step(raw, canonical)
+
+    def test_closed_file_surface(self):
+        raw, canonical = type_fixture()
+        raw["TypesExternal_Template.lean"] = ""
+        with self.assertRaises(ValueError):
+            models.bind_step(raw, canonical)
+
+
+class MomentumStepGraph(unittest.TestCase):
+    def check(self, data):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "source.llbc"
+            path.write_text(json.dumps(data))
+            return step.graph_inventory(path)
+
+    def test_complete_roots_and_project_closure_are_separate_from_opaques(self):
+        inventory = self.check(graph_fixture())
+        self.assertEqual(inventory["root_function_ids"], [0, 1, 2])
+        self.assertEqual(len(inventory["project_functions"]), 49)
+        self.assertEqual(len(inventory["external_models"]), 3)
+        self.assertEqual(len(inventory["builtin_opaques"]), 12)
+        self.assertEqual(len(inventory["direct_builtins"]), 5)
+        self.assertEqual(len(inventory["types"]), 27)
+        self.assertEqual(len(inventory["global_initializers"]), 4)
+
+    def test_rejects_root_loan_region_boolean_and_outlive_mutants(self):
+        for defect in ("next_mut", "grid_mut", "fields_owned", "fields_source_region", "remaining_shared",
+                       "sum_shared", "swapped_mut_targets", "bool_erased", "bool_removed", "debit_shared",
+                       "debit_bool", "missing_outlive", "reversed_outlive", "extra_region", "output"):
+            data = graph_fixture()
+            functions = data["translated"]["fun_decls"]
+            next_face, row, debit = functions[:3]
+            inputs = row["signature"]["inputs"]
+            if defect == "next_mut": next_face["signature"]["inputs"][0]["Ref"][2] = "Mut"
+            elif defect == "grid_mut": inputs[0]["Ref"][2] = "Mut"
+            elif defect == "fields_owned": inputs[1] = inputs[1]["Ref"][1]
+            elif defect == "fields_source_region": inputs[1]["Ref"][1]["Adt"]["generics"]["regions"][0] = {"Var": {"Free": 1}}
+            elif defect == "remaining_shared": inputs[4]["Ref"][2] = "Shared"
+            elif defect == "sum_shared": inputs[5]["Ref"][2] = "Shared"
+            elif defect == "swapped_mut_targets": inputs[4]["Ref"][1], inputs[5]["Ref"][1] = inputs[5]["Ref"][1], inputs[4]["Ref"][1]
+            elif defect == "bool_erased": inputs[3] = {"Literal": {"UInt": "U8"}}
+            elif defect == "bool_removed": inputs.pop(3)
+            elif defect == "debit_shared": debit["signature"]["inputs"][0]["Ref"][2] = "Shared"
+            elif defect == "debit_bool": debit["signature"]["inputs"][2] = {"Literal": {"UInt": "U8"}}
+            elif defect == "missing_outlive": row["generics"]["regions_outlive"] = []
+            elif defect == "reversed_outlive": row["generics"]["regions_outlive"][0]["skip_binder"].reverse()
+            elif defect == "extra_region": debit["generics"]["regions"].append({"index": 1})
+            else: row["signature"]["output"] = next_face["signature"]["output"]
+            with self.subTest(defect=defect), self.assertRaises(ValueError):
+                self.check(data)
+
+    def test_rejects_source_field_region_mutability_and_visibility_mutants(self):
+        for defect in ("region", "mutability", "public", "shape", "field", "generic"):
+            data = graph_fixture()
+            item = next(item for item in data["translated"]["type_decls"]
+                        if item["item_meta"]["name"][-1] == {"Ident": ["MomentumFields3", 0]})
+            field = item["kind"]["Struct"][0]
+            if defect == "region": field["ty"]["Ref"][0] = {"Var": {"Free": 1}}
+            elif defect == "mutability": field["ty"]["Ref"][2] = "Mut"
+            elif defect == "public": field["attr_info"]["public"] = True
+            elif defect == "shape": field["ty"]["Ref"][1] = {"Slice": {"Literal": {"UInt": "U64"}}}
+            elif defect == "field": field["name"] = "other"
+            else: item["generics"]["regions"] = []
+            with self.subTest(defect=defect), self.assertRaises(ValueError):
+                self.check(data)
+
+    def test_rejects_missing_roots_callees_bodies_and_unreviewed_operations(self):
+        defects = ("errors", "empty_order", "missing_root", "missing_callee", "opaque_root", "opaque_callee",
+                   "empty_body", "missing_body", "unordered_callee", "late_callee", "duplicate_order", "recursive_order",
+                   "unsafe_root", "unsafe_external", "external_name", "external_signature", "extra_opaque",
+                   "wrong_trait", "missing_trait", "extra_type", "wrong_path", "missing_global", "direct_builtin",
+                   "unreachable_callee", "missing_reference", "duplicate_function")
+        for defect in defects:
+            data = graph_fixture()
+            graph = data["translated"]
+            functions = graph["fun_decls"]
+            callee = next(item for item in functions if item["item_meta"]["name"][-1] == {"Ident": ["momentum_stencil", 0]})
+            if defect == "errors": data["has_errors"] = True
+            elif defect == "empty_order": graph["ordered_decls"] = []
+            elif defect == "missing_root": graph["fun_decls"] = functions[1:]
+            elif defect == "missing_callee": graph["fun_decls"] = [item for item in functions if item is not callee]
+            elif defect == "opaque_root": functions[0]["body"] = "Opaque"
+            elif defect == "opaque_callee": callee["body"] = "Opaque"
+            elif defect == "empty_body": callee["body"]["Structured"]["body"]["statements"] = []
+            elif defect == "missing_body": del callee["body"]["Structured"]["body"]
+            elif defect == "unordered_callee": graph["ordered_decls"] = [item for item in graph["ordered_decls"] if item["Fun"]["NonRec"] != callee["def_id"]]
+            elif defect == "late_callee":
+                graph["ordered_decls"] = [item for item in graph["ordered_decls"] if item["Fun"]["NonRec"] != callee["def_id"]]
+                graph["ordered_decls"].append({"Fun": {"NonRec": callee["def_id"]}})
+            elif defect == "duplicate_order": graph["ordered_decls"].append(graph["ordered_decls"][0])
+            elif defect == "recursive_order": graph["ordered_decls"][-1] = {"Fun": {"Rec": [1]}}
+            elif defect == "unsafe_root": functions[1]["signature"]["is_unsafe"] = True
+            elif defect == "unsafe_external": functions[-1]["signature"]["is_unsafe"] = True
+            elif defect == "external_name": functions[-1]["item_meta"]["name"][-1] = {"Ident": ["checked_add", 0]}
+            elif defect == "external_signature": functions[-1]["signature"]["output"] = {"Literal": {"UInt": "U64"}}
+            elif defect == "extra_opaque":
+                extra = copy.deepcopy(functions[-1]); extra["def_id"] = 900; functions.append(extra)
+            elif defect == "wrong_trait": graph["trait_impls"][0]["impl_trait"]["generics"]["types"].reverse()
+            elif defect == "missing_trait": graph["trait_impls"].pop()
+            elif defect == "extra_type":
+                extra = copy.deepcopy(graph["type_decls"][0]); extra["def_id"] = 900; graph["type_decls"].append(extra)
+            elif defect == "wrong_path": functions[0]["item_meta"]["name"][-2] = {"Ident": ["other", 0]}
+            elif defect == "missing_global": graph["global_decls"].pop()
+            elif defect == "direct_builtin":
+                statements = functions[1]["body"]["Structured"]["body"]["statements"]
+                built = next(item for item in statements if "Builtin" in item.get("kind", {}).get("Call", {}).get("call", {}).get("func", {}).get("Regular", {}).get("kind", {}).get("Fun", {}))
+                built["kind"]["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]["Builtin"] = "Unreviewed"
+            elif defect == "unreachable_callee":
+                statements = functions[1]["body"]["Structured"]["body"]["statements"]
+                functions[1]["body"]["Structured"]["body"]["statements"] = [item for item in statements
+                    if not (isinstance(item["kind"], dict) and item["kind"].get("Call", {}).get("call", {}).get("func", {}).get("Regular", {}).get("kind") == {"Fun": {"Regular": callee["def_id"]}})]
+            elif defect == "missing_reference":
+                functions[1]["body"]["Structured"]["body"]["statements"][2]["kind"]["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]["Regular"] = 900
+            else: functions.append(copy.deepcopy(functions[0]))
+            with self.subTest(defect=defect), self.assertRaises(ValueError):
+                self.check(data)
+
+    def test_rejects_erased_cancellation_poll_and_debit_branch(self):
+        for defect in ("false_call", "false_alias", "wrong_input", "count", "late_debit", "missing_branch",
+                       "false_branch", "wrong_error", "success", "write_remaining"):
+            data = graph_fixture()
+            functions = data["translated"]["fun_decls"]
+            row = functions[1]["body"]["Structured"]["body"]["statements"]
+            debit = functions[2]["body"]["Structured"]["body"]["statements"]
+            false = {"Const": {"kind": {"Literal": {"Bool": False}}, "ty": {"Literal": "Bool"}}}
+            if defect == "false_call": row[1]["kind"]["Call"]["call"]["args"][2] = false
+            elif defect == "false_alias": row[0]["kind"]["Assign"][1]["Use"][0] = false
+            elif defect == "wrong_input": row[0]["kind"]["Assign"][1]["Use"][0]["Copy"]["kind"]["Local"] = 3
+            elif defect == "count": row[1]["kind"]["Call"]["call"]["args"][1]["Const"]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "0"
+            elif defect == "late_debit": row[1], row[2] = row[2], row[1]
+            elif defect == "missing_branch": debit.pop(1)
+            elif defect == "false_branch": debit[1]["kind"]["Switch"]["If"][0] = false
+            elif defect == "wrong_error": debit[2]["kind"]["Assign"][1]["Aggregate"][0]["Adt"][1] = 1
+            elif defect == "success": debit[3]["kind"]["Assign"][1]["Aggregate"][0]["Adt"][1] = 0
+            else: debit[2]["kind"]["Assign"][0]["kind"] = {"Projection": [{"kind": {"Local": 1}}, "Deref"]}
+            with self.subTest(defect=defect), self.assertRaises(ValueError):
+                self.check(data)
+
+
+class MomentumStepRenewal(unittest.TestCase):
+    def test_generated_definition_inventory_and_bytes_are_closed(self):
+        for defect in (None, "missing", "extra", "duplicate", "extra_file"):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                raw, _ = type_fixture()
+                names = sorted(step.GENERATED_DEFINITIONS)
+                if defect == "missing": names.pop()
+                elif defect == "extra": names.append("unreviewed")
+                elif defect == "duplicate": names.append(names[0])
+                raw["Funs.lean"] = "".join("def " + name + " := true\r\n" for name in names)
+                for name, content in raw.items(): (directory / name).write_bytes(content.encode())
+                if defect == "extra_file": (directory / "TypesExternal_Template.lean").write_text("")
+                if defect is None:
+                    bound = step.generated_files(directory)
+                    self.assertEqual(bound["Funs.lean"].encode(), (directory / "Funs.lean").read_bytes())
+                else:
+                    with self.assertRaises(ValueError): step.generated_files(directory)
+
+    def exercise(self, mode, *, failure=None, changed_stage=None, change="targets", stale=False):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as mocks:
+            root = Path(temporary)
+            lane, output = root / "proofs", root / "renewal"
+            target = lane / models.DIRECTORY
+            target.mkdir(parents=True)
+            retained = {name: "retained " + name + "\n" for name in step.TARGETS}
+            for name, content in retained.items(): (target / name).write_text(content)
+            files = {name: ("candidate " + name + "\n" if mode == "generate" or stale else content)
+                     for name, content in retained.items()}
+            inputs, events = {}, []
+            counters = {"pins": 0, "dependencies": 0}
+
+            def event(stage):
+                events.append(stage)
+                if failure == stage: raise RuntimeError(stage + " failed")
+                if changed_stage == stage:
+                    if change == "targets": (target / "Funs.lean").write_text("concurrent target\n")
+                    else: inputs["changed"] = "input"
+
+            def pins():
+                counters["pins"] += 1
+                event("pins" if counters["pins"] == 1 else "final pins")
+                return Path("aeneas"), Path("charon"), {"pin": "value"}
+
+            def deps():
+                counters["dependencies"] += 1
+                event("dependencies" if counters["dependencies"] == 1 else "final dependencies")
+
+            def translate(directory, roots, _aeneas, _charon, **options):
+                event("translation")
+                self.assertEqual(roots, step.ROOTS)
+                self.assertEqual(options, {"namespace": models.NAMESPACE, "subdir": models.DIRECTORY})
+                directory.mkdir()
+                (directory / "source.llbc").write_bytes(b"closed graph\n")
+                raw = directory / models.DIRECTORY
+                raw.mkdir(parents=True)
+                (raw / "Funs.lean").write_bytes(files["Funs.lean"].encode())
+                return raw
+
+            inventory = {"root_function_ids": [0, 1, 2], "project_functions": [{"id": 0, "operation": "root"}],
+                         "external_models": [{"id": 5, "operation": "checked conversion"}],
+                         "builtin_opaques": [{"id": 12, "operation": "checked subtraction"}]}
+
+            def graph(_llbc):
+                event("graph")
+                return inventory
+
+            def bind(_raw):
+                event("binding")
+                return files
+
+            def run(_directory, label, _command, **_options):
+                self.assertEqual(label, "model-boundary")
+                event("tests")
+
+            def prove(_output, candidates):
+                self.assertEqual(candidates, files)
+                event("proof")
+                return list(step.MODULES)
+
+            def capture(_cwd, *_command):
+                event("heads")
+                return "test-head"
+
+            def publish(candidates):
+                self.assertEqual(candidates, {models.DIRECTORY: files})
+                event("publish")
+
+            mocks.enter_context(patch.object(extract, "LANE", lane))
+            mocks.enter_context(patch.object(extract, "tool_pins", side_effect=pins))
+            mocks.enter_context(patch.object(step, "dependencies", side_effect=deps))
+            mocks.enter_context(patch.object(step, "snapshot", side_effect=lambda: dict(inputs)))
+            mocks.enter_context(patch.object(extract, "translate", side_effect=translate))
+            mocks.enter_context(patch.object(step, "graph_inventory", side_effect=graph))
+            mocks.enter_context(patch.object(step, "generated_files", side_effect=bind))
+            mocks.enter_context(patch.object(extract, "run", side_effect=run))
+            mocks.enter_context(patch.object(step, "prove", side_effect=prove))
+            mocks.enter_context(patch.object(extract, "capture", side_effect=capture))
+            published = mocks.enter_context(patch.object(step, "publish", side_effect=publish))
+            if failure or changed_stage or stale:
+                with self.assertRaises((RuntimeError, ValueError)): step.verify(output, mode=mode)
+                if failure != "publish": published.assert_not_called()
+                self.assertFalse((output / "report.json").exists())
+                expected = "concurrent target\n" if changed_stage and change == "targets" else retained["Funs.lean"]
+                self.assertEqual((target / "Funs.lean").read_text(), expected)
+            else:
+                step.verify(output, mode=mode)
+                report = json.loads((output / "report.json").read_text())
+                self.assertEqual(report["mode"], mode)
+                self.assertEqual(report["closed_operation_inventory"], inventory)
+                self.assertEqual(report["modules"], list(step.MODULES))
+                self.assertEqual(report["llbc_sha256"], hashlib.sha256(b"closed graph\n").hexdigest())
+                self.assertTrue(report["generated_functions_unchanged"])
+                self.assertEqual(report["pins"], {"pin": "value"})
+                if mode == "generate":
+                    published.assert_called_once()
+                    self.assertEqual(events[-1], "publish")
+                    self.assertLess(events.index("proof"), events.index("publish"))
+                else: published.assert_not_called()
+
+    def test_publication_follows_every_check_and_check_mode_never_publishes(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode): self.exercise(mode)
+
+    def test_all_stage_failures_omit_publication_and_pass_report(self):
+        stages = ("pins", "dependencies", "translation", "graph", "binding", "tests", "proof",
+                  "final pins", "final dependencies", "heads")
+        for mode in ("check", "generate"):
+            for stage in stages:
+                with self.subTest(mode=mode, stage=stage): self.exercise(mode, failure=stage)
+        self.exercise("generate", failure="publish")
+
+    def test_all_stage_target_and_input_mutations_prevent_publication(self):
+        stages = ("pins", "dependencies", "translation", "graph", "binding", "tests", "proof",
+                  "final pins", "final dependencies", "heads")
+        for change in ("targets", "inputs"):
+            for stage in stages:
+                with self.subTest(change=change, stage=stage):
+                    self.exercise("generate", changed_stage=stage, change=change)
+
+    def test_stale_check_targets_fail_before_proofs(self):
+        self.exercise("check", stale=True)
+
+    def test_fresh_proofs_replace_only_generated_inputs_and_exclude_owned_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lane, output = root / "proofs", root / "renewal"
+            output.mkdir()
+            shared = ("Navier.Source.TypesExternal", "Navier.Source.Types", "Navier.Source.Funs",
+                      "Navier.ArithmeticSource.Types", "Navier.ArithmeticSource.Funs",
+                      "Navier.Grid3Source.Types", "Navier.Grid3Source.Funs",
+                      "Navier.MomentumCaptureSource.Types", "Navier.MomentumCaptureSource.Funs")
+            ordered = (*shared, *step.MODULES)
+            for module in ordered:
+                source = lane / (module.replace(".", "/") + ".lean")
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text("owned " + module + "\n")
+            owned, external = lane / ".lake/build/lib/lean", root / "dependencies"
+
+            def capture(_cwd, *command):
+                return str(owned / ".") + os.pathsep + str(external) if command[-1] == "LEAN_PATH" else "lean"
+
+            def run(directory, label, command, *, cwd, environment):
+                self.assertEqual(environment["LEAN_PATH"], os.pathsep.join((str(output / "fresh"), str(external.resolve()))))
+                self.assertEqual(cwd, lane)
+                self.assertIn("-DwarningAsError=true", command)
+                self.assertIn("-DautoImplicit=false", command)
+                self.assertIn("--root=" + str(output / "fresh"), command)
+                (directory / (label + ".log")).write_text("")
+
+            files = {name: "candidate " + name + "\r\n" for name in step.TARGETS}
+            with (patch.object(extract, "LANE", lane), patch.object(extract, "capture", side_effect=capture),
+                  patch.object(extract, "owned_proof_closure", return_value=list(ordered)),
+                  patch.object(extract, "run", side_effect=run) as compiled):
+                self.assertEqual(step.prove(output, files), list(ordered))
+                self.assertEqual([call.args[1] for call in compiled.call_args_list], [module.replace(".", "-") for module in ordered])
+            for module in ordered:
+                staged = output / "fresh" / (module.replace(".", "/") + ".lean")
+                original = lane / (module.replace(".", "/") + ".lean")
+                expected = files[staged.name].encode() if module in (step.MODULES[1], step.MODULES[3]) else original.read_bytes()
+                self.assertEqual(staged.read_bytes(), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

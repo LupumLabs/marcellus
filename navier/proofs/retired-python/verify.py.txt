@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Check the semantic import boundary, pinned dependencies, and all Navier proofs."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import signal
+import tempfile
+import tomllib
+
+from extract import LANE, MINERVA, boundary_tests, capture, run, source_snapshot
+
+
+def dependencies() -> None:
+    config = tomllib.loads((LANE / "lakefile.toml").read_text())
+    consumer = next(item for item in config["require"] if item["name"] == "Minerva")
+    if (LANE / consumer["path"]).resolve() != (MINERVA / "proofs").resolve():
+        raise ValueError("unexpected Minerva proof dependency")
+    if (LANE / "lean-toolchain").read_bytes() != (MINERVA / "proofs/lean-toolchain").read_bytes():
+        raise ValueError("Navier and Minerva Lean toolchains differ")
+    manifest = json.loads((LANE / "lake-manifest.json").read_text())
+    if manifest["packagesDir"] != ".lake/packages":
+        raise ValueError("unexpected Lake package directory")
+    found_minerva = False
+    for package in manifest["packages"]:
+        if package["type"] == "path":
+            if (package["name"] != "Minerva" or found_minerva
+                    or (LANE / package["dir"]).resolve() != (MINERVA / "proofs").resolve()):
+                raise ValueError("unexpected Lake path dependency")
+            found_minerva = True
+            continue
+        if package["type"] != "git":
+            raise ValueError("unsupported Lake dependency kind")
+        name = package["name"]
+        if not name or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-" for c in name):
+            raise ValueError("invalid Lake package name")
+        repository = LANE / ".lake/packages" / name
+        if capture(repository, "git", "rev-parse", "HEAD") != package["rev"]:
+            raise ValueError(f"Lake package differs from pin: {name}")
+        if capture(repository, "git", "status", "--porcelain", "--untracked-files=all"):
+            raise ValueError(f"Lake package has local modifications: {name}")
+    if not found_minerva:
+        raise ValueError("missing Minerva path dependency")
+
+
+def semantic_boundary(entry: Path | None = None) -> int:
+    own = LANE / "Navier/Semantics"
+    minerva = (MINERVA / "proofs/Minerva/Minerva").resolve()
+    order = (MINERVA / "proofs/MinervaOrder/MinervaOrder").resolve()
+    lean = Path(capture(LANE, "lake", "env", "lean", "--print-libdir"))
+    trusted = ((lean / "../../src/lean").resolve(),
+               (LANE / ".lake/packages/mathlib").resolve())
+
+    def allowed(source: Path) -> bool:
+        if source == minerva / "Verification.lean" or source.is_relative_to(minerva / "Verification"):
+            return False
+        return (source == own.with_suffix(".lean") or source.is_relative_to(own)
+                or source == minerva.with_suffix(".lean") or source.is_relative_to(minerva)
+                or source == order.with_suffix(".lean") or source.is_relative_to(order)
+                or any(source.is_relative_to(root) for root in trusted))
+
+    pending = [entry] if entry is not None else [own.with_suffix(".lean"), *own.rglob("*.lean")]
+    seen = set()
+    while pending:
+        source = pending.pop()
+        if source in seen:
+            continue
+        if (source.is_symlink() or not source.is_file()
+                or (source != entry and not allowed(source.resolve()))):
+            raise ValueError(f"forbidden semantic source: {source}")
+        seen.add(source)
+        imports = capture(LANE, "lake", "env", "lean", "--src-deps", str(source))
+        for imported in imports.splitlines():
+            dependency = Path(imported).resolve(strict=True)
+            if not allowed(dependency):
+                raise ValueError(f"forbidden semantic dependency {dependency} from {source}")
+            if not any(dependency.is_relative_to(root) for root in trusted):
+                pending.append(dependency)
+    return len(seen)
+
+
+def boundary_regressions(output: Path) -> None:
+    fixtures = output / "import-fixtures"
+    fixtures.mkdir()
+    accepted = fixtures / "Accepted.lean"
+    accepted.write_text("/- import Aeneas -/\nimport Navier.Semantics.ModeEvolution\n")
+    semantic_boundary(accepted)
+    for module in ("Aeneas", "Navier.Source.Funs", "Navier.Source.TypesExternal", "Navier.Source.FunsExternal",
+                   "Navier.ReleaseSource.TypesExternal", "Navier.ReleaseSource.Types",
+                   "Navier.ReleaseSource.FunsExternal", "Navier.ReleaseSource.Funs",
+                   "Navier.ReleaseCommit", "Navier.ReleasePreparation", "Navier.ReleaseConstruction",
+                   "Navier.ReleaseRegressions",
+                   "Navier.BarrierSource.Types", "Navier.BarrierSource.Funs", "Navier.Barrier.Binomial",
+                   "Navier.FilmSource.Types", "Navier.FilmSource.Funs",
+                   "Navier.AmountPhaseSource.Types", "Navier.AmountPhaseSource.Funs", "Navier.Controller.AmountPhase",
+                   "Navier.Grid3Source.Types", "Navier.Grid3Source.Funs", "Navier.Grid3.Indexing", "Navier.Grid3.Admission",
+                   "Navier.Grid3.FaceTable", "Navier.Grid3.PressureKernel",
+                   "Navier.Grid3.Viscosity", "Navier.Grid3.Stokes",
+                   "Navier.Grid3.Translations", "Navier.Grid3.Stencils", "Navier.Grid3.CommutingStokes",
+                   "Navier.Grid3.Coordinates", "Navier.Grid3.PressureEstimate",
+                   "Navier.Grid3.MomentumStencil", "Navier.Grid3.MomentumMeaning",
+                   "Navier.Grid3.MomentumSquares", "Navier.Grid3.MomentumCapture",
+                   "Navier.MomentumCaptureSource.TypesExternal", "Navier.MomentumCaptureSource.Types",
+                   "Navier.MomentumCaptureSource.FunsExternal", "Navier.MomentumCaptureSource.Funs",
+                   "Navier.MomentumStepSource.TypesExternal", "Navier.MomentumStepSource.Types",
+                   "Navier.MomentumStepSource.FunsExternal", "Navier.MomentumStepSource.Funs",
+                   "Navier.Grid3.MomentumStepShared", "Navier.Grid3.MomentumStep",
+                   "Navier.Grid3.MomentumTraversal",
+                   "Navier.Film.Contact", "Navier.Film.Pair", "Navier.Film.Coalescence",
+                   "Navier.Film.Band", "Navier.Film.Advance", "Navier.Film.Rain", "Navier.Film.Arrivals",
+                   "Navier.Film.Sort",
+                   "Navier.Verification.DependentOutcome", "Navier.Verification.FilmPair",
+                   "Navier.EpisodeProducerSource.TypesExternal", "Navier.EpisodeProducerSource.Types",
+                   "Navier.EpisodeProducerSource.FunsExternal", "Navier.EpisodeProducerSource.Funs",
+                   "Navier.Verification.EpisodeProducer", "Navier.Verification.EpisodeProducerRegressions",
+                   "Navier.Verification.GuardedContinuation", "Navier.Verification.GuardedContinuationRegressions",
+                   "Navier.Verification.OwnedPolygonBridge", "Navier.Verification.OwnedAnalysis",
+                   "Navier.Verification.OwnedAnalysisRegressions", "Navier.Verification.OwnedManifest",
+                   "Navier.Verification.OwnedManifestRegressions",
+                   "Navier.Verification.GuardedContinuationInvariant",
+                   "Navier.Verification.GuardedContinuationInvariantRegressions",
+                   "Navier.Verification.GuardedReadyAbsence",
+                   "Navier.Verification.GuardedReadyAbsenceRegressions",
+                   "Navier.Verification.GuardedReadyWitness",
+                   "Navier.Verification.EpisodeEndpoint",
+                   "Navier.Verification.GuardedReadyInstallation",
+                   "Navier.Verification.GuardedReadyInstallationRegressions",
+                   "Navier.Verification.GuardedReadyRun",
+                   "Navier.Verification.GuardedReadyRunRegressions",
+                   "Navier.Verification.EpisodeCancellation",
+                   "Navier.Verification.GuardedExecution",
+                   "Navier.Verification.GuardedExecutionRegressions",
+                   "Navier.Verification.EpisodeRefusal",
+                   "Navier.Verification.EpisodeRefusalRegressions",
+                   "Navier.Verification.GuardedRun", "Navier.Verification.GuardedRunRegressions",
+                   "Navier.Verification.GuardedRunInputs", "Navier.Verification.GuardedRunInputsRegressions",
+                   "Navier.Verification.GuardedRunReplacementTotality", "Navier.Verification.GuardedRunReplacementTotalityRegressions",
+                   "Navier.Verification.GuardedRunSlabInputs", "Navier.Verification.GuardedRunSlabInputsRegressions",
+                   "Navier.Verification.GuardedRunHistory", "Navier.Verification.GuardedRunHistoryRegressions",
+                   "Navier.Verification.GuardedRunWorkAccounting", "Navier.Verification.GuardedRunAccounting",
+                   "Navier.Verification.GuardedRunAccountingRegressions",
+                   "Navier.Arithmetic.OwnedPolygon", "Navier.Arithmetic.OwnedPolygonRegressions",
+                   "Navier.Arithmetic.PolygonMeaning", "Navier.Arithmetic.PolygonMeaningRegressions",
+                   "Navier.Arithmetic.PolygonRepresentation",
+                   "Navier.Verification.FilmCoalescence", "Navier.Verification.FilmAdvance",
+                   "Navier.Verification.FilmArrivals", "Navier.Verification.FilmSort",
+                   "Navier.BarrierRationalSource.TypesExternal", "Navier.BarrierRationalSource.Types",
+                   "Navier.BarrierRationalSource.FunsExternal", "Navier.BarrierRationalSource.Funs", "Navier.Barrier.Rational",
+                   "Navier.Barrier.RationalValue", "Navier.Barrier.RationalDivision", "Navier.Barrier.RationalModel",
+                   "Navier.BigIntSource.Types", "Navier.BigIntSource.FunsExternal", "Navier.BigIntSource.Funs",
+                   "Navier.Barrier.IntegerBits", "Navier.Barrier.IntegerAdmission",
+                   "Navier.IntegerConstructionSource.TypesExternal", "Navier.IntegerConstructionSource.Types",
+                   "Navier.IntegerConstructionSource.FunsExternal", "Navier.IntegerConstructionSource.Funs",
+                   "Navier.Barrier.IntegerConstruction",
+                   "Navier.ArithmeticSource.Types", "Navier.ArithmeticSource.Funs", "Navier.Arithmetic.Register",
+                   "Navier.Arithmetic.Bits", "Navier.Arithmetic.Shift", "Navier.Arithmetic.Subtract",
+                   "Navier.Arithmetic.WordDivision", "Navier.Arithmetic.Division", "Navier.Arithmetic.Rounding",
+                   "Navier.Arithmetic.Product", "Navier.Arithmetic.ShiftedLimb", "Navier.Arithmetic.Regressions",
+                   "Navier.Arithmetic.Encoding", "Navier.Arithmetic.EncodingRound", "Navier.Arithmetic.EncodingRegressions",
+                   "Navier.Arithmetic.Magnitude", "Navier.Arithmetic.ProductRounding", "Navier.Arithmetic.ProductRoundingRegressions",
+                   "Navier.Arithmetic.FiniteDecoding", "Navier.Arithmetic.DecodedProduct", "Navier.Arithmetic.FiniteOperand",
+                   "Navier.Arithmetic.FiniteMultiplication", "Navier.Arithmetic.FiniteMultiplicationRegressions",
+                   "Navier.Arithmetic.FiniteAddition", "Navier.Arithmetic.FiniteAdditionRegressions",
+                   "Navier.Arithmetic.TripleCapacity", "Navier.Arithmetic.TripleProduct",
+                   "Navier.Arithmetic.TripleSigned", "Navier.Arithmetic.TripleAdmission", "Navier.Arithmetic.TripleRow",
+                   "Navier.Arithmetic.MomentumAssembly", "Navier.Arithmetic.Square",
+                   "Navier.Arithmetic.RowSquares",
+                   "Navier.Arithmetic.Observation",
+                   "Navier.Arithmetic.UpwardRounding", "Navier.Arithmetic.UpperBound",
+                   "Navier.Arithmetic.UpperBoundRegressions", "Navier.Arithmetic.ObservationAge",
+                   "Navier.Arithmetic.HistoryAddition",
+                   "Navier.Arithmetic.ReleaseTimeWindow", "Navier.Arithmetic.ReleaseTiming",
+                   "Navier.Arithmetic.AffineGuard", "Navier.Arithmetic.PolygonCharge",
+                   "Navier.Arithmetic.PolygonTraversal", "Navier.Arithmetic.PolygonTraversalRegressions",
+                   "Navier.Arithmetic.PolygonSlabUpdate", "Navier.Arithmetic.PolygonSlabUpdateRegressions",
+                   "Navier.Arithmetic.PolygonEndpointGuard", "Navier.Arithmetic.PolygonEndpointGuardRegressions",
+                   "Navier.Arithmetic.AffineFiniteGuard", "Navier.Arithmetic.AffineFiniteGuardRegressions",
+                   "Navier.Arithmetic.GuardBudgets", "Navier.Arithmetic.GuardBudgetsRegressions",
+                   "Navier.Arithmetic.AffineCellGuard", "Navier.Arithmetic.AffineCellGuardRegressions",
+                   "Navier.Arithmetic.AffineCellGuardPublic", "Navier.Arithmetic.AffineCellGuardPublicRegressions",
+                   "Navier.Arithmetic.PolygonConstructionAdmission", "Navier.Arithmetic.PolygonConstruction",
+                   "Navier.Arithmetic.PolygonConstructionRegressions",
+                   "Navier.Arithmetic.TransportFace", "Navier.Arithmetic.TransportFaceRegressions",
+                   "Navier.Arithmetic.PeriodicReference", "Navier.Arithmetic.PeriodicAdmission",
+                   "Navier.Arithmetic.PeriodicCapture", "Navier.Arithmetic.PeriodicAudit", "Navier.Arithmetic.PeriodicAffine",
+                   "Navier.Arithmetic.Duration", "Navier.Arithmetic.AffineTime",
+                   "Navier.Arithmetic.EndpointJump", "Navier.Arithmetic.EndpointTraversal",
+                   "Navier.Arithmetic.EndpointAudit", "Navier.Arithmetic.EndpointMeaning", "Navier.Arithmetic.EndpointLimit", "Navier.Arithmetic.OwnedEndpoint", "Navier.Arithmetic.EndpointProgress",
+                   "Navier.EvolutionSource.TypesExternal", "Navier.EvolutionSource.Types",
+                   "Navier.EvolutionSource.FunsExternal", "Navier.EvolutionSource.Funs",
+                   "Navier.Evolution.Admission", "Navier.Evolution.Call", "Navier.Evolution.Step",
+                   "Navier.Evolution.Run", "Navier.Evolution.History", "Navier.Evolution.Execution",
+                   "Navier.Evolution.Gate", "Navier.Evolution.Progress",
+                   "Navier.Verification.AuditedSequence",
+                   "Navier.EndpointCallerSource.TypesExternal", "Navier.EndpointCallerSource.Types",
+                   "Navier.EndpointCallerSource.FunsExternal", "Navier.EndpointCallerSource.Funs",
+                   "Navier.Endpoint.Capture", "Navier.Endpoint.Acquisition", "Navier.Endpoint.AcquisitionProgress", "Navier.Endpoint.Progress", "Navier.Endpoint.Prepared", "Navier.Endpoint.PublicCaller", "Navier.Endpoint.Committed", "Navier.Endpoint.CommittedHistory", "Navier.Endpoint.Refusal",
+                   "Navier.Release.Committed", "Navier.Release.Endpoint", "Navier.Release.Refusal", "Navier.Verification.AuditedEvolution",
+                   "Navier.Endpoint.AffineResidual", "Navier.Endpoint.NativeDivision", "Navier.Endpoint.NativeDivisionRegressions",
+                   "Navier.Endpoint.AffineGuard", "Navier.Endpoint.AffineGuardRegressions",
+                   "Navier.Endpoint.AffineGuardCrossingRegressions",
+                   "Navier.Endpoint.PolygonGuard", "Navier.Endpoint.PolygonGuardRegressions",
+                   "Navier.Endpoint.GuardedEpisode", "Navier.Endpoint.GuardedEpisodeRegressions",
+                   "Navier.Source.PublicTypes", "Navier.Source.PublicFuns", "Navier.Verification",
+                   "Navier.Verification.ObservationRecord", "Navier.Selection.Checked",
+                   "Navier.Program.Admission", "Navier.Program.Progress",
+                   "Navier.Program.Step", "Navier.Program.Stop", "Navier.Program.Run", "Navier.Program.Execution",
+                   "Navier.Program.Dispatch", "Navier.Verification.ProgramDispatch",
+                   "Navier.Verification.ProgramPassage", "Navier.Verification.NativePassage", "Navier.Program.Regressions", "Navier.Verification.ProgramHistory",
+                   "Navier.Verification.ProgramWordRegressions",
+                   "Navier.Verification.SelectedCaller", "Navier.Verification.ReferenceDecision",
+                   "Navier.Verification.ReferenceContact", "Navier.PublicInterval", "Navier.Endpoint.Reference",
+                   "Navier.Endpoint.Source", "Navier.Endpoint.Operator", "Navier.Endpoint.Regressions",
+                   "Navier.Endpoint.Bounds", "Navier.Endpoint.Stability", "Navier.Endpoint.Trace",
+                   "Navier.Transport.Flow", "Navier.Transport.Regressions",
+                   "Navier.Transport.Kernel", "Navier.Spatial.Translation", "Navier.Spatial.Observation",
+                   "Navier.Spatial.ObservationRegressions", "Navier.Verification.SpatialTransport",
+                   "Navier.Endpoint.Exposure", "Navier.Spatial.Transport",
+                   "Navier.Verification.ReferenceComposition",
+                   "Navier.Verification.CausalCaller", "Navier.Verification.ReferenceHistory",
+                   "Navier.Verification.PairedCaller",
+                   "Navier.Endpoint.Uniformization", "Navier.Endpoint.Dyadic", "Navier.Endpoint.Precision",
+                   "Navier.Endpoint.Radius", "Navier.Endpoint.PrecisionRegressions",
+                   "Navier.Endpoint.Tail", "Navier.Endpoint.Plan", "Navier.Endpoint.PlanRegressions",
+                   "Navier.Endpoint.Cap", "Navier.Endpoint.TailBound", "Navier.Endpoint.Admission",
+                   "Navier.Endpoint.Division", "Navier.Endpoint.IntegerWeights", "Navier.Endpoint.IntegerCapacity",
+                   "Navier.Endpoint.IntegerPlan", "Navier.Endpoint.IntegerRegressions",
+                   "Navier.Endpoint.GridArithmetic", "Navier.Endpoint.IntegerVectors",
+                   "Navier.Endpoint.VectorPlan", "Navier.Endpoint.VectorRegressions",
+                   "Navier.Endpoint.Preparation", "Navier.Endpoint.WordPreparation",
+                   "Navier.Endpoint.PreparedPlan", "Navier.Endpoint.PreparationRegressions",
+                   "Navier.Verification.ReferencePlan", "Navier.Verification.ReferenceObservation",
+                   "Navier.Endpoint.Probe", "Navier.Endpoint.Threshold", "Navier.Endpoint.ObservationRegressions",
+                   "Navier.Endpoint.WindowArithmetic", "Navier.Endpoint.Affine", "Navier.Endpoint.AffineRegressions",
+                   "Navier.Spatial.Geometry", "Navier.Spatial.Reconstruction", "Navier.Spatial.Readout",
+                   "Navier.Spatial.Quadrature", "Navier.Spatial.Projection",
+                   "Navier.Spatial.Barycentric", "Navier.Spatial.BoxAverage",
+                   "Navier.Spatial.BarycentricL1", "Navier.Endpoint.HybridTrace",
+                   "Navier.Endpoint.TimeStability", "Navier.Endpoint.OneRelease",
+                   "Navier.Endpoint.OneReleaseRegressions",
+                   "Navier.Spatial.Release", "Navier.Spatial.ReleaseStability", "Navier.Spatial.ReleaseRegressions",
+                   "Navier.Release.Lattice", "Navier.Release.Residual", "Navier.Release.Word",
+                   "Navier.Release.Regressions", "Navier.Release.Observation",
+                   "Navier.Release.Coordinate", "Navier.Release.CoordinateRegressions", "Navier.Release.AuditBoundary",
+                   "Navier.Release.AuditArithmetic", "Navier.Release.AuditAddition",
+                   "Navier.Handoff.Capacity", "Navier.Handoff.Layout", "Navier.Handoff.Admission",
+                   "Navier.Verification.ShellHandoff",
+                   "Navier.Handoff.WordOrder", "Navier.Handoff.Search", "Navier.Handoff.Nearest",
+                   "Navier.Handoff.Rounding", "Navier.Handoff.Reconstruction", "Navier.Verification.UniformHandoff",
+                   "Navier.Handoff.EncodingArithmetic", "Navier.Handoff.EncodingCells", "Navier.Handoff.EncodingGroup",
+                   "Navier.Handoff.Collection", "Navier.Handoff.Field", "Navier.Handoff.EncodingLimit",
+                   "Navier.Verification.CollectedHandoff",
+                   "Navier.Arithmetic.Addition", "Navier.Rhs.Boundary",
+                   "Navier.Rhs.Word", "Navier.Arithmetic.Signed",
+                   "Navier.Rhs.Admission", "Navier.Rhs.Cells", "Navier.Rhs.Evaluation", "Navier.Rhs.Meaning", "Navier.Rhs.Acquisition", "Navier.Rhs.NativeReturn", "Navier.Rhs.FieldValidation",
+                   "Navier.RhsCallerSource.TypesExternal", "Navier.RhsCallerSource.Types",
+                   "Navier.RhsCallerSource.FunsExternal", "Navier.RhsCallerSource.Funs",
+                   "Navier.Release.AuditDifference", "Navier.Release.AuditCollection",
+                   "Navier.Release.AuditLattice", "Navier.Release.AuditInput",
+                   "Navier.Release.AuditAdmission", "Navier.Release.AuditCompute",
+                   "Navier.Release.AuditEvaluation", "Navier.Release.AuditProgress",
+                   "Navier.AuditedSource.TypesExternal", "Navier.AuditedSource.Types",
+                   "Navier.AuditedSource.FunsExternal", "Navier.AuditedSource.Funs",
+                   "Navier.Release.Snapshot", "Navier.Release.AuditedPreparation", "Navier.Release.AuditedCommit",
+                   "Navier.Release.AcquisitionProgress", "Navier.Release.SelectionProgress", "Navier.Release.Gate", "Navier.Release.Progress",
+                   "Navier.ReleaseCallerSource.TypesExternal", "Navier.ReleaseCallerSource.Types",
+                   "Navier.ReleaseCallerSource.FunsExternal", "Navier.ReleaseCallerSource.Funs",
+                   "Navier.Release.PublicCaller", "Navier.Verification.ReleaseHistory",
+                   "Navier.OwnedReleaseSource.TypesExternal", "Navier.OwnedReleaseSource.Types",
+                   "Navier.OwnedReleaseSource.FunsExternal", "Navier.OwnedReleaseSource.Funs",
+                   "Navier.Verification.OwnedRelease", "Navier.Verification.ReleasePacket",
+                   "Navier.Release.AuditedFaces", "Navier.Spatial.Faces", "Navier.Spatial.FacesRegressions",
+                   "Navier.Spatial.Regressions", "Navier.Verification.SpatialObservation",
+                   "Vav.RecordBinding", "ResultModel.Dependent"):
+        rejected = fixtures / (module.replace(".", "_") + ".lean")
+        rejected.write_text(f"import {module}\n")
+        try:
+            semantic_boundary(rejected)
+        except ValueError as error:
+            if not str(error).startswith("forbidden semantic dependency "):
+                raise
+        else:
+            raise ValueError(f"import boundary admitted {module}")
+
+
+def snapshot() -> dict[str, str]:
+    files = source_snapshot()
+    for directory in ("Navier/Source", "Navier/ArithmeticSource", "Navier/ReleaseSource", "Navier/AuditedSource", "Navier/ReleaseCallerSource", "Navier/OwnedReleaseSource", "Navier/BarrierSource", "Navier/FilmSource", "Navier/BarrierRationalSource", "Navier/BigIntSource", "Navier/IntegerConstructionSource", "Navier/Grid3Source", "Navier/MomentumCaptureSource", "Navier/MomentumStepSource", "Navier/AmountPhaseSource", "Navier/EpisodeProducerSource"):
+        for source in (LANE / directory).glob("*.lean"):
+            files[f"navier/proofs/{directory}/{source.name}"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    return files
+
+
+def verify(output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=False)
+    before = snapshot()
+    dependencies()
+    boundary_tests(output, "inventory-model-boundary-tests", ["test_run_boundary_tests.py",
+        "test_inventory_models.py", "test_record_models.py", "test_release_models.py",
+        "test_arithmetic_models.py", "test_observation_models.py", "test_fixed_probe_models.py", "test_fixed_probe_operator_models.py", "test_fixed_probe_cohort_models.py", "test_fixed_probe_exposure_models.py", "test_history_models.py", "test_release_time_models.py", "test_affine_guard_models.py", "test_polygon_models.py", "test_history_delay_models.py", "test_polygon_traversal_models.py", "test_polygon_slab_update_models.py", "test_polygon_endpoint_guard_models.py", "test_affine_finite_guard_models.py", "test_guard_budget_models.py", "test_affine_cell_guard_models.py", "test_affine_cell_guard_public_models.py", "test_source_declaration_order.py", "test_polygon_cell_guard_models.py", "test_polygon_construction_models.py", "test_manifest_guard_models.py", "test_guarded_interval_models.py", "test_mutation_source_copy.py", "test_type_expansion_scope.py", "test_audited_models.py", "test_endpoint_caller_models.py", "test_release_caller_models.py", "test_owned_release_models.py", "test_evolution_models.py", "test_rhs_caller_models.py", "test_probe_native_rhs.py", "test_probe_amount_release.py", "test_probe_gate_construction.py", "test_barrier_rational_models.py", "test_bigint_models.py", "test_integer_construction_models.py", "test_extract.py", "test_grid3_extraction.py", "test_momentum_capture.py", "test_momentum_step.py", "test_amount_phase_models.py"])
+    boundary_tests(output, "episode-producer-boundary-tests", [
+        "test_episode_producer_models.py", "test_episode_producer_graph.py",
+        "test_episode_producer_extraction.py"])
+    boundary_regressions(output)
+    count = semantic_boundary()
+    run(output, "axiom-provider", ["./verify-axiom-provider.sh"], cwd=MINERVA / "proofs")
+    run(output, "navier", ["lake", "build", "Navier"], cwd=LANE)
+    dependencies()
+    if snapshot() != before:
+        raise ValueError("proof inputs changed during verification")
+    report = {"status": "passed", "scope": "owned Lean models; source regeneration checked separately",
+              "semantic_sources": count,
+              "minerva_head": capture(MINERVA, "git", "rev-parse", "HEAD"),
+              "source_files_sha256": before}
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Navier proof verification passed; report: {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="new directory for retained logs and report")
+    args = parser.parse_args()
+    if args.output:
+        verify(args.output.resolve())
+    else:
+        with tempfile.TemporaryDirectory(prefix="navier-proofs-") as directory:
+            verify(Path(directory) / "verification")
+
+
+if __name__ == "__main__":
+    main()

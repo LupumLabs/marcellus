@@ -1,0 +1,78 @@
+"""Keep shared error identity separate from generated operation bodies."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import extract
+from record_models import share_error
+
+
+CANONICAL = """inductive record.Error where
+| Arity : record.Error
+| Scope : record.Error
+| Overflow : record.Error
+| Nodes : record.Error
+| Depth : record.Error
+| Captures : record.Error
+"""
+METADATA = """/-- [vav::record::Error]
+    Source: '/dependency/vav/src/record.rs', lines 21:0-21:14
+    Name pattern: [vav::record::Error]
+    Visibility: public -/
+@[discriminant isize, rust_type "vav::record::Error"]
+"""
+SHARED = METADATA + CANONICAL.replace("record.", "vav.record.") + "\n"
+
+
+class RecordModelBoundaryTests(unittest.TestCase):
+    def test_embedded_assets_and_native_tests_are_snapshot_inputs(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            navier, minerva = root / "navier", root / "minerva"
+            paths = {navier: ["src/lib.rs", "tests/selection.rs", "examples/periodic_salt.rs"],
+                     minerva: ["vav/src/boolean/agda.rs", "vav/agda/Vav/Core.agda", "vav/Cargo.toml"]}
+            for repository, names in paths.items():
+                for name in names:
+                    path = repository / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(name)
+            def tracked(_command, *, cwd):
+                return "\0".join(paths[cwd]).encode()
+            with patch.object(extract, "ROOT", navier), patch.object(extract, "MINERVA", minerva), \
+                    patch.object(extract.subprocess, "check_output", side_effect=tracked):
+                before = extract.source_snapshot()
+                self.assertEqual(set(before), {f"{repo.name}/{name}" for repo, names in paths.items() for name in names})
+                (minerva / "vav/agda/Vav/Core.agda").write_text("changed embedded input")
+                after = extract.source_snapshot()
+                self.assertNotEqual(before["minerva/vav/agda/Vav/Core.agda"], after["minerva/vav/agda/Vav/Core.agda"])
+
+    def test_only_the_matching_shared_declaration_is_removed(self):
+        before, after = "namespace NavierSource\n\n", "def actual_call := ok (1, 2, 3)\nend NavierSource\n"
+        self.assertEqual(share_error(before + SHARED + after, CANONICAL), before + after)
+
+    def test_missing_duplicate_and_changed_variants_are_rejected(self):
+        for changed in ("", SHARED * 2, SHARED.replace("| Captures : vav.record.Error\n", ""),
+                        SHARED.replace("| Captures :", "| Renamed :"),
+                        SHARED.replace("| Captures :", "| Captures : Bool →"),
+                        SHARED + CANONICAL.replace("record.", "vav.record.")):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "record error"):
+                share_error(changed, CANONICAL)
+
+    def test_canonical_definition_must_be_unique_and_equal(self):
+        for changed in ("", CANONICAL * 2, CANONICAL.replace("Captures", "Renamed")):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "record error"):
+                share_error(SHARED, changed)
+
+    def test_metadata_and_discriminant_cannot_hide_other_declarations(self):
+        for changed in (SHARED.replace("isize", "usize"),
+                        SHARED.replace("vav::record::Error", "vav::other::Error"),
+                        SHARED.replace("record.rs", "other.rs"),
+                        SHARED.replace("    Name pattern:", "-/\naxiom unreviewed : Type\n/-\n    Name pattern:")):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "record error"):
+                share_error(changed, CANONICAL)
+
+
+if __name__ == "__main__":
+    unittest.main()

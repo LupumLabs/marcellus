@@ -131,7 +131,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("scope", toJson "Actual checked Context/curvature/density source calls and complete12 coefficient loops; constructor-derived physical scaling and same-receipt all-test density representation. Whole-evaluator/closed-native authority remain open.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_DENSITY_AUDIT") then
-      unless path.startsWith "/" do throwError "density audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "density audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_residual_density

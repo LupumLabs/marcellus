@@ -89,7 +89,7 @@ pub(super) struct Segment {
 }
 
 /// All bounded measurable preparations satisfying the independent shell bounds.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Problem {
     parameters: Parameters,
     observations: Vec<Observation>,

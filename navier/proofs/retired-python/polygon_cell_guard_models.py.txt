@@ -1,0 +1,811 @@
+"""Retain the actual paid polygon cell decision, recursion and five readings.
+
+The existing affine/endpoint guards review the shared arithmetic, decoder,
+budget and standard witness seams. This guard closes the actual polygon calls
+and their typed borrowed records. Fresh PolygonCellGuard Lean proofs establish
+correspondence. Admitted path construction, family association, outer
+continuation, construction of radius/cut slots, manifests and installation are
+outside this boundary. The guard reads the absolute radius slot and carries the
+preceding endpoint cell exactly.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+_MODULE = "navier.reference.transport.periodic.audit.polygon"
+_PUBLIC = ("check_cell_guard", "bound", "cell", "threshold", "conclusion", "unresolved_slab")
+_METHODS = (*_PUBLIC, "cell_guard_decision", "slab_cell_below", "cell_guard_from")
+ROOTS = tuple("crate::reference::transport::periodic::audit::polygon::_::" + name for name in _PUBLIC)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/PolygonCellGuard", "Arithmetic/PolygonCellGuardRegressions")
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _helpers():
+    import affine_cell_guard_models as caller
+    import polygon_endpoint_guard_models as endpoint
+    import history_delay_models as delay
+    import polygon_traversal_models as traversal
+    import release_time_models as shared
+    return caller, endpoint, delay, traversal, shared
+
+
+def _context(ids):
+    *_, shared = _helpers()
+    def a(key, *types, regions=(), constants=()):
+        ty = shared._adt(ids[key], types, constants)
+        return {"Adt": {**ty["Adt"], "generics": {**ty["Adt"]["generics"], "regions": list(regions)}}}
+    ref = lambda region, ty, mut="Shared": {"Ref": [region, ty, mut]}
+    array = lambda ty, width: {"Array": [ty, shared._const(width)]}
+    return a, lambda i: {"Body": i}, lambda i: {"Var": {"Free": i}}, ref, array, shared._const, shared._tuple()
+
+
+def _type_ids(translated):
+    caller, _, delay, _, shared = _helpers()
+    declarations, ids = caller._type_ids(translated)
+    for key, name in (("operand", "navier.reference.operations.FiniteBinary64"),
+            ("elapsed", "navier.reference.history.ElapsedTime"),
+            ("polygon_bound", _MODULE + ".PolygonBound"), ("slab", _MODULE + ".PolygonSlab"),
+            ("polygon_report", _MODULE + ".PolygonCellGuard")):
+        declarations[key] = shared._named(delay._declarations(translated, "type_decls"), name)
+        ids[key] = declarations[key]["def_id"]
+    return declarations, ids
+
+
+def _check_types(declarations, ids):
+    caller, _, _, _, _ = _helpers()
+    caller._check_types(declarations, ids)
+    for key, spec in _new_types(ids).items():
+        item = declarations[key]
+        meta = item.get("item_meta", {})
+        fields = item.get("kind", {}).get("Struct")
+        if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or meta.get("attr_info", {}).get("public") is not spec["public"]
+                or item.get("src") != "TopLevel" or item.get("generics") != spec["generics"]
+                or not isinstance(fields, list) or set(item.get("kind", {})) != {"Struct"}
+                or any(not isinstance(field, dict) for field in fields)
+                or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public")) for field in fields]
+                != [(name, ty, False) for name, ty in spec["fields"]]):
+            raise ValueError("changed polygon cell private record, lifetime or storage layout: " + key)
+
+
+def _select_functions(translated, ids):
+    caller, _, delay, _, shared = _helpers()
+    items = delay._declarations(translated, "fun_decls")
+    functions = {}
+    for method, spec in _schemas(ids).items():
+        prefix = shared._path(_MODULE)
+        named = [item for item in items if isinstance(item.get("item_meta"), dict)
+            and isinstance(item["item_meta"].get("name"), list)
+            and item["item_meta"]["name"][:len(prefix)] == prefix
+            and item["item_meta"]["name"][-1:] == shared._path(method)
+            and len(item["item_meta"]["name"]) == len(prefix) + (1 if method == "slab_cell_below" else 2)]
+        # Same-spelling methods can belong to different inherent owners.
+        matches = [item for item in named if method == "slab_cell_below"
+            or item["item_meta"]["name"][-2] == spec["impl"]]
+        if len(matches) != 1:
+            if named and not matches and method != "slab_cell_below":
+                raise ValueError("changed polygon cell typed receiver, signature, impl binder or lifetime: " + method)
+            raise ValueError("missing unique actual polygon cell method: " + method)
+        item, meta = matches[0], matches[0]["item_meta"]
+        if (item.get("signature") != spec["signature"] or item.get("generics") != spec["generics"]
+                or method != "slab_cell_below" and meta["name"][-2] != spec["impl"]):
+            raise ValueError("changed polygon cell typed receiver, signature, impl binder or lifetime: " + method)
+        if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or meta.get("attr_info", {}).get("public") is not (method in _PUBLIC)
+                or item.get("src") != "TopLevel" or item.get("is_global_initializer") is not None
+                or not isinstance(item.get("body"), dict) or set(item["body"]) != {"Structured"}
+                or not isinstance(item["body"]["Structured"], dict)):
+            raise ValueError("missing transparent local polygon cell body or changed effect: " + method)
+        caller._integer_bindings(item)
+        functions[method] = item
+    return functions
+
+
+def _is_none_boundary(translated, ids):
+    _, _, delay, _, shared = _helpers()
+    items = delay._declarations(translated, "fun_decls")
+    prefix = shared._path("core.option")
+    matches = [item for item in items if isinstance(item.get("item_meta"), dict)
+        and isinstance(item["item_meta"].get("name"), list)
+        and item["item_meta"]["name"][:-2] == prefix
+        and item["item_meta"]["name"][-1:] == shared._path("is_none")]
+    if len(matches) != 1:
+        raise ValueError("missing unique polygon cell Option is_none declaration")
+    item, spec = matches[0], _option_schema(ids)
+    meta = item["item_meta"]
+    if (meta["name"][-2] != spec["impl"] or item.get("signature") != spec["signature"]
+            or item.get("generics") != spec["generics"] or item.get("body") != "Opaque"
+            or meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+            or meta.get("attr_info", {}).get("public") is not True or item.get("src") != "TopLevel"
+            or item.get("is_global_initializer") is not None):
+        raise ValueError("changed polygon cell exact Option is_none standard boundary")
+    return item
+
+
+def _static_calls(item, method):
+    """Reject dynamic/malformed calls before reading their action or target."""
+    _, _, delay, _, shared = _helpers()
+    body = item["body"]["Structured"].get("body")
+    if not isinstance(body, dict) or not isinstance(body.get("statements"), list):
+        raise ValueError("incomplete polygon cell structured body: " + method)
+    for node in delay._walk(item["body"]):
+        if "statements" in node and (not isinstance(node["statements"], list)
+                or any(not isinstance(statement, dict) or "kind" not in statement for statement in node["statements"])):
+            raise ValueError("malformed polygon cell structured statement: " + method)
+        if "Call" not in node:
+            continue
+        outer = node["Call"]
+        if (set(node) != {"Call"} or not isinstance(outer, dict) or set(outer) != {"call", "on_unwind"}
+                or not isinstance(outer["call"], dict) or set(outer["call"]) != {"func", "args", "dest"}
+                or not isinstance(outer["call"]["args"], list)):
+            raise ValueError("malformed polygon cell static call: " + method)
+        call = outer["call"]
+        if not isinstance(call["dest"], dict) or set(call["dest"]) != {"kind", "ty"}:
+            raise ValueError("malformed polygon cell static call destination: " + method)
+        if any(not isinstance(arg, dict) or len(arg) != 1 or next(iter(arg)) not in ("Move", "Copy", "Const")
+                or not isinstance(next(iter(arg.values())), dict)
+                or set(next(iter(arg.values()))) != {"kind", "ty"} for arg in call["args"]):
+            raise ValueError("malformed polygon cell static call operand: " + method)
+        function = call["func"]
+        regular = function.get("Regular") if isinstance(function, dict) and set(function) == {"Regular"} else None
+        kind = regular.get("kind") if isinstance(regular, dict) and set(regular) == {"kind", "generics"} else None
+        target = kind.get("Fun") if isinstance(kind, dict) and set(kind) == {"Fun"} else None
+        if (not isinstance(target, dict) or len(target) != 1
+                or set(target) not in ({"Regular"}, {"Builtin"})
+                or "Regular" in target and (type(target["Regular"]) is not int or target["Regular"] < 0)):
+            raise ValueError("unreviewed polygon cell static call: " + method)
+        generics = regular["generics"]
+        if (not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics", "trait_refs"}
+                or any(not isinstance(value, list) for value in generics.values())
+                or not isinstance(outer["on_unwind"], dict)
+                or not isinstance(outer["on_unwind"].get("statements"), list)):
+            raise ValueError("malformed polygon cell static call bindings or unwind: " + method)
+    try:
+        return shared._calls(item["body"])
+    except ValueError as error:
+        raise ValueError("unreviewed polygon cell static call boundary: " + method) from error
+
+
+def _typed_call(reference, call, functions):
+    _, endpoint, _, traversal, _ = _helpers()
+    if reference == {"Builtin": {"Index": {"is_array": False, "mutability": "Shared", "is_range": False}}}:
+        generics = call["func"]["Regular"]["generics"]
+        if (generics.get("regions") != ["Erased"] or len(generics.get("types", [])) != 1
+                or generics.get("const_generics") != [] or generics.get("trait_refs") != []):
+            raise ValueError("changed polygon cell immutable slice index generic bindings")
+        element = generics["types"][0]
+        inputs = [{"Ref": ["Erased", {"Slice": element}, "Shared"]}, _USIZE]
+        output = {"Ref": ["Erased", element, "Shared"]}
+        if (traversal._erase_regions([next(iter(arg.values())).get("ty") for arg in call["args"]]) != traversal._erase_regions(inputs)
+                or traversal._erase_regions(call["dest"].get("ty")) != traversal._erase_regions(output)):
+            raise ValueError("changed polygon cell immutable slice index argument or result types")
+    else:
+        endpoint._typed_call(reference, call, functions)
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    caller, endpoint, delay, traversal, shared = _helpers()
+    if (not isinstance(data, dict) or data.get("has_errors") is not False
+            or not isinstance(data.get("translated"), dict)):
+        raise ValueError("incomplete actual polygon cell source graph")
+    translated = expanded_types(data)["translated"]
+    positions, recursive = declaration_order(translated)
+    # These immutable source guards validate shared concrete leaves and exact
+    # standard owners. Only the actual polygon-root closure is reported below.
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions = _select_functions(translated, ids)
+    # Validate these new trust boundaries before an inherited guard scans all
+    # local declarations for completeness. No generic exception wrapper hides
+    # malformed new bodies or call operands.
+    for method, item in functions.items():
+        _local_layout(item, ids, method)
+        _static_calls(item, method)
+    reports = (caller.guard_data(data), endpoint.guard_data(data))
+    common = caller._select_functions(translated, ids)[0]
+    operand_bits = _operand_bits_boundary(translated, ids)
+    common.update(operand_bits=operand_bits, endpoints=shared._named(translated["fun_decls"], _MODULE + ".endpoints_below"),
+        is_none=_is_none_boundary(translated, ids))
+    all_functions = {item["def_id"]: item for item in delay._declarations(translated, "fun_decls")}
+    keys = {item["def_id"]: key for key, item in common.items()}
+    keys.update({item["def_id"]: key for key, item in functions.items()})
+    method_ids = {item["def_id"] for item in functions.values()}
+    require_nonrecursive_functions(positions, recursive, method_ids - {functions["cell_guard_from"]["def_id"]}, "polygon cell")
+    if functions["cell_guard_from"]["def_id"] not in recursive:
+        raise ValueError("polygon cell actual cell_guard_from lacks its singleton recursive SCC")
+    require_nonrecursive_functions(positions, recursive,
+        (item["def_id"] for item in common.values()), "polygon cell shared boundary")
+    tables = {kind: {item["def_id"]: item for item in delay._declarations(translated, table)} for kind, table in (
+        ("Type", "type_decls"), ("Global", "global_decls"), ("TraitDecl", "trait_decls"), ("TraitImpl", "trait_impls"))}
+    from_trait = shared._named(translated["trait_decls"], "core.convert.From")["def_id"]
+    same = next(item for item in tables["TraitImpl"].values() if item.get("item_meta", {}).get("name", [])[:-1] == shared._path("core.convert")
+        and item.get("impl_trait", {}).get("generics", {}).get("types") == [{"TypeVar": {"Free": 0}}] * 2)["def_id"]
+    capacity = next(item for item in tables["TraitImpl"].values() if item.get("item_meta", {}).get("name", [])[:-1] == shared._path(caller._MODULE)
+        and item.get("impl_trait", {}).get("generics", {}).get("types") == [shared._adt(ids["error"]), shared._adt(ids["capacity"])])["def_id"]
+    witnesses, traits = {"same": same, "capacity": capacity}, {"from": from_trait}
+    calls_expected = _call_specs(ids, witnesses, traits)
+    new_edges = set()
+    for method, item in functions.items():
+        identity, body = item["def_id"], item["body"]["Structured"]
+        calls = _static_calls(item, method)
+        traversal._check_locals(item, {i: t for i, t in tables["Type"].items() if i in ids.values()}, tables["Global"])
+        delay._body_effects(item)
+        caller._reference_metadata(item)
+        if traversal._global_references(item):
+            raise ValueError("unreviewed polygon cell global dependency or effect: " + method)
+        actual_regions = [node["Body"] for node in delay._walk(body["body"]) if set(node) == {"Body"}]
+        if (any(type(region) is not int or not 0 <= region < body["bound_body_regions"] for region in actual_regions)
+                or actual_regions != _body_regions(method)):
+            raise ValueError("changed polygon cell exact projected/reborrow region transport: " + method)
+        if len(calls) != len(calls_expected[method]):
+            raise ValueError("changed polygon cell complete static call inventory: " + method)
+        for (reference, call), (callee, generics) in zip(calls, calls_expected[method]):
+            target = (common | functions)[callee]["def_id"] if isinstance(callee, str) else None
+            expected_reference = {"Regular": target} if target is not None else {"Builtin": callee}
+            if reference != expected_reference or call["func"]["Regular"]["generics"] != generics:
+                raise ValueError("changed polygon cell callee, generics, witness or admission order: " + method)
+            _typed_call(reference, call, all_functions)
+            if target is not None:
+                if target != identity and positions["Fun"][target] >= positions["Fun"][identity]:
+                    raise ValueError("polygon cell callee missing or out of order: " + method)
+                if target == identity and method != "cell_guard_from":
+                    raise ValueError("unreviewed polygon cell recursive edge")
+                new_edges.add((identity, target))
+        if traversal._actions(body["body"], keys) != _expected_actions(ids, method):
+            raise ValueError("changed polygon cell debit, earliest stop, endpoint/radius slot, advancement, output or reading: " + method)
+    return _closed_report(functions, common, method_ids, new_edges, reports, translated, tables, positions, recursive, ids)
+
+
+def _local_layout(item, ids, method):
+    body = item["body"]["Structured"]
+    locals_ = body.get("locals", {})
+    expected_types = _local_types(ids, method)
+    if (not isinstance(locals_, dict) or not isinstance(locals_.get("locals"), list)
+            or any(not isinstance(local, dict) for local in locals_["locals"])
+            or type(body.get("bound_body_regions")) is not int
+            or body.get("bound_body_regions") != _schemas(ids)[method]["regions"]
+            or type(locals_.get("arg_count")) is not int
+            or locals_["arg_count"] != len(item["signature"]["inputs"])
+            or [local.get("index") for local in locals_.get("locals", [])] != list(range(len(expected_types)))
+            or [local.get("ty") for local in locals_.get("locals", [])] != expected_types):
+        raise ValueError("changed polygon cell generated locals, shared custody or lifetimes: " + method)
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError("could not read a complete polygon cell LLBC file") from error
+    return guard_data(data)
+
+
+def _operand_bits_boundary(translated, ids):
+    caller, _, delay, traversal, shared = _helpers()
+    operand = shared._adt(ids["operand"])
+    items = [item for item in delay._declarations(translated, "fun_decls")
+        if shared._method(item, "navier.reference.operations", "to_bits", operand)]
+    if len(items) != 1:
+        raise ValueError("missing unique polygon cell owned-word accessor")
+    item, meta = items[0], items[0].get("item_meta", {})
+    if (item.get("signature") != shared._signature([operand], _U64)
+            or item.get("src") != "TopLevel" or item.get("is_global_initializer") is not None
+            or meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or meta.get("attr_info", {}).get("public") is not True):
+        raise ValueError("changed polygon cell owned-word accessor identity/signature/effect")
+    delay._parameters(item)
+    delay._parameters({"generics": meta["name"][-2]["Impl"]["Ty"]["params"]})
+    caller._integer_bindings(item)
+    body = item.get("body", {}).get("Structured", {}) if isinstance(item.get("body"), dict) else {}
+    if (type(body.get("bound_body_regions")) is not int or body.get("bound_body_regions") != 0
+            or not isinstance(body.get("locals"), dict) or not isinstance(body["locals"].get("locals"), list)
+            or any(not isinstance(local, dict) for local in body["locals"]["locals"])
+            or type(body["locals"].get("arg_count")) is not int or body["locals"]["arg_count"] != 1
+            or [local.get("ty") for local in body.get("locals", {}).get("locals", [])] != [_U64, operand]
+            or traversal._actions(body.get("body"), {}) != [
+                ("assign", 0, ("use", ("Copy", ("field", 1, ids["operand"], None, 0)))), "Return"]):
+        raise ValueError("changed polygon cell stored-word accessor body")
+    traversal._check_locals(item, {declaration["def_id"]: declaration for declaration in
+        delay._declarations(translated, "type_decls")}, {})
+    delay._body_effects(item)
+    if traversal._global_references(item) or shared._calls(item["body"]):
+        raise ValueError("unreviewed polygon cell stored-word accessor dependency or effect")
+    return item
+
+
+def _closed_report(functions, common, method_ids, new_edges, reports, translated, tables, positions, recursive, ids):
+    """Close actual calls, globals, concrete witnesses, payload types and owners."""
+    _, _, delay, traversal, shared = _helpers()
+    functions_by_id = {item["def_id"]: item for item in delay._declarations(translated, "fun_decls")}
+    approved_functions = set(method_ids) | {item["def_id"] for key, item in common.items() if key in ("operand_bits", "is_none")}
+    approved_globals, approved_impls, approved_traits = set(), set(), set()
+    trait_edges = set()
+    for report in reports:
+        approved_functions.update(report["reachable_function_ids"])
+        approved_functions.update(report["trait_witness_function_ids"])
+        approved_globals.update(report["reachable_global_ids"])
+        approved_impls.update(report["reachable_trait_implementation_ids"])
+        approved_traits.update(report["reachable_trait_declaration_ids"])
+        trait_edges.update(tuple(edge) for edge in report.get("trait_dependency_edges", []))
+    visited, globals_, impls, traits, witnesses = set(), set(), set(), set(), set()
+    call_edges, global_edges, witness_edges = set(), set(), set()
+    def visit(identity):
+        if identity in visited:
+            return
+        if identity not in approved_functions or identity not in positions["Fun"]:
+            raise ValueError("polygon cell reaches a missing, unreviewed or unordered function")
+        if identity in recursive and identity != functions["cell_guard_from"]["def_id"]:
+            raise ValueError("unreviewed recursive polygon cell closure function")
+        visited.add(identity)
+        item = functions_by_id[identity]
+        src = item.get("src", {})
+        if isinstance(src, dict) and "TraitImpl" in src:
+            owner = src["TraitImpl"]["impl_ref"]["id"]
+            if owner not in approved_impls:
+                raise ValueError("unreviewed polygon cell direct standard/local method owner")
+            impls.add(owner)
+            traits.add(src["TraitImpl"]["trait_ref"]["id"])
+        if item["item_meta"]["is_local"]:
+            for reference, call in shared._calls(item["body"]):
+                if "Regular" in reference:
+                    target = reference["Regular"]
+                    if target != identity and (target not in positions["Fun"] or positions["Fun"][target] >= positions["Fun"][identity]):
+                        raise ValueError("polygon cell closed callee missing or out of order")
+                    call_edges.add((identity, target))
+                    visit(target)
+                for node in delay._walk(call["func"]["Regular"]["generics"]["trait_refs"]):
+                    kind = node.get("kind")
+                    witness = kind.get("TraitImpl", {}).get("id") if isinstance(kind, dict) else None
+                    if witness is None:
+                        continue
+                    if witness not in approved_impls or witness not in positions["TraitImpl"] or positions["TraitImpl"][witness] >= positions["Fun"][identity]:
+                        raise ValueError("polygon cell concrete trait witness missing, unordered or unreviewed")
+                    impls.add(witness)
+                    witness_edges.add((identity, witness))
+                    for method in tables["TraitImpl"][witness]["methods"]:
+                        if method is not None:
+                            function = method["skip_binder"]["id"]
+                            witnesses.add(function)
+                            visit(function)
+            for reference in traversal._global_references(item):
+                target = reference["id"]
+                if target not in approved_globals or target not in positions["Global"] or positions["Global"][target] >= positions["Fun"][identity]:
+                    raise ValueError("polygon cell closed global missing, unordered or unreviewed")
+                globals_.add(target)
+                global_edges.add(("Fun", identity, target))
+                value = tables["Global"][target]["value"]["kind"]["Call"][0]["kind"]["Fun"]["Regular"]
+                if value not in positions["Fun"] or positions["Fun"][value] >= positions["Global"][target]:
+                    raise ValueError("polygon cell closed global initializer missing or out of order")
+                global_edges.add(("Global", target, value))
+                visit(value)
+    for name in _PUBLIC:
+        visit(functions[name]["def_id"])
+    if not method_ids.issubset(visited) or not new_edges.issubset(call_edges):
+        raise ValueError("polygon cell actual methods outside the complete rooted closure")
+    # Standard owners are reviewed by the inherited guards, including their
+    # named-only methods. Concrete witnesses remain emitted and ordered.
+    changed = True
+    while changed:
+        before = (len(impls), len(traits))
+        for identity in tuple(impls):
+            traits.add(tables["TraitImpl"][identity]["impl_trait"]["id"])
+        for source_kind, source, target_kind, target in trait_edges:
+            owned = impls if source_kind == "TraitImpl" else traits
+            if source in owned:
+                (impls if target_kind == "TraitImpl" else traits).add(target)
+        changed = before != (len(impls), len(traits))
+    if not impls.issubset(approved_impls) or not traits.issubset(approved_traits):
+        raise ValueError("unreviewed polygon cell trait/owner dependency")
+    require_nonrecursive_functions(positions, recursive, visited - {functions["cell_guard_from"]["def_id"]}, "polygon cell complete closure")
+    type_edges, types = set(), set()
+    def add_types(kind, identity, value):
+        for target in delay._type_references(value):
+            if target not in ids.values() or target not in positions["Type"]:
+                raise ValueError("polygon cell reachable type has no reviewed retained declaration")
+            if identity in positions[kind] and positions["Type"][target] >= positions[kind][identity]:
+                raise ValueError("polygon cell reachable payload/input type missing or out of order")
+            types.add(target)
+            type_edges.add((kind, identity, target))
+    for identity in visited:
+        add_types("Fun", identity, functions_by_id[identity])
+    for identity in globals_:
+        add_types("Global", identity, tables["Global"][identity])
+    for kind, identities in (("TraitDecl", traits), ("TraitImpl", impls)):
+        for identity in identities:
+            item = tables[kind][identity]
+            add_types(kind, identity, {key: value for key, value in item.items() if key not in ("item_meta", "vtable")})
+    checked = set()
+    while types - checked:
+        identity = next(iter(types - checked))
+        checked.add(identity)
+        add_types("Type", identity, tables["Type"][identity]["kind"])
+    return {"selected_function_ids": [functions[name]["def_id"] for name in _PUBLIC],
+        "reachable_function_ids": sorted(visited),
+        "reachable_local_function_ids": sorted(i for i in visited if functions_by_id[i]["item_meta"]["is_local"]),
+        "recursive_function_ids": [functions["cell_guard_from"]["def_id"]],
+        "reachable_type_ids": sorted(types), "reachable_global_ids": sorted(globals_),
+        "reachable_trait_declaration_ids": sorted(traits), "reachable_trait_implementation_ids": sorted(impls),
+        "trait_witness_function_ids": sorted(witnesses),
+        "intrinsic_trait_declaration_ids": sorted(traits - positions["TraitDecl"].keys()),
+        "intrinsic_trait_implementation_ids": sorted(impls - positions["TraitImpl"].keys()),
+        "standard_inherent_function_ids": [common["is_none"]["def_id"], common["slice_len"]["def_id"]],
+        "standard_owner_method_declaration_ids": sorted({identity for report in reports
+            for identity in report.get("standard_owner_method_declaration_ids", [])}),
+        "intrinsic_owner_method_declaration_ids": sorted({identity for report in reports
+            for identity in report.get("intrinsic_owner_method_declaration_ids", [])}),
+        "call_edges": [list(edge) for edge in sorted(call_edges)], "global_edges": [list(edge) for edge in sorted(global_edges)],
+        "type_edges": [list(edge) for edge in sorted(type_edges)], "trait_witness_edges": [list(edge) for edge in sorted(witness_edges)],
+        "trait_dependency_edges": [list(edge) for edge in sorted(trait_edges)
+            if edge[1] in (impls if edge[0] == "TraitImpl" else traits)]}
+
+
+def _schemas(ids):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {
+        'check_cell_guard': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(3), a('polygon_bound', regions=(f(0), f(1), f(2)))), _USIZE, a('threshold'), ref(f(4), a('budget'), 'Mut')], 'output': a('result', a('polygon_report', regions=(f(3), f(0), f(1), f(2))), a('error'))}, 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'b", 'variance': 'Invariant', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(0), f(3)]}, {'regions': [], 'skip_binder': [f(1), f(3)]}, {'regions': [], 'skip_binder': [f(2), f(3)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 79, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_bound', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}})), 'kind': 'InherentImplBlock'}}}},
+        'bound': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': ref(f(4), a('polygon_bound', regions=(f(1), f(2), f(3))))}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Invariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 36, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}},
+        'cell': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': _USIZE}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 18, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}},
+        'threshold': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': a('threshold')}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 18, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}},
+        'conclusion': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': a('conclusion')}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 18, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}},
+        'unresolved_slab': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': a('option', _USIZE)}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 18, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}},
+        'cell_guard_decision': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(3), a('polygon_bound', regions=(f(0), f(1), f(2)))), _USIZE, a('threshold')], 'output': a('result', a('option', _USIZE), a('error'))}, 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(0), f(3)]}, {'regions': [], 'skip_binder': [f(1), f(3)]}, {'regions': [], 'skip_binder': [f(2), f(3)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 46, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_bound', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}})), 'kind': 'InherentImplBlock'}}}},
+        'slab_cell_below': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [a('operand'), ref(f(0), {'Slice': a('operand')}), ref(f(1), array(a('amount'), 8)), _USIZE, _USIZE, a('finite')], 'output': a('result', _BOOL, a('error'))}, 'generics': {'regions': [{'index': 0, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}, {'index': 1, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 13},
+        'cell_guard_from': {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(3), a('polygon_bound', regions=(f(0), f(1), f(2)))), _USIZE, a('operand'), _USIZE, a('finite')], 'output': a('result', a('option', _USIZE), a('error'))}, 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(0), f(3)]}, {'regions': [], 'skip_binder': [f(1), f(3)]}, {'regions': [], 'skip_binder': [f(2), f(3)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'regions': 68, 'impl': {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_bound', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}})), 'kind': 'InherentImplBlock'}}}},
+    }
+
+
+def _option_schema(ids):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(0), a('option', {'TypeVar': {'Free': 0}}))], 'output': _BOOL}, 'generics': {'regions': [{'index': 0, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [{'index': 0, 'name': 'T', 'variance': 'Unknown'}], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [{'regions': [], 'skip_binder': [{'TypeVar': {'Free': 0}}, f(0)]}], 'trait_type_constraints': []}, 'impl': {'Impl': {'Ty': {'params': {'regions': [], 'types': [{'index': 0, 'name': 'T', 'variance': 'Unknown'}], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('option', {'TypeVar': {'Bound': [0, 0]}}), 'kind': 'InherentImplBlock'}}}}
+
+
+def _new_types(ids):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {
+        'operand': {'public': True, 'generics': {'regions': [], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'fields': (('bits', _U64), ('decoded', a('finite')))},
+        'elapsed': {'public': True, 'generics': {'regions': [], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'fields': ((None, a('register', constants=(c(34),))),)},
+        'polygon_bound': {'public': True, 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 1, 'name': "'p", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 2, 'name': "'r", 'variance': 'Covariant', 'mutability': 'Shared'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(1)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'fields': (('source', ref(f(0), {'Slice': a('operand')})), ('rates', array(_U64, 2)), ('slabs', ref(f(1), {'Slice': a('slab', regions=(f(1),))})), ('inherited', ref(f(2), a('amount'))), ('charges', array(a('register', constants=(c(132),)), 8)), ('radii', array(a('amount'), 8)), ('cuts', array(a('elapsed'), 8)))},
+        'slab': {'public': True, 'generics': {'regions': [{'index': 0, 'name': "'a", 'variance': 'Covariant', 'mutability': 'Shared'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'fields': (('duration', a('duration')), ('endpoint', ref(f(0), {'Slice': a('operand')})))},
+        'polygon_report': {'public': True, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 1, 'name': "'s", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 2, 'name': "'p", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 3, 'name': "'r", 'variance': 'Covariant', 'mutability': 'Shared'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(2)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'fields': (('bound', ref(f(0), a('polygon_bound', regions=(f(1), f(2), f(3))))), ('cell', _USIZE), ('threshold', a('threshold')), ('conclusion', a('conclusion')), ('unresolved', a('option', _USIZE)))},
+    }
+
+
+def _local_types(ids, method):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {
+        'check_cell_guard': [
+            a('result', a('polygon_report', regions=(b(8), b(9), b(10), b(11))), a('error')),
+            ref(b(19), a('polygon_bound', regions=(b(20), b(21), b(22)))),
+            _USIZE,
+            a('threshold'),
+            ref(b(24), a('budget'), 'Mut'),
+            a('control', a('result', a('infallible'), a('error')), unit),
+            a('result', unit, a('error')),
+            ref(b(25), a('budget'), 'Mut'),
+            a('result', a('infallible'), a('error')),
+            a('result', a('infallible'), a('error')),
+            unit,
+            a('option', _USIZE),
+            a('control', a('result', a('infallible'), a('error')), a('option', _USIZE)),
+            a('result', a('option', _USIZE), a('error')),
+            ref(b(26), a('polygon_bound', regions=(b(27), b(28), b(29)))),
+            _USIZE,
+            a('threshold'),
+            a('result', a('infallible'), a('error')),
+            a('result', a('infallible'), a('error')),
+            a('option', _USIZE),
+            a('polygon_report', regions=(b(30), b(31), b(32), b(33))),
+            ref(b(34), a('polygon_bound', regions=(b(35), b(36), b(37)))),
+            _USIZE,
+            a('threshold'),
+            a('option', _USIZE),
+            a('conclusion'),
+            _BOOL,
+            ref(b(39), a('option', _USIZE)),
+        ],
+        'bound': [
+            ref(b(7), a('polygon_bound', regions=(b(8), b(9), b(10)))),
+            ref(b(20), a('polygon_report', regions=(b(21), b(22), b(23), b(24)))),
+        ],
+        'cell': [
+            _USIZE,
+            ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+        ],
+        'threshold': [
+            a('threshold'),
+            ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+        ],
+        'conclusion': [
+            a('conclusion'),
+            ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+        ],
+        'unresolved_slab': [
+            a('option', _USIZE),
+            ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+        ],
+        'cell_guard_decision': [
+            a('result', a('option', _USIZE), a('error')),
+            ref(b(7), a('polygon_bound', regions=(b(8), b(9), b(10)))),
+            _USIZE,
+            a('threshold'),
+            _BOOL,
+            _USIZE,
+            _USIZE,
+            ref(b(12), {'Slice': a('operand')}),
+            a('error'),
+            _USIZE,
+            _USIZE,
+            ref(b(13), {'Slice': a('operand')}),
+            a('finite'),
+            a('control', a('result', a('infallible'), a('error')), a('finite')),
+            a('result', a('finite'), a('error')),
+            _U64,
+            a('threshold'),
+            a('field'),
+            _USIZE,
+            a('result', a('infallible'), a('error')),
+            a('result', a('infallible'), a('error')),
+            a('finite'),
+            ref(b(14), a('polygon_bound', regions=(b(15), b(16), b(17)))),
+            a('operand'),
+            _USIZE,
+            _USIZE,
+            a('finite'),
+            ref('Erased', {'Slice': a('operand')}),
+            ref('Erased', a('operand')),
+        ],
+        'slab_cell_below': [
+            a('result', _BOOL, a('error')),
+            a('operand'),
+            ref(b(1), {'Slice': a('operand')}),
+            ref(b(3), array(a('amount'), 8)),
+            _USIZE,
+            _USIZE,
+            a('finite'),
+            a('finite'),
+            a('control', a('result', a('infallible'), a('error')), a('finite')),
+            a('result', a('finite'), a('error')),
+            _U64,
+            a('operand'),
+            a('field'),
+            _USIZE,
+            a('result', a('infallible'), a('error')),
+            a('result', a('infallible'), a('error')),
+            a('finite'),
+            a('finite'),
+            a('control', a('result', a('infallible'), a('error')), a('finite')),
+            a('result', a('finite'), a('error')),
+            _U64,
+            a('operand'),
+            _USIZE,
+            a('field'),
+            _USIZE,
+            a('result', a('infallible'), a('error')),
+            a('result', a('infallible'), a('error')),
+            a('finite'),
+            ref(b(5), a('register', constants=(c(132),))),
+            ref(b(7), a('amount')),
+            _USIZE,
+            _BOOL,
+            a('control', a('result', a('infallible'), a('capacity')), _BOOL),
+            a('result', _BOOL, a('capacity')),
+            a('finite'),
+            a('finite'),
+            ref(b(8), a('register', constants=(c(132),))),
+            a('finite'),
+            a('result', a('infallible'), a('capacity')),
+            a('result', a('infallible'), a('capacity')),
+            _BOOL,
+            ref('Erased', array(a('amount'), 8)),
+            ref('Erased', a('amount')),
+            ref('Erased', {'Slice': a('operand')}),
+            ref('Erased', a('operand')),
+        ],
+        'cell_guard_from': [
+            a('result', a('option', _USIZE), a('error')),
+            ref(b(7), a('polygon_bound', regions=(b(8), b(9), b(10)))),
+            _USIZE,
+            a('operand'),
+            _USIZE,
+            a('finite'),
+            _BOOL,
+            _USIZE,
+            _USIZE,
+            ref(b(15), {'Slice': a('slab', regions=(b(16),))}),
+            a('option', _USIZE),
+            ref(b(18), {'Slice': a('operand')}),
+            _USIZE,
+            _BOOL,
+            a('control', a('result', a('infallible'), a('error')), _BOOL),
+            a('result', _BOOL, a('error')),
+            a('operand'),
+            ref(b(21), {'Slice': a('operand')}),
+            ref(b(23), array(a('amount'), 8)),
+            ref(b(24), array(a('amount'), 8)),
+            _USIZE,
+            _USIZE,
+            a('finite'),
+            a('result', a('infallible'), a('error')),
+            a('result', a('infallible'), a('error')),
+            _BOOL,
+            ref(b(25), a('polygon_bound', regions=(b(26), b(27), b(28)))),
+            _USIZE,
+            _USIZE,
+            _USIZE,
+            a('operand'),
+            _USIZE,
+            _USIZE,
+            a('finite'),
+            a('option', _USIZE),
+            _USIZE,
+            ref('Erased', {'Slice': a('operand')}),
+            ref('Erased', a('operand')),
+            ref('Erased', {'Slice': a('slab', regions=(b(50),))}),
+            ref('Erased', a('slab', regions=(b(50),))),
+        ],
+    }[method]
+
+
+def _expected_actions(ids, method):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {
+        'check_cell_guard': [
+            ('assign', 7, ('ref', 'TwoPhaseMut', ('deref', 4))),
+            ('call', 'charge', 6, (('Move', 7),), ['UnwindResume']),
+            ('call', 'branch', 5, (('Move', 6),), ['UnwindResume']),
+            ('match', 5, (((0,), []), ((1,), [('assign', 8, ('use', ('Move', ('field', 5, ids['control'], 1, 0)))), ('assign', 9, ('use', ('Move', 8))), ('call', 'residual', 0, (('Move', 9),), ['UnwindResume']), 'Return']))),
+            ('assign', 10, ('use', ('Copy', ('field', 5, ids['control'], 0, 0)))),
+            ('assign', 14, ('ref', 'Shared', ('deref', 1))),
+            ('assign', 15, ('use', ('Copy', 2))),
+            ('assign', 16, ('use', ('Copy', 3))),
+            ('call', 'cell_guard_decision', 13, (('Move', 14), ('Move', 15), ('Move', 16)), ['UnwindResume']),
+            ('call', 'branch', 12, (('Move', 13),), ['UnwindResume']),
+            ('match', 12, (((0,), []), ((1,), [('assign', 17, ('use', ('Move', ('field', 12, ids['control'], 1, 0)))), ('assign', 18, ('use', ('Move', 17))), ('call', 'residual', 0, (('Move', 18),), ['UnwindResume']), 'Return']))),
+            ('assign', 19, ('use', ('Copy', ('field', 12, ids['control'], 0, 0)))),
+            ('assign', 11, ('use', ('Copy', 19))),
+            ('assign', 21, ('ref', 'Shared', ('deref', 1))),
+            ('assign', 22, ('use', ('Copy', 2))),
+            ('assign', 23, ('use', ('Copy', 3))),
+            ('assign', 24, ('use', ('Copy', 11))),
+            ('assign', 27, ('ref', 'Shared', 11)),
+            ('call', 'is_none', 26, (('Move', 27),), ['UnwindResume']),
+            ('if', ('Move', 26), [('assign', 25, ('aggregate', {'Adt': [a('conclusion')["Adt"], 0, None]}, ()))], [('assign', 25, ('aggregate', {'Adt': [a('conclusion')["Adt"], 1, None]}, ()))]),
+            ('assign', 20, ('aggregate', {'Adt': [a('polygon_report', regions=(b(71), b(72), b(73), b(74)))["Adt"], None, None]}, (('Move', 21), ('Move', 22), ('Move', 23), ('Move', 25), ('Move', 24)))),
+            ('assign', 0, ('aggregate', {'Adt': [a('result', a('polygon_report', regions=(b(75), b(76), b(77), b(78))), a('error'))["Adt"], 0, None]}, (('Move', 20),))),
+            'Return',
+        ],
+        'bound': [
+            ('assign', 0, ('ref', 'Shared', ('deref', ('field', ('deref', 1), ids['polygon_report'], None, 0)))),
+            'Return',
+        ],
+        'cell': [
+            ('assign', 0, ('use', ('Copy', ('field', ('deref', 1), ids['polygon_report'], None, 1)))),
+            'Return',
+        ],
+        'threshold': [
+            ('assign', 0, ('use', ('Copy', ('field', ('deref', 1), ids['polygon_report'], None, 2)))),
+            'Return',
+        ],
+        'conclusion': [
+            ('assign', 0, ('use', ('Copy', ('field', ('deref', 1), ids['polygon_report'], None, 3)))),
+            'Return',
+        ],
+        'unresolved_slab': [
+            ('assign', 0, ('use', ('Copy', ('field', ('deref', 1), ids['polygon_report'], None, 4)))),
+            'Return',
+        ],
+        'cell_guard_decision': [
+            ('assign', 5, ('use', ('Copy', 2))),
+            ('assign', 7, ('ref', 'Shared', ('deref', ('field', ('deref', 1), ids['polygon_bound'], None, 0)))),
+            ('call', 'slice_len', 6, (('Move', 7),), ['UnwindResume']),
+            ('assign', 4, ('binary', 'Ge', ('Move', 5), ('Move', 6))),
+            ('if', ('Move', 4), [], [('assign', 16, ('use', ('Copy', 3))), ('call', 'threshold_bits', 15, (('Move', 16),), ['UnwindResume']), ('assign', 17, ('aggregate', {'Adt': [a('field')["Adt"], 2, None]}, ())), ('assign', 18, ('use', ('Copy', 2))), ('call', 'finite', 14, (('Move', 15), ('Move', 17), ('Move', 18)), ['UnwindResume']), ('call', 'branch', 13, (('Move', 14),), ['UnwindResume']), ('match', 13, (((0,), []), ((1,), [('assign', 19, ('use', ('Move', ('field', 13, ids['control'], 1, 0)))), ('assign', 20, ('use', ('Move', 19))), ('call', 'residual', 0, (('Move', 20),), ['UnwindResume']), 'Return']))), ('assign', 21, ('use', ('Copy', ('field', 13, ids['control'], 0, 0)))), ('assign', 12, ('use', ('Copy', 21))), ('assign', 22, ('ref', 'Shared', ('deref', 1))), ('assign', 24, ('use', ('Copy', 2))), ('assign', 27, ('ref', 'Shared', ('deref', ('field', ('deref', 1), ids['polygon_bound'], None, 0)))), ('call', 'slice_index', 28, (('Move', 27), ('Copy', 24)), [('abort', 'UndefinedBehavior')]), ('assign', 23, ('use', ('Copy', ('deref', 28)))), ('assign', 25, ('use', ('Copy', 2))), ('assign', 26, ('use', ('Copy', 12))), ('call', 'cell_guard_from', 0, (('Move', 22), ('const', {'Literal': {'Scalar': {'Unsigned': ['Usize', '0']}}}, _USIZE), ('Move', 23), ('Move', 25), ('Move', 26)), ['UnwindResume']), 'Return']),
+            ('assign', 9, ('use', ('Copy', 2))),
+            ('assign', 11, ('ref', 'Shared', ('deref', ('field', ('deref', 1), ids['polygon_bound'], None, 0)))),
+            ('call', 'slice_len', 10, (('Move', 11),), ['UnwindResume']),
+            ('assign', 8, ('aggregate', {'Adt': [a('error')["Adt"], 1, None]}, (('Move', 9), ('Move', 10)))),
+            ('assign', 0, ('aggregate', {'Adt': [a('result', a('option', _USIZE), a('error'))["Adt"], 1, None]}, (('Move', 8),))),
+            'Return',
+        ],
+        'slab_cell_below': [
+            ('assign', 11, ('use', ('Copy', 1))),
+            ('call', 'operand_bits', 10, (('Move', 11),), ['UnwindResume']),
+            ('assign', 12, ('aggregate', {'Adt': [a('field')["Adt"], 0, None]}, ())),
+            ('assign', 13, ('use', ('Copy', 5))),
+            ('call', 'finite', 9, (('Move', 10), ('Move', 12), ('Move', 13)), ['UnwindResume']),
+            ('call', 'branch', 8, (('Move', 9),), ['UnwindResume']),
+            ('match', 8, (((0,), [('assign', 16, ('use', ('Copy', ('field', 8, ids['control'], 0, 0)))), ('assign', 7, ('use', ('Copy', 16))), ('assign', 22, ('use', ('Copy', 5))), ('assign', 43, ('ref', 'Shared', ('deref', 2))), ('call', 'slice_index', 44, (('Move', 43), ('Copy', 22)), [('abort', 'UndefinedBehavior')]), ('assign', 21, ('use', ('Copy', ('deref', 44)))), ('call', 'operand_bits', 20, (('Move', 21),), ['UnwindResume']), ('assign', 23, ('aggregate', {'Adt': [a('field')["Adt"], 0, None]}, ())), ('assign', 24, ('use', ('Copy', 5))), ('call', 'finite', 19, (('Move', 20), ('Move', 23), ('Move', 24)), ['UnwindResume']), ('call', 'branch', 18, (('Move', 19),), ['UnwindResume']), ('match', 18, (((0,), [('assign', 27, ('use', ('Copy', ('field', 18, ids['control'], 0, 0)))), ('assign', 17, ('use', ('Copy', 27))), ('assign', 30, ('use', ('Copy', 4))), ('assign', 41, ('ref', 'Shared', ('deref', 3))), ('call', 'index_shared', 42, (('Move', 41), ('Copy', 30)), [('abort', 'UndefinedBehavior')]), ('assign', 29, ('ref', 'Shared', ('deref', 42))), ('call', 'amount_numerator', 28, (('Move', 29),), ['UnwindResume']), ('assign', 34, ('use', ('Copy', 7))), ('assign', 35, ('use', ('Copy', 17))), ('assign', 36, ('ref', 'Shared', ('deref', 28))), ('assign', 37, ('use', ('Copy', 6))), ('call', 'endpoints', 33, (('Move', 34), ('Move', 35), ('Move', 36), ('Move', 37)), ['UnwindResume']), ('call', 'branch', 32, (('Move', 33),), ['UnwindResume']), ('match', 32, (((0,), [('assign', 40, ('use', ('Copy', ('field', 32, ids['control'], 0, 0)))), ('assign', 31, ('use', ('Copy', 40))), ('assign', 0, ('aggregate', {'Adt': [a('result', _BOOL, a('error'))["Adt"], 0, None]}, (('Move', 31),))), 'Return']), ((1,), [('assign', 38, ('use', ('Move', ('field', 32, ids['control'], 1, 0)))), ('assign', 39, ('use', ('Move', 38))), ('call', 'residual', 0, (('Move', 39),), ['UnwindResume'])])))]), ((1,), [('assign', 25, ('use', ('Move', ('field', 18, ids['control'], 1, 0)))), ('assign', 26, ('use', ('Move', 25))), ('call', 'residual', 0, (('Move', 26),), ['UnwindResume'])])))]), ((1,), [('assign', 14, ('use', ('Move', ('field', 8, ids['control'], 1, 0)))), ('assign', 15, ('use', ('Move', 14))), ('call', 'residual', 0, (('Move', 15),), ['UnwindResume'])]))),
+            'Return',
+        ],
+        'cell_guard_from': [
+            ('assign', 7, ('use', ('Copy', 2))),
+            ('assign', 9, ('ref', 'Shared', ('deref', ('field', ('deref', 1), ids['polygon_bound'], None, 2)))),
+            ('call', 'slice_len', 8, (('Move', 9),), ['UnwindResume']),
+            ('assign', 6, ('binary', 'Ge', ('Move', 7), ('Move', 8))),
+            ('if', ('Move', 6), [], [('assign', 12, ('use', ('Copy', 2))), ('assign', 38, ('ref', 'Shared', ('deref', ('field', ('deref', 1), ids['polygon_bound'], None, 2)))), ('call', 'slice_index', 39, (('Move', 38), ('Copy', 12)), [('abort', 'UndefinedBehavior')]), ('assign', 11, ('use', ('Copy', ('field', ('deref', 39), ids['slab'], None, 1)))), ('assign', 16, ('use', ('Copy', 3))), ('assign', 17, ('ref', 'Shared', ('deref', 11))), ('assign', 19, ('ref', 'Shared', ('field', ('deref', 1), ids['polygon_bound'], None, 5))), ('assign', 18, ('ref', 'Shared', ('deref', 19))), ('assign', 20, ('use', ('Copy', 2))), ('assign', 21, ('use', ('Copy', 4))), ('assign', 22, ('use', ('Copy', 5))), ('call', 'slab_cell_below', 15, (('Move', 16), ('Move', 17), ('Move', 18), ('Move', 20), ('Move', 21), ('Move', 22)), ['UnwindResume']), ('call', 'branch', 14, (('Move', 15),), ['UnwindResume']), ('match', 14, (((0,), []), ((1,), [('assign', 23, ('use', ('Move', ('field', 14, ids['control'], 1, 0)))), ('assign', 24, ('use', ('Move', 23))), ('call', 'residual', 0, (('Move', 24),), ['UnwindResume']), 'Return']))), ('assign', 25, ('use', ('Copy', ('field', 14, ids['control'], 0, 0)))), ('assign', 13, ('use', ('Copy', 25))), ('if', ('Move', 13), [('assign', 26, ('ref', 'Shared', ('deref', 1))), ('assign', 28, ('use', ('Copy', 2))), ('assign', 29, ('binary', {'Add': 'Panic'}, ('Copy', 28), ('const', {'Literal': {'Scalar': {'Unsigned': ['Usize', '1']}}}, _USIZE))), ('assign', 27, ('use', ('Move', 29))), ('assign', 31, ('use', ('Copy', 4))), ('assign', 36, ('ref', 'Shared', ('deref', 11))), ('call', 'slice_index', 37, (('Move', 36), ('Copy', 31)), [('abort', 'UndefinedBehavior')]), ('assign', 30, ('use', ('Copy', ('deref', 37)))), ('assign', 32, ('use', ('Copy', 4))), ('assign', 33, ('use', ('Copy', 5))), ('call', 'cell_guard_from', 0, (('Move', 26), ('Move', 27), ('Move', 30), ('Move', 32), ('Move', 33)), ['UnwindResume'])], [('assign', 35, ('use', ('Copy', 2))), ('assign', 34, ('aggregate', {'Adt': [a('option', _USIZE)["Adt"], 1, None]}, (('Move', 35),))), ('assign', 0, ('aggregate', {'Adt': [a('result', a('option', _USIZE), a('error'))["Adt"], 0, None]}, (('Move', 34),)))]), 'Return']),
+            ('assign', 10, ('aggregate', {'Adt': [a('option', _USIZE)["Adt"], 0, None]}, ())),
+            ('assign', 0, ('aggregate', {'Adt': [a('result', a('option', _USIZE), a('error'))["Adt"], 0, None]}, (('Move', 10),))),
+            'Return',
+        ],
+    }[method]
+
+
+def _call_specs(ids, witnesses, traits):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {
+        'check_cell_guard': [
+            ('charge', {'regions': [b(41)], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('branch', {'regions': [], 'types': [unit, a('error')], 'const_generics': [], 'trait_refs': []}),
+            ('residual', {'regions': [], 'types': [a('polygon_report', regions=(b(54), b(55), b(56), b(57))), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}),
+            ('cell_guard_decision', {'regions': [b(45), b(46), b(47), b(49)], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('branch', {'regions': [], 'types': [a('option', _USIZE), a('error')], 'const_generics': [], 'trait_refs': []}),
+            ('residual', {'regions': [], 'types': [a('polygon_report', regions=(b(67), b(68), b(69), b(70))), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}),
+            ('is_none', {'regions': [b(62)], 'types': [_USIZE], 'const_generics': [], 'trait_refs': []}),
+        ],
+        'bound': [
+        ],
+        'cell': [
+        ],
+        'threshold': [
+        ],
+        'conclusion': [
+        ],
+        'unresolved_slab': [
+        ],
+        'cell_guard_decision': [
+            ('slice_len', {'regions': [b(23)], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}),
+            ('threshold_bits', {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('finite', {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('branch', {'regions': [], 'types': [a('finite'), a('error')], 'const_generics': [], 'trait_refs': []}),
+            ('residual', {'regions': [], 'types': [a('option', _USIZE), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}),
+            ({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, {'regions': ['Erased'], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}),
+            ('cell_guard_from', {'regions': [b(41), b(42), b(43), b(45)], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('slice_len', {'regions': [b(29)], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}),
+        ],
+        'slab_cell_below': [
+            ('operand_bits', {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('finite', {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('branch', {'regions': [], 'types': [a('finite'), a('error')], 'const_generics': [], 'trait_refs': []}),
+            ({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, {'regions': ['Erased'], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}),
+            ('operand_bits', {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('finite', {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('branch', {'regions': [], 'types': [a('finite'), a('error')], 'const_generics': [], 'trait_refs': []}),
+            ({'Index': {'is_array': True, 'mutability': 'Shared', 'is_range': False}}, {'regions': ['Erased'], 'types': [a('amount')], 'const_generics': [c(8)], 'trait_refs': []}),
+            ('amount_numerator', {'regions': [b(10)], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('endpoints', {'regions': [b(12)], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('branch', {'regions': [], 'types': [_BOOL, a('capacity')], 'const_generics': [], 'trait_refs': []}),
+            ('residual', {'regions': [], 'types': [_BOOL, a('capacity'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['capacity'], 'generics': {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('capacity')], 'const_generics': [], 'trait_refs': []}}}}]}),
+            ('residual', {'regions': [], 'types': [_BOOL, a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}),
+            ('residual', {'regions': [], 'types': [_BOOL, a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}),
+        ],
+        'cell_guard_from': [
+            ('slice_len', {'regions': [b(38)], 'types': [a('slab', regions=(b(36),))], 'const_generics': [], 'trait_refs': []}),
+            ({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, {'regions': ['Erased'], 'types': [a('slab', regions=(b(50),))], 'const_generics': [], 'trait_refs': []}),
+            ('slab_cell_below', {'regions': [b(58), b(59)], 'types': [], 'const_generics': [], 'trait_refs': []}),
+            ('branch', {'regions': [], 'types': [_BOOL, a('error')], 'const_generics': [], 'trait_refs': []}),
+            ('residual', {'regions': [], 'types': [a('option', _USIZE), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}),
+            ({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, {'regions': ['Erased'], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}),
+            ('cell_guard_from', {'regions': [b(63), b(64), b(65), b(67)], 'types': [], 'const_generics': [], 'trait_refs': []}),
+        ],
+    }
+
+
+def _body_regions(method):
+    return {
+        'check_cell_guard': [25, 24, 41, 25, 54, 55, 56, 57, 8, 9, 10, 11, 26, 27, 28, 29, 19, 20, 21, 22, 42, 43, 44, 45, 46, 47, 49, 26, 27, 28, 29, 67, 68, 69, 70, 8, 9, 10, 11, 34, 35, 36, 37, 19, 20, 21, 22, 58, 59, 60, 39, 62, 39, 30, 31, 32, 33, 71, 72, 73, 74, 34, 35, 36, 37, 8, 9, 10, 11, 75, 76, 77, 78, 30, 31, 32, 33],
+        'bound': [7, 8, 9, 10, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35],
+        'cell': [9, 10, 11, 12, 13, 14, 15, 16, 17],
+        'threshold': [9, 10, 11, 12, 13, 14, 15, 16, 17],
+        'conclusion': [9, 10, 11, 12, 13, 14, 15, 16, 17],
+        'unresolved_slab': [9, 10, 11, 12, 13, 14, 15, 16, 17],
+        'cell_guard_decision': [12, 7, 8, 9, 10, 18, 19, 20, 21, 7, 8, 9, 10, 18, 19, 20, 21, 23, 12, 14, 15, 16, 17, 7, 8, 9, 10, 30, 31, 32, 7, 8, 9, 10, 37, 38, 39, 40, 7, 8, 9, 10, 37, 38, 39, 40, 41, 42, 43, 45, 14, 15, 16, 17, 13, 7, 8, 9, 10, 24, 25, 26, 27, 7, 8, 9, 10, 24, 25, 26, 27, 29, 13],
+        'slab_cell_below': [1, 1, 3, 3, 7, 10, 7, 5, 5, 8, 5, 12, 8],
+        'cell_guard_from': [15, 16, 7, 8, 9, 10, 29, 30, 31, 32, 33, 34, 7, 8, 9, 10, 29, 30, 31, 32, 33, 38, 36, 15, 16, 50, 7, 8, 9, 10, 45, 46, 47, 48, 49, 50, 7, 8, 9, 10, 45, 46, 47, 48, 49, 50, 50, 50, 18, 50, 50, 52, 18, 21, 18, 18, 24, 7, 8, 9, 10, 53, 54, 55, 23, 24, 58, 59, 21, 23, 25, 26, 27, 28, 7, 8, 9, 10, 60, 61, 62, 18, 18, 63, 64, 65, 67, 25, 26, 27, 28],
+    }[method]

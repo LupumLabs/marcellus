@@ -1,50 +1,39 @@
 # Measuring verification work
 
-Run these from the repository root with the pinned Lean toolchain available.
+## Verify the shear bounds
+
+From the repository root, put a trusted `merci` with support for
+[verify.toml](verify.toml) on PATH and set `MERCI_AENEAS_ROOT` to the
+tool bundle pinned in [capture.toml](capture.toml). Use the pinned Lean
+toolchain and a checkout with the sibling dependencies in place.
 
 ```sh
-python3 proofs/import_report.py
-python3 proofs/import_report.py Navier.Source.Types Navier.Arithmetic.Register
-python3 proofs/import_report.py --json > /tmp/navier-imports.json
-python3 proofs/import_report.py --source head --strict
-python3 proofs/import_report.py --source index --strict --affected Navier.Arithmetic.IntegerGram
-python3 -m unittest proofs.test_import_report
-(cd proofs && lake build Navier.CyclicTail.AnalysisAudit Navier.Semantics.FreeSurfaceAnalysisAudit)
+(cd proofs && lean --run VerifyShear.lean)
 ```
 
-The report gives direct and transitive **importers** of each module, excluding
-the module itself. The default table lists the top twenty. Lean parses the
-working-tree headers of the Git-indexed files under `proofs/Navier/`. Stage new
-sources before comparing counts. A missing local import makes the graph
-incomplete. The report names every missing module and its direct importers.
-Use `--strict` to make these gaps fail a check. It checks the entire graph
-even when the displayed rows are filtered. `--affected` lists the named
-modules and all their direct and indirect importers. For a deletion, inspect
-the old closure at HEAD and check the new graph separately.
+[VerifyShear](VerifyShear.lean) stops on the first failed command. It
+checks five captures across compiler profiles, builds the `shear-proofs`
+suite and runs the Rust tests with the Lean exporters enabled. It skips
+only the local amplitude timing experiment in those test binaries.
+The suite includes the analytic import audit and the shear premise
+inventory. A passing run checks the correspondence of the finite
+operands. The inventory records the separate analytic inputs.
 
-## Which sources count?
+For iteration on the proofs or residual arithmetic alone, run the
+corresponding subset from the repository root.
 
-| `--source` | Membership | Contents |
-| --- | --- | --- |
-| `working` (default) | Git index | Local files, including unstaged edits |
-| `index` | Tree produced by `git write-tree` | Staged blobs, excluding intent-to-add entries |
-| `head` | HEAD tree | Committed blobs |
+```sh
+merci verify run shear-proofs --repo-root "$PWD"
+cargo test --locked -p navier-arith --test shear_tangent replay::branch::
+```
 
-For integration, run the strict check on the candidate index. For a partial
-commit, run it inside the isolated candidate worktree. A whole-index pass
-could depend on a file excluded from that commit. After landing, run the
-HEAD check. The two snapshot modes use a temporary directory and one Git
-batch reader. They reject symlink sources and bypass checkout filters.
-Writing the index tree stores Git objects without staging or committing files.
+## Select verification targets
 
-This is a header check for `Navier.*` under `proofs/Navier/`. It uses the
-active checkout's Lean parser. It does not elaborate proofs, inspect build
-artifacts, verify external packages or cover top-level executable roots.
-Build the affected consumers, including any entry points, with Lake.
-
-The counts describe potential invalidation. Time the actual dependent targets
-to assess a change. Compare the same toolchain, job count, cache state and
-machine load. Keep cold builds and warm rebuilds separate.
+For partial commits, test the selected sources in an isolated checkout.
+Build the affected consumers, including top-level entry points, with Lake.
+Import counts describe potential invalidation. Time the actual dependent
+targets with the same toolchain, job count, cache state and machine load.
+Keep cold builds and warm rebuilds separate.
 
 For a correctness boundary, import the protected roots together in a dedicated
 Lean audit module and call `Navier.Evidence.checkImports` with the disallowed
@@ -52,58 +41,14 @@ module prefixes. This checks the complete elaborated environment, including
 external packages. Keep extraction-specific implications in separate modules
 that import both the analytic result and the generated code.
 
-## Plan a candidate
-
-```sh
-python3 -B proofs/import_report.py --plan
-python3 -B proofs/import_report.py --plan --source head --base HEAD~2 --json
-```
-
-Planning compares the entire HEAD tree with the Git index by default. For
-a committed candidate, specify its base explicitly. The plan records both
-tree IDs, so check them before using the result in a clean checkout of the
-candidate. For a partial commit, plan inside the isolated candidate. The
-planner never executes the suggested checks. Each JSON check has a working
-directory relative to the repository and an argument vector. No shell
-evaluation is needed.
-
-Exit 0 means the changes were classified under the current rules. Exit 1
-requires review, even if some checks could be planned. Exit 2 indicates a
-failed read, invalid graph or invocation. A nonzero result must never be
-used to narrow verification. A plan does not establish that any test passed.
-
-The planner includes top-level Lean files in addition to `Navier.*`. It
-computes both import closures separately, including removed names in the
-old tree. The frontier contains the affected candidate modules with no
-affected importer. Building these covers the remaining affected modules.
 [VerificationFrontier.lean](Navier/Analysis/VerificationFrontier.lean)
-proves this least-cover property for finite acyclic graphs. It also proves
-agreement on retained nodes when membership and edge changes are flagged.
-The implementation checks that agreement and tests all four-node ordered
-DAGs. The theorems assume complete graphs and change flags. They do not
-certify the parser, Lake, the Python implementation or the policy below.
-
-[The planning rules](verification_plan.py) add executable links, the
-standalone inverse replay, the routed potential fixture, the capture
-ledger, and the Rust tests that read the Stokes records. A Lean source change
-under `Stokes3Analytic` schedules fresh elaboration of all three source scans.
-Those audits read files and directory listings outside the import graph.
-Keep this policy aligned with `lakefile.toml`, top-level roots and any
-new compile-time IO. Arbitrary file reads and external package state are
-not discoverable from import headers.
-
-Generated files, packaged functions and handwritten witnesses can be
-pinned together. The planner flags whole capture and historical profile
-families for review, including some unpinned neighbors. A successful
-`merci` check covers its manifest only. Check the owning replay script
-and historical pins separately. Changes reaching a native replay CLI
-also need the acceptance suite and a new, empty receipt directory.
-
-Capture, toolchain, general Rust and unclassified changes need separate
-review. Workspace test suggestions are only a starting point for features,
-standalone crates, historical profiles and trusted capture comparisons.
-The active checkout supplies the parser and planning code. Retain clean
-builds and independent verification at release boundaries.
+proves the least-cover property for finite acyclic import graphs. Its
+hypotheses require complete graphs and change flags. The earlier Python
+planner has been retired. Include executable links, captures, fixture
+replays and tests that read files outside the import graph. Changes to
+`Stokes3Analytic` require fresh elaboration of the source scans, which
+read files and directory listings. Keep clean builds and independent
+verification at release boundaries.
 
 ## Reproduce a boundary check
 
@@ -134,11 +79,41 @@ does not validate those pins.
 ## Combined mathematical inventory
 
 [Catalogue.lean](Navier/Evidence/Catalogue.lean) combines the audited
-[Fourier](Navier/Evidence/Fourier.lean), [peak times and gauges](Navier/Evidence/Peak.lean)
-and [Hall radius](Navier/Evidence/Hall.lean) collections. Build each alone
+[Fourier](Navier/Evidence/Fourier.lean), [peak times and gauges](Navier/Evidence/Peak.lean),
+[Hall radius](Navier/Evidence/Hall.lean) and [nonvertical shear](Navier/Evidence/Shear.lean)
+collections. Build each alone
 for a local snapshot, or build the catalogue to check shared labels and
-reductions. The peak and Hall collections stay on the analytic side of
-the capture boundary.
+reductions. The peak, Hall and shear collections stay on the analytic
+side of the capture boundary.
+
+The shear collection tracks the price intervals, the original
+neighborhoods and the radius limit for the original wide weights.
+`Principal.benchmark` uses a signed tangent on one resolved axis.
+`Competitive.eight` and `Competitive.challenger` cover the full
+rectangle using a finite correction to ordinary energy. The exporter
+compares both weight regimes, the four-axis matrix and all 61 pairs.
+The construction of the rows remains external. `Budget.endpoints` takes
+the trial bounds and the energy tests. `Bounds.work` also takes the weak
+balances in the data parameter `e : BranchWork.Tests`. The comparison
+requires a velocity path, including the weight tests. The separate
+[captured comparisons](Navier/HomPolyCapture/Meaning/ShearNonvertical.lean)
+check 38 numerical inequalities. Applying them still requires identifying
+the quantities with the computed endpoints. The independent
+[panel replay](Navier/HomPolyCapture/Meaning/ShearPanel.lean) checks
+384 strict caps and two frozen price comparisons. The exporter checks
+all their operands against the decimal ledger and dyadic fixtures.
+The panel residual enclosures remain external. The
+[ellipse obstruction](Navier/HomPolyCapture/Meaning/ShearEllipse.lean)
+adds six comparisons for a short base and tangent cell. Its continuum
+energy and projected time-mean tests remain inputs. The
+[ensemble replay](Navier/HomPolyCapture/Meaning/ShearEnsemble.lean)
+checks six more residuals. The kernel establishes the two-slab
+endpoint bound directly. Its implication for quadratic certificates
+requires the all-state contract and the stated Fourier probes.
+The [exterior comparison](Navier/HomPolyCapture/Meaning/ShearReachable.lean)
+checks two passing disks and their rejected neighbors. The finite
+storage, coefficient bounds and path tests remain external. See the
+[derivation and remaining inputs](Navier/Analysis/Shear.md#unresolved-velocity-launches).
 
 In the Hall collection, `Threshold.exact_radius` requires an obstruction,
 a realization and four domain conditions. The concrete `minimum_radius`
@@ -365,7 +340,7 @@ four-limb operands. [HallReplay](Navier/HomPolyCapture/Meaning/HallReplay.lean)
 proves the same physical threshold through that comparator. Both
 derivations share the grid, gains, enclosures and lower obstruction.
 
-The planner schedules a differential test after building the rows.
+Run the differential test after building the rows.
 The [exporter](../crates/navier-arith/tests/fixtures/hall_rows.lean)
 streams all 300 rows to the compiled Rust checker for 600 comparisons.
 This tests the current executable separately from the captured semantics.
@@ -383,7 +358,6 @@ The checked snapshot is in [Evidence/Fourier.lean](Navier/Evidence/Fourier.lean)
 The last section groups consumers by obligation.
 
 ```sh
-python3 -B proofs/import_report.py --source head --strict Navier.Evidence.Fourier
 cd proofs
 lake build Navier.Evidence.Fourier Navier.Evidence.ObligationsRegression \
   Navier.Arithmetic.FourierInverseAudit Navier.CyclicTail.AnalysisAudit

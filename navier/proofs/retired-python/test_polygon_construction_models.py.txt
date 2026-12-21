@@ -1,0 +1,712 @@
+"""Portable and actual-source mutation regressions for paid polygon creation."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import history_delay_models as delay
+import polygon_construction_models as models
+import polygon_slab_update_models as slab
+import polygon_traversal_models as traversal
+import release_time_models as shared
+from mutation_source_copy import MutationSourceCopy
+from test_polygon_slab_update_models import fixture as slab_fixture
+
+REAL_PROBE_VARIABLE = "NAVIER_POLYGON_CONSTRUCTION_LLBC"
+
+
+def fixture():
+    """Extend the portable reviewed slab graph; never read ignored scratch.
+
+    Synthetic declarations have fresh identities and typed compiler transports.
+    Actual-source tests below independently replay the configured full LLBC.
+    """
+    data = slab_fixture()
+    graph = data["translated"]
+    ids = slab._boundary(graph)[0]
+    old_types = traversal._type_ids(graph)[1]
+    ids.update(nonnegative=old_types["nonnegative"], finite=old_types["finite"])
+    old_functions = traversal._select_functions(graph, old_types)[0]
+    history_functions = delay._select_functions(graph, delay._type_ids(graph)[1])[0]
+    common = {key: old_functions[key] for key in ("operand_bits", "slice_len", "branch", "residual", "register_zero")}
+    common.update(advance_slab=shared._named(graph["fun_decls"], models._MODULE + ".advance_slab"),
+                  register_clone=history_functions["clone"], nonnegative_parts=history_functions["parts"])
+    next_type = max(item["def_id"] for item in graph["type_decls"]) + 1
+    type_names = {"periodic": "navier.reference.transport.periodic.Periodic", "input": models._MODULE + ".PolygonInput",
+                  "history": models._MODULE + ".PolygonHistory", "bound": models._MODULE + ".PolygonBound",
+                  "slab": models._MODULE + ".PolygonSlab", "budget": models._MODULE + ".PolygonBudget"}
+    ids.update({key: next_type + i for i, key in enumerate(type_names)})
+    meta = lambda name, public: {"name": shared._path(name), "is_local": True, "opacity": "Transparent",
+                                 "attr_info": {"public": public}}
+    for key, (public, generics, fields) in models._type_specs(ids).items():
+        graph["type_decls"].append({"def_id": ids[key], "item_meta": meta(type_names[key], public), "src": "TopLevel",
+            "generics": copy.deepcopy(generics), "kind": {"Struct": [{"name": name, "ty": copy.deepcopy(ty),
+                "attr_info": {"public": False}} for name, ty in fields]}})
+    next_function = max(item["def_id"] for item in graph["fun_decls"]) + 1
+    next_impl = max(item["def_id"] for item in graph["trait_impls"]) + 1
+    clone_owners = {"amount_clone": next_impl, "elapsed_clone": next_impl + 1}
+    names = {"duration_parts": "parts", "elapsed_zero": "ZERO", "maximum_slabs": "MAX_POLYGON_SLABS",
+             "amount_clone": "clone", "elapsed_clone": "clone"}
+    owners = {"duration_parts": "navier.reference.duration", "elapsed_zero": "navier.reference.history",
+              "amount_clone": "navier.reference.history", "elapsed_clone": "navier.reference.history"}
+    clone_trait = shared._named(graph["trait_decls"], "core.clone.Clone")["def_id"]
+    a = models._context(ids)[0]
+    empty = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+    functions = {}
+    for i, (key, spec) in enumerate(models._schemas(ids).items()):
+        name, owner = names.get(key, key), owners.get(key, models._MODULE)
+        item_meta = meta(owner, spec["public"])
+        item_meta["name"] += ([copy.deepcopy(spec["impl"])] if "impl" in spec else
+                              [{"Impl": {"Trait": clone_owners[key]}}] if key.endswith("_clone") else [])
+        item_meta["name"] += shared._path(name)
+        src = "TopLevel"
+        if key.endswith("_clone"):
+            value = a("amount" if key == "amount_clone" else "elapsed")
+            identity = clone_owners[key]
+            src = {"TraitImpl": {"impl_ref": {"id": identity, "generics": copy.deepcopy(empty)},
+                "trait_ref": {"id": clone_trait, "generics": {**copy.deepcopy(empty), "types": [value]}},
+                "item_id": {"Method": 0}, "reuses_default": True}}
+            impl_meta = meta("navier.reference.history", False)
+            impl_meta["name"] += [{"Impl": {"Trait": identity}}]
+            graph["trait_impls"].append({"def_id": identity, "item_meta": impl_meta,
+                "generics": models._parameters(), "impl_trait": {"id": clone_trait,
+                    "generics": {**copy.deepcopy(empty), "types": [value]}},
+                "implied_trait_refs": [], "types": [], "consts": [], "vtable": None,
+                "methods": [{"params": copy.deepcopy(spec["generics"]), "skip_binder": {
+                    "id": next_function + i, "generics": {**copy.deepcopy(empty),
+                        "regions": [{"Var": {"Bound": [0, 0]}}]}}, "kind": {"TraitMethod": [clone_trait, 0]}}, None]})
+        function = {"def_id": next_function + i, "item_meta": item_meta, "src": src,
+                    "signature": copy.deepcopy(spec["signature"]), "generics": copy.deepcopy(spec["generics"]),
+                    "is_global_initializer": None}
+        functions[key] = function
+    next_global = max(item["def_id"] for item in graph["global_decls"]) + 1
+    globals_ = {"register_zero": next(item for item in graph["global_decls"]
+                     if item["def_id"] == common["register_zero"]["is_global_initializer"])}
+    for i, key in enumerate(("elapsed_zero", "maximum_slabs")):
+        function = functions[key]
+        function["is_global_initializer"] = next_global + i
+        value = {"kind": {"Call": [{"kind": {"Fun": {"Regular": function["def_id"]}},
+                                   "generics": copy.deepcopy(empty)}, []]},
+                 "ty": copy.deepcopy(function["signature"]["output"])}
+        global_ = {"def_id": next_global + i, "item_meta": copy.deepcopy(function["item_meta"]),
+                   "src": "TopLevel", "generics": models._parameters(), "global_kind": "NamedConst",
+                   "ty": copy.deepcopy(function["signature"]["output"]), "value": value}
+        graph["global_decls"].append(global_)
+        globals_[key] = global_
+    from_trait = shared._named(graph["trait_decls"], "core.convert.From")["def_id"]
+    same_error = next(item["def_id"] for item in graph["trait_impls"]
+        if item["item_meta"]["name"][:-1] == shared._path("core.convert")
+        and item["impl_trait"]["id"] == from_trait and item["impl_trait"]["generics"]["types"] == [{"TypeVar": {"Free": 0}}] * 2)
+    call_specs = models._call_specs(ids, from_trait, same_error)
+    types_by_id = {item["def_id"]: item for item in graph["type_decls"]}
+    globals_by_id = {item["def_id"]: item for item in graph["global_decls"]}
+
+    def body(key):
+        local_types = models._local_types(ids, key)
+        def place(p):
+            if type(p) is int:
+                return {"kind": {"Local": p}, "ty": copy.deepcopy(local_types[p])}
+            tag = p[0]
+            if tag == "global":
+                ref = {"id": p[1], "generics": copy.deepcopy(p[2])}
+                return {"kind": {"Global": ref}, "ty": traversal._substitute(globals_by_id[p[1]]["ty"], p[2])}
+            base = place(p[1])
+            if tag == "deref":
+                projection, ty = "Deref", base["ty"]["Ref"][1]
+            elif tag == "tuple":
+                projection = {"Field": [{"Tuple": len(base["ty"]["Adt"]["generics"]["types"])}, p[2]]}
+                ty = base["ty"]["Adt"]["generics"]["types"][p[2]]
+            else:
+                identity, variant, index = p[2:]
+                projection = {"Field": [{"Adt": [identity, variant]}, index]}
+                shape = types_by_id[identity]["kind"]
+                fields = shape["Struct"] if variant is None else shape["Enum"][variant]["fields"]
+                ty = traversal._substitute(fields[index]["ty"], base["ty"]["Adt"]["generics"])
+            return {"kind": {"Projection": [base, projection]}, "ty": copy.deepcopy(ty)}
+        def operand(o):
+            if o[0] == "const":
+                return {"Const": {"kind": copy.deepcopy(o[1]), "ty": copy.deepcopy(o[2])}}
+            return {o[0]: place(o[1])}
+        calls = iter(call_specs[key])
+        def block(actions):
+            statements = []
+            for action in actions:
+                if isinstance(action, str):
+                    statements.append({"kind": action})
+                    continue
+                tag = action[0]
+                if tag == "assign":
+                    dest, expr = place(action[1]), action[2]
+                    if expr[0] == "use":
+                        value = {"Use": [operand(expr[1]), "Yes"]}
+                    elif expr[0] == "ref":
+                        source = place(expr[2])
+                        metadata = {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}
+                        if "Slice" in source["ty"]:
+                            metadata = {"Copy": {"kind": {"Projection": [copy.deepcopy(source["kind"]["Projection"][0]),
+                                                                       "PtrMetadata"]}, "ty": models._USIZE}}
+                        value = {"Ref": {"kind": expr[1], "place": source, "ptr_metadata": metadata}}
+                    elif expr[0] == "aggregate":
+                        value = {"Aggregate": [copy.deepcopy(expr[1]), [operand(o) for o in expr[2]]]}
+                    else:
+                        value = {"BinaryOp": [copy.deepcopy(expr[1]), operand(expr[2]), operand(expr[3])]}
+                    statements.append({"kind": {"Assign": [dest, value]}})
+                elif tag == "call":
+                    callee, generics = next(calls)
+                    target = {"Regular": (common | functions)[callee]["def_id"]} if isinstance(callee, str) and callee != "ArrayRepeat" else {"Builtin": callee}
+                    statements.append({"kind": {"Call": {"call": {"func": {"Regular": {"kind": {"Fun": target},
+                        "generics": copy.deepcopy(generics)}}, "args": [operand(o) for o in action[3]], "dest": place(action[2])},
+                        "on_unwind": block(action[4])}}})
+                elif tag == "match":
+                    statements.append({"kind": {"Switch": {"Match": [place(action[1]),
+                        [[list(variants), block(children)] for variants, children in action[2]], None]}}})
+                elif tag == "if":
+                    statements.append({"kind": {"Switch": {"If": [operand(action[1]), block(action[2]), block(action[3])]}}})
+                elif tag == "abort":
+                    statements.append({"kind": {"Abort": action[1]}})
+                else:
+                    raise AssertionError("unhandled synthetic action " + tag)
+            return {"statements": statements}
+        structured = block(models._expected_actions(ids, globals_, key))
+        try:
+            next(calls)
+            raise AssertionError("unused synthetic call specification")
+        except StopIteration:
+            pass
+        projections = [node for node in models._computational_nodes(structured)
+            if isinstance(node.get("kind"), dict) and set(node["kind"]) == {"Projection"}
+            and any(set(child) == {"Body"} for child in delay._walk(node["ty"]))]
+        regions = models._projection_regions(ids, key)
+        assert [traversal._place(node) for node in projections] == [p for p, _ in regions]
+        for node, (_, expected) in zip(projections, regions):
+            iterator = iter(expected)
+            def replace(value):
+                if isinstance(value, dict):
+                    if set(value) == {"Body"}:
+                        return {"Body": next(iterator)}
+                    return {k: replace(v) for k, v in value.items()}
+                if isinstance(value, list):
+                    return [replace(v) for v in value]
+                return value
+            node["ty"] = replace(node["ty"])
+        return {"Structured": {"bound_body_regions": models._schemas(ids)[key]["body_regions"],
+            "locals": {"arg_count": len(functions[key]["signature"]["inputs"]),
+                       "locals": [{"index": i, "ty": copy.deepcopy(ty)} for i, ty in enumerate(local_types)]},
+            "body": structured}}
+    for key, function in functions.items():
+        function["body"] = body(key)
+        graph["fun_decls"].append(function)
+    # Add only these fresh declarations, preserving the reviewed base order.
+    by_type, new_type_order, seen = types_by_id, [], set(old_types.values()) | {ids["amount"], ids["elapsed"], ids["update"]}
+    def visit_type(identity):
+        if identity in seen:
+            return
+        seen.add(identity)
+        for target in delay._type_references(by_type[identity]["kind"]):
+            visit_type(target)
+        new_type_order.append({"Type": {"NonRec": identity}})
+    for key in type_names:
+        visit_type(ids[key])
+    insertion = max(i for i, item in enumerate(graph["ordered_decls"]) if "Type" in item) + 1
+    graph["ordered_decls"][insertion:insertion] = new_type_order
+    order = ("duration_parts", "elapsed_zero", "maximum_slabs", "amount_clone", "elapsed_clone", "charge",
+             "validate_from", "validate", "check_shape", "capture_input", "new", "advance", "construct_from", "evaluate", "polygon")
+    for key in order:
+        kind = {"Rec": [functions[key]["def_id"]]} if key in models._RECURSIVE else {"NonRec": functions[key]["def_id"]}
+        graph["ordered_decls"].append({"Fun": kind})
+        if key in ("elapsed_zero", "maximum_slabs"):
+            graph["ordered_decls"].append({"Global": {"NonRec": globals_[key]["def_id"]}})
+    return data
+
+
+class _ConstructionMutations:
+    @classmethod
+    def setUpClass(cls):
+        cls.source = cls.load_source()
+        cls.report = models.guard_data(cls.source)
+        cls.copies = MutationSourceCopy(cls.source, models.guard_data, report=cls.report)
+
+    def function(self, data, key):
+        if key == "advance_slab":
+            return shared._named(delay._declarations(data["translated"], "fun_decls"), models._MODULE + ".advance_slab")
+        return models._select_functions(data["translated"], models._type_ids(data["translated"])[1])[key]
+
+    def type(self, data, key):
+        return models._type_ids(data["translated"])[0][key]
+
+    def assignment(self, data, key, destination):
+        return next(node["Assign"] for node in delay._walk(self.function(data, key)["body"])
+            if "Assign" in node and traversal._place(node["Assign"][0]) == destination)
+
+    def call(self, data, key, callee, occurrence=0):
+        calls = shared._calls(self.function(data, key)["body"])
+        if callee in ("repeat", "index_mut", "slice_index"):
+            predicate = lambda r: "Builtin" in r and traversal._builtin_key(r["Builtin"]) == callee
+        else:
+            target = self.function(data, callee)["def_id"]
+            predicate = lambda r: r == {"Regular": target}
+        return [call for reference, call in calls if predicate(reference)][occurrence]
+
+    def match(self, data, key, local):
+        return next(node["Switch"]["Match"] for node in delay._walk(self.function(data, key)["body"])
+            if isinstance(node.get("Switch"), dict) and "Match" in node["Switch"]
+            and traversal._place(node["Switch"]["Match"][0]) == local)
+
+    def condition(self, data, key, local):
+        return next(node["Switch"]["If"] for node in delay._walk(self.function(data, key)["body"])
+            if isinstance(node.get("Switch"), dict) and "If" in node["Switch"]
+            and traversal._operand(node["Switch"]["If"][0]) == ("Move", local))
+
+    def block_with_call(self, data, key, callee, occurrence=0):
+        call = self.call(data, key, callee, occurrence)
+        for node in delay._walk(self.function(data, key)["body"]):
+            for statement in node.get("statements", []):
+                kind = statement.get("kind", {})
+                if isinstance(kind, dict) and kind.get("Call", {}).get("call") is call:
+                    return node["statements"], statement
+        self.fail("missing actual call block")
+
+    def block_with_assignment(self, data, key, destination):
+        assignment = self.assignment(data, key, destination)
+        for node in delay._walk(self.function(data, key)["body"]):
+            for statement in node.get("statements", []):
+                kind = statement.get("kind", {})
+                if isinstance(kind, dict) and kind.get("Assign") is assignment:
+                    return node["statements"], statement
+        self.fail("missing actual assignment block")
+
+    def reject(self, change, message=".+"):
+        data = self.copies.copy()
+        change(data)
+        self.copies.assert_changed(data)
+        with self.assertRaisesRegex(ValueError, message):
+            models.guard_data(data)
+
+    def test_closed_public_graph_and_only_the_two_actual_recursive_sccs(self):
+        report = self.report
+        for key, count in (("selected_function_ids", 1), ("reachable_function_ids", 69),
+                ("reachable_local_function_ids", 57), ("reachable_type_ids", 33), ("reachable_global_ids", 5),
+                ("reachable_trait_declaration_ids", 4), ("reachable_trait_implementation_ids", 10),
+                ("trait_witness_function_ids", 2), ("call_edges", 108)):
+            self.assertEqual(len(report[key]), count, key)
+        root = self.function(self.source, "polygon")["def_id"]
+        self.assertEqual(report["selected_function_ids"], [root])
+        recursive = {self.function(self.source, key)["def_id"] for key in models._RECURSIVE}
+        self.assertEqual(set(report["recursive_function_ids"]), recursive)
+        self.assertEqual({tuple(edge) for edge in report["call_edges"] if edge[0] == edge[1]},
+                         {(identity, identity) for identity in recursive})
+        self.assertIn("crate::reference::transport::periodic::Periodic::polygon", models.ROOTS)
+        self.assertEqual(models.ROOTS_IF_EXISTS, (models._RUST_MODULE + "_::polygon",))
+        self.assertEqual(models.PROOFS, ("Arithmetic/PolygonConstructionAdmission", "Arithmetic/PolygonConstruction",
+                                       "Arithmetic/PolygonConstructionRegressions"))
+
+    def test_missing_public_or_private_source_roots_fail_closed(self):
+        for key in ("polygon", "capture_input", "check_shape", "validate", "validate_from", "new", "advance",
+                    "construct_from", "evaluate", "charge"):
+            with self.subTest(root=key):
+                def change(data, key=key):
+                    item = self.function(data, key)
+                    data["translated"]["fun_decls"].remove(item)
+                    data["translated"]["options"] = {"start_from_if_exists": list(models.ROOTS)}
+                self.reject(change, "missing|retained definition")
+
+    def test_body_is_mandatory_even_when_the_named_root_is_retained(self):
+        for key in ("polygon", "check_shape", "validate_from", "construct_from", "advance", "evaluate"):
+            with self.subTest(root=key):
+                self.reject(lambda data, key=key: self.function(data, key).__setitem__("body", "Opaque"), "body|opaque")
+
+    def test_mirrored_root_and_duplicate_matching_definition_are_rejected(self):
+        self.reject(lambda data: self.function(data, "capture_input")["item_meta"]["name"].__setitem__(
+            -1, shared._path("capture_model")[0]), "missing")
+        def duplicate(data):
+            root = copy.deepcopy(self.function(data, "polygon"))
+            root["def_id"] = max(item["def_id"] for item in delay._declarations(data["translated"], "fun_decls")) + 1
+            data["translated"]["fun_decls"].append(root)
+        self.reject(duplicate, "missing unique")
+
+    def test_receiver_qualified_public_and_private_identities_are_required(self):
+        for key in ("polygon", "new", "advance", "validate_from"):
+            with self.subTest(root=key):
+                self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][-2]["Impl"]["Ty"][
+                    "skip_binder"]["Adt"]["id"].__setitem__("Adt", self.type(data, "budget")["def_id"]), "missing")
+
+    def test_omitted_public_order_cannot_be_replaced_by_a_private_complete_graph(self):
+        def change(data):
+            identity = self.function(data, "polygon")["def_id"]
+            data["translated"]["ordered_decls"].remove({"Fun": {"NonRec": identity}})
+        self.reject(change, "discarded")
+
+    def test_safe_rust_signature_visibility_and_return_custody_are_exact(self):
+        for key, field, value in (("polygon", "is_unsafe", True), ("capture_input", "abi", "C"),
+                                  ("advance", "is_variadic", True)):
+            with self.subTest(root=key, field=field):
+                self.reject(lambda data, key=key, field=field, value=value: self.function(data, key)[
+                    "signature"].__setitem__(field, value), "signature")
+        self.reject(lambda data: self.function(data, "check_shape")["item_meta"]["attr_info"].__setitem__("public", True))
+        self.reject(lambda data: self.function(data, "polygon")["signature"].__setitem__("is_unsafe", 0), "signature")
+        self.reject(lambda data: self.function(data, "polygon")["signature"]["output"]["Adt"]["generics"][
+            "types"][0]["Adt"]["generics"]["regions"].reverse(), "signature")
+
+    def test_signature_lifetimes_and_outlives_bindings_cannot_be_lost_or_swapped(self):
+        self.reject(lambda data: self.function(data, "capture_input")["generics"]["regions_outlive"].clear(), "lifetime")
+        self.reject(lambda data: self.function(data, "construct_from")["signature"]["inputs"][0]["Ref"][0][
+            "Var"].__setitem__("Free", 4), "signature")
+        self.reject(lambda data: self.function(data, "check_shape")["signature"]["inputs"][1]["Ref"].__setitem__(2, "Shared"), "signature")
+
+    def test_exact_private_borrowed_capture_records_and_field_order(self):
+        self.reject(lambda data: self.type(data, "input")["kind"]["Struct"].reverse(), "private record")
+        self.reject(lambda data: self.type(data, "input")["kind"]["Struct"][0]["ty"]["Ref"].__setitem__(2, "Mut"), "custody")
+        self.reject(lambda data: self.type(data, "slab")["kind"]["Struct"][1]["ty"]["Ref"][0]["Var"].__setitem__("Free", 1), "regions")
+        self.reject(lambda data: self.type(data, "bound")["kind"]["Struct"][2]["ty"]["Ref"][1]["Slice"][
+            "Adt"]["generics"]["regions"][0]["Var"].__setitem__("Free", 0), "regions")
+
+    def test_single_history_has_three_eight_slot_arrays_and_owned_running_prefixes(self):
+        for field in (0, 1, 2):
+            with self.subTest(array=field):
+                self.reject(lambda data, field=field: self.type(data, "history")["kind"]["Struct"][field][
+                    "ty"]["Array"].__setitem__(1, shared._const(7)), "widths")
+        self.reject(lambda data: self.type(data, "history")["kind"]["Struct"][3]["attr_info"].__setitem__("public", True), "private")
+        self.reject(lambda data: self.type(data, "history")["kind"]["Struct"].append({
+            "name": "budget", "ty": models._USIZE, "attr_info": {"public": False}}), "private")
+
+    def test_rate_width_and_register_width_are_typed_contracts(self):
+        self.reject(lambda data: self.type(data, "input")["kind"]["Struct"][1]["ty"]["Array"].__setitem__(1, shared._const(3)), "widths")
+        self.reject(lambda data: self.type(data, "bound")["kind"]["Struct"][4]["ty"]["Array"][0]["Adt"][
+            "generics"]["const_generics"].__setitem__(0, shared._const(131)), "widths")
+
+    def test_local_types_indices_and_projected_lifetime_transport_are_exact(self):
+        self.reject(lambda data: self.function(data, "advance")["body"]["Structured"]["locals"]["locals"][6].__setitem__("index", True))
+        self.reject(lambda data: self.function(data, "new")["body"]["Structured"].__setitem__("bound_body_regions", 6), "regions")
+        self.reject(lambda data: self.assignment(data, "evaluate", 8)[1]["Ref"]["place"]["ty"]["Adt"][
+            "generics"]["regions"][0].__setitem__("Body", 13), "projected")
+        self.reject(lambda data: self.assignment(data, "construct_from", 31)[1]["Ref"]["place"]["kind"][
+            "Projection"][0]["ty"]["Ref"].__setitem__(2, "Mut"), "signature|custody|projection")
+
+    def test_missing_or_extra_paid_debit_is_rejected(self):
+        def remove(data):
+            block, statement = self.block_with_call(data, "check_shape", "charge")
+            block.remove(statement)
+        self.reject(remove, "inventory")
+        def extra(data):
+            block, statement = self.block_with_call(data, "check_shape", "charge")
+            block.insert(block.index(statement), copy.deepcopy(statement))
+        self.reject(extra, "inventory")
+
+    def test_budget_refusal_precedes_validation_and_retains_exact_one_unit_debit(self):
+        def late(data):
+            block, statement = self.block_with_call(data, "check_shape", "validate")
+            block.remove(statement)
+            root = self.function(data, "check_shape")["body"]["Structured"]["body"]["statements"]
+            root.insert(0, statement)
+        self.reject(late, "order|callee")
+        self.reject(lambda data: self.assignment(data, "charge", 5)[1]["BinaryOp"][2]["Const"]["kind"][
+            "Literal"]["Scalar"]["Unsigned"].__setitem__(1, "2"), "debit")
+        self.reject(lambda data: self.match(data, "check_shape", 3)[1][1][1]["statements"].pop(), "refusal")
+
+    def test_capture_must_run_complete_shape_admission(self):
+        def change(data):
+            block, statement = self.block_with_call(data, "capture_input", "check_shape")
+            block.remove(statement)
+        self.reject(change, "inventory")
+        self.reject(lambda data: self.call(data, "capture_input", "check_shape")["func"]["Regular"]["kind"][
+            "Fun"].__setitem__("Regular", self.function(data, "validate")["def_id"]), "callee")
+
+    def test_slab_count_admission_has_both_bounds_and_exact_eight_limit(self):
+        self.reject(lambda data: self.assignment(data, "validate", 4)[1]["BinaryOp"].__setitem__(0, "Ne"), "admission")
+        self.reject(lambda data: self.assignment(data, "validate", 6)[1]["BinaryOp"].__setitem__(0, "Ge"), "admission")
+        self.reject(lambda data: self.assignment(data, "maximum_slabs", 0)[1]["Use"][0]["Const"]["kind"][
+            "Literal"]["Scalar"]["Unsigned"].__setitem__(1, "7"), "admission")
+
+    def test_validation_starts_at_zero_and_advances_ascending_one_slab(self):
+        self.reject(lambda data: self.call(data, "validate", "validate_from")["args"][2]["Const"]["kind"][
+            "Literal"]["Scalar"]["Unsigned"].__setitem__(1, "1"), "admission")
+        self.reject(lambda data: self.assignment(data, "validate_from", 32)[1]["BinaryOp"][2]["Const"][
+            "kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "2"), "admission")
+        self.reject(lambda data: self.assignment(data, "validate_from", 29)[1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 3), "admission")
+
+    def test_validation_stops_at_count_without_early_or_late_terminal(self):
+        self.reject(lambda data: self.assignment(data, "validate_from", 4)[1]["BinaryOp"].__setitem__(0, "Gt"), "admission")
+        self.reject(lambda data: self.assignment(data, "validate_from", 5)[1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 2), "admission")
+
+    def test_cell_length_refusal_precedes_duration_and_preserves_source_cell_count(self):
+        def swapped(data):
+            branches = self.condition(data, "validate_from", 14)
+            branches[1], branches[2] = branches[2], branches[1]
+        self.reject(swapped, "order|admission|projected")
+        self.reject(lambda data: self.assignment(data, "validate_from", 16)[1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 10), "admission")
+        self.reject(lambda data: self.assignment(data, "validate_from", 20)[1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 10), "admission")
+
+    def test_duration_parts_and_zero_duration_error_keep_actual_slab_context(self):
+        self.reject(lambda data: self.assignment(data, "validate_from", 21)[1]["BinaryOp"].__setitem__(0, "Ne"), "admission")
+        self.reject(lambda data: self.assignment(data, "validate_from", 27)[1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 2), "admission")
+        self.reject(lambda data: self.assignment(data, "duration_parts", 2)[1]["Use"][0]["Copy"]["kind"][
+            "Projection"][1]["Field"].__setitem__(1, 0), "projection|signature|custody")
+
+    def test_all_shape_validation_precedes_any_numerical_construction(self):
+        def change(data):
+            block, statement = self.block_with_call(data, "evaluate", "construct_from")
+            block.remove(statement)
+            self.function(data, "evaluate")["body"]["Structured"]["body"]["statements"].insert(0, statement)
+        self.reject(change, "order|callee")
+
+    def test_original_source_right_then_left_rate_bits_and_capture_order(self):
+        def rates(data):
+            args = self.assignment(data, "capture_input", 7)[1]["Aggregate"][1]
+            args[0], args[1] = args[1], args[0]
+        self.reject(rates, "custody")
+        self.reject(lambda data: self.assignment(data, "capture_input", 9)[1]["Use"][0]["Copy"]["kind"][
+            "Projection"][1]["Field"].__setitem__(1, 2), "custody")
+        self.reject(lambda data: self.assignment(data, "capture_input", 13)[1]["Ref"]["place"]["kind"][
+            "Projection"][0]["kind"].__setitem__("Local", 4), "signature|custody")
+
+    def test_history_initializes_all_three_suffix_arrays_with_zero_values(self):
+        for occurrence in (0, 2, 4):
+            with self.subTest(repeat=occurrence):
+                self.reject(lambda data, occurrence=occurrence: self.call(data, "new", "repeat", occurrence)["args"][0][
+                    "Const"]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "1"), "prefix slot")
+        self.reject(lambda data: self.call(data, "new", "repeat", 3)["func"]["Regular"]["generics"][
+            "const_generics"].__setitem__(0, shared._const(7)), "bindings|signature")
+
+    def test_initial_running_radius_is_inherited_and_running_time_is_the_owned_zero(self):
+        self.reject(lambda data: self.assignment(data, "new", 0)[1]["Aggregate"][1][3]["Move"]["kind"].__setitem__("Local", 11), "custody")
+        self.reject(lambda data: self.assignment(data, "new", 0)[1]["Aggregate"][1].__setitem__(4,
+            {"Move": copy.deepcopy(self.call(data, "new", "repeat", 5)["args"][0]["Move"])}), "custody")
+
+    def test_constructor_passes_predecessor_current_endpoint_and_original_rates(self):
+        def swapped(data):
+            call = self.call(data, "construct_from", "advance")
+            call["args"][1], call["args"][2] = call["args"][2], call["args"][1]
+        self.reject(swapped, "predecessor")
+        self.reject(lambda data: self.assignment(data, "construct_from", 29)[1].__setitem__(
+            "Ref", copy.deepcopy(self.assignment(data, "construct_from", 17)[1]["Ref"])), "predecessor")
+        self.reject(lambda data: self.assignment(data, "construct_from", 19)[1]["Use"][0]["Copy"]["kind"][
+            "Projection"][1]["Field"].__setitem__(1, 0), "signature|custody")
+
+    def test_constructor_duration_index_and_one_step_recursion_are_original(self):
+        self.reject(lambda data: self.assignment(data, "construct_from", 21)[1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 13), "predecessor")
+        self.reject(lambda data: self.assignment(data, "construct_from", 28)[1]["BinaryOp"][2]["Const"][
+            "kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "2"), "predecessor")
+        self.reject(lambda data: self.assignment(data, "construct_from", 5)[1]["BinaryOp"].__setitem__(0, "Gt"), "predecessor")
+
+    def test_constructor_first_refusal_never_runs_later_slabs(self):
+        self.reject(lambda data: self.match(data, "construct_from", 14)[1][1][1]["statements"].pop(), "refusal")
+        def early(data):
+            block, statement = self.block_with_call(data, "construct_from", "construct_from")
+            block.insert(block.index(statement), {"kind": "Return"})
+        self.reject(early, "refusal")
+
+    def test_history_advance_must_call_the_actual_atomic_slab_update(self):
+        self.reject(lambda data: self.call(data, "advance", "advance_slab")["func"]["Regular"]["kind"][
+            "Fun"].__setitem__("Regular", self.function(data, "new")["def_id"]), "callee")
+        def removed(data):
+            block, statement = self.block_with_call(data, "advance", "advance_slab")
+            block.remove(statement)
+        self.reject(removed, "inventory")
+
+    def test_slab_update_uses_old_running_radius_elapsed_and_same_original_arguments(self):
+        def swap(data):
+            call = self.call(data, "advance", "advance_slab")
+            call["args"][0], call["args"][1] = call["args"][1], call["args"][0]
+        self.reject(swap, "predecessor")
+        self.reject(lambda data: self.assignment(data, "advance", 14)[1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 25), "prefix slot")
+        self.reject(lambda data: self.assignment(data, "advance", 16)[1]["Ref"].__setitem__(
+            "place", copy.deepcopy(self.assignment(data, "advance", 22)[1]["Use"][0]["Move"])), "prefix slot")
+        self.reject(lambda data: self.assignment(data, "advance", 18)[1]["Ref"].__setitem__(
+            "place", copy.deepcopy(self.assignment(data, "new", 0)[1]["Aggregate"][1][4]["Copy"])), "prefix slot")
+
+    def test_running_prefixes_update_before_their_absolute_radius_and_cut_clones(self):
+        def change(data):
+            call_block, statement = self.block_with_call(data, "advance", "amount_clone")
+            call_block.remove(statement)
+            ids = models._type_ids(data["translated"])[1]
+            block, update = self.block_with_assignment(data, "advance", ("field", ("deref", 1), ids["history"], None, 3))
+            block.insert(block.index(update), statement)
+        self.reject(change, "prefix slot|call order")
+        self.reject(lambda data: self.assignment(data, "advance", 27)[1]["Ref"].__setitem__(
+            "place", copy.deepcopy(self.assignment(data, "advance", 22)[1]["Use"][0]["Move"])), "prefix slot")
+
+    def test_absolute_charge_radius_and_cut_slots_use_current_slab_index(self):
+        for local in (25, 28, 31):
+            with self.subTest(index=local):
+                self.reject(lambda data, local=local: self.assignment(data, "advance", local)[1].__setitem__(
+                    "Use", [{"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "0"]}}},
+                                      "ty": models._USIZE}}, "Yes"]), "prefix slot")
+
+    def test_no_prefix_writes_are_exposed_after_an_update_refusal(self):
+        def premature(data):
+            ids = models._type_ids(data["translated"])[1]
+            block, write = self.block_with_assignment(data, "advance", ("field", ("deref", 1), ids["history"], None, 3))
+            block.remove(write)
+            refusal = self.match(data, "advance", 8)[1][1][1]["statements"]
+            refusal.insert(0, write)
+        self.reject(premature, "refusal|prefix slot")
+        self.reject(lambda data: self.match(data, "advance", 8)[1][1][1]["statements"].pop(), "refusal")
+
+    def test_prefix_array_writes_preserve_exact_slab_update_payloads(self):
+        self.reject(lambda data: self.assignment(data, "advance", 24)[1]["Use"][0]["Move"]["kind"][
+            "Projection"][1]["Field"].__setitem__(1, 1), "signature|custody")
+        def radius(data):
+            assign = self.assignment(data, "advance", ("deref", 36))
+            assign[1]["Use"][0]["Move"]["kind"]["Local"] = 22
+        self.reject(radius, "prefix slot")
+
+    def test_evaluation_starts_with_source_zero_and_original_inherited_radius(self):
+        self.reject(lambda data: self.call(data, "evaluate", "construct_from")["args"][1]["Const"]["kind"][
+            "Literal"]["Scalar"]["Unsigned"].__setitem__(1, "1"), "predecessor")
+        self.reject(lambda data: self.assignment(data, "evaluate", 16)[1]["Ref"]["place"]["kind"][
+            "Projection"][0]["kind"]["Projection"][1]["Field"].__setitem__(1, 0), "projection|signature|custody")
+
+    def test_only_complete_success_returns_the_original_captures_and_prefix_arrays(self):
+        def original(data):
+            self.assignment(data, "evaluate", 27)[1]["Ref"]["place"] = copy.deepcopy(
+                self.assignment(data, "evaluate", 20)[1]["Ref"]["place"])
+        self.reject(original, "projected|custody")
+        def swapped(data):
+            branches = self.match(data, "evaluate", 17)[1]
+            branches[0][0], branches[1][0] = branches[1][0], branches[0][0]
+        self.reject(swapped, "refusal|custody")
+        self.reject(lambda data: self.assignment(data, "evaluate", 26)[1]["Aggregate"][1].reverse(), "custody")
+
+    def test_public_forward_keeps_self_slabs_inherited_budget_in_order(self):
+        def swap(data):
+            args = self.call(data, "polygon", "evaluate")["args"]
+            args[0], args[1] = args[1], args[0]
+        self.reject(swap, "signature|custody")
+        self.reject(lambda data: self.call(data, "polygon", "evaluate")["func"]["Regular"]["kind"][
+            "Fun"].__setitem__("Regular", self.function(data, "capture_input")["def_id"]), "callee")
+
+    def test_both_recursive_memberships_are_required_without_global_exceptions(self):
+        for key in models._RECURSIVE:
+            with self.subTest(root=key):
+                def change(data, key=key):
+                    identity = self.function(data, key)["def_id"]
+                    order = data["translated"]["ordered_decls"]
+                    order[order.index({"Fun": {"Rec": [identity]}})] = {"Fun": {"NonRec": identity}}
+                self.reject(change, "singleton recursive")
+        def unapproved(data):
+            identity = self.function(data, "advance_slab")["def_id"]
+            order = data["translated"]["ordered_decls"]
+            order[order.index({"Fun": {"NonRec": identity}})] = {"Fun": {"Rec": [identity]}}
+        self.reject(unapproved, "recursive")
+
+    def test_recursive_group_cannot_absorb_a_second_constructor_or_unreviewed_callee(self):
+        def change(data):
+            first = self.function(data, "validate_from")["def_id"]
+            second = self.function(data, "construct_from")["def_id"]
+            group = next(node["Fun"]["Rec"] for node in data["translated"]["ordered_decls"]
+                         if node.get("Fun", {}).get("Rec") == [first])
+            group.append(second)
+        self.reject(change, "unsupported recursive")
+        self.reject(lambda data: self.call(data, "construct_from", "construct_from")["func"]["Regular"][
+            "kind"]["Fun"].__setitem__("Regular", self.function(data, "validate_from")["def_id"]), "callee")
+
+    def test_error_witness_and_clone_owner_cannot_escape_the_reviewed_custody(self):
+        def residual(data):
+            calls = shared._calls(self.function(data, "check_shape")["body"])
+            call = next(call for _, call in calls if call["func"]["Regular"]["generics"]["trait_refs"])
+            call["func"]["Regular"]["generics"]["trait_refs"][0]["kind"]["TraitImpl"]["id"] = max(
+                item["def_id"] for item in delay._declarations(data["translated"], "trait_impls")) + 1
+        self.reject(residual, "witness")
+        def clone(data):
+            item = self.function(data, "amount_clone")
+            identity = item["item_meta"]["name"][-2]["Impl"]["Trait"]
+            impl = next(item for item in delay._declarations(data["translated"], "trait_impls") if item["def_id"] == identity)
+            impl["methods"][0]["skip_binder"]["id"] = self.function(data, "new")["def_id"]
+        self.reject(clone, "clone owner")
+        def malformed_method(data):
+            item = self.function(data, "amount_clone")
+            identity = item["item_meta"]["name"][-2]["Impl"]["Trait"]
+            impl = next(item for item in delay._declarations(data["translated"], "trait_impls") if item["def_id"] == identity)
+            impl["methods"][0]["kind"]["TraitMethod"][1] = False
+        self.reject(malformed_method, "method identity")
+
+    def test_global_zero_and_bound_initializers_cannot_be_substituted_or_omitted(self):
+        for key in ("elapsed_zero", "maximum_slabs"):
+            with self.subTest(initializer=key):
+                def change(data, key=key):
+                    item = self.function(data, key)
+                    global_ = next(g for g in delay._declarations(data["translated"], "global_decls")
+                                   if g["def_id"] == item["is_global_initializer"])
+                    global_["value"]["kind"]["Call"][0]["kind"]["Fun"]["Regular"] = self.function(data, "charge")["def_id"]
+                self.reject(change, "initializer")
+        self.reject(lambda data: self.assignment(data, "elapsed_zero", 0)[1]["Aggregate"][1][0]["Copy"]["kind"][
+            "Global"]["generics"]["const_generics"].__setitem__(0, shared._const(35)), "signature|custody|widths|global place type")
+        def omitted(data):
+            identity = self.function(data, "elapsed_zero")["is_global_initializer"]
+            data["translated"]["ordered_decls"].remove({"Global": {"NonRec": identity}})
+        self.reject(omitted, "global missing")
+
+    def test_unreviewed_effect_dynamic_calls_and_incomplete_matches_fail_closed(self):
+        self.reject(lambda data: self.function(data, "polygon")["body"]["Structured"]["body"]["statements"].append(
+            {"kind": {"SetDiscriminant": [0, 1]}}), "effect")
+        self.reject(lambda data: self.call(data, "polygon", "evaluate").__setitem__("func", {"Move": {"kind": {"Local": 1}}}), "call")
+        self.reject(lambda data: self.match(data, "evaluate", 6).__setitem__(2, {"statements": [{"kind": "Return"}]}), "coverage")
+        self.reject(lambda data: self.call(data, "advance", "index_mut")["func"]["Regular"]["kind"]["Fun"][
+            "Builtin"]["Index"].__setitem__("is_array", 1), "identity|builtin")
+
+    def test_aggregate_variant_ids_reject_booleans_without_rejecting_bool_operands(self):
+        for key, variant, replacement in (("capture_input", 0, False), ("evaluate", 0, False),
+                                          ("validate", 1, True), ("validate_from", 1, True)):
+            with self.subTest(root=key, variant=variant):
+                def change(data, key=key, variant=variant, replacement=replacement):
+                    result_id = models._type_ids(data["translated"])[1]["result"]
+                    aggregate = next(node["Aggregate"] for node in delay._walk(self.function(data, key)["body"])
+                        if isinstance(node.get("Aggregate"), list) and "Adt" in node["Aggregate"][0]
+                        and node["Aggregate"][0]["Adt"][0]["id"] == {"Adt": result_id}
+                        and node["Aggregate"][0]["Adt"][1] == variant)
+                    aggregate[0]["Adt"][1] = replacement
+                self.reject(change, "aggregate variant identity")
+        # The complete positive guards in setUpClass include the actual Bool
+        # operands used by residual terms. Their scalar representation is valid.
+        self.assertTrue(any(node.get("Bool") is True or node.get("Bool") is False
+            for node in delay._walk(self.source["translated"]["fun_decls"])))
+
+    def test_retained_numerical_boundary_does_not_gain_recursion_or_replacement(self):
+        item = self.function(self.source, "advance_slab")
+        target = shared._calls(item["body"])[0][0]["Regular"]
+        def recursive(data):
+            order = data["translated"]["ordered_decls"]
+            order[order.index({"Fun": {"NonRec": target}})] = {"Fun": {"Rec": [target]}}
+        self.reject(recursive, "recursive")
+        def replacement(data):
+            call = shared._calls(self.function(data, "advance_slab")["body"])[0][1]
+            call["func"]["Regular"]["kind"]["Fun"]["Regular"] = self.function(data, "new")["def_id"]
+        self.reject(replacement, "callee")
+
+    def test_has_errors_or_malformed_shape_never_reports_a_public_proof_graph(self):
+        self.reject(lambda data: data.__setitem__("has_errors", True), "incomplete")
+        self.reject(lambda data: self.function(data, "polygon")["body"]["Structured"].__setitem__("body", None), "body")
+        self.reject(lambda data: self.function(data, "validate_from")["body"]["Structured"]["locals"].__setitem__(
+            "locals", [None]), "malformed|locals")
+
+
+class PolygonConstructionPortableTests(_ConstructionMutations, unittest.TestCase):
+    @classmethod
+    def load_source(cls):
+        return fixture()
+
+    def test_portable_fixture_uses_only_checked_in_helpers_and_survives_json_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.llbc"
+            path.write_text(json.dumps(self.source))
+            self.assertEqual(models.guard_llbc(path), self.report)
+
+
+class PolygonConstructionActualSourceTests(_ConstructionMutations, unittest.TestCase):
+    @classmethod
+    def load_source(cls):
+        path = os.environ.get(REAL_PROBE_VARIABLE)
+        if path is None:
+            raise unittest.SkipTest("set " + REAL_PROBE_VARIABLE + " to replay the actual complete public LLBC")
+        from extract_grid3 import expanded_types
+        return expanded_types(json.loads(Path(path).read_text()))
+
+    def test_configured_actual_source_file_is_required_and_independently_replayed(self):
+        self.assertEqual(models.guard_llbc(Path(os.environ[REAL_PROBE_VARIABLE])), self.report)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -141,7 +141,7 @@ dynamic import; complete transitive inputs are rehashed before/after native
 checks and during retained verification.
 
 The accepted current receipt is
-`$SCRATCH_ROOT/verif/navier-piecewise-mixed-charge-allocation-20261110-01/mixed-charge-source-receipt-v2.json`,
+`/Volumes/helio/verif/navier-piecewise-mixed-charge-allocation-20261110-01/mixed-charge-source-receipt-v2.json`,
 946,928 bytes, SHA256
 `dd8994d133016d6ef8e006ce9d6d43d816c8c3a7cc9ac9cf7c2bc591437a8331`.
 The 64,641-byte current [anchor](source-receipt.json) has SHA256
@@ -180,11 +180,11 @@ From the repository root, fresh retained verification and separate qualified
 raw materialization use the pinned Node:
 
 ```sh
-$HOME/.nvm/versions/node/v20.10.0/bin/node \
+/Users/alp/.nvm/versions/node/v20.10.0/bin/node \
   proofs/Navier/FreeSurfaceResponsePiecewiseMixedChargeSource/QualificationV2/verify.mjs
-$HOME/.nvm/versions/node/v20.10.0/bin/node \
+/Users/alp/.nvm/versions/node/v20.10.0/bin/node \
   proofs/Navier/FreeSurfaceResponsePiecewiseMixedChargeSource/QualificationV2/materialize.mjs \
-  --output $SCRATCH_ROOT/verif/navier-piecewise-mixed-charge-materialized-v2-20261110-01
+  --output /Volumes/helio/verif/navier-piecewise-mixed-charge-materialized-v2-20261110-01
 ```
 
 The materializer creates or reuses exactly the three authenticated raw files
@@ -213,7 +213,7 @@ Evidence entry points, with full pins retained in their manifests:
 - Actual six repairs/selected 26/full reader: `/private/tmp/navier-piecewise-mixed-repair-source-manifest-20261110-01.json`.
 - Actual V2 qualification/standalone/materialization: `/private/tmp/navier-piecewise-mixed-qualification-v2-publication-20261110-01/actual-manifest.json`.
 - Primary V2 acceptance: `/private/tmp/navier-piecewise-mixed-v2-publication-primary-acceptance-20261110-01.json`.
-- Shared allocation: `$SCRATCH_ROOT/verif/navier-piecewise-mixed-charge-allocation-20261110-01`.
+- Shared allocation: `/Volumes/helio/verif/navier-piecewise-mixed-charge-allocation-20261110-01`.
 
 ## Same-trajectory diagnostic and limits
 

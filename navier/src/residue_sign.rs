@@ -172,6 +172,53 @@ pub enum Refusal {
     ReplayInvariant,
 }
 
+/// Outcome of [`certify_sign_with_usage`], retaining exact accumulated logical
+/// work on both certified results and refusals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckedSign {
+    /// Certified sign or refusal reason.
+    pub result: Result<Certificate, Refusal>,
+    /// Exact logical work billed prior to success or refusal.
+    pub usage: Usage,
+}
+
+/// Certifies the sign of `sum(terms) - candidate` through a coprime schedule,
+/// returning both the verdict and the exact accumulated [`Usage`] even on refusal.
+pub fn certify_sign_with_usage(
+    terms: &[Term],
+    candidate: Term,
+    scale: Scale,
+    schedule: &[Modulus],
+    limits: Limits,
+) -> CheckedSign {
+    let mut budget = Budget {
+        limits,
+        usage: Usage {
+            read_words: 0,
+            rounds: 0,
+        },
+    };
+    let result = (|| {
+        if terms.len() > MAX_TERMS {
+            return Err(Refusal::TooManyTerms);
+        }
+        if schedule.is_empty() || schedule.len() > MAX_MODULI {
+            return Err(Refusal::ScheduleSize);
+        }
+        let source = AdmittedSource::new(terms, candidate, scale, &mut budget)?;
+        let replay = AdmittedSchedule::new(schedule, &source, &mut budget)?;
+        let sign = replay.sign(&mut budget)?;
+        Ok(Certificate {
+            sign,
+            usage: budget.usage,
+        })
+    })();
+    CheckedSign {
+        result,
+        usage: budget.usage,
+    }
+}
+
 /// Certifies the sign of `sum(terms) - candidate` through a coprime schedule.
 ///
 /// Each rational occurrence and full schedule record costs two read words.
@@ -191,26 +238,7 @@ pub fn certify_sign(
     schedule: &[Modulus],
     limits: Limits,
 ) -> Result<Certificate, Refusal> {
-    if terms.len() > MAX_TERMS {
-        return Err(Refusal::TooManyTerms);
-    }
-    if schedule.is_empty() || schedule.len() > MAX_MODULI {
-        return Err(Refusal::ScheduleSize);
-    }
-    let mut budget = Budget {
-        limits,
-        usage: Usage {
-            read_words: 0,
-            rounds: 0,
-        },
-    };
-    let source = AdmittedSource::new(terms, candidate, scale, &mut budget)?;
-    let replay = AdmittedSchedule::new(schedule, &source, &mut budget)?;
-    let sign = replay.sign(&mut budget)?;
-    Ok(Certificate {
-        sign,
-        usage: budget.usage,
-    })
+    certify_sign_with_usage(terms, candidate, scale, schedule, limits).result
 }
 
 struct Budget {

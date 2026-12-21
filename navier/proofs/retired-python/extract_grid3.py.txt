@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Regenerate Grid3 integer calls and replay their finite Stokes pressure bounds."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+
+import extract
+from extract_release_caller import selected_methods
+from verify import dependencies, snapshot
+
+DIRECTORY = "Navier/Grid3Source"
+NAMESPACE = "NavierGrid3Source"
+METHODS = ("cell_index", "coordinates", "neighbor", "face_index")
+ROOTS = tuple(f"crate::cartesian::grid3::layout::_::{name}" for name in (*METHODS, "new"))
+STENCIL_METHODS = ("face", "component", "tail", "head", "ahead", "back")
+ROOTS += tuple(f"crate::cartesian::grid3::stencil::_::{name}"
+               for name in ("new", *STENCIL_METHODS))
+MODULES = ("Navier.Grid3Source.Types", "Navier.Grid3Source.Funs", "Navier.Grid3.Indexing",
+           "Navier.Grid3.Admission", "Navier.Semantics.CartesianDiffusion",
+           "Navier.Semantics.CartesianProjection", "Navier.Grid3.FaceTable",
+           "Navier.Grid3.PressureKernel", "Navier.Semantics.ChannelViscosity",
+           "Navier.Semantics.TransientStokes", "Navier.Grid3.Viscosity",
+           "Navier.Semantics.StokesWellPosed", "Navier.Grid3.Stokes",
+           "Navier.Grid3.Translations", "Navier.Grid3.Stencils",
+           "Navier.Semantics.PeriodicStokesResidual", "Navier.Grid3.CommutingStokes",
+           "Navier.Semantics.HybridModel", "Navier.Semantics.AmountComparison",
+           "Navier.Semantics.CoupledAmount", "Navier.Semantics.CoupledCorrection",
+           "Navier.Semantics.FieldSampling", "Navier.Semantics.CyclicSpectrum",
+           "Navier.Semantics.CyclicFrequencies", "Navier.Semantics.CyclicDecay",
+           "Navier.Semantics.CyclicPoincare", "Navier.Semantics.ProductPoincare",
+           "Navier.Semantics.PressureBounds", "Navier.Grid3.Coordinates",
+           "Navier.Grid3.PressureEstimate", "Navier.Grid3.MomentumStencil",
+           "Navier.Grid3.MomentumMeaning", "Navier.Grid3.MomentumSquares")
+SCALAR_BUILTIN = "core::num::usize::checked_mul"
+
+
+class _TypeExpansionScope:
+    def __init__(self, source: dict):
+        self.source = source
+        self.expanded = None
+
+
+_type_expansion_scope = ContextVar("llbc_type_expansion_scope", default=None)
+
+
+@contextmanager
+def type_expansion_scope(data: dict):
+    """Share parsing within read-only guards over one privately owned snapshot."""
+    active = _type_expansion_scope.get()
+    if active is not None and (data is active.source or data is active.expanded):
+        yield data
+        return
+    scope = _TypeExpansionScope(deepcopy(data))
+    token = _type_expansion_scope.set(scope)
+    try:
+        yield scope.source
+    finally:
+        _type_expansion_scope.reset(token)
+
+
+def expanded_types(data: dict) -> dict:
+    """Resolve LLBC type interning before comparing the selected signatures."""
+    scope = _type_expansion_scope.get()
+    if scope is not None:
+        if data is scope.expanded:
+            return data
+        if data is scope.source:
+            if scope.expanded is None:
+                scope.expanded = _expanded_types(data)
+            return scope.expanded
+    return _expanded_types(data)
+
+
+def _expanded_types(data: dict) -> dict:
+    interned = {}
+    has_interning = False
+
+    def collect(value):
+        nonlocal has_interning
+        if isinstance(value, dict):
+            if "Deduplicated" in value:
+                has_interning = True
+            if "HashConsedValue" in value:
+                has_interning = True
+                key, definition = value["HashConsedValue"]
+                if key in interned and interned[key] != definition:
+                    raise ValueError("conflicting Grid3 type identities")
+                interned[key] = definition
+            for child in value.values():
+                collect(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect(child)
+
+    def resolve(value):
+        if isinstance(value, dict):
+            if "HashConsedValue" in value:
+                return resolve(value["HashConsedValue"][1])
+            if "Deduplicated" in value:
+                if value["Deduplicated"] not in interned:
+                    raise ValueError("missing Grid3 type identity")
+                return resolve(interned[value["Deduplicated"]])
+            return {key: resolve(child) for key, child in value.items()}
+        if isinstance(value, list):
+            return [resolve(child) for child in value]
+        return value
+
+    collect(data)
+    scope = _type_expansion_scope.get()
+    if not has_interning and scope is not None and data is scope.source:
+        # The complete graph is already expanded and privately owned for this call.
+        return data
+    return resolve(data)
+
+
+def selected_graph(llbc: Path) -> list[int]:
+    """Require complete production bodies and only the pinned checked scalar builtin."""
+    module = ("navier", "cartesian", "grid3", "layout")
+    axis = module[:-1]
+    methods = tuple(((*module, "Layout3"), module, name, "Shared") for name in METHODS)
+    selected = selected_methods(llbc, (*methods,
+        ((*module, "Layout3"), module, "new", None), ((*axis, "Axis3"), axis, "index", None)))
+    translated = expanded_types(json.loads(llbc.read_text()))["translated"]
+    functions = [item for item in translated["fun_decls"] if item]
+    constructor = next(item for item in functions if item["def_id"] == selected[-2])
+
+    def path(*names):
+        return [{"Ident": [name, 0]} for name in names]
+
+    def type_id(*names):
+        types = [item for item in translated["type_decls"] if item and item["item_meta"]["name"] == path(*names)]
+        if len(types) != 1:
+            raise ValueError("missing unique Grid3 constructor type")
+        return types[0]["def_id"]
+
+    def adt(identity, arguments=()):
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": [], "types": list(arguments), "const_generics": [], "trait_refs": []}}}
+
+    def signature(inputs, output):
+        return {"is_unsafe": False, "abi": "Rust", "is_variadic": False, "inputs": inputs, "output": output}
+
+    word = {"Literal": {"UInt": "Usize"}}
+    wide = {"Literal": {"UInt": "U128"}}
+    shape = {"Array": [word, {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "3"]}}}, "ty": word}]}
+    option = type_id("core", "option", "Option")
+    layout = adt(type_id(*module, "Layout3"))
+    if constructor["signature"] != signature([shape], adt(option, (layout,))):
+        raise ValueError("unexpected Grid3 constructor signature")
+
+    initializer_name = constructor["item_meta"]["name"] + path("MAX_EXACT_AXIS_COUNT")
+    initializers = [item for item in functions if item["item_meta"]["name"] == initializer_name]
+    if (len(initializers) != 1 or initializers[0]["signature"] != signature([], wide)
+            or not isinstance(initializers[0]["body"], dict) or "Structured" not in initializers[0]["body"]
+            or {"Fun": {"NonRec": initializers[0]["def_id"]}} not in translated["ordered_decls"]):
+        raise ValueError("missing complete Grid3 axis-bound initializer")
+    selected.append(initializers[0]["def_id"])
+
+    stencil_module = (*axis, "stencil")
+    extra = selected_methods(llbc, (
+        *(((*module, "Layout3"), module, name, "Shared") for name in ("cells", "face_count")),
+        ((*stencil_module, "MomentumStencil3"), stencil_module, "new", None),
+        *(((*stencil_module, "MomentumStencil3"), stencil_module, name, "Shared")
+          for name in STENCIL_METHODS)))
+    selected.extend(extra)
+    stencil = adt(type_id(*stencil_module, "MomentumStencil3"))
+    shared_layout = {"Ref": [{"Var": {"Free": 0}}, layout, "Shared"]}
+    shared_stencil = {"Ref": [{"Var": {"Free": 0}}, stencil, "Shared"]}
+    by_id = {item["def_id"]: item for item in functions}
+    for identity in extra[:2]:
+        if by_id[identity]["signature"] != signature([shared_layout], word):
+            raise ValueError("unexpected Grid3 layout accessor signature")
+    if by_id[extra[2]]["signature"] != signature([shared_layout, word], adt(option, (stencil,))):
+        raise ValueError("unexpected momentum stencil constructor signature")
+    for name, identity in zip(STENCIL_METHODS, extra[3:]):
+        output = shape if name in ("ahead", "back") else word
+        if by_id[identity]["signature"] != signature([shared_stencil], output):
+            raise ValueError("unexpected momentum stencil getter signature")
+    declaration = next(item for item in translated["type_decls"]
+                       if item and item["def_id"] == type_id(*stencil_module, "MomentumStencil3"))
+    fields = declaration.get("kind", {}).get("Struct", [])
+    expected_fields = [(name, shape if name in ("ahead", "back") else word)
+                       for name in STENCIL_METHODS]
+    if [(field["name"], field["ty"]) for field in fields] != expected_fields:
+        raise ValueError("unexpected momentum stencil fields")
+
+    primitives = [item for item in functions if item["def_id"] not in selected]
+    if len(primitives) != 1:
+        raise ValueError("unexpected function or opaque call in Grid3 integer graph")
+    primitive = primitives[0]
+    name = primitive["item_meta"]["name"]
+    binder = name[2].get("Impl", {}).get("Ty", {}) if len(name) == 4 else {}
+    if (name[:2] != path("core", "num") or name[-1:] != path("checked_mul")
+            or binder.get("kind") != "InherentImplBlock" or binder.get("skip_binder") != word
+            or not binder.get("params") or any(binder["params"].values())
+            or primitive["signature"] != signature([word, word], adt(option, (word,)))
+            or primitive["body"] != "Opaque"):
+        raise ValueError("unexpected Grid3 scalar builtin")
+    if any(item["signature"]["is_unsafe"] for item in functions):
+        raise ValueError("unsafe Grid3 integer body")
+    return selected
+
+
+def generated_files(directory: Path) -> dict[str, str]:
+    if {path.name for path in directory.iterdir()} != set(extract.GENERATED):
+        raise ValueError("unexpected Grid3 generated files or external templates")
+    files = {name: (directory / name).read_text() for name in extract.GENERATED}
+    expected = {f"cartesian.grid3.layout.Layout3.{name}" for name in
+                (*METHODS, "new", "new.MAX_EXACT_AXIS_COUNT", "impl.cells", "face_count")}
+    expected |= {"cartesian.grid3.Axis3.index", "cartesian.grid3.stencil.MomentumStencil3.new"}
+    expected |= {f"cartesian.grid3.stencil.MomentumStencil3.impl.{name}" for name in STENCIL_METHODS}
+    definitions = set(re.findall(r"(?m)^def ([\w.]+)\s", files["Funs.lean"]))
+    if definitions != expected:
+        raise ValueError("missing actual Grid3 generated definitions")
+    return files
+
+
+def retained_files() -> dict[str, bytes]:
+    return {name: (extract.LANE / DIRECTORY / name).read_bytes() for name in extract.GENERATED}
+
+
+def prove(output: Path, files: dict[str, str]) -> list[str]:
+    fresh = output / "fresh"
+    ordered = extract.owned_proof_closure(MODULES)
+    for module in ordered:
+        if module in MODULES[:2]:
+            continue
+        proof = Path(module.replace(".", "/") + ".lean")
+        (fresh / proof).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(extract.LANE / proof, fresh / proof)
+    for name, content in files.items():
+        target = fresh / DIRECTORY / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+    paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_PATH").split(os.pathsep)
+    owned_cache = (extract.LANE / ".lake/build/lib/lean").resolve()
+    paths = [str(Path(path).resolve()) for path in paths if Path(path).resolve() != owned_cache]
+    environment = dict(os.environ, LEAN_PATH=os.pathsep.join((str(fresh), *paths)))
+    lean = extract.capture(extract.LANE, "lake", "env", "which", "lean")
+    for module in ordered:
+        source = fresh / (module.replace(".", "/") + ".lean")
+        label = module.replace(".", "-")
+        extract.run(output, label, [lean, "-M8192", "-DwarningAsError=true", "-DautoImplicit=false", "--root=" + str(fresh),
+            "-o", str(source.with_suffix(".olean")), str(source)],
+            cwd=extract.LANE, environment=environment)
+        if "sorryAx" in (output / (label + ".log")).read_text():
+            raise ValueError(f"proof hole in {module}")
+    return ordered
+
+
+def verify(output: Path, *, mode: str = "check") -> None:
+    if mode not in ("check", "generate"):
+        raise ValueError("invalid Grid3 regeneration mode")
+    output.mkdir(parents=True, exist_ok=False)
+    aeneas, charon, pins = extract.tool_pins()
+    dependencies()
+    before = snapshot()
+    retained = retained_files()
+    raw = extract.translate(output / "raw", ROOTS, aeneas, charon,
+        namespace=NAMESPACE, subdir=DIRECTORY)
+    selected = selected_graph(output / "raw/source.llbc")
+    files = generated_files(raw)
+    if mode == "check" and any(files[name].encode() != retained[name] for name in extract.GENERATED):
+        raise ValueError("stale Grid3 generated source; inspect regenerated files in the output directory")
+    extract.run(output, "model-boundary", ["python3", "-m", "unittest", "test_grid3_extraction.py"], cwd=extract.LANE)
+    modules = prove(output, files)
+    extract.tool_pins()
+    dependencies()
+    if snapshot() != before:
+        raise ValueError("Grid3 indexing inputs changed during verification")
+    if retained_files() != retained:
+        raise ValueError("Grid3 generated targets changed during verification")
+    if mode == "generate":
+        from extract_release_caller import publish
+        publish({DIRECTORY: files})
+    report = {"status": "passed", "mode": mode,
+        "scope": "selected production Grid3 topology/stencil, exact finite Stokes pressure bounds and conditional complete squared momentum meaning",
+        "pins": pins, "invariant_checks": True, "owned_cache_excluded": True, "auto_implicit": False,
+        "opaque": [SCALAR_BUILTIN], "modeled_scalar_builtins": [SCALAR_BUILTIN],
+        "selected_function_ids": selected, "modules": modules,
+        "llbc_sha256": hashlib.sha256((output / "raw/source.llbc").read_bytes()).hexdigest(),
+        "generated_sha256": {name: hashlib.sha256(content.encode()).hexdigest()
+                             for name, content in files.items()},
+        "source_files_sha256": before,
+        "limits": ["Public geometry/storage admission and forwarding wrappers are not translated.",
+                   "The public face iterator and binary64 operator assembly are not translated.",
+                   "Exact inverse spacings, viscous rates and common volume are explicit inputs.",
+                   "Finite Stokes well-posedness requires positive inverse spacings and timestep.",
+                   "Native floating field capture remains an explicit premise of word-row meaning.",
+                   "Native squared-sum traversal and its canonical face trace remain explicit premises.",
+                   "Seventeen-term assembly and exact evaluation are renewed separately in the arithmetic lane.",
+                   "Pressure estimates use a proved rational finite gap; native residual enclosures are not established.",
+                   "Checked scalar multiplication uses the pinned Aeneas Usize primitive model.",
+                   "Geometry, binary64 operators, FFT arithmetic, and accepted steps are outside this lane.",
+                   "Source identity and Lean correspondence do not prove translation adequacy.",
+                   "External dependency objects are reused; all owned objects are compiled fresh.",
+                   "This selected lane does not close the existing whole-public regeneration blocker."]}
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Grid3 integer/finite-operator check passed; report: {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True, help="new directory for retained logs and report")
+    parser.add_argument("--mode", choices=("check", "generate"), default="check")
+    args = parser.parse_args()
+    verify(args.output.resolve(), mode=args.mode)
+
+
+if __name__ == "__main__":
+    main()

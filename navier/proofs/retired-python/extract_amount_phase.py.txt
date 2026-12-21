@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Regenerate and prove the production amount-controller transaction marker."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import tempfile
+
+import extract
+from amount_phase_models import (DIRECTORY, NAMESPACE, ROOTS, PROOFS, DECISION_NAME,
+                                 DECISION_TARGET, DECISION_DECLARATION, bind_decision, guard_llbc)
+from verify import dependencies
+
+
+MODULES = ("Navier.AmountPhaseSource.Types", "Navier.AmountPhaseSource.Funs", *PROOFS)
+SHARED_MODULES = {
+    "Navier.Source.TypesExternal": ("Span.TypesExternal",),
+    "Navier.Source.PublicTypes": ("Navier.Source.TypesExternal", "Kripke.Types", "Vav.Types"),
+    "Navier.Source.Types": ("Aeneas", "Navier.Source.PublicTypes"),
+    "Navier.ArithmeticSource.Types": ("Aeneas", "Navier.Source.Types"),
+}
+COMPILE_MODULES = (*SHARED_MODULES, *MODULES)
+LANE_FILES = ("extract_amount_phase.py", "amount_phase_models.py", "test_amount_phase_models.py")
+
+
+def snapshot() -> dict[str, str]:
+    files = extract.source_snapshot()
+    for name in LANE_FILES:
+        files["navier/proofs/" + name] = hashlib.sha256((extract.LANE / name).read_bytes()).hexdigest()
+    for module in SHARED_MODULES:
+        name = module.replace(".", "/") + ".lean"
+        files["navier/proofs/" + name] = hashlib.sha256((extract.LANE / name).read_bytes()).hexdigest()
+    return files
+
+
+def publish(files: dict[str, str], expected: dict[str, bytes | None]) -> None:
+    """Publish both generated files together, including their initial creation."""
+    target = extract.LANE / DIRECTORY
+    target.mkdir(parents=True, exist_ok=True)
+    for name, previous in expected.items():
+        path = target / name
+        if (path.read_bytes() if path.exists() else None) != previous:
+            raise ValueError("amount phase generated targets changed during verification")
+    staging = Path(tempfile.mkdtemp(prefix=".amount-phase-publication-", dir=extract.LANE))
+    applied = []
+    mask = None
+    retain = False
+    try:
+        for name, content in files.items():
+            (staging / name).write_text(content)
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+        try:
+            for name in extract.GENERATED:
+                applied.append(name)
+                os.replace(staging / name, target / name)
+        except BaseException:
+            try:
+                for name in reversed(applied):
+                    previous = expected[name]
+                    if previous is None:
+                        (target / name).unlink(missing_ok=True)
+                    else:
+                        (staging / name).write_bytes(previous)
+                        os.replace(staging / name, target / name)
+            except BaseException as error:
+                retain = True
+                raise RuntimeError(f"amount phase publication rollback failed; recovery files retained at {staging}") from error
+            raise
+    finally:
+        if mask is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        if not retain:
+            shutil.rmtree(staging)
+
+
+def verify(mode: str, output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=False)
+    aeneas, charon, pins = extract.tool_pins()
+    dependencies()
+    before = snapshot()
+    expected = {name: ((extract.LANE / DIRECTORY / name).read_bytes()
+                      if (extract.LANE / DIRECTORY / name).exists() else None)
+                for name in extract.GENERATED}
+    raw = extract.translate(output / "raw", ROOTS, aeneas, charon,
+                            namespace=NAMESPACE, subdir=DIRECTORY)
+    selected = guard_llbc(output / "raw/source.llbc")
+    if {source.name for source in raw.iterdir()} != set(extract.GENERATED):
+        raise ValueError("unexpected amount phase files or external-model templates")
+    raw_files = {source.name: source.read_text() for source in raw.iterdir()}
+    files = bind_decision(raw_files, (extract.LANE / "Navier/ArithmeticSource/Types.lean").read_text())
+    if files["Funs.lean"] != raw_files["Funs.lean"]:
+        raise ValueError("amount phase binding changed generated function bytes")
+    if mode == "check":
+        for name, content in files.items():
+            if content.encode() != expected[name]:
+                raise ValueError(f"stale {DIRECTORY}/{name}; run generate")
+    extract.run(output, "model-boundary", ["python3", "-m", "unittest", "test_amount_phase_models.py"],
+                cwd=extract.LANE)
+    fresh = output / "fresh"
+    (fresh / DIRECTORY).mkdir(parents=True)
+    for name, content in files.items():
+        (fresh / DIRECTORY / name).write_text(content)
+    for module, imports in SHARED_MODULES.items():
+        relative = Path(module.replace(".", "/") + ".lean")
+        source = extract.LANE / relative
+        if tuple(line.removeprefix("import ") for line in source.read_text().splitlines()
+                 if line.startswith("import ")) != imports:
+            raise ValueError("amount phase shared source import boundary changed: " + module)
+        destination = fresh / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+    for module in PROOFS:
+        relative = Path(module.replace(".", "/") + ".lean")
+        source = extract.LANE / relative
+        if [line for line in source.read_text().splitlines() if line.startswith("import ")] != [
+                "import Navier.AmountPhaseSource.Funs"]:
+            raise ValueError("amount phase proof has changed its owned import boundary")
+        destination = fresh / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+    paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_PATH").split(os.pathsep)
+    owned = (extract.LANE / ".lake/build/lib/lean").resolve()
+    paths = [path for path in paths if Path(path).resolve() != owned]
+    environment = dict(os.environ, LEAN_PATH=os.pathsep.join([str(fresh), *paths]))
+    lean = extract.capture(extract.LANE, "lake", "env", "which", "lean")
+    for module in COMPILE_MODULES:
+        source = fresh / (module.replace(".", "/") + ".lean")
+        extract.run(output, module.replace(".", "-"),
+                    [lean, "-M8192", "-DwarningAsError=true", "-DautoImplicit=false",
+                     "--root=" + str(fresh), "-o", str(source.with_suffix(".olean")), str(source)],
+                    cwd=extract.LANE, environment=environment)
+        if "sorryAx" in (output / (module.replace(".", "-") + ".log")).read_text():
+            raise ValueError("proof hole in " + module)
+    if snapshot() != before:
+        raise ValueError("amount phase proof inputs changed during verification")
+    if extract.tool_pins() != (aeneas, charon, pins):
+        raise ValueError("amount phase translator paths or pins changed during verification")
+    dependencies()
+    current = {name: ((extract.LANE / DIRECTORY / name).read_bytes()
+                     if (extract.LANE / DIRECTORY / name).exists() else None)
+               for name in extract.GENERATED}
+    if current != expected:
+        raise ValueError("amount phase generated targets changed during verification")
+    report = {"status": "passed", "mode": mode,
+        "scope": "production finite amount transaction marker: valid phase/index, complete branch equations, forward rank and replay prevention",
+        "limits": ["Observation soundness, schedule admission and native owner/commit association are separate boundaries.",
+                   "A caller may retry an operational refusal; no bound on arbitrary external invocations is claimed."],
+        "translator_pins": pins, "translator_invariant_checks": True, "roots": ROOTS,
+        "selected_function_ids": selected, "modules": MODULES, "owned_cache_excluded": True,
+        "compiled_modules": COMPILE_MODULES, "shared_dependency_modules": tuple(SHARED_MODULES),
+        "shared_type_binding": {"name": DECISION_NAME, "target": DECISION_TARGET,
+            "canonical_module": "Navier.ArithmeticSource.Types",
+            "declaration_sha256": hashlib.sha256(DECISION_DECLARATION.encode()).hexdigest(),
+            "method": "exact declaration and source identity guard, transparent abbreviation and constructor exports"},
+        "shared_files_sha256": {module: before["navier/proofs/" + module.replace(".", "/") + ".lean"]
+                                  for module in SHARED_MODULES},
+        "generated_functions_unchanged": True, "source_files_sha256": before,
+        "llbc_sha256": hashlib.sha256((output / "raw/source.llbc").read_bytes()).hexdigest(),
+        "raw_generated_sha256": {name: hashlib.sha256(content.encode()).hexdigest() for name, content in raw_files.items()},
+        "generated_sha256": {name: hashlib.sha256(content.encode()).hexdigest() for name, content in files.items()},
+        "head": extract.capture(extract.ROOT, "git", "rev-parse", "HEAD"),
+        "minerva_head": extract.capture(extract.MINERVA, "git", "rev-parse", "HEAD")}
+    if mode == "generate":
+        publish(files, expected)
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Amount phase {mode} passed; report: {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "generate"))
+    parser.add_argument("--output", type=Path, required=True, help="new directory for raw graphs, logs and report")
+    args = parser.parse_args()
+    verify(args.mode, args.output.resolve())
+
+
+if __name__ == "__main__":
+    main()

@@ -91,6 +91,23 @@ pub mod quotient_lmi;
 pub mod rational;
 pub mod rolling;
 pub mod root_oracle;
+/// For a common cap in three-dimensional real space through degree two,
+/// use [`is_pd_2x2_i64`] with `(3r, 3rb, r − 2b)` in one exact positive
+/// unit. The physical radii are 1 and 0 < r ≤ 1. On both shells the
+/// projection x of each active unit direction onto the same unit axis
+/// must lie in [−1, b] with 0 ≤ b ≤ 1. Weights are nonnegative and
+/// sum to one across both shells.
+/// True excludes every mass split. False permits a projected rule
+/// through degree two, including contact. Never round the entries.
+///
+/// ```
+/// use max_arith::is_pd_2x2_i64;
+///
+/// // b = 1/5. At r = 5/11 the block is singular in units of 1/55.
+/// assert!(!is_pd_2x2_i64(75, 15, 3));
+/// // At r = 1/2 the same cutoff is excluded, in units of 1/10.
+/// assert!(is_pd_2x2_i64(15, 3, 1));
+/// ```
 pub mod strip;
 pub mod terminal;
 pub mod wide_uint;
@@ -179,6 +196,9 @@ pub use root_oracle::{
     verify_hermite_open_tarski_4x4, verify_isolated_root_prs, verify_prs_root_sign,
     verify_prs_tarski_query,
 };
-pub use strip::{StripVerdict, quartic_sextic_strip, three_layer_strip};
+pub use strip::{
+    LegendreNode, RadialVerdict, StripVerdict, quartic_sextic_strip, radial_strip,
+    spectral_buffered_node, spectral_gap_node, spectral_residual_weight, three_layer_strip,
+};
 pub use terminal::{TerminalWitness, VerifiedTerminalDenominator, verify_terminal_denominator};
 pub use wide_uint::{S256, S384, U256, U384};

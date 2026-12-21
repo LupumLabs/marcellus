@@ -1,0 +1,88 @@
+"""Reject drift at the generated release owner boundary."""
+
+from pathlib import Path
+import re
+import unittest
+
+from release_models import EXTERNALS, SHARED, bind_release, share_type
+
+
+CANONICAL = (Path(__file__).parent / "Navier/Source/Types.lean").read_text()
+
+
+def raw_release() -> dict[str, str]:
+    return {**EXTERNALS, "Types.lean": CANONICAL, "Funs.lean": "def caller := actual_body\n"}
+
+
+class ReleaseModelBoundaryTests(unittest.TestCase):
+    def test_shared_types_only_and_function_bodies_unchanged(self):
+        raw = raw_release()
+        bound = bind_release(raw, CANONICAL)
+        self.assertEqual(bound["Funs.lean"], raw["Funs.lean"])
+        expected = CANONICAL
+        for name in SHARED:
+            expected = share_type(expected, CANONICAL, name)
+        self.assertEqual(bound["Types.lean"], expected)
+
+    def test_external_borrow_region_and_complete_return_are_required(self):
+        mutations = (
+            ("TypesExternal_Template.lean", "#[0]", "#[]"),
+            ("TypesExternal_Template.lean", "#[0]", "#[1]"),
+            ("FunsExternal_Template.lean", "((Slice Std.U64) × X × Std.Usize)", "(X × Std.Usize)"),
+            ("FunsExternal_Template.lean", "((core.result.Result X E) × (minerva.metis.petri.execution.PetriFiring X))", "(core.result.Result X E)"),
+        )
+        for name, before, after in mutations:
+            raw = raw_release()
+            raw[name] = raw[name].replace(before, after)
+            with self.subTest(name=name, after=after), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_release(raw, CANONICAL)
+
+    def test_unreviewed_external_declarations_and_files_are_rejected(self):
+        for name in EXTERNALS:
+            raw = raw_release()
+            raw[name] += "\naxiom unchecked : True\n"
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_release(raw, CANONICAL)
+        raw = raw_release()
+        raw["Extra.lean"] = ""
+        with self.assertRaisesRegex(ValueError, "lowering files"):
+            bind_release(raw, CANONICAL)
+
+    def test_changed_fields_and_variants_cannot_share_identity(self):
+        for before, after in (("position : F64", "position : Bool"),
+                              ("  particle : Option hybrid.Particle\n", ""),
+                              ("| Release : F64", "| Release : Bool"),
+                              ("  total_salt : F64", "  total_salt : Bool")):
+            raw = raw_release()
+            raw["Types.lean"] = CANONICAL.replace(before, after)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "shared physical type"):
+                bind_release(raw, CANONICAL)
+
+    def test_canonical_declaration_must_be_unique_and_equal(self):
+        for canonical in ("", CANONICAL * 2, CANONICAL.replace("position : F64", "position : Bool")):
+            with self.subTest(canonical=canonical[:40]), self.assertRaisesRegex(ValueError, "shared physical type"):
+                bind_release(raw_release(), canonical)
+
+    def test_source_declaration_must_be_unique(self):
+        raw = raw_release()
+        raw["Types.lean"] += "\nstructure hybrid.State where\n  time : F64\n"
+        with self.assertRaisesRegex(ValueError, "shared physical type"):
+            bind_release(raw, CANONICAL)
+
+    def test_source_coordinates_may_move_without_changing_identity(self):
+        raw = raw_release()
+        raw["Types.lean"] = re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-999:1", raw["Types.lean"])
+        bind_release(raw, CANONICAL)
+
+    def test_metadata_and_discriminant_drift_are_rejected(self):
+        for before, after in (("[navier::hybrid::Particle]", "[navier::other::Particle]"),
+                              ("Source: 'src/hybrid.rs'", "Source: 'src/other.rs'"),
+                              ("@[discriminant isize]\ninductive hybrid.Occurrence", "@[discriminant usize]\ninductive hybrid.Occurrence")):
+            raw = raw_release()
+            raw["Types.lean"] = CANONICAL.replace(before, after)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "shared physical type"):
+                bind_release(raw, CANONICAL)
+
+
+if __name__ == "__main__":
+    unittest.main()

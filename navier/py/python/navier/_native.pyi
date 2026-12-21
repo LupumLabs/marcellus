@@ -1,13 +1,29 @@
 from collections.abc import Iterable
 from fractions import Fraction
-from typing import Literal, NoReturn, final
+from typing import Any, Literal, NoReturn, final
 
 _BoundaryKind = Literal["periodic", "insulated"]
 _UnitSignClaimKind = Literal["nonnegative", "positive", "first_contact"]
+_UnitBracketClaimKind = Literal["positive", "first_contact"]
 _UnitMultiplierKind = Literal["one", "left", "right", "both"]
+_DifficultyKind = Literal["easy", "medium", "hard"]
+_DatasetSplitKind = Literal["train", "validation", "test"]
+_EnvironmentDomainKind = Literal[
+    "unit_sign", "action", "film", "residue_sign", "observation", "barrier"
+]
+_ResidueSignKind = Literal["negative", "zero", "positive"]
+_EpisodeStatusKind = Literal["running", "settled", "truncated"]
+_UnitSignFamilyKind = Literal[
+    "positive_margin",
+    "nonnegative_grazing",
+    "first_contact_strict",
+    "refutable_rational_dip",
+    "refutable_irrational_bracket",
+]
 _BenchmarkKind = Literal[
     "forced_jump", "anisotropic_corner", "two_cell_stopping", "one_cell_radial"
 ]
+_RationalInput = int | Fraction | tuple[int, int]
 # Ordered numeric iterables (sequences, iterators, and custom objects implementing `__iter__`);
 # runtime rejects `str`, `bytes`, `bytearray`, mappings, and sets with `TypeError`.
 _IntSeq = Iterable[int]
@@ -308,3 +324,599 @@ def certify_action_benchmark(
     degree: int | None = None,
     quant_den: int | None = None,
 ) -> ActionBenchmarkResult: ...
+
+@final
+class WorkBudget:
+    """Resource ceilings enforced by an RLVR environment's monotonic work meter."""
+
+    def __new__(
+        cls,
+        max_read_words: int,
+        max_rounds: int,
+        max_actions: int,
+    ) -> WorkBudget: ...
+    @staticmethod
+    def unbounded() -> WorkBudget: ...
+    @property
+    def max_read_words(self) -> int: ...
+    @property
+    def max_rounds(self) -> int: ...
+    @property
+    def max_actions(self) -> int: ...
+
+@final
+class WorkUsage:
+    """Exact logical work consumed across a step or episode."""
+
+    def __new__(cls, _opaque: NoReturn, /) -> WorkUsage: ...
+    @property
+    def read_words(self) -> int: ...
+    @property
+    def rounds(self) -> int: ...
+    @property
+    def actions(self) -> int: ...
+
+@final
+class OwnerCounters:
+    """Monotonic lifecycle counters maintained by an environment's owner."""
+
+    def __new__(cls, _opaque: NoReturn, /) -> OwnerCounters: ...
+    @property
+    def attempted(self) -> int: ...
+    @property
+    def committed(self) -> int: ...
+    @property
+    def cancelled(self) -> int: ...
+    @property
+    def refused(self) -> int: ...
+
+@final
+class BinaryVerdictGrader:
+    """Binary verifiable reward grader with optional bounded work-efficiency deduction."""
+
+    def __new__(
+        cls,
+        *,
+        settled_reward: float = 1.0,
+        efficiency_fraction: float = 0.0,
+    ) -> BinaryVerdictGrader: ...
+    @property
+    def settled_reward(self) -> float: ...
+    @property
+    def efficiency_fraction(self) -> float: ...
+
+@final
+class ActionGapGrader:
+    """Exact monotone continuous RLVR grader for `ActionEnv` brackets."""
+
+    def __new__(
+        cls,
+        *,
+        bracket_reward: float = 0.4,
+        gap_bonus: float = 0.6,
+        gap_scale: float = 1.0,
+        efficiency_fraction: float = 0.0,
+    ) -> ActionGapGrader: ...
+
+@final
+class BarrierWidthGrader:
+    """Exact monotone continuous RLVR grader for `BarrierEnv` release enclosures."""
+
+    def __new__(
+        cls,
+        *,
+        verify_reward: float = 0.25,
+        tightening_bonus: float = 0.75,
+        efficiency_fraction: float = 0.0,
+    ) -> BarrierWidthGrader: ...
+    @property
+    def verify_reward(self) -> float: ...
+    @property
+    def tightening_bonus(self) -> float: ...
+    @property
+    def efficiency_fraction(self) -> float: ...
+
+@final
+class UnitSignTask:
+    """Validated, canonically identified unit-interval polynomial sign RLVR task."""
+
+    def __new__(cls, claim: _UnitSignClaimKind, coeffs: _IntSeq) -> UnitSignTask: ...
+    @property
+    def claim(self) -> _UnitSignClaimKind: ...
+    @property
+    def coeffs(self) -> list[int]: ...
+    @property
+    def formal_degree(self) -> int: ...
+    @property
+    def task_id_hex(self) -> str: ...
+
+@final
+class UnitSignEnv:
+    """Interactive, forkable, work-metered RLVR environment for `unit_sign`."""
+
+    def __new__(
+        cls,
+        task: UnitSignTask,
+        *,
+        budget: WorkBudget | None = None,
+        allow_leaf_probe: bool | None = None,
+    ) -> UnitSignEnv: ...
+    @property
+    def task(self) -> UnitSignTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def status(self) -> _EpisodeStatusKind: ...
+    @property
+    def budget(self) -> WorkBudget: ...
+    @property
+    def usage(self) -> WorkUsage: ...
+    @property
+    def remaining(self) -> WorkUsage: ...
+    @property
+    def counters(self) -> OwnerCounters: ...
+    def observation(self) -> dict[str, Any]: ...
+    def fork(self) -> UnitSignEnv: ...
+    def submit_subdivision(
+        self,
+        *,
+        scale: int,
+        left_order: int | None = None,
+        right_order: int | None = None,
+        root: _IntSeq,
+        factor: _IntSeq,
+        leaves: Iterable[DyadicLeaf | tuple[int, int]],
+    ) -> dict[str, Any]: ...
+    def submit_weighted(
+        self,
+        *,
+        scale: int,
+        left_order: int | None = None,
+        right_order: int | None = None,
+        root: _IntSeq,
+        offset: int,
+        terms: Iterable[UnitSquareTerm | dict[str, Any]],
+    ) -> dict[str, Any]: ...
+    def submit_point_refutation(
+        self,
+        numerator: int,
+        denominator: int,
+    ) -> dict[str, Any]: ...
+    def submit_bracket_refutation(
+        self,
+        *,
+        scale: int,
+        divisor: _IntSeq,
+        cofactor: _IntSeq,
+        low: tuple[int, int],
+        high: tuple[int, int],
+    ) -> dict[str, Any]: ...
+    def probe_leaves(
+        self,
+        factor: _IntSeq,
+        *,
+        max_depth: int | None = None,
+        max_leaves: int | None = None,
+    ) -> dict[str, Any]: ...
+    def grade(self, grader: BinaryVerdictGrader | None = None) -> dict[str, Any]: ...
+
+def generate_unit_sign_task(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+    *,
+    family: _UnitSignFamilyKind | None = None,
+) -> dict[str, Any]: ...
+
+def refute_unit_sign_bracket(
+    claim: _UnitBracketClaimKind,
+    coeffs: _IntSeq,
+    *,
+    scale: int,
+    divisor: _IntSeq,
+    cofactor: _IntSeq,
+    low: tuple[int, int],
+    high: tuple[int, int],
+) -> dict[str, Any]: ...
+
+def verify_unit_sign_batch(
+    items: Iterable[tuple[Any, ...]],
+    *,
+    max_workers: int | None = None,
+) -> list[dict[str, Any]]: ...
+
+@final
+class ActionTask:
+    """Validated, canonically identified `navier-action` optimal-control RLVR task."""
+
+    def __new__(cls, _opaque: NoReturn, /) -> ActionTask: ...
+    @staticmethod
+    def benchmark(
+        name: _BenchmarkKind,
+        *,
+        target_gap: _RationalInput | None = None,
+    ) -> ActionTask: ...
+    @staticmethod
+    def from_dict(
+        model: dict[str, Any],
+        *,
+        target_gap: _RationalInput | None = None,
+    ) -> ActionTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def model_id_hex(self) -> str: ...
+    @property
+    def target_gap(self) -> Fraction | None: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+@final
+class ActionEnv:
+    """Interactive, forkable, work-metered RLVR environment for `navier-action`."""
+
+    def __new__(
+        cls,
+        task: ActionTask,
+        *,
+        budget: WorkBudget | None = None,
+    ) -> ActionEnv: ...
+    @property
+    def task(self) -> ActionTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def model_id_hex(self) -> str: ...
+    @property
+    def status(self) -> _EpisodeStatusKind: ...
+    @property
+    def budget(self) -> WorkBudget: ...
+    @property
+    def usage(self) -> WorkUsage: ...
+    @property
+    def remaining(self) -> WorkUsage: ...
+    @property
+    def counters(self) -> OwnerCounters: ...
+    @property
+    def best_lower(self) -> Fraction | None: ...
+    @property
+    def best_upper(self) -> Fraction | None: ...
+    @property
+    def best_gap(self) -> Fraction | None: ...
+    def observation(self) -> dict[str, Any]: ...
+    def fork(self) -> ActionEnv: ...
+    def submit_dual(self, cert: dict[str, Any]) -> dict[str, Any]: ...
+    def submit_primal(self, witness: dict[str, Any]) -> dict[str, Any]: ...
+    def finish(self) -> dict[str, Any]: ...
+    def grade(self, grader: ActionGapGrader | None = None) -> dict[str, Any]: ...
+
+def generate_action_task(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> dict[str, Any]: ...
+
+def verify_dual_arc(
+    task: ActionTask,
+    cert: dict[str, Any],
+    *,
+    budget: WorkBudget | None = None,
+) -> dict[str, Any]: ...
+
+def verify_primal_path(
+    task: ActionTask,
+    witness: dict[str, Any],
+    *,
+    budget: WorkBudget | None = None,
+) -> dict[str, Any]: ...
+
+def evaluate_action_batch(
+    items: Iterable[tuple[Any, ...]],
+    *,
+    grader: ActionGapGrader | None = None,
+    max_workers: int | None = None,
+) -> list[dict[str, Any]]: ...
+
+@final
+class FilmTask:
+    """Validated, canonically identified `navier::film` control RLVR task."""
+
+    def __new__(cls, _opaque: NoReturn, /) -> FilmTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def pane_dimensions(self) -> tuple[int, int]: ...
+    @property
+    def pane_pitch(self) -> int: ...
+    @property
+    def rain_seed(self) -> int: ...
+    @property
+    def per_tick_budget(self) -> dict[str, int]: ...
+    @property
+    def law(self) -> dict[str, Any]: ...
+    @property
+    def horizon_ticks(self) -> int: ...
+    @property
+    def wind_bounds(self) -> tuple[int, int]: ...
+    @property
+    def goal(self) -> dict[str, Any]: ...
+
+@final
+class FilmEnv:
+    """Interactive, forkable, work-metered RLVR control environment for `navier::film`."""
+
+    def __new__(
+        cls,
+        task: FilmTask,
+        *,
+        budget: WorkBudget | None = None,
+        allow_probe: bool | None = None,
+    ) -> FilmEnv: ...
+    @property
+    def task(self) -> FilmTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def status(self) -> _EpisodeStatusKind: ...
+    @property
+    def budget(self) -> WorkBudget: ...
+    @property
+    def usage(self) -> WorkUsage: ...
+    @property
+    def remaining(self) -> WorkUsage: ...
+    @property
+    def counters(self) -> OwnerCounters: ...
+    def observation(self) -> dict[str, Any]: ...
+    def fork(self) -> FilmEnv: ...
+    def step(self, wind_drift: int) -> dict[str, Any]: ...
+    def probe(self, wind_drift: int) -> dict[str, Any]: ...
+    def grade(self, grader: BinaryVerdictGrader | None = None) -> dict[str, Any]: ...
+
+def generate_film_task(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> dict[str, Any]: ...
+
+def evaluate_film_batch(
+    items: Iterable[tuple[Any, ...]],
+    *,
+    max_workers: int | None = None,
+) -> list[dict[str, Any]]: ...
+
+def split_seed(
+    split: _DatasetSplitKind,
+    domain: _EnvironmentDomainKind,
+    index: int,
+) -> int: ...
+
+@final
+class ResidueSignTask:
+    """Validated, canonically identified `residue_sign` CRT rational comparison task."""
+
+    def __new__(
+        cls,
+        terms: Iterable[tuple[int, int]],
+        candidate: tuple[int, int],
+    ) -> ResidueSignTask: ...
+    @property
+    def terms(self) -> list[tuple[int, int]]: ...
+    @property
+    def candidate(self) -> tuple[int, int]: ...
+    @property
+    def term_count(self) -> int: ...
+    @property
+    def task_id_hex(self) -> str: ...
+
+@final
+class ResidueSignEnv:
+    """Interactive, forkable, work-metered RLVR environment for `navier::residue_sign`."""
+
+    def __new__(
+        cls,
+        task: ResidueSignTask,
+        *,
+        budget: WorkBudget | None = None,
+    ) -> ResidueSignEnv: ...
+    @property
+    def task(self) -> ResidueSignTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def status(self) -> _EpisodeStatusKind: ...
+    @property
+    def budget(self) -> WorkBudget: ...
+    @property
+    def usage(self) -> WorkUsage: ...
+    @property
+    def remaining(self) -> WorkUsage: ...
+    @property
+    def counters(self) -> OwnerCounters: ...
+    def observation(self) -> dict[str, Any]: ...
+    def fork(self) -> ResidueSignEnv: ...
+    def submit_schedule(
+        self,
+        *,
+        claimed_sign: _ResidueSignKind,
+        scale: Literal["product"] | int,
+        schedule: Iterable[tuple[int, int]],
+    ) -> dict[str, Any]: ...
+    def grade(self, grader: BinaryVerdictGrader | None = None) -> dict[str, Any]: ...
+
+def generate_residue_sign_task(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> dict[str, Any]: ...
+
+def verify_residue_sign_batch(
+    items: Iterable[tuple[Any, ...]],
+    *,
+    max_workers: int | None = None,
+) -> list[dict[str, Any]]: ...
+
+@final
+class ObservationTask:
+    """Validated, canonically identified stationary Markov-chain variance task."""
+
+    def __new__(
+        cls,
+        *,
+        transition_denominator: int,
+        masses: _IntSeq,
+        edges: Iterable[tuple[int, int, int]],
+        residual: _IntSeq,
+        residual_denominator: int | None = None,
+    ) -> ObservationTask: ...
+    @property
+    def transition_denominator(self) -> int: ...
+    @property
+    def masses(self) -> list[int]: ...
+    @property
+    def mass_sum(self) -> int: ...
+    @property
+    def edges(self) -> list[tuple[int, int, int]]: ...
+    @property
+    def residual(self) -> list[int]: ...
+    @property
+    def residual_denominator(self) -> int: ...
+    @property
+    def state_count(self) -> int: ...
+    @property
+    def task_id_hex(self) -> str: ...
+
+@final
+class ObservationEnv:
+    """Interactive, forkable, work-metered RLVR environment for `navier::observation_certificates`."""
+
+    def __new__(
+        cls,
+        task: ObservationTask,
+        *,
+        budget: WorkBudget | None = None,
+    ) -> ObservationEnv: ...
+    @property
+    def task(self) -> ObservationTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def status(self) -> _EpisodeStatusKind: ...
+    @property
+    def budget(self) -> WorkBudget: ...
+    @property
+    def usage(self) -> WorkUsage: ...
+    @property
+    def remaining(self) -> WorkUsage: ...
+    @property
+    def counters(self) -> OwnerCounters: ...
+    def observation(self) -> dict[str, Any]: ...
+    def fork(self) -> ObservationEnv: ...
+    def submit_certificate(
+        self,
+        *,
+        witness_scale: int,
+        primal: _IntSeq,
+        dual: _IntSeq,
+        entry_time: int,
+        period: int,
+        prefix: _IntSeq,
+        trajectories: _IntSeq,
+        heights: _IntSeq,
+        coefficient_denominator: int,
+        entry_weights: _IntSeq,
+        block_weights: _IntSeq,
+    ) -> dict[str, Any]: ...
+    def grade(self, grader: BinaryVerdictGrader | None = None) -> dict[str, Any]: ...
+
+def generate_observation_task(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> dict[str, Any]: ...
+
+def verify_observation_batch(
+    items: Iterable[tuple[Any, ...]],
+    *,
+    max_workers: int | None = None,
+) -> list[dict[str, Any]]: ...
+
+@final
+class BarrierTask:
+    """Validated, canonically identified moving-sphere PDE barrier RLVR task."""
+
+    def __new__(
+        cls,
+        parameters: dict[str, Any],
+        observations: Iterable[dict[str, Any]],
+        horizon: _RationalInput | str,
+        *,
+        target_width: _RationalInput | str | None = None,
+    ) -> BarrierTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def horizon(self) -> Fraction: ...
+    @property
+    def fallback_lower(self) -> Fraction: ...
+    @property
+    def fallback_upper(self) -> Fraction: ...
+    @property
+    def fallback_width(self) -> Fraction: ...
+    @property
+    def target_width(self) -> Fraction | None: ...
+    @property
+    def parameters(self) -> dict[str, Any]: ...
+    @property
+    def observations(self) -> list[dict[str, Any]]: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+@final
+class BarrierEnv:
+    """Interactive, forkable, work-metered RLVR environment for `navier::barrier`."""
+
+    def __new__(
+        cls,
+        task: BarrierTask,
+        *,
+        budget: WorkBudget | None = None,
+        allow_startup_probe: bool | None = None,
+    ) -> BarrierEnv: ...
+    @property
+    def task(self) -> BarrierTask: ...
+    @property
+    def task_id_hex(self) -> str: ...
+    @property
+    def status(self) -> _EpisodeStatusKind: ...
+    @property
+    def budget(self) -> WorkBudget: ...
+    @property
+    def usage(self) -> WorkUsage: ...
+    @property
+    def remaining(self) -> WorkUsage: ...
+    @property
+    def counters(self) -> OwnerCounters: ...
+    @property
+    def best_interval(self) -> tuple[Fraction, Fraction] | None: ...
+    @property
+    def best_width(self) -> Fraction | None: ...
+    def observation(self) -> dict[str, Any]: ...
+    def fork(self) -> BarrierEnv: ...
+    def submit_pair(
+        self,
+        upper_deficit: dict[str, Any],
+        lower_deficit: dict[str, Any],
+    ) -> dict[str, Any]: ...
+    def propose_startup(
+        self,
+        smoothing: _RationalInput | str,
+        durations: Iterable[_RationalInput | str],
+    ) -> dict[str, Any]: ...
+    def finish(self) -> dict[str, Any]: ...
+    def grade(self, grader: BarrierWidthGrader | None = None) -> dict[str, Any]: ...
+
+def generate_barrier_task(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> dict[str, Any]: ...
+
+def evaluate_barrier_batch(
+    items: Iterable[tuple[Any, ...]],
+    *,
+    max_workers: int | None = None,
+    grader: BarrierWidthGrader | None = None,
+    allow_startup_probe: bool | None = None,
+) -> list[dict[str, Any]]: ...

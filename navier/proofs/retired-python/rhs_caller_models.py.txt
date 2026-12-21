@@ -1,0 +1,131 @@
+"""Close native RHS acquisition while retaining its numerical call as an explicit operation."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/RhsCallerSource"
+NAMESPACE = "NavierRhsCallerSource"
+SHARED = {
+    "Source": (
+        "binary64.Nonnegative",
+        "binary64.InvalidWord",
+        "NumericalError",
+        "periodic.PeriodicTransport",
+    ),
+    "ArithmeticSource": (
+        "binary64.Finite",
+        "reference.Register",
+        "reference.rhs.Component",
+        "reference.rhs.AuditError",
+        "reference.rhs.Admitted",
+        "reference.signed.Capacity",
+        "reference.signed.SignedSum",
+        "reference.rhs.Words",
+        "reference.rhs.Residual",
+        "reference.rhs.AuditAttempt",
+        "reference.rhs.AuditBudget",
+    ),
+}
+LOCAL = {
+    "periodic.audit.AuditedRhsError": """inductive periodic.audit.AuditedRhsError where
+| Numerical : NumericalError → periodic.audit.AuditedRhsError
+| Audit : reference.rhs.AuditError → periodic.audit.AuditedRhsError""",
+    "periodic.audit.RhsAudit": """structure periodic.audit.RhsAudit where
+  source : Array Std.U64 64#usize
+  derivative : Array Std.U64 64#usize
+  cells : Std.Usize
+  right_rate : Std.U64
+  left_rate : Std.U64
+  numerator : reference.Register 66#usize""",
+    "periodic.audit.AuditedRhs": """structure periodic.audit.AuditedRhs where
+  values : alloc.vec.Vec F64
+  audit : periodic.audit.RhsAudit""",
+}
+LOCAL_IDENTITY = {
+    "periodic.audit.AuditedRhsError": """/-- [navier::periodic::audit::AuditedRhsError]
+    Source: 'src/periodic/audit.rs'
+    Visibility: public -/
+@[discriminant isize]
+""",
+    "periodic.audit.RhsAudit": """/-- [navier::periodic::audit::RhsAudit]
+    Source: 'src/periodic/audit.rs'
+    Visibility: public -/
+""",
+    "periodic.audit.AuditedRhs": """/-- [navier::periodic::audit::AuditedRhs]
+    Source: 'src/periodic/audit.rs'
+    Visibility: public -/
+""",
+}
+EXTERNALS = {
+    "TypesExternal_Template.lean": "import Aeneas\n" + PRELUDE + "axiom periodic.TransformPlans : Type\n",
+    "FunsExternal_Template.lean": "import Aeneas\nimport Navier.RhsCallerSource.Types\n" + PRELUDE + """
+open NavierRhsCallerSource
+@[rust_fun "core::f64::{f64}::to_bits"]
+axiom core.f64.F64.to_bits : F64 → Result Std.U64
+axiom periodic.assemble_rhs : Slice F64 → F64 → F64 → Result (alloc.vec.Vec F64)
+""",
+}
+
+
+def bind_rhs_caller(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected RHS caller lowering files")
+    for name, expected in EXTERNALS.items():
+        if surface(raw[name]) != surface(expected):
+            raise ValueError(f"unreviewed RHS caller external surface: {name}")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = set(LOCAL) | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected RHS caller type surface")
+    starts = list(re.finditer(rf"(?m)^namespace {NAMESPACE}$", source))
+    ends = list(re.finditer(rf"(?m)^end {NAMESPACE}$", source))
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError("unexpected RHS caller namespace")
+    for name in names:
+        declaration = block(source, name)
+        if not starts[0].end() < declaration.start() < declaration.end() < ends[0].start():
+            raise ValueError(f"declaration outside RHS caller namespace: {name}")
+    remainder = source
+    for name in names:
+        declaration = block(remainder, name)
+        remainder = remainder[:declaration.start()] + remainder[declaration.end():]
+    expected_context = (f"import Aeneas\nimport Navier.RhsCallerSource.TypesExternal\n{PRELUDE}"
+                        f"namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(expected_context):
+        raise ValueError("unexpected RHS caller type context")
+    for name, expected in LOCAL.items():
+        if (block(source, name)["declaration"] != expected
+                or identity(block(source, name)) != LOCAL_IDENTITY[name]):
+            raise ValueError(f"unexpected RHS caller local declaration: {name}")
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual = block(source, name)
+            expected = block(canonical[module], name)
+            # Source locations can move; the complete declaration must be identical.
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"shared declaration differs from {module}: {name}")
+            declaration = actual["declaration"]
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            if declaration.startswith("structure "):
+                constructors = ["mk"]
+            elif declaration.startswith("inductive "):
+                constructors = re.findall(r"(?m)^\| (\w+) :", declaration)
+            else:
+                constructors = []
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            source = source[:actual.start()] + alias + source[actual.end():]
+    opening = f"namespace {NAMESPACE}\n"
+    functions = raw["Funs.lean"]
+    if functions.count(opening) != 1:
+        raise ValueError("unexpected RHS caller function namespace")
+    return {
+        "Types.lean": source.replace(opening, opening + "\nvariable [NavierSource.PublicTypes]\n"),
+        "Funs.lean": functions.replace(opening, opening + "\nvariable [NavierSource.PublicTypes] [Operations]\n"),
+    }

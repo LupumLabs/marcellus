@@ -1,0 +1,291 @@
+"""Bind the audited sequence to existing generated delay and release callers."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/EvolutionSource"
+NAMESPACE = "NavierEvolutionSource"
+SHARED = {'Source': ('minerva.metis.petri.execution.PetriSelectionError',
+            'minerva.metis.petri.PetriAllocationError',
+            'binary64.Nonnegative',
+            'NumericalError',
+            'inventory.InventorySide',
+            'inventory.InventoryError',
+            'hybrid.HybridError',
+            'periodic.PeriodicTransport',
+            'hybrid.MassTolerance',
+            'hybrid.DelayBudget',
+            'hybrid.Particle',
+            'hybrid.State',
+            'hybrid.Simulation',
+            'hybrid.Occurrence',
+            'hybrid.Acceptance',
+            'hybrid.horizon.Horizon',
+            'hybrid.program.Fuel'),
+ 'ArithmeticSource': ('reference.release.CoordinateError',
+                      'reference.release.audit.Component',
+                      'reference.release.audit.AuditError',
+                      'reference.Register',
+                      'reference.release.audit.AuditBudget',
+                      'reference.duration.DurationError',
+                      'reference.transport.periodic.Rate',
+                      'reference.transport.periodic.InputError',
+                      'reference.transport.FaceOverflow',
+                      'reference.transport.periodic.Overflow',
+                      'reference.rhs.Component',
+                      'reference.rhs.AuditError',
+                      'reference.transport.periodic.audit.AuditedError',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointField',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointError',
+                      'reference.transport.periodic.audit.endpoint.EndpointAuditError',
+                      'reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit',
+                      'reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget',
+                      'reference.rhs.AuditBudget',
+                      'reference.transport.periodic.audit.Audit',
+                      'reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointConclusion',
+                      'reference.duration.Duration',
+                      'reference.transport.periodic.audit.endpoint.EndpointReport'),
+ 'AuditedSource': ('hybrid.audit.AuditedReleaseError', 'hybrid.audit.Snapshot', 'hybrid.audit.ReleaseAudit'),
+ 'EndpointCallerSource': ('periodic.endpoint.EndpointAssessmentError', 'hybrid.endpoint.AuditedDelayError')}
+LOCAL = {
+    "hybrid.evolution.Request": '''/-- [navier::hybrid::evolution::Request]
+    Source: 'src/hybrid/evolution.rs', lines 18:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hybrid.evolution.Request where
+| Delay :
+  hybrid.horizon.Horizon →
+  reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit →
+  hybrid.evolution.Request
+| Release : hybrid.evolution.Request''',
+    "hybrid.evolution.AdmissionError": '''/-- [navier::hybrid::evolution::AdmissionError]
+    Source: 'src/hybrid/evolution.rs', lines 27:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hybrid.evolution.AdmissionError where
+| Size : Std.Usize → hybrid.evolution.AdmissionError
+| Allocation :
+  alloc.collections.TryReserveError →
+  hybrid.evolution.AdmissionError''',
+    "hybrid.evolution.Sequence": '''/-- [navier::hybrid::evolution::Sequence]
+    Source: 'src/hybrid/evolution.rs', lines 35:0-37:1
+    Visibility: public -/
+structure hybrid.evolution.Sequence where
+  requests : alloc.vec.Vec hybrid.evolution.Request''',
+    "hybrid.evolution.Owner": '''/-- [navier::hybrid::evolution::Owner]
+    Source: 'src/hybrid/evolution.rs', lines 48:0-54:1
+    Visibility: public -/
+structure hybrid.evolution.Owner where
+  simulation : hybrid.Simulation
+  rhs : reference.rhs.AuditBudget
+  endpoint :
+    reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget
+  release : reference.release.audit.AuditBudget
+  fuel : hybrid.program.Fuel''',
+    "hybrid.evolution.Receipt": '''/-- [navier::hybrid::evolution::Receipt]
+    Source: 'src/hybrid/evolution.rs', lines 58:0-69:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hybrid.evolution.Receipt where
+| Delayed :
+  hybrid.State →
+  hybrid.Acceptance →
+  reference.transport.periodic.audit.endpoint.EndpointReport →
+  hybrid.evolution.Receipt
+| Released :
+  hybrid.State →
+  hybrid.Acceptance →
+  hybrid.audit.ReleaseAudit →
+  hybrid.evolution.Receipt''',
+    "hybrid.evolution.Refusal": '''/-- [navier::hybrid::evolution::Refusal]
+    Source: 'src/hybrid/evolution.rs', lines 72:0-77:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hybrid.evolution.Refusal where
+| Delay : hybrid.endpoint.AuditedDelayError → hybrid.evolution.Refusal
+| Release : hybrid.audit.AuditedReleaseError → hybrid.evolution.Refusal''',
+    "hybrid.evolution.Termination": '''/-- [navier::hybrid::evolution::Termination]
+    Source: 'src/hybrid/evolution.rs', lines 80:0-85:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hybrid.evolution.Termination where
+| Completed : hybrid.evolution.Termination
+| Cancelled : hybrid.evolution.Termination
+| FuelExhausted : hybrid.evolution.Termination
+| Refused : hybrid.evolution.Refusal → hybrid.evolution.Termination''',
+    "hybrid.evolution.Run": '''/-- [navier::hybrid::evolution::Run]
+    Source: 'src/hybrid/evolution.rs', lines 88:0-91:1
+    Visibility: public -/
+structure hybrid.evolution.Run where
+  receipts : alloc.vec.Vec hybrid.evolution.Receipt
+  termination : hybrid.evolution.Termination''',
+    "hybrid.evolution.Dispatch": '''/-- [navier::hybrid::evolution::Dispatch]
+    Source: 'src/hybrid/evolution.rs', lines 108:0-111:1
+    Visibility: public -/
+structure hybrid.evolution.Dispatch where
+  execution : core.result.Result hybrid.evolution.Run
+    alloc.collections.TryReserveError
+  owner : hybrid.evolution.Owner''',
+}
+
+EXTERNALS = {
+    "TypesExternal_Template.lean": '''-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: external types.
+-- This is a template file: rename it to "TypesExternal.lean" and fill the holes.
+import Aeneas
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+
+/-- [alloc::collections::TryReserveError]
+    Source: '/rustc/library/alloc/src/collections/mod.rs', lines 71:0-71:26
+    Name pattern: [alloc::collections::TryReserveError]
+    Visibility: public -/
+@[rust_type "alloc::collections::TryReserveError"]
+axiom alloc.collections.TryReserveError : Type
+
+/-- [minerva::metis::petri::execution::PetriExecution]
+    Source: '/Users/alp/.codex/worktrees/source-feedback-verification/minerva/src/metis/petri/execution.rs', lines 27:0-27:32
+    Name pattern: [minerva::metis::petri::execution::PetriExecution]
+    Visibility: public -/
+@[rust_type "minerva::metis::petri::execution::PetriExecution"]
+axiom minerva.metis.petri.execution.PetriExecution (X : Type) : Type
+
+/-- [navier::periodic::TransformPlans]
+    Source: 'src/periodic.rs', lines 20:0-23:1 -/
+axiom periodic.TransformPlans : Type
+
+''',
+    "FunsExternal_Template.lean": '''-- THIS FILE WAS AUTOMATICALLY GENERATED BY AENEAS
+-- [navier]: external functions.
+-- This is a template file: rename it to "FunsExternal.lean" and fill the holes.
+import Aeneas
+import Navier.EvolutionSource.Types
+open Aeneas Aeneas.Std Result ControlFlow Error
+set_option linter.dupNamespace false
+set_option linter.hashCommand false
+set_option linter.unusedVariables false
+
+/- You can set the `maxHeartbeats` value with the `-max-heartbeats` CLI option -/
+set_option maxHeartbeats 1000000
+
+/- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
+set_option maxRecDepth 2048
+open NavierEvolutionSource
+
+/-- [alloc::vec::{alloc::vec::Vec<T>}::try_reserve_exact]:
+    Source: '/rustc/library/alloc/src/vec/mod.rs', lines 1580:4-1580:89
+    Name pattern: [alloc::vec::{alloc::vec::Vec<@T>}::try_reserve_exact]
+    Visibility: public -/
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::try_reserve_exact"]
+axiom alloc.vec.Vec.try_reserve_exact
+  {T : Type} (A : Type) :
+  alloc.vec.Vec T → Std.Usize → Result ((core.result.Result Unit
+    alloc.collections.TryReserveError) × (alloc.vec.Vec T))
+
+/-- [navier::hybrid::audit::{navier::hybrid::Simulation}::release_audited]:
+    Source: 'src/hybrid/audit.rs', lines 135:4-144:5
+    Visibility: public -/
+axiom hybrid.audit.Simulation.release_audited
+  :
+  hybrid.Simulation → reference.release.audit.AuditBudget → Result
+    ((core.result.Result (hybrid.State × hybrid.Acceptance ×
+    hybrid.audit.ReleaseAudit) hybrid.audit.AuditedReleaseError) ×
+    hybrid.Simulation × reference.release.audit.AuditBudget)
+
+/-- [navier::hybrid::{navier::hybrid::Simulation}::advance_until_audited]:
+    Source: 'src/hybrid.rs', lines 366:4-386:5
+    Visibility: public -/
+axiom hybrid.Simulation.advance_until_audited
+  :
+  hybrid.Simulation → F64 →
+    reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit
+    → reference.rhs.AuditBudget →
+    reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget →
+    Result ((core.result.Result (hybrid.State × hybrid.Acceptance ×
+    reference.transport.periodic.audit.endpoint.EndpointReport)
+    hybrid.endpoint.AuditedDelayError) × hybrid.Simulation ×
+    reference.rhs.AuditBudget ×
+    reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget)
+
+''',
+}
+
+
+def clean_layout(source: str) -> str:
+    """Remove trailing layout only when code tokens and string literals are unchanged."""
+    cleaned = re.sub(r"[ \t]+$", "", source, flags=re.MULTILINE)
+    quoted = r"«[^»]*»"
+    if (surface(cleaned) != surface(source)
+            or re.findall(quoted, cleaned) != re.findall(quoted, source)):
+        raise ValueError("trailing layout cleanup would change Lean tokens or string literals")
+    return cleaned
+
+
+def bind_caller(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected audited sequence files")
+    for name, expected in EXTERNALS.items():
+        if surface(raw[name]) != surface(expected):
+            raise ValueError(f"unreviewed audited sequence external surface: {name}")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = set(LOCAL) | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected audited sequence type surface")
+    starts = list(re.finditer(rf"(?m)^namespace {NAMESPACE}$", source))
+    ends = list(re.finditer(rf"(?m)^end {NAMESPACE}$", source))
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError("unexpected audited sequence namespace")
+    replacements = []
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual, expected = block(source, name), block(canonical[module], name)
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"shared declaration differs from {module}: {name}")
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            declaration = actual["declaration"]
+            constructors = (["mk"] if declaration.startswith("structure ") else
+                            re.findall(r"(?m)^\| (\w+) :", declaration)
+                            if declaration.startswith("inductive ") else [])
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            replacements.append((actual.start(), actual.end(), alias))
+    for name, expected in LOCAL.items():
+        actual, reviewed = block(source, name), block(expected + "\n\n", name)
+        if actual["declaration"] != reviewed["declaration"] or identity(actual) != identity(reviewed):
+            raise ValueError(f"unexpected audited sequence declaration: {name}")
+        replacements.append((actual.start(), actual.end(), actual[0]))
+    if any(not starts[0].end() < start < end < ends[0].start() for start, end, _ in replacements):
+        raise ValueError("declaration outside audited sequence namespace")
+    remainder, bound = source, source
+    for start, end, alias in sorted(replacements, reverse=True):
+        remainder = remainder[:start] + remainder[end:]
+        bound = bound[:start] + alias + bound[end:]
+    context = (f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.TypesExternal\n{PRELUDE}"
+               f"namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(context):
+        raise ValueError("unexpected audited sequence type context")
+    functions = raw["Funs.lean"]
+    opening = f"namespace {NAMESPACE}\n"
+    if functions.count(opening) != 1:
+        raise ValueError("unexpected audited sequence function namespace")
+    bound_files = {
+        "Types.lean": bound.replace(opening, opening + "\nvariable [NavierSource.PublicTypes]\n"),
+        "Funs.lean": functions.replace(opening, opening + "\nvariable [NavierSource.PublicTypes] "
+            "[NavierSource.PublicOperations] [NavierSource.ProgramOperations] "
+            "[NavierReleaseCallerSource.Operations]\n"),
+    }
+    return {name: clean_layout(content) for name, content in bound_files.items()}

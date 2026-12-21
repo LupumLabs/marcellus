@@ -41,6 +41,8 @@ class DistributionTests(TestCase):
         ]
         self.assertEqual(len(notices), 1)
         notice = notices[0].read_text(encoding="utf-8")
+        self.assertIn("navier-env", notice)
+        self.assertIn("navier-rounding", notice)
         self.assertIn("unicode-ident", notice)
         self.assertIn("unicode-normalization", notice)
         self.assertIn("UNICODE LICENSE V3", notice)
@@ -54,7 +56,13 @@ class DistributionTests(TestCase):
     def test_installed_typing_files(self):
         package = distribution("navier")
         files = {path.as_posix(): path for path in package.files or ()}
-        for name in ("navier/py.typed", "navier/_native.pyi"):
+        for name in (
+            "navier/py.typed",
+            "navier/_native.pyi",
+            "navier/rlvr/__init__.py",
+            "navier/rlvr/__main__.py",
+            "navier/rlvr/adapters.py",
+        ):
             with self.subTest(name=name):
                 self.assertIn(name, files)
                 files[name].read_text(encoding="utf-8")
@@ -95,6 +103,12 @@ class DistributionTests(TestCase):
                 hasattr(native, name),
                 f"_native.pyi declares public symbol {name!r} absent from navier._native",
             )
+        runtime_public = {name for name in dir(native) if not name.startswith("_")}
+        self.assertEqual(
+            runtime_public - declared_public,
+            set(),
+            f"navier._native exports untyped public symbols: {sorted(runtime_public - declared_public)}",
+        )
 
     def test_sdist_builds_wheel_standalone_and_smoke_tests(self):
         py_dir = Path(__file__).resolve().parents[1]
@@ -230,6 +244,33 @@ class DistributionTests(TestCase):
                 )
                 assert res.ok, res
                 assert navier.check_radii_polynomial_contraction(1, 1, 1, 4, 4) == (True, "ok")
+
+                # Smoke-test RLVR environments, TRL/verl adapters, and zero-trust audit in the unpacked wheel.
+                from navier.rlvr import (
+                    NavierRewardFunction,
+                    audit_trajectory,
+                    generate_task_spec,
+                    run_interactive_episode,
+                    task_coords_dict,
+                    verl_compute_score,
+                )
+                from navier.rlvr.__main__ import baseline_prompt_policy
+
+                r_spec = generate_task_spec("residue_sign", "test", "easy", 0)
+                f_spec = generate_task_spec("film", "test", "easy", 0)
+                b_spec = generate_task_spec("barrier", "test", "easy", 0)
+                assert navier.BarrierEnv(b_spec.task).task_id_hex == b_spec.task_id_hex
+                assert navier.FilmEnv(f_spec.task).fork().task_id_hex == f_spec.task_id_hex
+
+                traj = run_interactive_episode(r_spec, baseline_prompt_policy, max_turns=2)
+                assert traj.settled is True and audit_trajectory(traj).ok is True
+
+                rf = NavierRewardFunction()
+                coords = task_coords_dict(r_spec)
+                win_txt = traj.turns[0].raw_action
+                assert rf([win_txt], ground_truth=[coords]) == [1.0]
+                v_out = verl_compute_score("navier/residue_sign", win_txt, coords)
+                assert v_out["score"] == 1.0 and v_out["settled"] is True
                 """
             )
             smoke_proc = subprocess.run(

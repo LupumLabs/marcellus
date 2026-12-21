@@ -65,7 +65,7 @@ The original explicit analytic imports require 87 additional existing modules.
 order, repository identity, existing Mathlib revision, and Lean executable.
 It grants no authority to cached objects. These modules obtain new provider
 objects only through real strict compilation in the dedicated allocation
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-dependencies-20261109-01`.
+`/Volumes/helio/verif/navier-piecewise-charge-dependencies-20261109-01`.
 The original allocation allowed 96 attempts, including failures. The initial
 origin retains three historical strict successes and one incomplete 815 ms
 zero-sample compiler exit. Its tools, lineage, and receipts remain unchanged.
@@ -87,7 +87,7 @@ All 66 successor checks passed. The actual total is 61 spent + 33 replays +
 reserve. The sealed admission packet contains 89 modules, with 48 single-output
 and 41 four-output tuples, and 32,396 retained pins. The actual post-write reader
 revalidated it. Its path is
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-dependencies-20261109-01/execution-v3/dependency-admissions.json`,
+`/Volumes/helio/verif/navier-piecewise-charge-dependencies-20261109-01/execution-v3/dependency-admissions.json`,
 SHA256 `907744e78d80b4cdbff06a9e3874f87629d69f3564815f8cc7e8a921a142f0a9`.
 The subsequent cell-source proof cohort is
 separate and inherits only the verified source/object/command admission packet.
@@ -107,9 +107,9 @@ Preparation and individual dependency checks use:
 ```sh
 node proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/prepare-cohort.mjs \
   --kind dependencies \
-  --output $SCRATCH_ROOT/verif/navier-piecewise-charge-dependencies-20261109-01/execution-v3
+  --output /Volumes/helio/verif/navier-piecewise-charge-dependencies-20261109-01/execution-v3
 node proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/check.mjs \
-  --cohort $SCRATCH_ROOT/verif/navier-piecewise-charge-dependencies-20261109-01/execution-v3 \
+  --cohort /Volumes/helio/verif/navier-piecewise-charge-dependencies-20261109-01/execution-v3 \
   --module Mathlib.RingTheory.Polynomial.ShiftedLegendre --label check01
 ```
 
@@ -121,7 +121,7 @@ This is dependency admission, not cell-source qualification.
 
 The earlier 17 scaffold/refusal/runner control groups passed. Their retained command,
 TAP output, result, and recipe-source pins are in
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-tooling-preflight-20261109-01/controls03`.
+`/Volumes/helio/verif/navier-piecewise-charge-tooling-preflight-20261109-01/controls03`.
 They check source/object substitution, inherited authority, execution policy,
 pre-import tool authentication, strict-command weakening, and finite dependency
 scope, predecessor accounting, versioned aggregate budgets, and the first-sample
@@ -153,7 +153,7 @@ the 551,734-byte Funs image is verbatim. Four actual standard-library externals
 have concrete models, including signed-I64 unsigned magnitude at its minimum.
 
 The actual strict smoke cohort is
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-smoke-20261109-01`.
+`/Volumes/helio/verif/navier-piecewise-charge-smoke-20261109-01`.
 Checks01--03 passed with empty logs and clean runner disposal. Its compact
 `smoke-review.json` binds raw, adapted, command, source, object, provider, and
 current-input contact evidence. These objects remain explicitly smoke-only.
@@ -164,7 +164,7 @@ The subsequent fresh cell/radius capture is retained as Charon09/Aeneas06.
 Both complete pure roots passed, with 193 structured declarations, the same
 21 core opaque declarations, and no intrinsics. A separate development-only
 cohort at
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-radius-smoke-20261110-01`
+`/Volumes/helio/verif/navier-piecewise-charge-radius-smoke-20261110-01`
 compiled the exact adapted Types, four concrete externals, and 609,641-byte
 verbatim Funs under the same pinned tools, strict flags, and resource policy.
 Its `radius-smoke-review.json` records the actual three passes and the final
@@ -174,7 +174,7 @@ before final publication. No smoke or development object can be promoted to a
 final provider.
 
 The final source cohort is the sibling
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-qualification-20261110-01`,
+`/Volumes/helio/verif/navier-piecewise-charge-qualification-20261110-01`,
 outside the reserved dependency-allocation and smoke execution trees. The
 source-only successor uses `prepare-source.mjs` and `check-source.mjs`, with
 purpose `piecewise-charge-source-v2`. It requires the exact sealed 89-module
@@ -207,7 +207,7 @@ limit, with 77 of 96 attempt slots spent. No failed slot was discarded or
 development object promoted.
 
 The retained receipt is
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-qualification-20261110-01/piecewise-charge-source-receipt-v2.json`,
+`/Volumes/helio/verif/navier-piecewise-charge-qualification-20261110-01/piecewise-charge-source-receipt-v2.json`,
 SHA256 `087349692fbf55eba96bb1a920ea84c928600dad410b792ecae3e906a68eb7ff`.
 The checked anchor is SHA256
 `7815167005161d5a0e92397e15582fbccecec161b3e02c5c66939a41788014bd`.
@@ -222,7 +222,7 @@ Current retained verification and idempotent raw materialization use:
 ```sh
 node proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/verify.mjs
 node proofs/Navier/FreeSurfaceResponsePiecewiseChargeSource/materialize.mjs \
-  --output $SCRATCH_ROOT/verif/navier-piecewise-charge-tooling-preflight-20261109-01/qualified-raw-materialization01
+  --output /Volumes/helio/verif/navier-piecewise-charge-tooling-preflight-20261109-01/qualified-raw-materialization01
 ```
 
 These follow the repository's explicit retained-verification convention.
@@ -231,7 +231,7 @@ reloaded the receipt and anchor using exclusive ownership and append-only
 writes; it refuses to overwrite that historical packet. The final policy,
 frontend and adapter aggregate controls passed 29/29. Commands, results and
 all 77 proof artifacts are indexed by
-`$SCRATCH_ROOT/verif/navier-piecewise-charge-tooling-preflight-20261109-01/source-review01/review.json`.
+`/Volumes/helio/verif/navier-piecewise-charge-tooling-preflight-20261109-01/source-review01/review.json`.
 
 Early extraction acceptance requires the complete transparent LLBC root and
 helpers, all three unmodified Aeneas raw outputs, explicit concrete external

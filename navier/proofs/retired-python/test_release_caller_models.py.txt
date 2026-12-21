@@ -1,0 +1,204 @@
+"""Reject drift in the public caller's effects, shared owners and selected root."""
+
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import extract_release_caller as replay
+from audited_models import block
+from release_caller_models import DIRECTORY, EXTERNALS, LOCAL, NAMESPACE, PRELUDE, SHARED, bind_caller
+
+LANE = Path(__file__).parent
+CANONICAL = {name: (LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+
+
+def raw_caller():
+    declarations = [block(CANONICAL[module], name)[0] for module, names in SHARED.items() for name in names]
+    for name, declaration in LOCAL.items():
+        rust_name = "navier::hybrid::{navier::hybrid::Simulation}::prepare_release::closure"
+        if name.endswith("_1"):
+            rust_name += "#1"
+        declarations.append(f"/-- [{rust_name}]\n    Source: 'src/hybrid.rs', lines 1:0-2:1 -/\n{declaration}")
+    return {**EXTERNALS,
+        "Types.lean": f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.TypesExternal\n{PRELUDE}"
+        f"namespace {NAMESPACE}\n\n" + "\n\n".join(declarations) + f"\n\nend {NAMESPACE}\n",
+        "Funs.lean": f"namespace {NAMESPACE}\ndef actual_call := unchanged_body\nend {NAMESPACE}\n"}
+
+
+class CallerBoundaryTests(unittest.TestCase):
+    def test_shared_owners_and_unmodified_function_bodies(self):
+        raw = raw_caller()
+        bound = bind_caller(raw, CANONICAL)
+        self.assertEqual(bound["Funs.lean"].replace("\nvariable [NavierSource.PublicTypes] [Operations]\n", ""), raw["Funs.lean"])
+        for module, names in SHARED.items():
+            for name in names:
+                self.assertIn(f"abbrev {name} := Navier{module}.{name}", bound["Types.lean"])
+
+    def test_external_effect_and_borrow_drift(self):
+        for file, old, new in (
+            ("TypesExternal_Template.lean", "#[0]", "#[]"),
+            ("TypesExternal_Template.lean", "periodic.TransformPlans", "periodic.OtherPlans"),
+            ("FunsExternal_Template.lean", "Slice F64", "Slice Std.U64"),
+            ("FunsExternal_Template.lean", "F64 → hybrid.MassTolerance", "Bool → hybrid.MassTolerance"),
+            ("FunsExternal_Template.lean", "{f64}::to_bits", "{f64}::/- hidden -/to_bits"),
+            ("FunsExternal_Template.lean", "@X>}::prepare", "@X>}::  prepare"),
+            ("FunsExternal_Template.lean", "PetriSelectionError →", "PetriSelectionError ×"),
+            ("FunsExternal_Template.lean", "FnOnce T3", "FnMut T3"),
+            ("FunsExternal_Template.lean", "@X>}::apply", "@X>}::cancel"),
+        ):
+            raw = raw_caller()
+            self.assertIn(old, raw[file])
+            raw[file] = raw[file].replace(old, new)
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_caller(raw, CANONICAL)
+
+    def test_shared_type_and_capture_drift(self):
+        for old, new in (("  length : F64", "  length : Bool"), ("  remaining : Std.Usize", "  remaining : Std.U64"),
+                         ("| Disabled :", "| Allowed :"), ("@[reducible]\n", ""),
+                         ("periodic.PeriodicTransport × F64 × hybrid.MassTolerance", "F64 × periodic.PeriodicTransport × hybrid.MassTolerance"),
+                         ("Source: 'src/hybrid.rs'", "Source: 'src/other.rs'")):
+            raw = raw_caller()
+            self.assertIn(old, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bind_caller(raw, CANONICAL)
+
+    def test_only_source_coordinates_may_move(self):
+        raw = raw_caller()
+        raw["Types.lean"] = re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-999:1", raw["Types.lean"])
+        bind_caller(raw, CANONICAL)
+
+    def test_commands_duplicates_and_namespace_escape(self):
+        for file in ("Types.lean", *EXTERNALS):
+            raw = raw_caller()
+            raw[file] += "\naxiom unchecked : False\n"
+            with self.subTest(file=file), self.assertRaises(ValueError):
+                bind_caller(raw, CANONICAL)
+        for command in ("abbrev hidden := True", "set_option autoImplicit true", "namespace Other"):
+            raw = raw_caller()
+            raw["Types.lean"] = raw["Types.lean"].replace(f"namespace {NAMESPACE}\n", f"namespace {NAMESPACE}\n{command}\n")
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                bind_caller(raw, CANONICAL)
+        raw = raw_caller()
+        declaration = block(raw["Types.lean"], "hybrid.Simulation")[0]
+        raw["Types.lean"] += declaration + "\n\n"
+        with self.assertRaises(ValueError):
+            bind_caller(raw, CANONICAL)
+        raw = raw_caller()
+        raw["Types.lean"] = raw["Types.lean"].replace(declaration, "") + declaration + "\n\n"
+        with self.assertRaisesRegex(ValueError, "outside release caller"):
+            bind_caller(raw, CANONICAL)
+        raw = raw_caller()
+        raw["Extra.lean"] = ""
+        with self.assertRaises(ValueError):
+            bind_caller(raw, CANONICAL)
+
+    def test_selected_graph_requires_actual_nonopaque_root(self):
+        def path(*names):
+            return [{"Ident": [name, 0]} for name in names]
+
+        simulation = {"Adt": {"id": {"Adt": 0},
+            "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+        implementation = {"Impl": {"Ty": {"kind": "InherentImplBlock", "params": {"types": []},
+            "skip_binder": {"Deduplicated": 859}}}}
+        caller = {"def_id": 0, "body": {"Structured": {}},
+            "item_meta": {"name": path("navier", "hybrid", "audit") + [implementation] + path("prepare_release_audited")},
+            "signature": {"inputs": [{"Ref": ["Erased", {"HashConsedValue": [859, simulation]}, "Mut"]}]}}
+        helper = {"def_id": 1, "body": {"Structured": {}},
+            "item_meta": {"name": path("navier", "hybrid", "audit", "audit_prepared")}}
+        base = {"has_errors": False, "translated": {"fun_decls": [caller, helper],
+            "type_decls": [{"def_id": 0, "item_meta": {"name": path("navier", "hybrid", "Simulation")}}],
+            "ordered_decls": [{"Fun": {"NonRec": 0}}, {"Fun": {"NonRec": 1}}]}}
+        committed = json.loads(json.dumps(caller))
+        committed["def_id"] = 2
+        committed["item_meta"]["name"][-1] = {"Ident": ["release_audited", 0]}
+        base["translated"]["fun_decls"].append(committed)
+        base["translated"]["ordered_decls"].append({"Fun": {"NonRec": 2}})
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "source.llbc"
+            destination.write_text(json.dumps(base))
+            self.assertEqual(replay.selected_graph(destination), [0, 2])
+            for change in ("errors", "empty", "opaque", "unordered", "duplicate", "basename", "foreign",
+                           "receiver", "trait", "shared", "simulation", "missing_type", "unresolved",
+                           "helper_missing", "helper_opaque", "helper_unordered", "helper_foreign"):
+                data = json.loads(json.dumps(base))
+                graph = data["translated"]
+                root = graph["fun_decls"][0]
+                if change == "errors":
+                    data["has_errors"] = True
+                elif change == "empty":
+                    graph["fun_decls"] = []
+                elif change == "opaque":
+                    root["body"] = None
+                elif change == "unordered":
+                    graph["ordered_decls"].pop(0)
+                elif change == "duplicate":
+                    graph["fun_decls"].append(root)
+                elif change == "basename":
+                    root["item_meta"]["name"] = path("prepare_release_audited")
+                elif change == "foreign":
+                    root["item_meta"]["name"][1] = {"Ident": ["other", 0]}
+                elif change == "receiver":
+                    root["item_meta"]["name"][3]["Impl"]["Ty"]["skip_binder"] = {"Adt": {"id": {"Adt": 99}}}
+                elif change == "trait":
+                    root["item_meta"]["name"][3]["Impl"]["Ty"]["kind"] = "TraitImpl"
+                elif change == "shared":
+                    root["signature"]["inputs"][0]["Ref"][2] = "Shared"
+                elif change == "simulation":
+                    graph["type_decls"][0]["item_meta"]["name"] = path("navier", "other", "Simulation")
+                elif change == "missing_type":
+                    graph["type_decls"] = []
+                elif change == "unresolved":
+                    root["item_meta"]["name"][3]["Impl"]["Ty"]["skip_binder"] = {"Deduplicated": 999}
+                elif change == "helper_missing":
+                    graph["fun_decls"].pop(1)
+                elif change == "helper_opaque":
+                    graph["fun_decls"][1]["body"] = None
+                elif change == "helper_unordered":
+                    graph["ordered_decls"].pop(1)
+                else:
+                    graph["fun_decls"][1]["item_meta"]["name"][1] = {"Ident": ["other", 0]}
+                destination.write_text(json.dumps(data))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    replay.selected_graph(destination)
+            for change in ("missing", "opaque", "unordered", "receiver", "borrow"):
+                data = json.loads(json.dumps(base))
+                graph = data["translated"]
+                committed = graph["fun_decls"][2]
+                if change == "missing":
+                    graph["fun_decls"].pop(2)
+                elif change == "opaque":
+                    committed["body"] = None
+                elif change == "unordered":
+                    graph["ordered_decls"].pop(2)
+                elif change == "receiver":
+                    committed["item_meta"]["name"][3]["Impl"]["Ty"]["skip_binder"] = {"Deduplicated": 999}
+                else:
+                    committed["signature"]["inputs"][0]["Ref"][2] = "Shared"
+                destination.write_text(json.dumps(data))
+                with self.subTest(committed=change), self.assertRaises(ValueError):
+                    replay.selected_graph(destination)
+
+    def test_failed_translation_preserves_sources_and_omits_report(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                expected = root / DIRECTORY
+                expected.mkdir(parents=True)
+                for name in ("Types.lean", "Funs.lean"):
+                    (expected / name).write_text("retained source")
+                with (patch.object(replay.extract, "LANE", root), patch.object(replay, "compiler", return_value=Path("aeneas")),
+                      patch.object(replay.extract, "tool_pins", return_value=(Path("canonical"), Path("charon"), {})),
+                      patch.object(replay, "dependencies"), patch.object(replay, "snapshot", return_value={}),
+                      patch.object(replay, "translate", side_effect=RuntimeError("invariant failed"))):
+                    with self.assertRaisesRegex(RuntimeError, "invariant failed"):
+                        replay.verify(mode, root / "output", root / "compiler")
+                self.assertFalse((root / "output/report.json").exists())
+                self.assertTrue(all(p.read_text() == "retained source" for p in expected.iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,186 @@
+"""Fail closed when native endpoint owners, graph joins, or compiler identity drift."""
+
+import hashlib
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from audited_models import block
+from endpoint_caller_models import EXTERNALS, LOCAL, NAMESPACE, PRELUDE, SHARED, bind_caller
+from extract_endpoint_caller import COMPILER_COMMIT, compiler, selected_graph, selected_reference
+
+LANE = Path(__file__).parent
+CANONICAL = {name: (LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+BOUND = (LANE / "Navier/EndpointCallerSource/Types.lean").read_text()
+
+
+def raw_caller() -> dict[str, str]:
+    declarations = [block(CANONICAL[module], name)[0] for module, names in SHARED.items() for name in names]
+    declarations += [block(BOUND, name)[0] for name in LOCAL]
+    types = (f"import Aeneas\nimport Navier.EndpointCallerSource.TypesExternal\n{PRELUDE}\n"
+             f"namespace {NAMESPACE}\n\n" + "\n\n".join(declarations) + f"\n\nend {NAMESPACE}\n")
+    return {**EXTERNALS, "Types.lean": types,
+        "Funs.lean": f"namespace {NAMESPACE}\ndef actual_call := unchanged_body\nend {NAMESPACE}\n"}
+
+
+class EndpointCallerModelTests(unittest.TestCase):
+    def test_aliases_preserve_generated_bodies_and_identity(self):
+        raw = raw_caller()
+        result = bind_caller(raw, CANONICAL)
+        self.assertEqual(result["Funs.lean"], raw["Funs.lean"].replace(f"namespace {NAMESPACE}\n",
+            f"namespace {NAMESPACE}\n\nvariable [NavierSource.PublicTypes] [NavierSource.PublicOperations]\n"))
+        for module, names in SHARED.items():
+            for name in names:
+                self.assertIn(f"abbrev {name} := Navier{module}.{name}", result["Types.lean"])
+
+    def test_owner_and_certificate_drift_is_rejected(self):
+        for before, after in (("remaining : Std.U64", "remaining : Std.Usize"),
+                             ("numerator : reference.Register 132#usize", "numerator : reference.Register 131#usize"),
+                             ("duration : F64", "duration : Std.U64"),
+                             ("| Inconclusive :", "| Rejected :"),
+                             ("[navier::reference::transport::periodic::audit::endpoint::EndpointReport]",
+                              "[navier::unrelated::EndpointReport]"),
+                             ("[navier::hybrid::endpoint::PreparedAuditedDelay]", "[navier::unrelated::PreparedAuditedDelay]"),
+                             ("source : Slice reference.operations.FiniteBinary64", "source : Slice Std.U64")):
+            raw = raw_caller()
+            self.assertIn(before, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(before, after, 1)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                bind_caller(raw, CANONICAL)
+
+    def test_external_graph_join_is_exact(self):
+        for before, after in (("Periodic.assess_endpoint", "Periodic.fabricate_endpoint"),
+                             ("to_bits : F64 → Result Std.U64", "to_bits : F64 → Result Bool"),
+                             ("reference.rhs.AuditBudget →", "reference.rhs.AuditBudget → Std.U64 →"),
+                             ("duration_between : F64 → F64", "duration_between : F64 → Std.U64"),
+                             ("to_bits\"]", "to_bits /- hidden -/\"]")):
+            raw = raw_caller()
+            self.assertIn(before, raw["FunsExternal_Template.lean"])
+            raw["FunsExternal_Template.lean"] = raw["FunsExternal_Template.lean"].replace(before, after, 1)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_caller(raw, CANONICAL)
+        for name in EXTERNALS:
+            raw = raw_caller()
+            raw[name] += "\naxiom unreviewed : False\n"
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_caller(raw, CANONICAL)
+
+    def test_complete_context_and_unique_declarations(self):
+        for command in ("axiom unreviewed : True", "set_option autoImplicit true", "namespace Other"):
+            raw = raw_caller()
+            raw["Types.lean"] = raw["Types.lean"].replace(f"namespace {NAMESPACE}\n", f"namespace {NAMESPACE}\n{command}\n")
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                bind_caller(raw, CANONICAL)
+        for transform in (lambda source, decl: source + decl + "\n\n",
+                          lambda source, decl: decl + "\n\n" + source.replace(decl, "", 1)):
+            raw = raw_caller()
+            decl = block(raw["Types.lean"], "reference.transport.periodic.audit.endpoint.EndpointReport")[0]
+            raw["Types.lean"] = transform(raw["Types.lean"], decl)
+            with self.assertRaises(ValueError):
+                bind_caller(raw, CANONICAL)
+        raw = raw_caller()
+        raw["extra.lean"] = ""
+        with self.assertRaises(ValueError):
+            bind_caller(raw, CANONICAL)
+        raw = raw_caller()
+        raw["Funs.lean"] += f"namespace {NAMESPACE}\n"
+        with self.assertRaises(ValueError):
+            bind_caller(raw, CANONICAL)
+
+    def test_long_declarations_keep_identity_and_reject_extra_context(self):
+        raw = raw_caller()
+        raw["Types.lean"] = re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-999:1", raw["Types.lean"])
+        bind_caller(raw, CANONICAL)
+        raw["Types.lean"] = raw["Types.lean"].replace("  where\n| Source", "  where\naxiom extra : False\n| Source", 1)
+        with self.assertRaises(ValueError):
+            bind_caller(raw, CANONICAL)
+
+    def test_reviewed_build_pin_rejects_dirty_source_and_foreign_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "src/_build/default/main.exe"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"fixture compiler")
+            digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+            with patch("extract_endpoint_caller.COMPILER_SHA256", digest), patch("extract.capture", side_effect=[COMPILER_COMMIT, ""]):
+                self.assertEqual(compiler(root), binary)
+            for identity in (("foreign",), (COMPILER_COMMIT, " M source.ml"), (COMPILER_COMMIT, "")):
+                with self.subTest(identity=identity), patch("extract.capture", side_effect=identity), self.assertRaises(ValueError):
+                    compiler(root)
+
+    def test_selected_graph_requires_every_real_ordered_body(self):
+        def path(names):
+            return [{"Ident": [name, 0]} for name in names]
+
+        def fixture(methods, helpers, regions=0):
+            types, functions = [], []
+            receivers = {}
+            for index, (receiver_path, module, method, borrow) in enumerate(methods):
+                if receiver_path not in receivers:
+                    receivers[receiver_path] = len(types)
+                    types.append({"def_id": len(types), "item_meta": {"name": path(receiver_path)}})
+                receiver = {"Adt": {"id": {"Adt": receivers[receiver_path]},
+                    "generics": {"regions": [{"Var": {"Free": i}} for i in range(regions)],
+                                 "types": [], "const_generics": [], "trait_refs": []}}}
+                bound = json.loads(json.dumps(receiver))
+                bound["Adt"]["generics"]["regions"] = [{"Var": {"Bound": [0, i]}} for i in range(regions)]
+                implementation = {"Impl": {"Ty": {"kind": "InherentImplBlock", "params": {"types": [], "regions": [{"index": i} for i in range(regions)]},
+                    "skip_binder": bound}}}
+                functions.append({"def_id": index, "body": {"Structured": {}},
+                    "item_meta": {"name": path(module) + [implementation] + path((method,))},
+                    "signature": {"inputs": [{"Ref": ["Erased", receiver, borrow]}]}})
+            for helper in helpers:
+                functions.append({"def_id": len(functions), "body": {"Structured": {}},
+                    "item_meta": {"name": path(helper)}})
+            return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+                "ordered_decls": [{"Fun": {"NonRec": index}} for index in range(len(functions))]}}
+
+        native = fixture((
+            (("navier", "hybrid", "Simulation"), ("navier", "hybrid"), "prepare_until_audited", "Mut"),
+            (("navier", "hybrid", "Simulation"), ("navier", "hybrid"), "advance_until_audited", "Mut"),
+            (("navier", "periodic", "PeriodicTransport"), ("navier", "periodic"), "assess_endpoint", "Shared")),
+            (("navier", "hybrid", "endpoint", "assess_prepared"),
+             ("navier", "periodic", "endpoint", "assess"), ("navier", "periodic", "endpoint", "capture"),
+             ("navier", "periodic", "endpoint", "finite")))
+        reference = fixture(((("navier", "reference", "transport", "periodic", "Periodic"),
+            ("navier", "reference", "transport", "periodic"), "assess_endpoint", "Shared"),),
+            (("navier", "reference", "transport", "periodic", "audit", "endpoint", "assess"),), regions=1)
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "source.llbc"
+            for checker, base, expected in ((selected_graph, native, [0, 1, 2]), (selected_reference, reference, [0])):
+                target.write_text(json.dumps(base))
+                self.assertEqual(checker(target), expected)
+                for changed in ("lifetime_index", "bound_lifetime", "free_lifetime", "extra_type", "borrow"):
+                    data = json.loads(json.dumps(base))
+                    method = data["translated"]["fun_decls"][0]
+                    binder = method["item_meta"]["name"][-2]["Impl"]["Ty"]
+                    if changed == "lifetime_index":
+                        binder["params"]["regions"] = [{"index": 9}]
+                    elif changed == "bound_lifetime":
+                        binder["skip_binder"]["Adt"]["generics"]["regions"] = [{"Var": {"Bound": [1, 0]}}]
+                    elif changed == "free_lifetime":
+                        method["signature"]["inputs"][0]["Ref"][1]["Adt"]["generics"]["regions"] = [{"Var": {"Free": 9}}]
+                    elif changed == "extra_type":
+                        binder["params"]["types"] = [{"index": 0}]
+                    else:
+                        method["signature"]["inputs"][0]["Ref"][2] = "Shared" if checker is selected_graph else "Mut"
+                    target.write_text(json.dumps(data))
+                    with self.subTest(checker=checker.__name__, changed=changed), self.assertRaises(ValueError):
+                        checker(target)
+                for index in range(len(base["translated"]["fun_decls"])):
+                    for missing in ("body", "order"):
+                        data = json.loads(json.dumps(base))
+                        if missing == "body":
+                            data["translated"]["fun_decls"][index]["body"] = "Opaque"
+                        else:
+                            data["translated"]["ordered_decls"].pop(index)
+                        target.write_text(json.dumps(data))
+                        with self.subTest(checker=checker.__name__, index=index, missing=missing), self.assertRaises(ValueError):
+                            checker(target)
+
+
+if __name__ == "__main__":
+    unittest.main()

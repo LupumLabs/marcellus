@@ -1,0 +1,983 @@
+#!/usr/bin/env python3
+"""Recheck native arithmetic, checked delay orchestration, and release ownership."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+import tomllib
+
+from inventory_models import bind_adapter, bind_policy, bind_public, relative_minerva_locations
+from record_models import share_error
+from release_models import bind_release
+from arithmetic_models import share_word_types
+from audited_models import bind_audited
+import barrier_rational_models as rational
+import bigint_models as bigint
+import integer_construction_models as construction
+import release_time_models as release_time
+import affine_guard_models as affine_guard
+import polygon_models as polygon
+import history_delay_models as history_delay
+import polygon_traversal_models as polygon_traversal
+import polygon_slab_update_models as polygon_slab_update
+import polygon_endpoint_guard_models as polygon_endpoint_guard
+import affine_finite_guard_models as affine_finite_guard
+import guard_budget_models as guard_budget
+import affine_cell_guard_models as affine_cell_guard
+import affine_cell_guard_public_models as affine_cell_guard_public
+import polygon_cell_guard_models as polygon_cell_guard
+import polygon_construction_models as polygon_construction
+import manifest_guard_models as manifest_guard
+import guarded_interval_models as guarded_interval
+import fixed_probe_models as fixed_probe
+import fixed_probe_operator_models as fixed_probe_operator
+import fixed_probe_cohort_models as fixed_probe_cohort
+import fixed_probe_exposure_models as fixed_probe_exposure
+
+
+LANE = Path(__file__).resolve().parent
+# Whole-graph mutation suites exceed the per-command translation budget.
+MODEL_BOUNDARY_TIMEOUT_SECONDS = 900
+ROOT = LANE.parent
+MINERVA = ROOT.parent / "minerva"
+GENERATED = ("Types.lean", "Funs.lean")
+RELEASE_DIRECTORY = "Navier/ReleaseSource"
+RELEASE_ROOTS = ("crate::hybrid::commit_release_extraction_root", "crate::hybrid::release::prepare")
+RELEASE_PROOFS = ("ReleaseCommit", "ReleasePreparation", "ReleaseConstruction", "ReleaseRegressions")
+BARRIER_DIRECTORY = "Navier/BarrierSource"
+BARRIER_ROOTS = ("crate::barrier::polynomial::choose",)
+BARRIER_PROOFS = ("Barrier/Binomial",)
+FILM_DIRECTORY = "Navier/FilmSource"
+FILM_ROOTS = ("crate::film::pair::inspect", "crate::film::near", "crate::film::coalescence::evaluate",
+              "crate::film::advance::evaluate", "crate::film::arrivals::evaluate", "crate::film::sort")
+FILM_PROOFS = ("Film", "Film/Contact", "Film/Pair", "Film/Coalescence", "Film/Band", "Film/Advance",
+               "Film/Rain", "Film/Arrivals", "Film/Sort",
+               "Verification/DependentOutcome", "Verification/FilmPair", "Verification/FilmCoalescence",
+               "Verification/FilmAdvance", "Verification/FilmArrivals", "Verification/FilmSort")
+AUDITED_DIRECTORY = "Navier/AuditedSource"
+AUDITED_ROOTS = ("crate::hybrid::audit::audit_prepared", "crate::hybrid::audit::_::commit",
+                 "crate::hybrid::audit::_::words")
+AUDITED_PROOFS = ("Release/Snapshot", "Release/AuditedPreparation", "Release/AuditedCommit",
+                  "Release/AuditedFaces", "Release/AcquisitionProgress", "Spatial/FacesRegressions")
+ARITHMETIC_DIRECTORY = "Navier/ArithmeticSource"
+ARITHMETIC_ROOTS = tuple(f"crate::reference::_::{method}" for method in (
+    "from_limbs", "limbs", "is_zero", "highest_bit", "limb", "bit", "overflowing_add", "mul_word", "shifted_limb", "div_rem", "div_round_ties_even", "new", "register",
+    "quotient", "remainder", "into_parts")) + tuple(
+    f"crate::reference::release::_::{method}" for method in ("new", "locate", "left", "remainder")) + (
+    "crate::reference::release::audit::evaluate",) + tuple(
+    f"crate::reference::release::audit::_::{method}" for method in (
+        "new", "remaining", "words", "numerator", "scaled_length")) + (
+    "crate::reference::rhs::evaluate",) + tuple(
+    f"crate::reference::rhs::_::{method}" for method in ("new", "remaining", "words", "numerator"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::encoding::_::{method}" for method in (
+    "new", "point", "encode", "round", "round_product_units", "to_bits"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::operations::_::{method}" for method in (
+    "from_bits", "to_bits", "multiply", "add", "subtract"))
+ARITHMETIC_ROOTS += ("crate::reference::transport::face",) + tuple(
+    f"crate::reference::transport::_::{method}" for method in ("flux", "left", "right"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::transport::periodic::_::{method}" for method in (
+    "new", "evaluate", "evaluate_audited", "assess_endpoint", "values"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::transport::periodic::audit::_::{method}" for method in (
+    "words", "numerator", "values", "audit", "into_parts", "affine"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::transport::periodic::audit::affine::_::{method}" for method in (
+    "audit", "slope_numerator", "bound"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::duration::_::{method}" for method in (
+    "from_bits", "to_bits"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::transport::periodic::audit::affine::time::_::{method}" for method in (
+    "audit", "duration", "numerator", "audit_endpoint"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::transport::periodic::audit::affine::time::endpoint::_::{method}" for method in (
+    "new", "remaining", "audit", "duration", "candidate", "jump_numerator", "numerator", "assess"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::transport::periodic::audit::affine::time::endpoint::limit::_::{method}" for method in (
+    "from_bits", "to_bits", "bound", "limit", "conclusion"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::transport::periodic::audit::endpoint::_::{method}" for method in (
+    "audit", "duration", "candidate", "jump_numerator", "numerator", "limit", "conclusion"))
+ARITHMETIC_ROOTS += ("crate::reference::handoff::admit_lift", "crate::reference::handoff::_::words",
+                    "crate::reference::handoff::_::uniform_group",
+                    "crate::reference::handoff::_::reconstruct_uniform")
+ARITHMETIC_ROOTS += tuple(f"crate::reference::handoff::rounding::_::{method}" for method in (
+    "round_cell", "words", "cell", "group", "to_bits", "denominator", "roundoff"))
+ARITHMETIC_ROOTS += tuple(f"crate::reference::handoff::collection::_::{method}" for method in (
+    "new", "remaining", "numerator", "words", "amounts", "encoding_bound", "check",
+    "from_bits", "to_bits", "field", "limit"))
+ARITHMETIC_ROOTS += ("crate::reference::triple::evaluate",) + tuple(
+    f"crate::reference::triple::_::{method}" for method in ("terms", "negative", "numerator"))
+ARITHMETIC_ROOTS += ("crate::reference::momentum::_::terms",)
+ARITHMETIC_ROOTS += ("crate::reference::square::square99",)
+ARITHMETIC_ROOTS += tuple(f"crate::reference::squares::_::{method}" for method in (
+    "new", "count", "limit", "numerator", "push"))
+ARITHMETIC_ROOTS += ("crate::reference::observation::classify",) + tuple(
+    f"crate::reference::observation::_::{method}" for method in ("from_bits", "to_bits"))
+ARITHMETIC_ROOTS += ("crate::reference::history::checked_sum",)
+ARITHMETIC_ROOTS += release_time.ROOTS
+ARITHMETIC_ROOTS += affine_guard.ROOTS
+ARITHMETIC_ROOTS += polygon.ROOTS
+ARITHMETIC_ROOTS += history_delay.ROOTS
+ARITHMETIC_ROOTS += polygon_traversal.ROOTS
+ARITHMETIC_ROOTS += polygon_slab_update.ROOTS
+ARITHMETIC_ROOTS += polygon_endpoint_guard.ROOTS
+ARITHMETIC_ROOTS += affine_finite_guard.ROOTS
+ARITHMETIC_ROOTS += guard_budget.ROOTS
+ARITHMETIC_ROOTS += affine_cell_guard.ROOTS
+ARITHMETIC_ROOTS += affine_cell_guard_public.ROOTS
+ARITHMETIC_ROOTS += polygon_cell_guard.ROOTS
+ARITHMETIC_ROOTS += polygon_construction.ROOTS
+ARITHMETIC_ROOTS += manifest_guard.ROOTS
+ARITHMETIC_ROOTS += guarded_interval.ROOTS
+ARITHMETIC_ROOTS += fixed_probe.ROOTS
+ARITHMETIC_ROOTS += ("crate::reference::transport::periodic::audit::polygon::_::capture",)
+ARITHMETIC_ROOTS += (fixed_probe_operator.ROOT_RUST_PATH,)
+ARITHMETIC_OPERATOR_BASELINE_ROOTS = ARITHMETIC_ROOTS
+ARITHMETIC_COHORT_BASELINE_ROOTS = ARITHMETIC_ROOTS + fixed_probe_cohort.ROOTS
+ARITHMETIC_ROOTS = ARITHMETIC_COHORT_BASELINE_ROOTS + fixed_probe_exposure.ROOTS
+ARITHMETIC_ROOTS_IF_EXISTS = (release_time.ROOTS_IF_EXISTS + history_delay.ROOTS_IF_EXISTS
+                              + polygon_construction.ROOTS_IF_EXISTS + manifest_guard.ROOTS_IF_EXISTS
+                              + guarded_interval.ROOTS_IF_EXISTS + fixed_probe.ROOTS_IF_EXISTS)
+ARITHMETIC_PROOFS = ("Transport/Flow", "Endpoint/Reference", "Endpoint/Exposure",
+                     "Endpoint/Bounds", "Endpoint/AffineResidual", "Endpoint/Uniformization",
+                     "Endpoint/Dyadic", "Endpoint/Division", "Arithmetic/Register", "Arithmetic/Bits", "Arithmetic/Shift",
+                     "Arithmetic/Subtract", "Arithmetic/WordDivision", "Arithmetic/Division",
+                     "Arithmetic/Addition", "Arithmetic/Rounding", "Arithmetic/Product", "Arithmetic/ShiftedLimb", "Arithmetic/Regressions",
+                     "Arithmetic/Encoding", "Arithmetic/EncodingRound", "Arithmetic/EncodingRegressions",
+                     "Arithmetic/Magnitude", "Arithmetic/ProductRounding", "Arithmetic/ProductRoundingRegressions",
+                     "Arithmetic/FiniteDecoding", "Arithmetic/DecodedProduct", "Arithmetic/FiniteOperand",
+                     "Arithmetic/FiniteMultiplication", "Arithmetic/FiniteMultiplicationRegressions",
+                     "Arithmetic/FiniteAddition", "Arithmetic/FiniteAdditionRegressions",
+                     "Arithmetic/TransportFace", "Arithmetic/TransportFaceRegressions",
+                     "Arithmetic/PeriodicReference", "Arithmetic/PeriodicAdmission",
+                     "Arithmetic/PeriodicCapture", "Arithmetic/PeriodicAudit", "Arithmetic/PeriodicAffine",
+                     "Arithmetic/Duration", "Arithmetic/AffineTime",
+                     "Arithmetic/EndpointJump", "Arithmetic/EndpointTraversal",
+                     "Arithmetic/EndpointAudit", "Arithmetic/EndpointMeaning", "Arithmetic/EndpointLimit", "Arithmetic/OwnedEndpoint", "Arithmetic/EndpointProgress",
+                     "Rhs/Boundary", "Rhs/Word", "Arithmetic/Signed",
+                     "Rhs/Admission", "Rhs/Cells", "Rhs/Evaluation", "Rhs/Meaning",
+                     "Release/Coordinate", "Release/CoordinateRegressions", "Release/AuditBoundary", "Release/AuditArithmetic",
+                     "Release/AuditAddition", "Release/AuditDifference",
+                     "Release/AuditCollection", "Release/AuditLattice",
+                     "Release/AuditInput", "Release/AuditAdmission",
+                     "Release/AuditCompute", "Release/AuditEvaluation", "Release/AuditProgress",
+                     "Endpoint/NativeDivision", "Endpoint/NativeDivisionRegressions",
+                     "Handoff/Capacity", "Handoff/Layout", "Handoff/Admission", "Verification/ShellHandoff",
+                     "Handoff/WordOrder", "Handoff/Search", "Handoff/Nearest", "Handoff/Rounding",
+                     "Handoff/Reconstruction", "Verification/UniformHandoff",
+                     "Handoff/EncodingArithmetic", "Handoff/EncodingCells", "Handoff/EncodingGroup",
+                     "Handoff/Collection", "Handoff/Field", "Handoff/EncodingLimit",
+                     "Verification/CollectedHandoff")
+ARITHMETIC_PROOFS += ("Arithmetic/TripleCapacity", "Arithmetic/TripleProduct",
+                     "Arithmetic/TripleSigned", "Arithmetic/TripleAdmission", "Arithmetic/TripleRow")
+ARITHMETIC_PROOFS += ("Arithmetic/MomentumAssembly",)
+ARITHMETIC_PROOFS += ("Arithmetic/Square",)
+ARITHMETIC_PROOFS += ("Arithmetic/RowSquares",)
+ARITHMETIC_PROOFS += ("Arithmetic/Observation",)
+ARITHMETIC_PROOFS += ("Arithmetic/HistoryAddition",)
+ARITHMETIC_PROOFS += release_time.PROOFS
+ARITHMETIC_PROOFS += affine_guard.PROOFS
+ARITHMETIC_PROOFS += polygon.PROOFS
+ARITHMETIC_PROOFS += history_delay.PROOFS
+ARITHMETIC_PROOFS += polygon_traversal.PROOFS
+ARITHMETIC_PROOFS += polygon_slab_update.PROOFS
+ARITHMETIC_PROOFS += polygon_endpoint_guard.PROOFS
+ARITHMETIC_PROOFS += affine_finite_guard.PROOFS
+ARITHMETIC_PROOFS += guard_budget.PROOFS
+ARITHMETIC_PROOFS += affine_cell_guard.PROOFS
+ARITHMETIC_PROOFS += affine_cell_guard_public.PROOFS
+ARITHMETIC_PROOFS += polygon_cell_guard.PROOFS
+ARITHMETIC_PROOFS += polygon_construction.PROOFS
+ARITHMETIC_PROOFS += manifest_guard.PROOFS
+ARITHMETIC_PROOFS += ("Arithmetic/GuardedIntervalCapture", "Arithmetic/GuardedIntervalCaptureRegressions")
+ARITHMETIC_PROOFS += guarded_interval.PROOFS
+ARITHMETIC_PROOFS += ("Arithmetic/OwnedPolygon", "Arithmetic/OwnedPolygonRegressions")
+ARITHMETIC_PROOFS += ("Arithmetic/PolygonMeaning", "Arithmetic/PolygonMeaningRegressions")
+ARITHMETIC_PROOFS += ("Arithmetic/PolygonRepresentation",)
+ARITHMETIC_PROOFS += ("Endpoint/AffineGuard", "Endpoint/AffineGuardRegressions", "Endpoint/AffineGuardCrossingRegressions",
+                     "Endpoint/PolygonGuard", "Endpoint/PolygonGuardRegressions",
+                     "Endpoint/GuardedEpisode", "Endpoint/GuardedEpisodeRegressions")
+ARITHMETIC_PROOFS += ("Grid3/MomentumSquares",)
+ARITHMETIC_PROOFS += fixed_probe.PROOFS
+ROOTS = ("crate::hybrid::commit_delay_extraction_root", "crate::hybrid::_::charge_attempt",
+         "crate::hybrid::preparation::prepare_delay", "crate::inventory::_::difference",
+         "crate::inventory::_::add_limb", "crate::inventory::_::add_word",
+         "crate::hybrid::preparation::execute_delay", "crate::inventory::_::product_within",
+         "crate::inventory::accumulate_words", "crate::inventory::_::charge")
+PROOFS = ("Commit", "Preparation", "Inventory", "Accumulation", "Word", "Execution", "Tolerance",
+          "Cells", "Accounting")
+POLICY_ROOTS = ROOTS + ("crate::inventory::_::new", "crate::inventory::_::check_words")
+POLICY_PROOFS = PROOFS + ("Policy",)
+ADAPTER_ROOTS = POLICY_ROOTS + ("crate::inventory::_::check", "crate::hybrid::delay::check_candidate",
+                               "crate::hybrid::delay::check_prepared",
+                               "crate::hybrid::delay::prepare_checked_delay",
+                               "crate::hybrid::delay::execute_checked_delay",
+                               "crate::hybrid::_::from_checked",
+                               "crate::hybrid::interval::_::admit",
+                               "crate::hybrid::interval::_::target_time",
+                               "crate::hybrid::interval::_::duration",
+                               "crate::inventory::_::is_exact",
+                               "crate::inventory::_::has_credit",
+                               "crate::hybrid::_::has_allowances",
+                               "crate::hybrid::observation::_::read")
+ADAPTER_PROOFS = POLICY_PROOFS + ("Adapter", "Construction", "Promotion", "Orchestration", "CheckedExecution",
+                                 "CheckedRefusal", "PublicError", "Interval", "Observation")
+MODELS = ("TypesExternal.lean", "FunsExternal.lean")
+PUBLIC_MODELS = MODELS + ("PublicTypes.lean", "PublicFuns.lean")
+PUBLIC_ROOTS = ADAPTER_ROOTS + ("crate::hybrid::_::advance_until_checked",
+                               "crate::hybrid::continuation::_::execute",
+                               "crate::hybrid::selection::_::new", "crate::hybrid::selection::_::execute",
+                               "crate::hybrid::program::_::new", "crate::hybrid::program::_::execute",
+                               "crate::hybrid::program::_::execute_then")
+PUBLIC_PROOFS = ADAPTER_PROOFS + ("PublicInterval", "PublicExecution", "Caller", "Selection/Routing", "Selection/Checked", "Selection/Tables",
+                                 "Program/Step", "Program/Stop", "Program/Run", "Program/Execution", "Program/Dispatch", "Program/Admission", "Program/Progress", "Program/Regressions",
+                                 "Verification/ProgramHistory", "Verification/ProgramDispatch",
+                                 "Verification/ProgramPassage", "Verification/NativePassage")
+PUBLIC_OPAQUE = ("crate::periodic::TransformPlans",
+                 "crate::hybrid::interval::duration_between", "crate::hybrid::delay::_::build",
+                 "vav::record::Body", "vav::record::Record", "vav::record::continuation::Continuation",
+                 "vav::record::Program::bind", "vav::assignment::Quotation::declaration",
+                 "vav::assignment::Declaration::parameters", "vav::record::continuation::Continuation::apply")
+
+
+def capture(cwd: Path, *command: str) -> str:
+    return subprocess.check_output(command, cwd=cwd, text=True, timeout=60).strip()
+
+
+def owned_proof_closure(roots: tuple[str, ...]) -> list[str]:
+    """Order every owned source dependency before its consuming proof."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    def visit(module: str) -> None:
+        if module in seen:
+            return
+        seen.add(module)
+        source = LANE / (module.replace(".", "/") + ".lean")
+        for path in capture(LANE, "lake", "env", "lean", "--src-deps", str(source)).splitlines():
+            try:
+                relative = Path(path).resolve().relative_to(LANE)
+            except ValueError:
+                continue
+            if relative.parts[0] == "Navier" or relative == Path("Navier.lean"):
+                visit(str(relative.with_suffix("")).replace("/", "."))
+        ordered.append(module)
+
+    for root in roots:
+        visit(root)
+    return ordered
+
+
+def tool_pins() -> tuple[Path, Path, dict[str, str]]:
+    # Reuse the canonical Minerva lane's pins instead of maintaining another pair.
+    source = (MINERVA / "proofs/MinervaExtract/extract.sh").read_text()
+    names = ("AENEAS_COMMIT", "CHARON_COMMIT", "AENEAS_SHA256", "CHARON_SHA256",
+             "CHARON_RUST_TOOLCHAIN")
+    pins = {}
+    for name in names:
+        matches = re.findall(rf"^{name}=([A-Za-z0-9-]+)$", source, re.MULTILINE)
+        if len(matches) != 1:
+            raise ValueError(f"missing or ambiguous canonical translator pin: {name}")
+        pins[name] = matches[0]
+    configured = os.environ.get("AENEAS_ROOT")
+    if not configured:
+        raise ValueError("set AENEAS_ROOT to Minerva's pinned Aeneas checkout")
+    root = Path(configured).resolve()
+    for prefix, checkout, executable in (
+        ("AENEAS", root, root / "bin/aeneas"),
+        ("CHARON", root / "charon", root / "charon/bin/charon"),
+    ):
+        if capture(checkout, "git", "rev-parse", "HEAD") != pins[prefix + "_COMMIT"]:
+            raise ValueError(f"translator revision differs from pin: {checkout}")
+        if capture(checkout, "git", "status", "--porcelain", "--untracked-files=no"):
+            raise ValueError(f"translator has tracked modifications: {checkout}")
+        if hashlib.sha256(executable.read_bytes()).hexdigest() != pins[prefix + "_SHA256"]:
+            raise ValueError(f"translator binary differs from pin: {executable}")
+    charon = root / "charon/bin/charon"
+    if capture(root, str(charon), "toolchain-version") != pins["CHARON_RUST_TOOLCHAIN"]:
+        raise ValueError("Charon Rust toolchain differs from pin")
+    lake = tomllib.loads((ROOT / "proofs/lakefile.toml").read_text())
+    dependency = next(item for item in lake["require"] if item["name"] == "aeneas")
+    if dependency["rev"] != pins["AENEAS_COMMIT"]:
+        raise ValueError("Lean's Aeneas dependency differs from translator pin")
+    canonical = tomllib.loads((MINERVA / "proofs/lakefile.toml").read_text())
+    dependency = next(item for item in canonical["require"] if item["name"] == "aeneas")
+    if dependency["rev"] != pins["AENEAS_COMMIT"]:
+        raise ValueError("Minerva's Lean dependency differs from translator pin")
+    minerva = next(item for item in lake["require"] if item["name"] == "Minerva")
+    if (LANE / minerva["path"]).resolve() != (MINERVA / "proofs").resolve():
+        raise ValueError("Rust and Lean must consume the same Minerva checkout")
+    cargo = tomllib.loads((ROOT / "Cargo.toml").read_text())
+    if (ROOT / cargo["dependencies"]["minerva"]["path"]).resolve() != MINERVA.resolve():
+        raise ValueError("Rust and Lean must consume the same Minerva checkout")
+    if (ROOT / cargo["dependencies"]["vav"]["path"]).resolve() != (MINERVA / "vav").resolve():
+        raise ValueError("Rust and Lean must consume the same Vav checkout")
+    if (LANE / "lean-toolchain").read_bytes() != (MINERVA / "proofs/lean-toolchain").read_bytes():
+        raise ValueError("Navier and Minerva Lean toolchains differ")
+    return root / "bin/aeneas", charon, pins
+
+
+def source_snapshot() -> dict[str, str]:
+    selected = {}
+    for label, repository in (("navier", ROOT), ("minerva", MINERVA)):
+        files = subprocess.check_output(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            cwd=repository,
+        ).decode().split("\0")
+        files += [".cargo/config", ".cargo/config.toml"]
+        for name in sorted(set(files)):
+            path = repository / name
+            if (path.is_file() and
+                    (name.startswith(("src/", "tests/", "examples/", "vav/src/", "vav/agda/"))
+                     or name in ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml",
+                                 ".cargo/config", ".cargo/config.toml", "proofs/lakefile.toml",
+                                 "proofs/lake-manifest.json", "proofs/lean-toolchain",
+                                 "proofs/MinervaExtract/extract.sh", "proofs/extract.py",
+                                 "proofs/verify.py", "proofs/inventory_models.py", "proofs/test_inventory_models.py",
+                                 "proofs/test_extract.py", "proofs/extract_grid3.py",
+                                 "proofs/test_grid3_extraction.py", "proofs/extract_momentum_capture.py",
+                                 "proofs/momentum_capture_models.py", "proofs/test_momentum_capture.py",
+                                 "proofs/extract_momentum_step.py", "proofs/momentum_step_models.py",
+                                 "proofs/test_momentum_step.py", "proofs/extract_amount_phase.py",
+                                 "proofs/amount_phase_models.py", "proofs/test_amount_phase_models.py")
+                     or name in ("proofs/release_models.py", "proofs/test_release_models.py")
+                     or name in ("proofs/audited_models.py", "proofs/test_audited_models.py",
+                                 "proofs/extract_audited.py", "proofs/extract_release_caller.py",
+                                 "proofs/release_caller_models.py", "proofs/test_release_caller_models.py",
+                                 "proofs/extract_endpoint_caller.py", "proofs/endpoint_caller_models.py",
+                                 "proofs/test_endpoint_caller_models.py",
+                                 "proofs/barrier_rational_models.py", "proofs/test_barrier_rational_models.py",
+                                 "proofs/bigint_models.py", "proofs/test_bigint_models.py",
+                                 "proofs/integer_construction_models.py", "proofs/test_integer_construction_models.py",
+                                 "proofs/extract_evolution.py", "proofs/evolution_models.py", "proofs/test_evolution_models.py",
+                                 "proofs/owned_release_models.py", "proofs/test_owned_release_models.py",
+                                 "proofs/rhs_caller_models.py", "proofs/test_rhs_caller_models.py",
+                                 "proofs/probe_native_rhs.py", "proofs/test_probe_native_rhs.py")
+                     or name in ("proofs/probe_amount_release.py", "proofs/test_probe_amount_release.py")
+                     or name in ("proofs/history_models.py", "proofs/test_history_models.py")
+                     or name in ("proofs/release_time_models.py", "proofs/test_release_time_models.py")
+                     or name in ("proofs/affine_guard_models.py", "proofs/test_affine_guard_models.py")
+                     or name in ("proofs/polygon_models.py", "proofs/test_polygon_models.py")
+                     or name in ("proofs/history_delay_models.py", "proofs/test_history_delay_models.py")
+                     or name in ("proofs/fixed_probe_models.py", "proofs/test_fixed_probe_models.py")
+                     or name in ("proofs/fixed_probe_operator_models.py", "proofs/test_fixed_probe_operator_models.py")
+                     or name in ("proofs/fixed_probe_cohort_models.py", "proofs/test_fixed_probe_cohort_models.py",
+                                 "proofs/fixed_probe_exposure_models.py", "proofs/test_fixed_probe_exposure_models.py")
+                     or name in ("proofs/polygon_traversal_models.py", "proofs/test_polygon_traversal_models.py")
+                     or name in ("proofs/polygon_slab_update_models.py", "proofs/test_polygon_slab_update_models.py")
+                     or name in ("proofs/polygon_endpoint_guard_models.py", "proofs/test_polygon_endpoint_guard_models.py")
+                     or name in ("proofs/affine_finite_guard_models.py", "proofs/test_affine_finite_guard_models.py")
+                     or name in ("proofs/guard_budget_models.py", "proofs/test_guard_budget_models.py")
+                     or name in ("proofs/affine_cell_guard_models.py", "proofs/test_affine_cell_guard_models.py")
+                     or name in ("proofs/affine_cell_guard_public_models.py", "proofs/test_affine_cell_guard_public_models.py")
+                     or name in ("proofs/polygon_cell_guard_models.py", "proofs/test_polygon_cell_guard_models.py",
+                                 "proofs/source_declaration_order.py", "proofs/test_source_declaration_order.py")
+                     or name in ("proofs/polygon_construction_models.py", "proofs/test_polygon_construction_models.py")
+                     or name in ("proofs/manifest_guard_models.py", "proofs/test_manifest_guard_models.py")
+                     or name in ("proofs/guarded_interval_models.py", "proofs/test_guarded_interval_models.py")
+                     or name in ("proofs/extract_episode_producer.py", "proofs/test_episode_producer_extraction.py",
+                                 "proofs/episode_producer_models.py", "proofs/test_episode_producer_models.py",
+                                 "proofs/episode_producer_graph.py", "proofs/test_episode_producer_graph.py")
+                     or name in ("proofs/mutation_source_copy.py", "proofs/test_mutation_source_copy.py",
+                                 "proofs/test_type_expansion_scope.py", "proofs/run_boundary_tests.py",
+                                 "proofs/test_run_boundary_tests.py")
+                     or name in ("proofs/probe_gate_construction.py", "proofs/test_probe_gate_construction.py")
+                     or name in ("vav/Cargo.toml", "vav/Cargo.lock", "proofs/record_models.py",
+                                 "proofs/test_record_models.py", "proofs/arithmetic_models.py",
+                                 "proofs/observation_models.py", "proofs/test_observation_models.py",
+                                 "proofs/test_arithmetic_models.py", "proofs/Vav/root.rs", "proofs/Vav/extract.sh")
+                     or (name.startswith("proofs/") and name.endswith(".lean")
+                         and name not in ("proofs/Navier/Source/Types.lean",
+                                          "proofs/Navier/Source/Funs.lean",
+                                          "proofs/Navier/ArithmeticSource/Types.lean",
+                                          "proofs/Navier/ArithmeticSource/Funs.lean",
+                                          "proofs/Navier/ReleaseSource/Types.lean",
+                                          "proofs/Navier/ReleaseSource/Funs.lean",
+                                          "proofs/Navier/AuditedSource/Types.lean",
+                                          "proofs/Navier/AuditedSource/Funs.lean",
+                                          "proofs/Navier/BarrierSource/Types.lean",
+                                          "proofs/Navier/BarrierSource/Funs.lean",
+                                          "proofs/Navier/FilmSource/Types.lean",
+                                          "proofs/Navier/FilmSource/Funs.lean",
+                                          "proofs/Navier/BarrierRationalSource/Types.lean",
+                                          "proofs/Navier/BarrierRationalSource/Funs.lean",
+                                          "proofs/Navier/BigIntSource/Types.lean",
+                                          "proofs/Navier/BigIntSource/Funs.lean",
+                                          "proofs/Navier/IntegerConstructionSource/Types.lean",
+                                          "proofs/Navier/IntegerConstructionSource/Funs.lean",
+                                          "proofs/Navier/Grid3Source/Types.lean",
+                                          "proofs/Navier/Grid3Source/Funs.lean",
+                                          "proofs/Navier/MomentumCaptureSource/Types.lean",
+                                          "proofs/Navier/MomentumCaptureSource/Funs.lean",
+                                          "proofs/Navier/MomentumStepSource/Types.lean",
+                                          "proofs/Navier/MomentumStepSource/Funs.lean",
+                                          "proofs/Navier/AmountPhaseSource/Types.lean",
+                                          "proofs/Navier/AmountPhaseSource/Funs.lean",
+                                          "proofs/Navier/EpisodeProducerSource/Types.lean",
+                                          "proofs/Navier/EpisodeProducerSource/Funs.lean")))):
+                selected[f"{label}/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return selected
+
+
+class CommandFailure(RuntimeError):
+    def __init__(self, label: str, returncode: int, output: str):
+        self.returncode = returncode
+        super().__init__(f"{label} failed ({returncode}):\n{output}")
+
+
+def run(directory: Path, label: str, command: list[str], *, cwd: Path = ROOT,
+        environment: dict[str, str] | None = None, timeout_seconds: int = 300) -> None:
+    log = directory / (label + ".log")
+    with log.open("w") as output:
+        process = subprocess.Popen(command, cwd=cwd, env=environment, stdout=output,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = process.wait(timeout=timeout_seconds)
+        except BaseException:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            raise
+    if code:
+        raise CommandFailure(label, code, log.read_text()[-6000:])
+
+
+def boundary_tests(directory: Path, label: str, modules: list[str]) -> None:
+    """Run the complete suite in bounded batches under one boundary deadline."""
+    environment = None
+    jobs = "8"
+    operator_tests = "test_fixed_probe_operator_models.py" in modules
+    cohort_tests = "test_fixed_probe_cohort_models.py" in modules
+    exposure_tests = "test_fixed_probe_exposure_models.py" in modules
+    if "test_fixed_probe_models.py" in modules or operator_tests or cohort_tests or exposure_tests:
+        jobs = "2"
+        environment = dict(os.environ)
+        configured = environment.get("NAVIER_FIXED_PROBE_OPERATOR_LLBC") if operator_tests else (
+            environment.get("NAVIER_FIXED_PROBE_EXPOSURE_LLBC") if exposure_tests else (
+                environment.get("NAVIER_FIXED_PROBE_COHORT_LLBC") if cohort_tests else None))
+        if not operator_tests:
+            configured = configured or environment.get("NAVIER_FIXED_PROBE_LLBC")
+        if configured:
+            llbc = Path(configured)
+        else:
+            aeneas, charon, _ = tool_pins()
+            selected = directory / (label + "-fixed-probe-source")
+            roots = ARITHMETIC_OPERATOR_BASELINE_ROOTS if operator_tests else ARITHMETIC_ROOTS
+            translate(selected, roots, aeneas, charon,
+                      namespace="NavierArithmeticSource", subdir=ARITHMETIC_DIRECTORY,
+                      roots_if_exists=ARITHMETIC_ROOTS_IF_EXISTS, include=fixed_probe.INCLUDES)
+            llbc = selected / "source.llbc"
+        fixed_probe.guard_llbc(llbc)
+        environment["NAVIER_FIXED_PROBE_LLBC"] = str(llbc.resolve())
+        if operator_tests:
+            fixed_probe_operator.guard_llbc(llbc)
+            environment["NAVIER_FIXED_PROBE_OPERATOR_LLBC"] = str(llbc.resolve())
+            cohort = environment.get("NAVIER_FIXED_PROBE_COHORT_LLBC")
+            if cohort:
+                cohort_llbc = Path(cohort)
+            else:
+                aeneas, charon, _ = tool_pins()
+                selected = directory / (label + "-fixed-probe-cohort-source")
+                translate(selected, ARITHMETIC_ROOTS,
+                          aeneas, charon, namespace="NavierArithmeticSource",
+                          subdir=ARITHMETIC_DIRECTORY,
+                          roots_if_exists=ARITHMETIC_ROOTS_IF_EXISTS, include=fixed_probe.INCLUDES)
+                cohort_llbc = selected / "source.llbc"
+            fixed_probe_operator.guard_llbc(cohort_llbc)
+            environment["NAVIER_FIXED_PROBE_COHORT_LLBC"] = str(cohort_llbc.resolve())
+        if cohort_tests:
+            cohort_llbc = Path(environment.get("NAVIER_FIXED_PROBE_COHORT_LLBC", str(llbc)))
+            fixed_probe_cohort.guard_llbc(cohort_llbc)
+            environment["NAVIER_FIXED_PROBE_COHORT_LLBC"] = str(cohort_llbc.resolve())
+        if exposure_tests:
+            exposure_llbc = Path(environment.get("NAVIER_FIXED_PROBE_EXPOSURE_LLBC",
+                environment.get("NAVIER_FIXED_PROBE_COHORT_LLBC", str(llbc))))
+            fixed_probe_exposure.guard_llbc(exposure_llbc)
+            environment["NAVIER_FIXED_PROBE_EXPOSURE_LLBC"] = str(exposure_llbc.resolve())
+    run(directory, label, ["python3", str(LANE / "run_boundary_tests.py"),
+        "--output", str(directory / (label + "-modules")), "--jobs", jobs, *modules], cwd=LANE,
+        **({"environment": environment} if environment is not None else {}),
+        timeout_seconds=MODEL_BOUNDARY_TIMEOUT_SECONDS)
+
+
+def translate(directory: Path, roots: tuple[str, ...], aeneas: Path, charon: Path,
+              *, include_petri: bool = False, opaque: tuple[str, ...] = (),
+              namespace: str = "NavierSource", subdir: str = "Navier/Source",
+              roots_if_exists: tuple[str, ...] = (), include: tuple[str, ...] = ()) -> Path:
+    directory.mkdir(parents=True, exist_ok=False)
+    llbc = directory / "source.llbc"
+    command = [str(charon), "cargo", "--preset=aeneas", "--error-on-warnings", "--abort-on-error"]
+    if include_petri:
+        command += ["--include", "minerva::metis::petri"]
+    for item in include:
+        command += ["--include", item]
+    for root in roots:
+        command += ["--start-from", root]
+    for root in roots_if_exists:
+        command += ["--start-from-if-exists", root]
+    for item in opaque:
+        command += ["--opaque", item]
+    command += ["--dest-file", str(llbc), "--", "--manifest-path", "Cargo.toml",
+                "--locked", "--lib", "--no-default-features", "--features", "simulation"]
+    run(directory, "charon", command)
+    if json.loads(llbc.read_text())["has_errors"]:
+        raise ValueError("Charon emitted an incomplete call graph")
+    run(directory, "aeneas", [str(aeneas), "-backend", "lean", "-split-files", "-sequential",
+                             "-warnings-as-errors", "-abort-on-error", "-checks", "-no-progress-bar",
+                             "-namespace", namespace, "-subdir", subdir,
+                             "-dest", str(directory), str(llbc)])
+    if not re.search(r"(?m)^def ", (directory / subdir / "Funs.lean").read_text()):
+        raise ValueError("Aeneas emitted no function definitions for the selected roots")
+    return directory / subdir
+
+
+def prove(directory: Path, modules: tuple[str, ...], *, models: bool = False, public: bool = False,
+          source_directory: str = "Navier/Source", source_files: tuple[str, ...] | None = None) -> None:
+    for module in modules:
+        destination = directory / f"Navier/{module}.lean"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(LANE / f"Navier/{module}.lean", destination)
+    proofs = ROOT / "proofs"
+    environment = os.environ.copy()
+    environment["LEAN_PATH"] = str(directory) + os.pathsep + capture(
+        proofs, "lake", "env", "printenv", "LEAN_PATH")
+    lean = capture(proofs, "lake", "env", "which", "lean")
+    sources = (("TypesExternal", "Types", "FunsExternal", "Funs") if models else ("Types", "Funs"))
+    if public:
+        sources = ("TypesExternal", "PublicTypes", "Types", "FunsExternal", "PublicFuns", "Funs")
+    if source_files is not None:
+        sources = source_files
+    for name in (*(f"{source_directory}/{m}" for m in sources), *(f"Navier/{m}" for m in modules)):
+        run(directory, name.replace("/", "-"),
+            [lean, "-DwarningAsError=true", "--root=" + str(directory),
+             "-o", str(directory / (name + ".olean")), str(directory / (name + ".lean"))],
+            cwd=proofs, environment=environment)
+        if "sorryAx" in (directory / (name.replace("/", "-") + ".log")).read_text():
+            raise ValueError(f"proof hole in {name}")
+
+
+def prepare(directory: Path, normalized: dict[str, str], *, public: bool = False,
+            source_directory: str = "Navier/Source") -> Path:
+    generated = directory / source_directory
+    generated.mkdir(parents=True)
+    for name, content in normalized.items():
+        (generated / name).write_bytes(content.encode("utf-8"))
+    for name in PUBLIC_MODELS if public else MODELS:
+        shutil.copyfile(LANE / source_directory / name, generated / name)
+    return generated
+
+
+
+def generated_snapshot() -> dict[str, str | None]:
+    directories = ("Navier/Source", ARITHMETIC_DIRECTORY, RELEASE_DIRECTORY,
+                   AUDITED_DIRECTORY, BARRIER_DIRECTORY, FILM_DIRECTORY, rational.DIRECTORY, bigint.DIRECTORY,
+                   construction.DIRECTORY)
+    return {f"{directory}/{name}": hashlib.sha256(path.read_bytes()).hexdigest()
+            if path.is_file() else None
+            for directory in directories for name in GENERATED
+            for path in (LANE / directory / name,)}
+
+
+def publish_generated(graphs: dict[str, Path], expected: dict[str, str | None]) -> None:
+    """Renew retained graphs together using the shared rollback boundary."""
+    from extract_release_caller import publish
+
+    if generated_snapshot() != expected:
+        raise ValueError("generated targets changed during verification")
+    publish({directory: {name: (source / name).read_text() for name in GENERATED}
+             for directory, source in graphs.items()})
+
+
+def verify(mode: str, output: Path) -> None:
+    from observation_models import selected_observation_graph
+    from history_models import guard_llbc as history_addition_graph
+
+    output.mkdir(parents=True, exist_ok=False)
+    aeneas, charon, pins = tool_pins()
+    before = source_snapshot()
+    retained = generated_snapshot()
+    report = {"mode": mode, "head": capture(ROOT, "git", "rev-parse", "HEAD"),
+              "minerva_head": capture(MINERVA, "git", "rev-parse", "HEAD"),
+              "source_files_sha256": before, "translator_pins": pins,
+              "lean_toolchain": (ROOT / "proofs/lean-toolchain").read_text().strip(),
+              "translator_invariant_checks": True}
+    started = time.monotonic()
+    if mode == "probe":
+        report["assurance"] = False
+        report["probes"] = []
+        for name, roots, petri in (
+            ("release", ("crate::hybrid::commit_release_extraction_root",), True),
+            ("prepare-delay", ("crate::hybrid::_::prepare_until",), True),
+            ("delay-builder", ("crate::hybrid::delay::_::new",), False),
+            ("delay-interval", ("crate::hybrid::interval::_::new",), False),
+            ("prepare-checked-delay", ("crate::hybrid::_::prepare_until_checked",), True),
+            ("advance-checked-delay", ("crate::hybrid::_::advance_until_checked",), True),
+            ("inventory-words", ("crate::inventory::_::check_words",), False),
+            ("inventory-floats", ("crate::inventory::_::check",), False),
+            ("inventory-accumulate", ("crate::inventory::_::add_word",), False),
+            ("inventory-difference", ("crate::inventory::_::difference",), False),
+        ):
+            entry = {"name": name, "roots": roots}
+            try:
+                translate(output / name, roots, aeneas, charon, include_petri=petri)
+                entry["status"] = "translated_only"
+            except (RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                entry.update(status="blocked", error=str(error))
+            report["probes"].append(entry)
+    else:
+        boundary_tests(output, "inventory-model-boundary-tests", ["test_run_boundary_tests.py",
+            "test_inventory_models.py", "test_record_models.py", "test_release_models.py",
+            "test_arithmetic_models.py", "test_observation_models.py", "test_fixed_probe_models.py", "test_fixed_probe_operator_models.py", "test_fixed_probe_cohort_models.py", "test_fixed_probe_exposure_models.py", "test_history_models.py", "test_release_time_models.py", "test_affine_guard_models.py", "test_polygon_models.py", "test_history_delay_models.py", "test_polygon_traversal_models.py", "test_polygon_slab_update_models.py", "test_polygon_endpoint_guard_models.py", "test_affine_finite_guard_models.py", "test_guard_budget_models.py", "test_affine_cell_guard_models.py", "test_affine_cell_guard_public_models.py", "test_source_declaration_order.py", "test_polygon_cell_guard_models.py", "test_polygon_construction_models.py", "test_manifest_guard_models.py", "test_guarded_interval_models.py", "test_mutation_source_copy.py", "test_type_expansion_scope.py", "test_audited_models.py", "test_barrier_rational_models.py",
+            "test_bigint_models.py", "test_integer_construction_models.py", "test_extract.py"])
+        kernels = translate(output / "kernels", ROOTS, aeneas, charon)
+        if {p.name for p in kernels.iterdir()} != set(GENERATED):
+            raise ValueError("unexpected generated files or external-model templates")
+        prove(output / "kernels", PROOFS)
+        raw = translate(output / "raw-policy", POLICY_ROOTS, aeneas, charon)
+        raw_files = {p.name: p.read_bytes() for p in raw.iterdir()}
+        normalized = bind_policy({name: content.decode("utf-8") for name, content in raw_files.items()})
+        policy = prepare(output / "policy-lowered", normalized)
+        prove(output / "policy-lowered", POLICY_PROOFS, models=True)
+        adapter = translate(output / "raw-adapter", ADAPTER_ROOTS, aeneas, charon)
+        adapter_files = {p.name: p.read_bytes() for p in adapter.iterdir()}
+        normalized_adapter = bind_adapter({
+            name: content.decode("utf-8") for name, content in adapter_files.items()
+        })
+        normalized_adapter["Types.lean"] = relative_minerva_locations(normalized_adapter["Types.lean"], str(MINERVA))
+        adapter_generated = prepare(output / "adapter-lowered", normalized_adapter)
+        prove(output / "adapter-lowered", ADAPTER_PROOFS, models=True)
+        public = translate(output / "raw-public", PUBLIC_ROOTS, aeneas, charon, opaque=PUBLIC_OPAQUE)
+        public_files = {p.name: p.read_bytes() for p in public.iterdir()}
+        normalized_public = bind_public({name: content.decode("utf-8") for name, content in public_files.items()})
+        normalized_public["Types.lean"] = share_error(
+            normalized_public["Types.lean"], (MINERVA / "proofs/Vav/Vav/Types.lean").read_text())
+        normalized_public["Types.lean"] = relative_minerva_locations(normalized_public["Types.lean"], str(MINERVA))
+        generated = prepare(output / "lowered", normalized_public, public=True)
+        expected = LANE / "Navier/Source"
+        if mode == "check":
+            for name in GENERATED:
+                if (generated / name).read_bytes() != (expected / name).read_bytes():
+                    raise ValueError(f"stale Navier/Source/{name}; run generate")
+        prove(output / "lowered", PUBLIC_PROOFS, models=True, public=True)
+        arithmetic = translate(output / "arithmetic", ARITHMETIC_ROOTS, aeneas, charon,
+                               namespace="NavierArithmeticSource", subdir=ARITHMETIC_DIRECTORY,
+                               roots_if_exists=ARITHMETIC_ROOTS_IF_EXISTS, include=fixed_probe.INCLUDES)
+        observation_selected = selected_observation_graph(output / "arithmetic/source.llbc")
+        fixed_probe_selected = fixed_probe.guard_llbc(output / "arithmetic/source.llbc")
+        fixed_probe_operator_selected = fixed_probe_operator.guard_llbc(output / "arithmetic/source.llbc")
+        fixed_probe_cohort_selected = fixed_probe_cohort.guard_llbc(output / "arithmetic/source.llbc")
+        fixed_probe_exposure_selected = fixed_probe_exposure.guard_llbc(output / "arithmetic/source.llbc")
+        history_selected = history_addition_graph(output / "arithmetic/source.llbc")
+        release_time_selected = release_time.guard_llbc(output / "arithmetic/source.llbc")
+        affine_guard_selected = affine_guard.guard_llbc(output / "arithmetic/source.llbc")
+        polygon_selected = polygon.guard_llbc(output / "arithmetic/source.llbc")
+        history_delay_selected = history_delay.guard_llbc(output / "arithmetic/source.llbc")
+        polygon_traversal_selected = polygon_traversal.guard_llbc(output / "arithmetic/source.llbc")
+        polygon_slab_update_selected = polygon_slab_update.guard_llbc(output / "arithmetic/source.llbc")
+        polygon_endpoint_guard_selected = polygon_endpoint_guard.guard_llbc(output / "arithmetic/source.llbc")
+        affine_finite_guard_selected = affine_finite_guard.guard_llbc(output / "arithmetic/source.llbc")
+        guard_budget_selected = guard_budget.guard_llbc(output / "arithmetic/source.llbc")
+        affine_cell_guard_selected = affine_cell_guard.guard_llbc(output / "arithmetic/source.llbc")
+        affine_cell_guard_public_selected = affine_cell_guard_public.guard_llbc(output / "arithmetic/source.llbc")
+        polygon_cell_guard_selected = polygon_cell_guard.guard_llbc(output / "arithmetic/source.llbc")
+        polygon_construction_selected = polygon_construction.guard_llbc(output / "arithmetic/source.llbc")
+        manifest_guard_selected = manifest_guard.guard_llbc(output / "arithmetic/source.llbc")
+        guarded_interval_selected = guarded_interval.guard_llbc(output / "arithmetic/source.llbc")
+        if {p.name for p in arithmetic.iterdir()} != set(GENERATED):
+            raise ValueError("unexpected arithmetic files or external-model templates")
+        (arithmetic / "Types.lean").write_text(share_word_types(
+            (arithmetic / "Types.lean").read_text(), normalized_public["Types.lean"],
+            stored_float=(LANE / "Navier/Source/TypesExternal.lean").read_text()))
+        arithmetic_expected = LANE / ARITHMETIC_DIRECTORY
+        if mode == "check":
+            for name in GENERATED:
+                if (arithmetic / name).read_bytes() != (arithmetic_expected / name).read_bytes():
+                    raise ValueError(f"stale {ARITHMETIC_DIRECTORY}/{name}; run generate")
+        shutil.copytree(output / "lowered/Navier", output / "arithmetic/Navier", dirs_exist_ok=True)
+        prove(output / "arithmetic", ARITHMETIC_PROOFS, source_directory=ARITHMETIC_DIRECTORY)
+        release = translate(output / "raw-release", RELEASE_ROOTS, aeneas, charon,
+                            namespace="NavierReleaseSource", subdir=RELEASE_DIRECTORY)
+        release_files = {p.name: p.read_text() for p in release.iterdir()}
+        release_generated = prepare(output / "release-lowered",
+            bind_release(release_files, normalized_public["Types.lean"]),
+            source_directory=RELEASE_DIRECTORY)
+        release_expected = LANE / RELEASE_DIRECTORY
+        if mode == "check":
+            for name in GENERATED:
+                if (release_generated / name).read_bytes() != (release_expected / name).read_bytes():
+                    raise ValueError(f"stale {RELEASE_DIRECTORY}/{name}; run generate")
+        shutil.copytree(output / "lowered/Navier", output / "release-lowered/Navier", dirs_exist_ok=True)
+        prove(output / "release-lowered", RELEASE_PROOFS, models=True, source_directory=RELEASE_DIRECTORY)
+        audited = translate(output / "raw-audited", AUDITED_ROOTS, aeneas, charon,
+                            namespace="NavierAuditedSource", subdir=AUDITED_DIRECTORY)
+        audited_files = {p.name: p.read_text() for p in audited.iterdir()}
+        audited_generated = prepare(output / "audited-lowered", bind_audited(audited_files, {
+            "Source": normalized_public["Types.lean"],
+            "ArithmeticSource": (arithmetic / "Types.lean").read_text(),
+            "ReleaseSource": (release_generated / "Types.lean").read_text(),
+        }), source_directory=AUDITED_DIRECTORY)
+        audited_expected = LANE / AUDITED_DIRECTORY
+        if mode == "check":
+            for name in GENERATED:
+                if (audited_generated / name).read_bytes() != (audited_expected / name).read_bytes():
+                    raise ValueError(f"stale {AUDITED_DIRECTORY}/{name}; run generate")
+        for source in (output / "lowered/Navier", output / "arithmetic/Navier",
+                       output / "release-lowered/Navier"):
+            shutil.copytree(source, output / "audited-lowered/Navier", dirs_exist_ok=True)
+        prove(output / "audited-lowered", AUDITED_PROOFS, models=True, source_directory=AUDITED_DIRECTORY)
+        barrier = translate(output / "barrier", BARRIER_ROOTS, aeneas, charon,
+                            namespace="NavierBarrierSource", subdir=BARRIER_DIRECTORY)
+        if {p.name for p in barrier.iterdir()} != set(GENERATED):
+            raise ValueError("unexpected barrier files or external-model templates")
+        barrier_expected = LANE / BARRIER_DIRECTORY
+        if mode == "check":
+            for name in GENERATED:
+                if (barrier / name).read_bytes() != (barrier_expected / name).read_bytes():
+                    raise ValueError(f"stale {BARRIER_DIRECTORY}/{name}; run generate")
+        prove(output / "barrier", BARRIER_PROOFS, source_directory=BARRIER_DIRECTORY)
+        film = translate(output / "film", FILM_ROOTS, aeneas, charon,
+                         namespace="NavierFilmSource", subdir=FILM_DIRECTORY)
+        if {p.name for p in film.iterdir()} != set(GENERATED):
+            raise ValueError("unexpected film files or external-model templates")
+        if mode == "check":
+            for name in GENERATED:
+                if (film / name).read_bytes() != (LANE / FILM_DIRECTORY / name).read_bytes():
+                    raise ValueError(f"stale {FILM_DIRECTORY}/{name}; run generate")
+        prove(output / "film", FILM_PROOFS, source_directory=FILM_DIRECTORY)
+        rational_raw = translate(output / "raw-rational", rational.ROOTS, aeneas, charon,
+                                 namespace=rational.NAMESPACE, subdir=rational.DIRECTORY,
+                                 include=("num_rational",))
+        rational_files = {p.name: p.read_text() for p in rational_raw.iterdir()}
+        rational_generated = prepare(output / "rational-lowered", rational.bind_rational(rational_files),
+                                     source_directory=rational.DIRECTORY)
+        rational_expected = LANE / rational.DIRECTORY
+        if mode == "check":
+            for name in GENERATED:
+                if (rational_generated / name).read_bytes() != (rational_expected / name).read_bytes():
+                    raise ValueError(f"stale {rational.DIRECTORY}/{name}; run generate")
+        prove(output / "rational-lowered", rational.PROOFS, models=True, source_directory=rational.DIRECTORY)
+        bigint_raw = translate(output / "raw-bigint", bigint.ROOTS, aeneas, charon,
+                               namespace=bigint.NAMESPACE, subdir=bigint.DIRECTORY, include=bigint.INCLUDE)
+        bigint_files = {p.name: p.read_text() for p in bigint_raw.iterdir()}
+        bigint_generated = output / "bigint-lowered" / bigint.DIRECTORY
+        bigint_generated.mkdir(parents=True)
+        bigint_expected = LANE / bigint.DIRECTORY
+        for name, content in bigint.bind_bigint(bigint_files).items():
+            (bigint_generated / name).write_text(content)
+            if mode == "check" and (bigint_generated / name).read_bytes() != (bigint_expected / name).read_bytes():
+                raise ValueError(f"stale {bigint.DIRECTORY}/{name}; run generate")
+        shutil.copyfile(bigint_expected / "FunsExternal.lean", bigint_generated / "FunsExternal.lean")
+        prove(output / "bigint-lowered", bigint.PROOFS, source_directory=bigint.DIRECTORY,
+              source_files=("Types", "FunsExternal", "Funs"))
+        construction_raw = translate(output / "raw-construction", construction.ROOTS, aeneas, charon,
+                                     namespace=construction.NAMESPACE, subdir=construction.DIRECTORY,
+                                     include=construction.INCLUDE)
+        construction_files = {p.name: p.read_text() for p in construction_raw.iterdir()}
+        construction_bound = construction.bind_construction(
+            construction_files, (bigint_generated / "Types.lean").read_text())
+        construction_generated = prepare(output / "construction-lowered", construction_bound,
+                                         source_directory=construction.DIRECTORY)
+        if mode == "check":
+            for name in GENERATED:
+                if (construction_generated / name).read_bytes() != (LANE / construction.DIRECTORY / name).read_bytes():
+                    raise ValueError(f"stale {construction.DIRECTORY}/{name}; run generate")
+        prove(output / "construction-lowered", construction.PROOFS, models=True,
+              source_directory=construction.DIRECTORY)
+        if source_snapshot() != before:
+            raise ValueError("source inputs changed during verification")
+        if tool_pins() != (aeneas, charon, pins):
+            raise ValueError("canonical translator paths or pins changed during verification")
+        if mode == "generate":
+            publish_generated({
+                "Navier/Source": generated, ARITHMETIC_DIRECTORY: arithmetic,
+                RELEASE_DIRECTORY: release_generated, AUDITED_DIRECTORY: audited_generated,
+                BARRIER_DIRECTORY: barrier, FILM_DIRECTORY: film, rational.DIRECTORY: rational_generated,
+                bigint.DIRECTORY: bigint_generated,
+                construction.DIRECTORY: construction_generated,
+            }, retained)
+        elif generated_snapshot() != retained:
+            raise ValueError("generated targets changed during verification")
+        report["status"] = "generated_model_checks_passed"
+        report["barrier_roots"] = BARRIER_ROOTS
+        report["barrier_generated_sha256"] = {
+            name: hashlib.sha256((barrier / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["film_roots"] = FILM_ROOTS
+        report["film_generated_sha256"] = {
+            name: hashlib.sha256((film / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["rational_roots"] = rational.ROOTS
+        report["rational_generated_sha256"] = {
+            name: hashlib.sha256((rational_generated / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["rational_raw_sha256"] = {
+            name: hashlib.sha256(content.encode()).hexdigest() for name, content in rational_files.items()
+        }
+        report["bigint_roots"] = bigint.ROOTS
+        report["bigint_include"] = bigint.INCLUDE
+        report["bigint_generated_sha256"] = {
+            name: hashlib.sha256((bigint_generated / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["bigint_raw_sha256"] = {
+            name: hashlib.sha256(content.encode()).hexdigest() for name, content in bigint_files.items()
+        }
+        report["bigint_type_normalization"] = "five identical discriminant matches with namespaced instances"
+        report["bigint_library_boundary"] = "standard Slice.last read model; native allocation, normalization preservation and arithmetic remain separate"
+        report["construction_roots"] = construction.ROOTS
+        report["construction_include"] = construction.INCLUDE
+        report["construction_generated_sha256"] = {
+            name: hashlib.sha256((construction_generated / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["construction_raw_sha256"] = {
+            name: hashlib.sha256(content.encode()).hexdigest() for name, content in construction_files.items()
+        }
+        report["construction_boundary"] = construction.BOUNDARY
+        report["kernel_roots"] = ROOTS
+        report["arithmetic_roots"] = ARITHMETIC_ROOTS
+        report["history_addition_selected_id"] = history_selected
+        report["release_time_roots"] = release_time.ROOTS
+        report["release_time_retention_patterns"] = release_time.ROOTS_IF_EXISTS
+        report["release_time_graph"] = release_time_selected
+        report["affine_guard_roots"] = affine_guard.ROOTS
+        report["affine_guard_graph"] = affine_guard_selected
+        report["polygon_roots"] = polygon.ROOTS
+        report["polygon_graph"] = polygon_selected
+        report["history_delay_roots"] = history_delay.ROOTS
+        report["history_delay_retention_patterns"] = history_delay.ROOTS_IF_EXISTS
+        report["history_delay_graph"] = history_delay_selected
+        report["polygon_traversal_roots"] = polygon_traversal.ROOTS
+        report["polygon_traversal_graph"] = polygon_traversal_selected
+        report["polygon_slab_update_roots"] = polygon_slab_update.ROOTS
+        report["polygon_slab_update_graph"] = polygon_slab_update_selected
+        report["polygon_endpoint_guard_roots"] = polygon_endpoint_guard.ROOTS
+        report["polygon_endpoint_guard_graph"] = polygon_endpoint_guard_selected
+        report["affine_finite_guard_roots"] = affine_finite_guard.ROOTS
+        report["affine_finite_guard_graph"] = affine_finite_guard_selected
+        report["guard_budget_roots"] = guard_budget.ROOTS
+        report["guard_budget_graph"] = guard_budget_selected
+        report["affine_cell_guard_roots"] = affine_cell_guard.ROOTS
+        report["affine_cell_guard_graph"] = affine_cell_guard_selected
+        report["affine_cell_guard_public_roots"] = affine_cell_guard_public.ROOTS
+        report["affine_cell_guard_public_graph"] = affine_cell_guard_public_selected
+        report["polygon_cell_guard_roots"] = polygon_cell_guard.ROOTS
+        report["polygon_cell_guard_graph"] = polygon_cell_guard_selected
+        report["polygon_construction_roots"] = polygon_construction.ROOTS
+        report["polygon_construction_retention_patterns"] = polygon_construction.ROOTS_IF_EXISTS
+        report["polygon_construction_graph"] = polygon_construction_selected
+        report["manifest_guard_roots"] = manifest_guard.ROOTS
+        report["manifest_guard_retention_patterns"] = manifest_guard.ROOTS_IF_EXISTS
+        report["manifest_guard_graph"] = manifest_guard_selected
+        report["guarded_interval_roots"] = guarded_interval.ROOTS
+        report["guarded_interval_retention_patterns"] = guarded_interval.ROOTS_IF_EXISTS
+        report["guarded_interval_graph"] = guarded_interval_selected
+        report["observation_function_ids"] = observation_selected
+        report["fixed_probe_roots"] = fixed_probe.ROOTS
+        report["fixed_probe_retention_patterns"] = fixed_probe.ROOTS_IF_EXISTS
+        report["fixed_probe_graph"] = fixed_probe_selected
+        report["fixed_probe_operator_root"] = fixed_probe_operator.ROOT_RUST_PATH
+        report["fixed_probe_operator_graph"] = fixed_probe_operator_selected
+        report["fixed_probe_cohort_roots"] = fixed_probe_cohort.ROOTS
+        report["fixed_probe_cohort_graph"] = fixed_probe_cohort_selected
+        report["fixed_probe_exposure_roots"] = fixed_probe_exposure.ROOTS
+        report["fixed_probe_exposure_graph"] = fixed_probe_exposure_selected
+        report["arithmetic_generated_sha256"] = {
+            name: hashlib.sha256((arithmetic / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["release_roots"] = RELEASE_ROOTS
+        report["audited_roots"] = AUDITED_ROOTS
+        report["audited_generated_sha256"] = {
+            name: hashlib.sha256((audited_generated / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["raw_audited_sha256"] = {
+            name: hashlib.sha256(content.encode()).hexdigest() for name, content in audited_files.items()
+        }
+        report["release_generated_sha256"] = {
+            name: hashlib.sha256((release_generated / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["raw_release_sha256"] = {
+            name: hashlib.sha256(content.encode()).hexdigest() for name, content in release_files.items()
+        }
+        report["release_model_sha256"] = {
+            name: hashlib.sha256((release_generated / name).read_bytes()).hexdigest() for name in MODELS
+        }
+        report["policy_roots"] = POLICY_ROOTS
+        report["adapter_roots"] = ADAPTER_ROOTS
+        report["roots"] = PUBLIC_ROOTS
+        report["public_opaque"] = PUBLIC_OPAQUE
+        report["kernel_generated_sha256"] = {
+            name: hashlib.sha256((kernels / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["llbc_sha256"] = {
+            phase: hashlib.sha256((output / phase / "source.llbc").read_bytes()).hexdigest()
+            for phase in ("kernels", "arithmetic", "raw-policy", "raw-adapter", "raw-public", "raw-release", "raw-audited", "barrier", "film", "raw-rational", "raw-bigint", "raw-construction")
+        }
+        report["raw_policy_sha256"] = {
+            name: hashlib.sha256(content).hexdigest() for name, content in raw_files.items()
+        }
+        report["policy_generated_sha256"] = {
+            name: hashlib.sha256((policy / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["raw_adapter_sha256"] = {
+            name: hashlib.sha256(content).hexdigest() for name, content in adapter_files.items()
+        }
+        report["adapter_generated_sha256"] = {
+            name: hashlib.sha256((adapter_generated / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+        report["raw_public_sha256"] = {
+            name: hashlib.sha256(content).hexdigest() for name, content in public_files.items()
+        }
+        report["model_files_sha256"] = {
+            name: hashlib.sha256((generated / name).read_bytes()).hexdigest() for name in PUBLIC_MODELS
+        }
+        report["normalization"] = ("three NonZero field identifiers, two Minerva error source-comment locations, "
+                                   "exact public imports/section parameters, shared Vav record error, "
+                                   "four identical physical types shared by release, rational capability parameters "
+                                   "explicit binders on one rational comparison instance and three trailing spaces; "
+                                   "generated function bodies unchanged")
+        report["model_boundaries"] = {
+            "policy": "Minerva NonZero subtype and clone/new/get; Rust core correspondence external",
+            "adapter": "distinct stored-bit F64 carrier and to_bits; native representation correspondence external",
+            "public": "FFT-plan carrier and duration/build operations; shared generated Petri controller; transport fields and cell accessor generated; native arithmetic correspondence external",
+            "program": "reservation decision parameter preserves Vec contents; is_empty reads the represented list; native capacity and allocator correspondence external; callback failure/divergence retained",
+            "record": "five carrier aliases, five operation aliases and the identical error type from Vav's generated source",
+            "release": "shared physical types and Minerva's generated PetriFiring/apply; physical preparation and complete mutable returns generated; outer wrapper and numerical callbacks external",
+            "rational": "native Ratio algorithms and wrapper control flow; BigInt, ordering and library default calls are explicit capabilities; magnitude interpretation, totality and algebraic laws require separate premises",
+        }
+        report["generated_sha256"] = {
+            name: hashlib.sha256((generated / name).read_bytes()).hexdigest() for name in GENERATED
+        }
+    if source_snapshot() != before:
+        raise ValueError("source inputs changed during verification")
+    report["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Navier {mode} completed; report: {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "generate", "probe"))
+    parser.add_argument("--output", type=Path, help="new directory for retained logs and report")
+    arguments = parser.parse_args()
+    if arguments.mode == "probe" and arguments.output is None:
+        parser.error("probe requires --output to retain blocked lowerings")
+    if arguments.output:
+        verify(arguments.mode, arguments.output.resolve())
+    else:
+        with tempfile.TemporaryDirectory(prefix="navier-source-") as scratch:
+            verify(arguments.mode, Path(scratch) / "verification")
+        print("Temporary verification files removed; use --output to retain them.")
+
+
+if __name__ == "__main__":
+    main()

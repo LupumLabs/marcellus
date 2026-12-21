@@ -1,0 +1,584 @@
+"""Portable tamper regressions for the two actual budget debit/observer pairs."""
+
+import copy
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import guard_budget_models as models
+import release_time_models as shared
+
+USIZE = {"Literal": {"UInt": "Usize"}}
+U64 = {"Literal": {"UInt": "U64"}}
+BOOL = {"Literal": "Bool"}
+EMPTY = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+FUNCTIONS = {"cell_charge": 0, "cell_remaining": 1, "polygon_charge": 2, "polygon_remaining": 3}
+TYPES = {"result": 0, "quantity": 1, "history_error": 2, "field": 3, "cell_error": 4,
+    "endpoint": 5, "triple_error": 6, "polygon_error": 7, "cell_budget": 8, "polygon_budget": 9}
+
+
+def parameters(regions=0, types=()):
+    return {"regions": [{"index": i} for i in range(regions)],
+        "types": [{"index": i, "name": name} for i, name in enumerate(types)], "const_generics": [],
+        "trait_clauses": [], "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []}
+
+
+def meta(name, local=True, public=True):
+    return {"name": shared._path(name) if isinstance(name, str) else name,
+        "is_local": local, "opacity": "Transparent" if local else "Foreign", "attr_info": {"public": public}}
+
+
+def a(key, *arguments):
+    return shared._adt(TYPES[key], arguments)
+
+
+def statement(kind):
+    return {"kind": kind}
+
+
+def block(*statements):
+    return {"statements": list(statements)}
+
+
+def scalar(value):
+    return {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", str(value)]}}}, "ty": USIZE}}
+
+
+@lru_cache(maxsize=1)
+def _fixture():
+    """Four independent typed bodies and all error payload layouts.
+
+    No ignored artifact or production expected-action helper constructs this
+    fixture. It retains source transport, not a second numerical budget model.
+    """
+    v = lambda index: {"TypeVar": {"Free": index}}
+    enum_specs = {
+        "result": ("core.result.Result", False, ("T", "E"), (("Ok", ((None, v(0)),)), ("Err", ((None, v(1)),)))),
+        "quantity": ("navier.reference.history.HistoryQuantity", True, (), tuple((name, ()) for name in (
+            "FieldAmount", "Position", "ElapsedTime", "Circumference", "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition"))),
+        "history_error": ("navier.reference.history.HistoryError", True, (), (("Nonfinite", (("quantity", a("quantity")),)),
+            ("Negative", (("quantity", a("quantity")),)), ("ZeroCircumference", ()), ("OutsideCircle", (("quantity", a("quantity")),)),
+            ("CellCount", (("actual", USIZE),)), ("Capacity", (("quantity", a("quantity")),)))),
+        "field": (models._CELL + ".CellGuardField", True, (), (("Source", ()), ("Derivative", ()), ("Threshold", ()))),
+        "cell_error": (models._CELL + ".CellGuardError", True, (), (("Exhausted", ()),
+            ("Cell", (("cell", USIZE), ("cells", USIZE))), ("Nonfinite", (("field", a("field")), ("cell", USIZE))),
+            ("Capacity", ()), ("History", ((None, a("history_error")),)))),
+        "endpoint": (models._POLYGON + ".PolygonEndpoint", True, (), (("Start", ()), ("Finish", ()))),
+        "triple_error": ("navier.reference.triple.Error", True, (), (("TermCount", (("actual", USIZE),)),
+            ("Nonfinite", (("term", USIZE), ("factor", USIZE))), ("Capacity", ()))),
+        "polygon_error": (models._POLYGON + ".PolygonError", True, (), (("Exhausted", ()), ("SlabCount", (("actual", USIZE),)),
+            ("CellCount", (("slab", USIZE), ("actual", USIZE), ("expected", USIZE))), ("ZeroDuration", (("slab", USIZE),)),
+            ("Residual", (("slab", USIZE), ("endpoint", a("endpoint")), ("cell", USIZE), ("error", a("triple_error")))),
+            ("History", (("slab", USIZE), ("error", a("history_error")))))),
+    }
+    types = []
+    for key, (name, local, binders, variants) in enum_specs.items():
+        types.append({"def_id": TYPES[key], "item_meta": meta(name, local), "src": "TopLevel", "generics": parameters(types=binders),
+            "kind": {"Enum": [{"id": index, "name": name, "attr_info": {"public": True},
+                "fields": [{"name": name, "ty": ty, "attr_info": {"public": True}} for name, ty in fields],
+                "discriminant": {"Scalar": {"Signed": ["Isize", str(index)]}}} for index, (name, fields) in enumerate(variants)]}})
+    for key, name in (("cell_budget", models._CELL + ".CellGuardBudget"), ("polygon_budget", models._POLYGON + ".PolygonBudget")):
+        types.append({"def_id": TYPES[key], "item_meta": meta(name), "src": "TopLevel", "generics": parameters(),
+            "kind": {"Struct": [{"name": "remaining", "ty": USIZE, "attr_info": {"public": False}}]}})
+    functions = []
+    for key, identity in FUNCTIONS.items():
+        family, method = key.split("_", 1)
+        charge = method == "charge"
+        owner = models._CELL if family == "cell" else models._POLYGON
+        unit, receiver, error = shared._tuple(), a(family + "_budget"), a(family + "_error")
+        output = a("result", unit, error) if charge else USIZE
+        locals_ = [output, {"Ref": [{"Body": 1}, receiver, "Mut" if charge else "Shared"]}]
+        if charge:
+            locals_ += [BOOL, USIZE, error, USIZE, unit]
+        def p(index):
+            return {"kind": {"Local": index}, "ty": locals_[index]}
+        def copy_(index):
+            return {"Copy": p(index)}
+        def move(index):
+            return {"Move": p(index)}
+        field = {"kind": {"Projection": [{"kind": {"Projection": [p(1), "Deref"]}, "ty": receiver},
+            {"Field": [{"Adt": [TYPES[family + "_budget"], None]}, 0]}]}, "ty": USIZE}
+        def use(destination, operand):
+            return statement({"Assign": [destination, {"Use": [operand, "Yes"]}]})
+        def aggregate(target, ty, variant, operands):
+            return statement({"Assign": [p(target), {"Aggregate": [{"Adt": [ty["Adt"], variant, None]}, operands]}]})
+        if charge:
+            success = block(statement({"Assign": [p(5), {"BinaryOp": [{"Sub": "Panic"}, {"Copy": field}, scalar(1)]}]}),
+                use(field, move(5)), aggregate(6, unit, None, []), aggregate(0, output, 0, [move(6)]), statement("Return"))
+            body = block(use(p(3), {"Copy": field}), statement({"Assign": [p(2), {"BinaryOp": ["Eq", move(3), scalar(0)]}]}),
+                statement({"Switch": {"If": [move(2), block(), success]}}), aggregate(4, error, 0, []),
+                aggregate(0, output, 1, [move(4)]), statement("Return"))
+        else:
+            body = block(use(p(0), {"Copy": field}), statement("Return"))
+        name = shared._path(owner) + [{"Impl": {"Ty": {"params": parameters(), "skip_binder": receiver,
+            "kind": "InherentImplBlock"}}}] + shared._path(method)
+        functions.append({"def_id": identity, "item_meta": meta(name, public=not charge), "src": "TopLevel", "is_global_initializer": None,
+            "generics": parameters(regions=1), "signature": shared._signature([shared._ref(0, receiver, "Mut" if charge else "Shared")], output),
+            "body": {"Structured": {"bound_body_regions": 2, "locals": {"arg_count": 1,
+                "locals": [{"index": index, "ty": ty} for index, ty in enumerate(locals_)]}, "body": body}}})
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+        "global_decls": [], "trait_decls": [], "trait_impls": [], "ordered_decls": [
+            {"Type": {"NonRec": index}} for index in range(10)] + [{"Fun": {"NonRec": index}} for index in range(4)]}}
+
+
+def fixture():
+    return json.loads(json.dumps(_fixture()))
+
+
+class GuardBudgetTests(unittest.TestCase):
+    def function(self, data, key="cell_charge"):
+        return next(item for item in data["translated"]["fun_decls"] if item["def_id"] == FUNCTIONS[key])
+
+    def body(self, data, key="cell_charge"):
+        return self.function(data, key)["body"]["Structured"]
+
+    def statements(self, data, key="cell_charge"):
+        return self.body(data, key)["body"]["statements"]
+
+    def success(self, data, key="cell_charge"):
+        return self.statements(data, key)[2]["kind"]["Switch"]["If"][2]["statements"]
+
+    def type(self, data, key):
+        return next(item for item in data["translated"]["type_decls"] if item["def_id"] == TYPES[key])
+
+    def reject(self, change, message=".+"):
+        data = fixture()
+        change(data)
+        with self.assertRaisesRegex(ValueError, message):
+            models.guard_data(data)
+
+    def charges(self):
+        return ("cell_charge", "polygon_charge")
+
+    def observers(self):
+        return ("cell_remaining", "polygon_remaining")
+
+    def test_four_actual_roots_are_closed_with_no_optional_escape(self):
+        report = models.guard_data(fixture())
+        self.assertEqual(models.ROOTS, (
+            "crate::reference::transport::periodic::audit::affine::time::guard::_::charge",
+            "crate::reference::transport::periodic::audit::affine::time::guard::_::remaining",
+            "crate::reference::transport::periodic::audit::polygon::_::charge",
+            "crate::reference::transport::periodic::audit::polygon::_::remaining"))
+        self.assertEqual(models.ROOTS_IF_EXISTS, ())
+        self.assertEqual(models.PROOFS, ("Arithmetic/GuardBudgets", "Arithmetic/GuardBudgetsRegressions"))
+        self.assertEqual(report["selected_function_ids"], [0, 1, 2, 3])
+        self.assertEqual(report["reachable_function_ids"], [0, 1, 2, 3])
+        self.assertEqual(report["reachable_local_function_ids"], [0, 1, 2, 3])
+        self.assertEqual(report["reachable_type_ids"], list(range(10)))
+        self.assertEqual(report["standard_type_declaration_ids"], [0])
+        self.assertEqual(len(report["type_edges"]), 14)
+        for key in ("reachable_global_ids", "reachable_trait_declaration_ids", "reachable_trait_implementation_ids",
+                "trait_witness_function_ids", "intrinsic_trait_declaration_ids", "intrinsic_trait_implementation_ids",
+                "call_edges", "global_edges", "trait_witness_edges"):
+            self.assertEqual(report[key], [], key)
+
+    def test_each_actual_root_is_mandatory_even_with_optional_selector_metadata(self):
+        for key in FUNCTIONS:
+            def change(data, key=key):
+                data["translated"]["fun_decls"].remove(self.function(data, key))
+                data["translated"]["options"] = {"start_from_if_exists": list(models.ROOTS)}
+            self.reject(change, "unique")
+
+    def test_each_selected_but_unordered_root_is_rejected(self):
+        for identity in FUNCTIONS.values():
+            self.reject(lambda data, identity=identity: data["translated"]["ordered_decls"].remove(
+                {"Fun": {"NonRec": identity}}), "discarded")
+
+    def test_duplicate_or_noninteger_ids_in_every_declaration_table_fail_closed(self):
+        for table in ("fun_decls", "type_decls", "global_decls", "trait_decls", "trait_impls"):
+            def change(data, table=table):
+                item = data["translated"][table][0] if data["translated"][table] else {"def_id": 99}
+                data["translated"][table].extend([copy.deepcopy(item), copy.deepcopy(item)])
+            self.reject(change, "duplicate")
+            self.reject(lambda data, table=table: data["translated"][table].append({"def_id": True}), "malformed")
+            self.reject(lambda data, table=table: data["translated"][table].append({"def_id": -1}), "malformed")
+
+    def test_duplicate_recursive_or_unresolved_order_entries_fail_closed(self):
+        for entry in ({"Fun": {"NonRec": 0}}, {"Fun": {"Rec": [0]}}, {"Fun": {"NonRec": 99}},
+                {"TraitImpl": {"NonRec": 99}}, {"Global": {"NonRec": 99}}, {"Type": {"NonRec": True}}):
+            self.reject(lambda data, entry=entry: data["translated"]["ordered_decls"].append(entry))
+
+    def test_each_root_requires_its_unique_module_and_method_identity(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][-1]["Ident"].__setitem__(0, "wrapper"), "unique")
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][0]["Ident"].__setitem__(0, "foreign"), "unique")
+            def duplicate(data, key=key):
+                item = copy.deepcopy(self.function(data, key))
+                item["def_id"] = 99
+                data["translated"]["fun_decls"].append(item)
+            self.reject(duplicate, "unique")
+
+    def test_distinct_concrete_budget_receiver_bindings_cannot_swap(self):
+        for key in FUNCTIONS:
+            other = "polygon_budget" if key.startswith("cell") else "cell_budget"
+            self.reject(lambda data, key=key, other=other: self.function(data, key)["item_meta"]["name"][-2]["Impl"]["Ty"].__setitem__(
+                "skip_binder", a(other)), "unique")
+
+    def test_inherent_owners_cannot_be_replaced_with_trait_or_generic_impls(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][-2].__setitem__("Impl", {"Trait": 99}), "unique")
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][-2]["Impl"]["Ty"]["params"][
+                "const_generics"].append({"index": 0, "name": "UNREVIEWED", "ty": USIZE}), "generic")
+
+    def test_charge_requires_mutable_receiver_and_observer_requires_shared_receiver(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key)["signature"]["inputs"][0]["Ref"].__setitem__(
+                2, "Shared" if key.endswith("charge") else "Mut"), "signature")
+            self.reject(lambda data, key=key: self.function(data, key)["signature"]["inputs"].__setitem__(
+                0, a("cell_budget" if key.startswith("cell") else "polygon_budget")), "signature")
+
+    def test_safe_rust_abi_local_source_and_visibility_are_exact(self):
+        for key in FUNCTIONS:
+            for name, value in (("is_unsafe", True), ("is_variadic", True), ("abi", "C")):
+                self.reject(lambda data, key=key, name=name, value=value: self.function(data, key)["signature"].__setitem__(name, value), "signature")
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["attr_info"].__setitem__("public", key.endswith("charge")), "signature")
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"].__setitem__("is_local", False), "signature")
+            self.reject(lambda data, key=key: self.function(data, key).__setitem__("src", {"TraitImpl": {}}), "signature")
+
+    def test_each_charge_result_keeps_its_own_error_and_unit_type(self):
+        for key in self.charges():
+            other = "polygon_error" if key == "cell_charge" else "cell_error"
+            self.reject(lambda data, key=key, other=other: self.function(data, key)["signature"]["output"]["Adt"]["generics"][
+                "types"].__setitem__(1, a(other)), "signature")
+            self.reject(lambda data, key=key: self.function(data, key)["signature"]["output"]["Adt"]["generics"][
+                "types"].__setitem__(0, BOOL), "signature")
+        for key in self.observers():
+            self.reject(lambda data, key=key: self.function(data, key)["signature"].__setitem__("output", U64), "signature")
+
+    def test_exact_receiver_lifetime_and_function_generic_bindings_are_required(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key)["signature"]["inputs"][0]["Ref"][0]["Var"].__setitem__("Free", 1), "signature")
+            self.reject(lambda data, key=key: self.function(data, key)["generics"]["regions"][0].__setitem__("index", 1), "generic")
+            self.reject(lambda data, key=key: self.function(data, key)["generics"]["trait_clauses"].append({"trait": 99}), "generic")
+            self.reject(lambda data, key=key: self.function(data, key)["generics"].__setitem__("unreviewed_effect", []), "generic")
+
+    def test_complete_transparent_actual_bodies_are_required(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key).__setitem__("body", "Opaque"), "opaque")
+            self.reject(lambda data, key=key: self.function(data, key).pop("body"), "opaque")
+            self.reject(lambda data, key=key: self.statements(data, key).clear(), "incomplete")
+        self.reject(lambda data: data.__setitem__("has_errors", True), "incomplete")
+        self.reject(lambda data: data.pop("has_errors"), "incomplete")
+
+    def test_generated_receiver_custody_body_regions_and_locals_are_exact(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.body(data, key)["locals"]["locals"][1]["ty"]["Ref"].__setitem__(2,
+                "Shared" if key.endswith("charge") else "Mut"), "locals")
+            self.reject(lambda data, key=key: self.body(data, key)["locals"]["locals"][1]["ty"]["Ref"][0].__setitem__("Body", 0), "locals")
+            self.reject(lambda data, key=key: self.body(data, key).__setitem__("bound_body_regions", 1), "lifetime")
+            self.reject(lambda data, key=key: self.body(data, key)["locals"]["locals"].append({"index": 99, "ty": BOOL}), "locals")
+
+    def test_generated_local_indices_argument_counts_and_place_types_are_checked(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.body(data, key)["locals"]["locals"][1].__setitem__("index", 99), "local signature")
+            self.reject(lambda data, key=key: self.body(data, key)["locals"].__setitem__("arg_count", 2), "incomplete")
+            self.reject(lambda data, key=key: self.statements(data, key)[0]["kind"]["Assign"][0].__setitem__("ty", BOOL), "place signature")
+
+    def test_budget_structs_keep_private_usize_remaining_and_no_extra_fields(self):
+        for key in ("cell_budget", "polygon_budget"):
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Struct"][0].__setitem__("name", "spent"), "storage")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Struct"][0].__setitem__("ty", U64), "storage")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Struct"][0]["attr_info"].__setitem__("public", True), "storage")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Struct"].append({"name": "extra", "ty": USIZE}), "shape")
+
+    def test_all_concrete_type_identities_ownership_visibility_and_shapes_are_required(self):
+        for key in TYPES:
+            self.reject(lambda data, key=key: self.type(data, key)["item_meta"]["name"][-1]["Ident"].__setitem__(0, "Unreviewed"), "unique")
+            self.reject(lambda data, key=key: self.type(data, key)["item_meta"].__setitem__("is_local", key == "result"), "ownership")
+            self.reject(lambda data, key=key: self.type(data, key)["item_meta"]["attr_info"].__setitem__("public", False), "ownership")
+            self.reject(lambda data, key=key: self.type(data, key).__setitem__("kind", {"Opaque": None}), "shape")
+            self.reject(lambda data, key=key: self.type(data, key).__setitem__("src", {"TraitImpl": {}}), "ownership")
+
+    def test_every_reachable_type_definition_and_order_entry_is_mandatory(self):
+        for key, identity in TYPES.items():
+            self.reject(lambda data, key=key: data["translated"]["type_decls"].remove(self.type(data, key)), "unique")
+            self.reject(lambda data, identity=identity: data["translated"]["ordered_decls"].remove({"Type": {"NonRec": identity}}), "discarded")
+
+    def test_reachable_types_must_precede_function_or_error_payload_users(self):
+        for identity in TYPES.values():
+            def change(data, identity=identity):
+                entry = {"Type": {"NonRec": identity}}
+                data["translated"]["ordered_decls"].remove(entry)
+                data["translated"]["ordered_decls"].append(entry)
+            self.reject(change, "out of order")
+        def nested(data):
+            order = data["translated"]["ordered_decls"]
+            order[1], order[2] = order[2], order[1]
+        self.reject(nested, "payload")
+
+    def test_result_generic_binders_and_complete_ok_err_payloads_are_required(self):
+        self.reject(lambda data: self.type(data, "result")["generics"]["types"].reverse(), "generic")
+        self.reject(lambda data: self.type(data, "result")["kind"]["Enum"].reverse(), "payload")
+        self.reject(lambda data: self.type(data, "result")["kind"]["Enum"][1]["fields"][0].__setitem__("ty", U64), "payload")
+        self.reject(lambda data: self.type(data, "result")["kind"]["Enum"][0]["fields"].clear(), "payload")
+
+    def test_every_error_and_context_enum_variant_is_retained(self):
+        for key in ("cell_error", "polygon_error", "triple_error", "history_error", "field", "endpoint", "quantity"):
+            for index in range(len(self.type(fixture(), key)["kind"]["Enum"])):
+                self.reject(lambda data, key=key, index=index: self.type(data, key)["kind"]["Enum"].pop(index), "shape")
+                self.reject(lambda data, key=key, index=index: self.type(data, key)["kind"]["Enum"][index].__setitem__("name", "Other"), "payload")
+
+    def test_exhausted_variant_identity_discriminant_and_visibility_are_exact(self):
+        for key in ("cell_error", "polygon_error"):
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Enum"][0].__setitem__("id", 1), "payload")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Enum"][0]["discriminant"]["Scalar"]["Signed"].__setitem__(1, "1"), "payload")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Enum"][0]["attr_info"].__setitem__("public", False), "payload")
+
+    def test_nested_error_payload_owner_and_field_order_cannot_change(self):
+        self.reject(lambda data: self.type(data, "cell_error")["kind"]["Enum"][2]["fields"].reverse(), "payload")
+        self.reject(lambda data: self.type(data, "cell_error")["kind"]["Enum"][4]["fields"][0].__setitem__("ty", a("polygon_error")), "payload")
+        self.reject(lambda data: self.type(data, "polygon_error")["kind"]["Enum"][4]["fields"].reverse(), "payload")
+        self.reject(lambda data: self.type(data, "polygon_error")["kind"]["Enum"][5]["fields"][1].__setitem__("ty", a("cell_error")), "payload")
+        self.reject(lambda data: self.type(data, "history_error")["kind"]["Enum"][0]["fields"][0].__setitem__("ty", a("field")), "payload")
+
+    def test_type_generic_regions_traits_and_effects_cannot_be_added(self):
+        for key in TYPES:
+            self.reject(lambda data, key=key: self.type(data, key)["generics"]["regions"].append({"index": 0}), "generic")
+            self.reject(lambda data, key=key: self.type(data, key)["generics"]["trait_clauses"].append({"trait": 99}), "generic")
+
+    def test_zero_test_uses_exact_original_remaining_field(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.statements(data, key)[0]["kind"]["Assign"][1]["Use"].__setitem__(0, scalar(1)), "zero test")
+            self.reject(lambda data, key=key: self.statements(data, key)[0]["kind"]["Assign"][1]["Use"][0]["Copy"]["kind"][
+                "Projection"][1]["Field"].__setitem__(1, 1), "field index")
+
+    def test_zero_comparison_operator_and_value_cannot_change(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.statements(data, key)[1]["kind"]["Assign"][1]["BinaryOp"].__setitem__(0, "Ne"), "zero test")
+            self.reject(lambda data, key=key: self.statements(data, key)[1]["kind"]["Assign"][1]["BinaryOp"][2]["Const"]["kind"][
+                "Literal"]["Scalar"]["Unsigned"].__setitem__(1, "1"), "zero test")
+
+    def test_zero_refusal_branch_cannot_be_inverted(self):
+        for key in self.charges():
+            def change(data, key=key):
+                branch = self.statements(data, key)[2]["kind"]["Switch"]["If"]
+                branch[1], branch[2] = branch[2], branch[1]
+            self.reject(change, "zero test")
+
+    def test_zero_refusal_cannot_debit_or_mutate_budget(self):
+        for key in self.charges():
+            def change(data, key=key):
+                branch = self.statements(data, key)[2]["kind"]["Switch"]["If"]
+                branch[1]["statements"] = copy.deepcopy(branch[2]["statements"][:2])
+            self.reject(change, "placement")
+
+    def test_debit_is_exactly_one_credit_in_each_distinct_budget(self):
+        for key in self.charges():
+            for value in ("0", "2"):
+                self.reject(lambda data, key=key, value=value: self.success(data, key)[0]["kind"]["Assign"][1]["BinaryOp"][2][
+                    "Const"]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, value), "debit amount")
+
+    def test_debit_reads_original_remaining_and_uses_checked_usize_subtraction(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.success(data, key)[0]["kind"]["Assign"][1]["BinaryOp"].__setitem__(0, {"Add": "Panic"}), "debit amount")
+            self.reject(lambda data, key=key: self.success(data, key)[0]["kind"]["Assign"][1]["BinaryOp"].__setitem__(0, {"Sub": "Wrapping"}), "debit amount")
+            self.reject(lambda data, key=key: self.success(data, key)[0]["kind"]["Assign"][1]["BinaryOp"].__setitem__(1, scalar(1)), "debit amount")
+
+    def test_debit_must_mutate_original_receiver_before_success_return(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.success(data, key).pop(1), "receiver mutation")
+            def change(data, key=key):
+                write = self.success(data, key)[1]["kind"]["Assign"]
+                write[0] = {"kind": {"Local": 5}, "ty": USIZE}
+            self.reject(change, "receiver mutation")
+            self.reject(lambda data, key=key: self.success(data, key).append(copy.deepcopy(self.success(data, key)[1])), "placement")
+
+    def test_debit_cannot_move_before_admission_test_or_after_result(self):
+        for key in self.charges():
+            def before(data, key=key):
+                debit = self.success(data, key).pop(0)
+                self.statements(data, key).insert(0, debit)
+            self.reject(before, "placement")
+            def after(data, key=key):
+                debit = self.success(data, key).pop(1)
+                self.success(data, key).append(debit)
+            self.reject(after, "placement")
+
+    def test_budget_write_uses_exact_decremented_value(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.success(data, key)[1]["kind"]["Assign"][1]["Use"][0]["Move"]["kind"].__setitem__(
+                "Local", 3), "receiver mutation")
+            self.reject(lambda data, key=key: self.success(data, key)[1]["kind"]["Assign"][1]["Use"].__setitem__(0, scalar(0)), "receiver mutation")
+
+    def test_complete_owned_budget_mutation_cannot_replace_receiver_with_local_copy(self):
+        for key in self.charges():
+            family = key.split("_", 1)[0]
+            def change(data, key=key, family=family):
+                body = self.body(data, key)
+                body["locals"]["locals"].append({"index": 7, "ty": a(family + "_budget")})
+                self.success(data, key)[1]["kind"]["Assign"][0]["kind"]["Projection"][0] = {
+                    "kind": {"Local": 7}, "ty": a(family + "_budget")}
+            self.reject(change, "locals")
+
+    def test_mutation_projection_keeps_concrete_budget_owner_and_typed_borrow(self):
+        for key in self.charges():
+            other = TYPES["polygon_budget" if key == "cell_charge" else "cell_budget"]
+            self.reject(lambda data, key=key, other=other: self.success(data, key)[1]["kind"]["Assign"][0]["kind"]["Projection"][
+                1]["Field"][0]["Adt"].__setitem__(0, other), "projection owner")
+            self.reject(lambda data, key=key: self.success(data, key)[1]["kind"]["Assign"][0].__setitem__("ty", U64), "projection signature")
+
+    def test_success_returns_exact_ok_unit_after_mutation(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.success(data, key)[3]["kind"]["Assign"][1]["Aggregate"][0]["Adt"].__setitem__(1, 1), "result")
+            self.reject(lambda data, key=key: self.success(data, key)[3]["kind"]["Assign"][1]["Aggregate"][1].clear(), "result")
+            self.reject(lambda data, key=key: self.success(data, key)[2]["kind"]["Assign"][1]["Aggregate"][1].append(scalar(0)), "result")
+
+    def test_success_return_cannot_fall_through_to_exhausted_result(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.success(data, key).pop(), "result")
+
+    def test_zero_returns_exact_exhausted_error_without_conversion(self):
+        for key in self.charges():
+            self.reject(lambda data, key=key: self.statements(data, key)[3]["kind"]["Assign"][1]["Aggregate"][0]["Adt"].__setitem__(1, 1), "result")
+            self.reject(lambda data, key=key: self.statements(data, key)[4]["kind"]["Assign"][1]["Aggregate"][0]["Adt"].__setitem__(1, 0), "result")
+            self.reject(lambda data, key=key: self.statements(data, key)[4]["kind"]["Assign"][1]["Aggregate"][1].clear(), "result")
+
+    def test_cell_and_polygon_exhausted_constructors_cannot_cross(self):
+        for key in self.charges():
+            other = a("polygon_error" if key == "cell_charge" else "cell_error")
+            self.reject(lambda data, key=key, other=other: self.statements(data, key)[3]["kind"]["Assign"][1]["Aggregate"][0][
+                "Adt"].__setitem__(0, other["Adt"]), "result")
+
+    def test_remaining_observer_returns_original_field_without_debit(self):
+        for key in self.observers():
+            self.reject(lambda data, key=key: self.statements(data, key)[0]["kind"]["Assign"][1]["Use"].__setitem__(0, scalar(0)), "observer")
+            self.reject(lambda data, key=key: self.statements(data, key).insert(0, copy.deepcopy(self.statements(data, key)[0])), "observer")
+            self.reject(lambda data, key=key: self.statements(data, key).pop(), "observer")
+
+    def test_observer_projection_must_use_its_own_typed_shared_receiver(self):
+        for key in self.observers():
+            other = TYPES["polygon_budget" if key == "cell_remaining" else "cell_budget"]
+            self.reject(lambda data, key=key, other=other: self.statements(data, key)[0]["kind"]["Assign"][1]["Use"][0]["Copy"][
+                "kind"]["Projection"][1]["Field"][0]["Adt"].__setitem__(0, other), "projection owner")
+
+    def test_any_added_regular_foreign_or_trait_witness_call_fails_closed(self):
+        for key in FUNCTIONS:
+            def change(data, key=key):
+                self.statements(data, key).insert(0, statement({"Call": {"call": {"func": {"Regular": {
+                    "kind": {"Fun": {"Regular": 99}}, "generics": EMPTY}}, "args": [],
+                    "dest": {"kind": {"Local": 0}, "ty": self.function(data, key)["signature"]["output"]}},
+                    "on_unwind": block(statement("UnwindResume"))}}))
+            self.reject(change, "call")
+
+    def test_dynamic_builtin_and_function_pointer_effects_fail_closed(self):
+        for function in ({"Pointer": "dynamic"}, {"Regular": {"kind": {"Fun": {"Builtin": {"Index": {}}}}, "generics": EMPTY}},
+                {"Regular": {"kind": {"TraitMethod": [99, 0]}, "generics": EMPTY}}):
+            def change(data, function=function):
+                self.statements(data).insert(0, statement({"Call": {"call": {"func": function, "args": [],
+                    "dest": {"kind": {"Local": 0}, "ty": self.function(data)["signature"]["output"]}},
+                    "on_unwind": block(statement("UnwindResume"))}}))
+            self.reject(change, "call")
+        self.reject(lambda data: self.statements(data)[1]["kind"]["Assign"][1]["BinaryOp"].__setitem__(2,
+            {"Const": {"kind": {"FnPtr": {"Fun": {"Regular": 99}}}, "ty": USIZE}}), "constant|function")
+
+    def test_missing_opaque_project_dependencies_cannot_be_accepted_by_default(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].append({"def_id": 99,
+            "item_meta": {"is_local": True}, "body": "Opaque"}), "opaque")
+
+    def test_initializer_roles_and_global_debit_dependencies_are_rejected(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key).__setitem__("is_global_initializer", 0), "signature")
+        def change(data):
+            data["translated"]["global_decls"].append({"def_id": 0, "ty": USIZE})
+            self.statements(data)[0]["kind"]["Assign"][1]["Use"][0]["Copy"]["kind"] = {"Global": {"id": 0, "generics": EMPTY}}
+        self.reject(change, "global dependency")
+
+    def test_new_drops_assertions_loops_abort_or_borrow_effects_fail_closed(self):
+        for effect in ({"Drop": {}}, {"Assert": {}}, {"Loop": block(statement("Return"))}, {"Abort": "Panic"},
+                {"Borrowck": {"Other": True}}, {"Continue": 0}):
+            self.reject(lambda data, effect=effect: self.statements(data).insert(0, statement(effect)))
+
+    def test_boolean_integer_aliases_cannot_bypass_typed_schemas(self):
+        self.reject(lambda data: self.type(data, "result")["kind"]["Enum"][1].__setitem__("id", True), "payload")
+        self.reject(lambda data: self.function(data)["signature"].__setitem__("is_unsafe", 0), "signature")
+        self.reject(lambda data: self.body(data)["locals"].__setitem__("arg_count", True), "locals|incomplete project body")
+        self.reject(lambda data: self.function(data)["generics"]["regions"][0].__setitem__("index", False), "lifetime identity")
+        self.reject(lambda data: self.type(data, "result")["generics"]["types"][0].__setitem__("index", False), "binder identity")
+        self.reject(lambda data: self.type(data, "result")["kind"]["Enum"][0]["fields"][0]["ty"]["TypeVar"].__setitem__("Free", False), "type variable")
+
+    def test_storage_bookkeeping_cannot_reference_missing_or_nontyped_locals(self):
+        for kind in ("StorageLive", "StorageDead"):
+            for local in (-1, 99, True):
+                self.reject(lambda data, kind=kind, local=local: self.statements(data).insert(0, statement({kind: local})), "storage local")
+
+    def test_conflicting_or_missing_interned_types_fail_closed(self):
+        self.reject(lambda data: self.function(data)["signature"].__setitem__("output", {"Deduplicated": 999}), "missing.*type identity")
+        self.reject(lambda data: data.__setitem__("interned", [{"HashConsedValue": [99, USIZE]}, {"HashConsedValue": [99, BOOL]}]), "conflicting.*type identities")
+
+    def test_guard_llbc_accepts_portable_complete_graph(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.llbc"
+            path.write_text(json.dumps(fixture()))
+            self.assertEqual(models.guard_llbc(path), models.guard_data(fixture()))
+
+    def test_guard_llbc_rejects_missing_directory_malformed_and_empty_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            malformed = root / "malformed.llbc"
+            malformed.write_text("{bad")
+            empty = root / "empty.llbc"
+            empty.write_text("")
+            for path in (root / "missing.llbc", root, malformed, empty, Path("")):
+                with self.subTest(path=path):
+                    with self.assertRaises(ValueError):
+                        models.guard_llbc(path)
+
+    def test_guard_llbc_rejects_invalid_and_incomplete_json_graphs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.llbc"
+            for data in (None, [], {}, {"has_errors": False}, {"has_errors": False, "translated": {}},
+                    {"has_errors": False, "translated": {"type_decls": "invalid"}}):
+                with self.subTest(data=data):
+                    path.write_text(json.dumps(data))
+                    with self.assertRaises(ValueError):
+                        models.guard_llbc(path)
+
+    def test_configured_actual_source_artifact(self):
+        configured = os.environ.get("NAVIER_GUARD_BUDGET_LLBC")
+        if configured is None:
+            self.skipTest("set NAVIER_GUARD_BUDGET_LLBC to replay the actual source artifact")
+        report = models.guard_llbc(Path(configured))
+        self.assertEqual(len(report["selected_function_ids"]), 4)
+        self.assertEqual(len(report["reachable_function_ids"]), 4)
+        self.assertEqual(len(report["reachable_local_function_ids"]), 4)
+        self.assertEqual(len(report["reachable_type_ids"]), 10)
+        self.assertEqual(len(report["standard_type_declaration_ids"]), 1)
+        self.assertEqual(len(report["type_edges"]), 14)
+        for key in ("reachable_global_ids", "reachable_trait_declaration_ids", "reachable_trait_implementation_ids",
+                "trait_witness_function_ids", "intrinsic_trait_declaration_ids", "intrinsic_trait_implementation_ids",
+                "call_edges", "global_edges", "trait_witness_edges"):
+            self.assertEqual(report[key], [], key)
+
+
+
+class ReviewedNonrecursiveOrderTests(unittest.TestCase):
+    def test_valid_unrelated_singleton_does_not_change_owned_closure(self):
+        from test_source_declaration_order import add_unrelated_recursive_function
+        import guard_budget_models as owned_models
+        baseline = owned_models.guard_data(fixture())
+        data = fixture()
+        add_unrelated_recursive_function(data)
+        self.assertEqual(owned_models.guard_data(data), baseline)
+
+    def test_reviewed_roots_callees_emitted_witnesses_and_initializers_stay_nonrecursive(self):
+        from test_source_declaration_order import mark_recursive
+        import guard_budget_models as owned_models
+        data = fixture()
+        report = owned_models.guard_data(data)
+        owned = ({item["def_id"] for item in data["translated"]["fun_decls"] if item}
+            if isinstance(report, int) else set(report["reachable_function_ids"]) |
+            set(report.get("trait_witness_function_ids", [])))
+        emitted = {entry["Fun"]["NonRec"] for entry in data["translated"]["ordered_decls"] if "Fun" in entry}
+        for identity in sorted(owned & emitted):
+            with self.subTest(identity=identity):
+                changed = fixture()
+                mark_recursive(changed, identity)
+                with self.assertRaisesRegex(ValueError, "recursive|discarded|complete private source body"):
+                    owned_models.guard_data(changed)
+
+if __name__ == "__main__":
+    unittest.main()

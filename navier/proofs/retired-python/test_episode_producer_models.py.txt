@@ -1,0 +1,209 @@
+"""Adversarial checks for the actual emitted episode producer binding."""
+
+import os
+from pathlib import Path
+import unittest
+
+from audited_models import block
+from episode_producer_models import ARITHMETIC_OWNERS, EXTERNALS, LOCAL, REQUIRED_FUNCTIONS, SHARED, bind_producer, share_owner_types
+
+
+class ActualProducerBinding(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        configured = os.environ.get("NAVIER_EPISODE_PRODUCER_BOUNDARY_DIR")
+        if configured is None:
+            raise unittest.SkipTest("set NAVIER_EPISODE_PRODUCER_BOUNDARY_DIR to canonical binding inputs")
+        directory = Path(configured)
+        cls.raw = {path.name: path.read_text() for path in (directory / "raw").glob("*.lean")}
+        cls.canonical = {
+            name: (directory / "canonical" / (name + ".lean")).read_text() for name in SHARED
+        }
+
+    def refused(self, raw=None, canonical=None):
+        with self.assertRaises(ValueError):
+            bind_producer(self.raw if raw is None else raw,
+                          self.canonical if canonical is None else canonical)
+
+    def test_actual_function_bodies_are_retained(self):
+        bound = bind_producer(self.raw, self.canonical)
+        context = "\nvariable [NavierSource.PublicTypes] [NavierSource.PublicOperations]\n"
+        self.assertEqual(bound["Funs.lean"].replace(context, "", 1), self.raw["Funs.lean"])
+
+    def test_binding_does_not_mutate_inputs(self):
+        raw, canonical = dict(self.raw), dict(self.canonical)
+        bind_producer(raw, canonical)
+        self.assertEqual(raw, self.raw)
+        self.assertEqual(canonical, self.canonical)
+
+    def test_new_effect_is_refused(self):
+        raw = dict(self.raw)
+        raw["FunsExternal_Template.lean"] += "\naxiom replacement_step : Unit\n"
+        self.refused(raw)
+
+    def test_extra_external_type_is_refused(self):
+        raw = dict(self.raw)
+        raw["TypesExternal_Template.lean"] += "\naxiom ReplacementOwner : Type\n"
+        self.refused(raw)
+
+    def test_changed_native_effect_signature_is_refused(self):
+        raw = dict(self.raw)
+        raw["FunsExternal_Template.lean"] = raw["FunsExternal_Template.lean"].replace(
+            "duration_between : F64 → F64 → Result F64", "duration_between : F64 → Result F64")
+        self.refused(raw)
+
+    def test_extra_lowering_file_is_refused(self):
+        self.refused({**self.raw, "Replacement.lean": ""})
+
+    def test_missing_external_template_is_refused(self):
+        raw = dict(self.raw)
+        del raw[next(iter(EXTERNALS))]
+        self.refused(raw)
+
+    def test_extra_canonical_module_is_refused(self):
+        self.refused(canonical={**self.canonical, "Replacement": ""})
+
+    def test_changed_borrowed_owner_field_is_refused(self):
+        raw = dict(self.raw)
+        source = raw["Types.lean"]
+        raw["Types.lean"] = source.replace("  marking : Std.U64", "  marking : Std.U32", 1)
+        self.assertNotEqual(raw["Types.lean"], source)
+        self.refused(raw)
+
+    def test_shared_candidate_type_mismatch_is_refused(self):
+        canonical = dict(self.canonical)
+        source = canonical["Source"]
+        canonical["Source"] = source.replace("  dissolved : alloc.vec.Vec F64",
+                                               "  dissolved : alloc.vec.Vec Std.U64", 1)
+        self.assertNotEqual(canonical["Source"], source)
+        self.refused(canonical=canonical)
+
+    def test_same_shape_with_different_rust_identity_is_refused(self):
+        raw = dict(self.raw)
+        raw["Types.lean"] = raw["Types.lean"].replace(
+            "[navier::hybrid::reference_episode::EpisodeCut]",
+            "[navier::hybrid::reference_episode::ReplacementCut]", 1)
+        self.refused(raw)
+
+    def test_type_context_override_is_refused(self):
+        raw = dict(self.raw)
+        raw["Types.lean"] += "\nset_option autoImplicit true\n"
+        self.refused(raw)
+
+    def test_empty_or_missing_producer_body_is_refused(self):
+        raw = dict(self.raw)
+        raw["Funs.lean"] = raw["Funs.lean"].replace(
+            "def hybrid.reference_episode.EpisodeDelayOwner.stage",
+            "def hybrid.reference_episode.EpisodeDelayOwner.replacement", 1)
+        self.refused(raw)
+
+    def test_native_owner_binding_retains_every_other_declaration(self):
+        raw = self.raw["Types.lean"]
+        shared = share_owner_types(raw, self.canonical["Source"])
+        for name in ARITHMETIC_OWNERS:
+            self.assertIn(f"abbrev {name} := NavierSource.{name}", shared)
+        for name in ("hybrid.reference_episode.StagedEpisodeDelay",
+                     "hybrid.reference_episode.EpisodeCut",
+                     "hybrid.endpoint.AuditedDelayOwner"):
+            self.assertEqual(block(shared, name)["declaration"], block(raw, name)["declaration"])
+
+    def test_native_owner_allowance_drift_is_refused(self):
+        raw = self.raw["Types.lean"].replace("  remaining : Std.U64", "  remaining : Std.U32", 1)
+        self.assertNotEqual(raw, self.raw["Types.lean"])
+        with self.assertRaises(ValueError):
+            share_owner_types(raw, self.canonical["Source"])
+
+    def test_native_owner_rust_identity_drift_is_refused(self):
+        canonical = self.canonical["Source"].replace(
+            "[navier::hybrid::State]", "[navier::hybrid::ReplacementState]", 1)
+        self.assertNotEqual(canonical, self.canonical["Source"])
+        with self.assertRaises(ValueError):
+            share_owner_types(self.raw["Types.lean"], canonical)
+
+    def test_continuation_private_storage_drift_is_refused(self):
+        for name in (
+            "hybrid.reference_episode.guarded.PendingGuardedDelay",
+            "hybrid.reference_episode.guarded.PendingPhase",
+            "hybrid.reference_episode.guarded.ManifestCheckpoint",
+            "hybrid.reference_episode.guarded.GuardedAnalysisRefusal",
+            "hybrid.reference_episode.guarded.run.GuardedRun",
+        ):
+            with self.subTest(name=name):
+                raw = dict(self.raw)
+                declaration = block(raw["Types.lean"], name)["declaration"]
+                extra = "\n  unexpected : Unit" if declaration.startswith("structure ") else "\n  | Unexpected"
+                raw["Types.lean"] = raw["Types.lean"].replace(declaration, declaration + extra, 1)
+                self.assertTrue(raw["Types.lean"] != self.raw["Types.lean"], "mutation did not apply")
+                self.refused(raw)
+
+    def test_shared_fuel_storage_must_match(self):
+        canonical = dict(self.canonical)
+        declaration = block(canonical['Source'], 'hybrid.program.Fuel')['declaration']
+        changed = declaration.replace('Std.Usize', 'Std.U32')
+        self.assertNotEqual(changed, declaration)
+        canonical['Source'] = canonical['Source'].replace(declaration, changed, 1)
+        self.refused(canonical=canonical)
+
+    def test_runner_factory_cancel_and_charge_bodies_are_required(self):
+        for name in ('hybrid.reference_episode.guarded.run.GuardedRun.from_pending',
+                     'hybrid.reference_episode.guarded.run.GuardedRun.cancel',
+                     'hybrid.program.Fuel.charge'):
+            with self.subTest(name=name):
+                raw = dict(self.raw)
+                raw['Funs.lean'] = raw['Funs.lean'].replace('def ' + name, 'def ' + name + '_replacement', 1)
+                self.assertNotEqual(raw['Funs.lean'], self.raw['Funs.lean'])
+                self.refused(raw)
+
+    def test_continuation_rust_identity_drift_is_refused(self):
+        for name in LOCAL:
+            if not name.startswith("hybrid.reference_episode.guarded."):
+                continue
+            with self.subTest(name=name):
+                raw = dict(self.raw)
+                rust_identity = block(raw["Types.lean"], name)[0].split("[", 1)[1].split("]", 1)[0]
+                raw["Types.lean"] = raw["Types.lean"].replace(
+                    "[" + rust_identity + "]", "[" + rust_identity + "Replacement]", 1)
+                self.assertTrue(raw["Types.lean"] != self.raw["Types.lean"], "mutation did not apply")
+                self.refused(raw)
+
+    def test_owned_polygon_shared_declarations_must_match(self):
+        for name in SHARED["ArithmeticSource"]:
+            if ".OwnedPolygon" not in name and ".PolygonCapture" not in name:
+                continue
+            with self.subTest(name=name):
+                canonical = dict(self.canonical)
+                declaration = block(canonical["ArithmeticSource"], name)["declaration"]
+                extra = "\n  unexpected : Unit" if declaration.startswith("structure ") else "\n  | Unexpected"
+                canonical["ArithmeticSource"] = canonical["ArithmeticSource"].replace(
+                    declaration, declaration + extra, 1)
+                self.assertTrue(canonical["ArithmeticSource"] != self.canonical["ArithmeticSource"], "mutation did not apply")
+                self.refused(canonical=canonical)
+
+    def test_owned_polygon_rust_identity_drift_is_refused(self):
+        canonical = dict(self.canonical)
+        canonical["ArithmeticSource"] = canonical["ArithmeticSource"].replace(
+            "[navier::reference::transport::periodic::audit::polygon::OwnedPolygonBound]",
+            "[navier::reference::transport::periodic::audit::polygon::ReplacementBound]", 1)
+        self.assertTrue(canonical["ArithmeticSource"] != self.canonical["ArithmeticSource"], "mutation did not apply")
+        self.refused(canonical=canonical)
+
+    def test_every_required_continuation_and_capture_body_is_present(self):
+        additions = [name for name in REQUIRED_FUNCTIONS if any(
+            part in name for part in ("PendingGuardedDelay.", "PendingPhase.",
+                                     "OwnedPolygonBound.", "PolygonBound.capture",
+                                     "capture_polygon_", "capture_finite_prefix",
+                                     "check_owned_analysis", "check_owned_from", "capture_owned",
+                                     "IntervalSource.capture"))]
+        self.assertGreaterEqual(len(additions), 18)
+        for name in additions:
+            with self.subTest(name=name):
+                raw = dict(self.raw)
+                raw["Funs.lean"] = raw["Funs.lean"].replace(name + "\n", "replaced_" + name + "\n", 1)
+                if raw["Funs.lean"] == self.raw["Funs.lean"]:
+                    raw["Funs.lean"] = raw["Funs.lean"].replace("def " + name, "def replaced_" + name, 1)
+                self.assertTrue(raw["Funs.lean"] != self.raw["Funs.lean"], "mutation did not apply")
+                self.refused(raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

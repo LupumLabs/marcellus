@@ -1,0 +1,614 @@
+"""Portable mutations of public forwarding, report readings and inherited closure."""
+
+import copy
+from functools import lru_cache
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import affine_cell_guard_models as caller
+import affine_cell_guard_public_models as models
+import history_delay_models as delay
+import release_time_models as shared
+from test_affine_cell_guard_models import body, block, meta, parameters, regions, statement
+from test_affine_cell_guard_models import fixture as caller_fixture
+
+VARIABLE = "NAVIER_AFFINE_CELL_GUARD_PUBLIC_LLBC"
+TIME = "navier.reference.transport.periodic.audit.affine.time"
+METHODS = ("check_cell_guard", "audit", "inherited", "duration", "cell", "threshold",
+    "local_numerator", "total_radius", "conclusion")
+BORROWED = {"audit", "inherited", "local_numerator", "total_radius"}
+USIZE = {"Literal": {"UInt": "Usize"}}
+EMPTY = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+
+
+def region(index, name=None, variance="Unknown"):
+    return {"index": index, "name": name, "variance": variance, "mutability": "Unknown"}
+
+
+def free(index):
+    return {"Var": {"Free": index}}
+
+
+def projection(base, kind, ty):
+    return {"kind": {"Projection": [base, kind]}, "ty": ty}
+
+
+def borrow(place, kind="Shared"):
+    return {"Ref": {"place": place, "kind": kind,
+        "ptr_metadata": {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}}}
+
+
+@lru_cache(maxsize=1)
+def _fixture():
+    # The prior independent fixture supplies the exact caller/leaf invariants.
+    # Only these nine new bodies are constructed here; no real artifact is read
+    # and no expected body/signature builder from this production guard is used.
+    data = caller_fixture()
+    graph = data["translated"]
+    _, ids = caller._type_ids(graph)
+    a = lambda key: shared._adt(ids[key])
+    ref = lambda index, ty, mut="Shared": {"Ref": [{"Body": index}, ty, mut]}
+    report = lambda first, second: regions(a("report"), ({"Body": first}, {"Body": second}))
+    bound = lambda index: regions(a("bound"), ({"Body": index},))
+    evaluate = shared._named(graph["fun_decls"], TIME + ".guard.evaluate")
+    identity = max(item["def_id"] for item in graph["fun_decls"]) + 1
+    value_types = {"audit": a("audit"), "inherited": a("amount"), "duration": a("duration"), "cell": USIZE,
+        "threshold": a("threshold"), "local_numerator": shared._adt(ids["register"], constants=(shared._const(132),)),
+        "total_radius": a("amount"), "conclusion": a("conclusion")}
+    for offset, name in enumerate(METHODS):
+        wrapper = name == "check_cell_guard"
+        p = parameters()
+        p["regions"] = [region(0, "'a")] if wrapper else [region(0), region(1)]
+        receiver = regions(a("bound" if wrapper else "report"),
+            tuple({"Var": {"Bound": [0, i]}} for i in range(len(p["regions"]))))
+        impl = {"Impl": {"Ty": {"params": p, "skip_binder": receiver, "kind": "InherentImplBlock"}}}
+        name_path = shared._path(TIME if wrapper else TIME + ".guard") + [impl] + shared._path(name)
+        generic = parameters()
+        if wrapper:
+            generic["regions"] = [region(0, "'a"), region(1, "'r", "Invariant"),
+                region(2, variance="Covariant"), region(3, variance="Covariant")]
+            generic["regions_outlive"] = [{"regions": [], "skip_binder": [free(0), free(2)]}]
+            signature = shared._signature([shared._ref(2, regions(a("bound"), (free(0),))), USIZE,
+                shared._ref(1, a("amount")), a("threshold"), shared._ref(3, a("budget"), "Mut")],
+                shared._adt(ids["result"], (regions(a("report"), (free(0), free(1))), a("error"))))
+            types = [shared._adt(ids["result"], (report(4, 5), a("error"))), ref(9, bound(10)), USIZE,
+                ref(12, a("amount")), a("threshold"), ref(14, a("budget"), "Mut"), ref(15, bound(16)),
+                USIZE, ref(17, a("amount")), a("threshold"), ref(18, a("budget"), "Mut")]
+        else:
+            generic["regions"] = [region(0), region(1), region(2,
+                variance="Invariant" if name in BORROWED else "Covariant")]
+            generic["regions_outlive"] = [{"regions": [], "skip_binder": [free(i), free(2)]} for i in (0, 1)]
+            value = value_types[name]
+            output = shared._ref(2, value) if name in BORROWED else value
+            signature = shared._signature([shared._ref(2, regions(a("report"), (free(0), free(1))))], output)
+            types = [ref(1, value), ref(7, report(8, 9))] if name in BORROWED else [value, ref(5, report(6, 7))]
+            if name in ("local_numerator", "total_radius"):
+                types.append(ref(10, value))
+        local = lambda index: {"kind": {"Local": index}, "ty": types[index]}
+        assign = lambda index, expression: statement({"Assign": [local(index), expression]})
+        if wrapper:
+            statements = [assign(6, borrow(projection(local(1), "Deref", bound(19)))),
+                assign(7, {"Use": [{"Copy": local(2)}, "Yes"]}),
+                assign(8, borrow(projection(local(3), "Deref", a("amount")))),
+                assign(9, {"Use": [{"Copy": local(4)}, "Yes"]}),
+                assign(10, borrow(projection(local(5), "Deref", a("budget")), "TwoPhaseMut")),
+                statement({"Call": {"call": {"func": {"Regular": {"kind": {"Fun": {"Regular": evaluate["def_id"]}},
+                    "generics": {**EMPTY, "regions": [{"Body": i} for i in range(24, 28)]}}},
+                    "args": [{"Move": local(i)} for i in range(6, 11)], "dest": local(0)},
+                    "on_unwind": block(statement("UnwindResume"))}}), statement("Return")]
+            args, count = 5, 28
+        else:
+            pair = (10, 11) if name in ("audit", "inherited") else (11, 12) if name in BORROWED else (8, 9)
+            source = projection(local(1), "Deref", report(*pair))
+            field_ty = ref(12, value) if name in ("audit", "inherited") else value
+            field = projection(source, {"Field": [{"Adt": [ids["report"], None]}, offset - 1]}, field_ty)
+            if name in ("audit", "inherited"):
+                statements = [assign(0, borrow(projection(field, "Deref", value))), statement("Return")]
+            elif name in BORROWED:
+                statements = [assign(2, borrow(field)), assign(0, borrow(projection(local(2), "Deref", value))), statement("Return")]
+            else:
+                statements = [assign(0, {"Use": [{"Copy": field}, "Yes"]}), statement("Return")]
+            args, count = 1, 13 if name in BORROWED else 10
+        item = {"def_id": identity + offset, "item_meta": meta(name_path, public=True), "signature": signature,
+            "generics": generic, "src": "TopLevel", "is_global_initializer": None, "body": body(types, statements, args, count)}
+        graph["fun_decls"].append(item)
+        graph["ordered_decls"].append({"Fun": {"NonRec": item["def_id"]}})
+    return data
+
+
+def fixture():
+    return copy.deepcopy(_fixture())
+
+
+def methods(data):
+    return {name: next(item for item in data["translated"]["fun_decls"] if item["item_meta"]["name"][-1:] == shared._path(name)
+        and item["item_meta"]["name"][:-2] == shared._path(TIME if name == "check_cell_guard" else TIME + ".guard")) for name in METHODS}
+
+
+def assignments(item):
+    return [node["Assign"] for node in delay._walk(item["body"]) if "Assign" in node]
+
+
+def wrapper_call(data):
+    return shared._calls(methods(data)["check_cell_guard"]["body"])[0][1]
+
+
+def configured_report():
+    value = os.environ.get(VARIABLE)
+    if value is None:
+        raise unittest.SkipTest(VARIABLE + " is unset; optional real artifact replay")
+    path = Path(value)
+    if not value or not path.is_file():
+        raise ValueError("configured affine-cell public LLBC must be an existing nonempty file path")
+    return models.guard_llbc(path)
+
+
+class AffineCellGuardPublicTests(unittest.TestCase):
+    def reject(self, mutate, expression=None):
+        data = fixture()
+        mutate(data)
+        if expression:
+            with self.assertRaisesRegex(ValueError, expression):
+                models.guard_data(data)
+        else:
+            with self.assertRaises(ValueError):
+                models.guard_data(data)
+
+    def test_exact_required_wildcard_selectors(self):
+        self.assertEqual(models.ROOTS, tuple("crate::reference::transport::periodic::audit::affine::time::" +
+            ("_::" if name == "check_cell_guard" else "guard::_::") + name for name in METHODS))
+        self.assertEqual(models.ROOTS_IF_EXISTS, ())
+        self.assertEqual(models.PROOFS, ("Arithmetic/AffineCellGuardPublic", "Arithmetic/AffineCellGuardPublicRegressions"))
+
+    def test_portable_public_and_delegated_closed_inventory(self):
+        data = fixture()
+        report = models.guard_data(data)
+        self.assertEqual(report["selected_function_ids"], [methods(data)[name]["def_id"] for name in METHODS])
+        self.assertEqual(report["delegated_function_ids"], [shared._named(data["translated"]["fun_decls"], TIME + ".guard.evaluate")["def_id"]])
+        expected = {"reachable_function_ids": 56, "reachable_local_function_ids": 38, "reachable_type_ids": 25,
+            "reachable_global_ids": 1, "reachable_trait_declaration_ids": 8, "reachable_trait_implementation_ids": 15,
+            "trait_witness_function_ids": 12, "intrinsic_trait_declaration_ids": 3, "intrinsic_trait_implementation_ids": 8,
+            "intrinsic_metadata_type_ids": 3, "intrinsic_metadata_global_ids": 4, "intrinsic_owner_method_declaration_ids": 1,
+            "call_edges": 45, "global_edges": 2, "type_edges": 161, "trait_witness_edges": 8, "trait_dependency_edges": 31}
+        for key, count in expected.items():
+            self.assertEqual(len(report[key]), count, key)
+        self.assertEqual(len(shared._calls(methods(data)["check_cell_guard"]["body"])), 1)
+        self.assertTrue(all(not shared._calls(methods(data)[name]["body"]) for name in METHODS[1:]))
+
+    def test_each_actual_method_definition_is_mandatory(self):
+        for name in METHODS:
+            with self.subTest(method=name):
+                self.reject(lambda data, name=name: data["translated"]["fun_decls"].remove(methods(data)[name]), "definition")
+
+    def test_each_actual_method_order_entry_is_mandatory(self):
+        def mutate(data, name):
+            entry = {"Fun": {"NonRec": methods(data)[name]["def_id"]}}
+            data["translated"]["ordered_decls"].remove(entry)
+        for name in METHODS:
+            with self.subTest(method=name):
+                self.reject(lambda data, name=name: mutate(data, name), "discarded.*public")
+
+    def test_method_mirror_identity_is_refused(self):
+        self.reject(lambda data: methods(data)["check_cell_guard"]["item_meta"]["name"][-1].__setitem__("Ident", ["check_cell_guard_mirror", 0]))
+
+    def test_duplicate_public_method_identity_is_refused(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].append(copy.deepcopy(methods(data)["audit"])), "identity")
+
+    def test_ambiguous_method_on_a_second_receiver_is_refused(self):
+        def mutate(data):
+            item = copy.deepcopy(methods(data)["audit"])
+            item["def_id"] = max(i["def_id"] for i in data["translated"]["fun_decls"]) + 1
+            item["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["id"]["Adt"] = 999
+            data["translated"]["fun_decls"].append(item)
+        self.reject(mutate, "unique")
+
+    def test_each_public_method_requires_a_complete_transparent_body(self):
+        for name in METHODS:
+            with self.subTest(method=name):
+                self.reject(lambda data, name=name: methods(data)[name].__setitem__("body", "Opaque"), "opaque")
+
+    def test_public_methods_are_local_public_definitions(self):
+        for change in (lambda meta: meta.__setitem__("is_local", False), lambda meta: meta.__setitem__("opacity", "Opaque"),
+                lambda meta: meta["attr_info"].__setitem__("public", False)):
+            with self.subTest(change=change):
+                self.reject(lambda data, change=change: change(methods(data)["threshold"]["item_meta"]), "public body")
+
+    def test_method_cannot_be_a_trait_or_global_initializer(self):
+        self.reject(lambda data: methods(data)["audit"].__setitem__("src", {"TraitImpl": {}}), "public body")
+        self.reject(lambda data: methods(data)["audit"].__setitem__("is_global_initializer", 0), "public body")
+
+    def test_wrapper_concrete_receiver_and_impl_lifetime_are_exact(self):
+        self.reject(lambda data: methods(data)["check_cell_guard"]["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["id"].__setitem__("Adt", 999), "receiver")
+        self.reject(lambda data: methods(data)["check_cell_guard"]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]["regions"][0].__setitem__("name", None), "binder")
+
+    def test_report_impl_retains_two_anonymous_lifetimes(self):
+        self.reject(lambda data: methods(data)["audit"]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]["regions"].pop(), "binder")
+        self.reject(lambda data: methods(data)["audit"]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]["regions"][0].__setitem__("name", "'a"), "binder")
+
+    def test_report_impl_binder_region_identity_cannot_be_swapped(self):
+        self.reject(lambda data: methods(data)["total_radius"]["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["generics"]["regions"].reverse(), "binder")
+
+    def test_no_extra_impl_generic_or_trait_obligation(self):
+        self.reject(lambda data: methods(data)["audit"]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]["trait_clauses"].append({}), "binder")
+
+    def test_safe_rust_signatures_are_mandatory(self):
+        for name in METHODS:
+            for key, value in (("is_unsafe", True), ("abi", "C"), ("is_variadic", True)):
+                with self.subTest(method=name, key=key):
+                    self.reject(lambda data, name=name, key=key, value=value: methods(data)[name]["signature"].__setitem__(key, value), "signature")
+
+    def test_wrapper_shared_bound_and_inherited_exclusive_budget(self):
+        for index, mutability in ((0, "Mut"), (2, "Mut"), (4, "Shared")):
+            with self.subTest(input=index):
+                self.reject(lambda data, index=index, mutability=mutability: methods(data)["check_cell_guard"]["signature"]["inputs"][index]["Ref"].__setitem__(2, mutability), "signature")
+
+    def test_observers_have_shared_receivers(self):
+        for name in METHODS[1:]:
+            with self.subTest(method=name):
+                self.reject(lambda data, name=name: methods(data)[name]["signature"]["inputs"][0]["Ref"].__setitem__(2, "Mut"), "signature")
+
+    def test_borrowed_observer_output_is_shared(self):
+        for name in BORROWED:
+            with self.subTest(method=name):
+                self.reject(lambda data, name=name: methods(data)[name]["signature"]["output"]["Ref"].__setitem__(2, "Mut"), "signature")
+
+    def test_observer_output_lifetime_is_the_receiver_reborrow(self):
+        self.reject(lambda data: methods(data)["audit"]["signature"]["output"]["Ref"].__setitem__(0, free(0)), "lifetimes")
+
+    def test_wrapper_keeps_both_result_lifetimes(self):
+        self.reject(lambda data: methods(data)["check_cell_guard"]["signature"]["output"]["Adt"]["generics"]["types"][0]["Adt"]["generics"]["regions"].reverse(), "lifetimes")
+
+    def test_observer_report_signature_retains_both_lifetimes(self):
+        self.reject(lambda data: methods(data)["duration"]["signature"]["inputs"][0]["Ref"][1]["Adt"]["generics"]["regions"].__setitem__(1, free(0)), "lifetimes")
+
+    def test_report_outlives_constraints_and_variance_are_exact(self):
+        self.reject(lambda data: methods(data)["cell"]["generics"]["regions_outlive"].pop(), "lifetimes")
+        self.reject(lambda data: methods(data)["inherited"]["generics"]["regions"][2].__setitem__("variance", "Covariant"), "lifetimes")
+
+    def test_observer_output_cannot_expose_the_budget(self):
+        def mutate(data):
+            _, ids = caller._type_ids(data["translated"])
+            methods(data)["inherited"]["signature"]["output"]["Ref"][1] = shared._adt(ids["budget"])
+        self.reject(mutate, "signature")
+
+    def test_local_observer_retains_register132(self):
+        self.reject(lambda data: methods(data)["local_numerator"]["signature"]["output"]["Ref"][1]["Adt"]["generics"]["const_generics"].__setitem__(0, shared._const(34)), "signature")
+
+    def test_wrapper_result_error_type_cannot_change(self):
+        def mutate(data):
+            _, ids = caller._type_ids(data["translated"])
+            methods(data)["check_cell_guard"]["signature"]["output"]["Adt"]["generics"]["types"][1] = shared._adt(ids["history_error"])
+        self.reject(mutate, "signature")
+
+    def test_wrapper_forwards_each_original_input(self):
+        for index in range(5):
+            with self.subTest(input=index):
+                self.reject(lambda data, index=index: wrapper_call(data)["args"][index]["Move"]["kind"].__setitem__("Local", 0))
+
+    def test_wrapper_forwards_original_bound_receiver(self):
+        self.reject(lambda data: assignments(methods(data)["check_cell_guard"])[0][1]["Ref"]["place"]["kind"]["Projection"][0]["kind"].__setitem__("Local", 3))
+
+    def test_wrapper_keeps_original_cell_and_threshold(self):
+        for index in (1, 3):
+            with self.subTest(assignment=index):
+                self.reject(lambda data, index=index: assignments(methods(data)["check_cell_guard"])[index][1].__setitem__("Use", [
+                    {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "0"]}}}, "ty": USIZE}}, "Yes"]))
+
+    def test_wrapper_keeps_original_inherited_and_budget_reborrow(self):
+        for index in (2, 4):
+            with self.subTest(assignment=index):
+                self.reject(lambda data, index=index: assignments(methods(data)["check_cell_guard"])[index][1]["Ref"]["place"]["kind"]["Projection"][0]["kind"].__setitem__("Local", 1))
+
+    def test_wrapper_two_phase_exclusive_budget_reborrow_is_exact(self):
+        self.reject(lambda data: assignments(methods(data)["check_cell_guard"])[4][1]["Ref"].__setitem__("kind", "Shared"), "forwarding")
+
+    def test_wrapper_call_cannot_be_omitted(self):
+        def mutate(data):
+            statements = methods(data)["check_cell_guard"]["body"]["Structured"]["body"]["statements"]
+            statements[:] = [item for item in statements if not isinstance(item["kind"], dict) or "Call" not in item["kind"]]
+        self.reject(mutate, "forwarding")
+
+    def test_wrapper_calls_actual_evaluate_only_once(self):
+        def mutate(data):
+            statements = methods(data)["check_cell_guard"]["body"]["Structured"]["body"]["statements"]
+            statements.insert(-1, copy.deepcopy(next(item for item in statements if isinstance(item["kind"], dict) and "Call" in item["kind"])))
+        self.reject(mutate, "forwarding")
+
+    def test_wrapper_call_after_reborrow_initialization(self):
+        def mutate(data):
+            statements = methods(data)["check_cell_guard"]["body"]["Structured"]["body"]["statements"]
+            statements.insert(0, statements.pop(-2))
+        self.reject(mutate, "forwarding")
+
+    def test_wrapper_returns_the_original_evaluate_result(self):
+        self.reject(lambda data: wrapper_call(data)["dest"]["kind"].__setitem__("Local", 1))
+
+    def test_wrapper_does_not_refund_budget_after_success_or_refusal(self):
+        def mutate(data):
+            _, ids = caller._type_ids(data["translated"])
+            item = methods(data)["check_cell_guard"]
+            locals_ = item["body"]["Structured"]["locals"]["locals"]
+            budget = projection({"kind": {"Local": 5}, "ty": locals_[5]["ty"]}, "Deref", shared._adt(ids["budget"]))
+            remaining = projection(budget, {"Field": [{"Adt": [ids["budget"], None]}, 0]}, USIZE)
+            refund = statement({"Assign": [remaining, {"Use": [{"Const": {
+                "kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "1"]}}}, "ty": USIZE}}, "Yes"]}]})
+            item["body"]["Structured"]["body"]["statements"].insert(-1, refund)
+        self.reject(mutate, "projected borrow type|forwarding")
+
+    def test_wrapper_does_not_replace_the_budget_with_fresh_state(self):
+        def mutate(data):
+            _, ids = caller._type_ids(data["translated"])
+            item = methods(data)["check_cell_guard"]
+            item["body"]["Structured"]["locals"]["locals"].append({"index": 11, "ty": shared._adt(ids["budget"])})
+            assignments(item)[4][1]["Ref"]["place"] = {"kind": {"Local": 11}, "ty": shared._adt(ids["budget"])}
+        self.reject(mutate, "generated local")
+
+    def test_evaluate_declaration_precedes_public_wrapper(self):
+        def mutate(data):
+            identity = shared._named(data["translated"]["fun_decls"], TIME + ".guard.evaluate")["def_id"]
+            entry = {"Fun": {"NonRec": identity}}
+            order = data["translated"]["ordered_decls"]
+            order.remove(entry)
+            order.append(entry)
+        self.reject(mutate, "evaluate.*out of order")
+
+    def test_wrapper_call_lifetime_instantiation_is_exact(self):
+        self.reject(lambda data: wrapper_call(data)["func"]["Regular"]["generics"]["regions"].reverse(), "lifetime")
+
+    def test_wrapper_cannot_add_a_generic_witness(self):
+        self.reject(lambda data: wrapper_call(data)["func"]["Regular"]["generics"]["trait_refs"].append({}), "witness")
+
+    def test_generated_local_types_argument_count_and_regions_are_exact(self):
+        for name in METHODS:
+            for key in ("bound_body_regions", "arg_count"):
+                with self.subTest(method=name, key=key):
+                    def mutate(data, name=name, key=key):
+                        b = methods(data)[name]["body"]["Structured"]
+                        (b if key == "bound_body_regions" else b["locals"])[key] += 1
+                    self.reject(mutate, "generated local")
+
+    def test_generated_shared_receiver_cannot_be_mutable(self):
+        self.reject(lambda data: methods(data)["audit"]["body"]["Structured"]["locals"]["locals"][1]["ty"]["Ref"].__setitem__(2, "Mut"), "generated local")
+
+    def test_generated_budget_local_cannot_be_shared(self):
+        self.reject(lambda data: methods(data)["check_cell_guard"]["body"]["Structured"]["locals"]["locals"][5]["ty"]["Ref"].__setitem__(2, "Shared"), "generated local")
+
+    def test_generated_report_local_retains_distinct_borrow_regions(self):
+        self.reject(lambda data: methods(data)["audit"]["body"]["Structured"]["locals"]["locals"][1]["ty"]["Ref"][1]["Adt"]["generics"]["regions"].reverse(), "borrow lifetimes")
+
+    def test_projected_report_reborrow_lifetimes_are_exact(self):
+        def mutate(data):
+            item = methods(data)["duration"]
+            node = next(node for node in delay._walk(item["body"]) if isinstance(node.get("kind"), dict)
+                and set(node["kind"]) == {"Projection"} and node["kind"]["Projection"][1] == "Deref")
+            node["ty"]["Adt"]["generics"]["regions"].reverse()
+        self.reject(mutate, "projected borrow type")
+
+    def test_each_observer_reads_its_original_report_field(self):
+        for name in METHODS[1:]:
+            with self.subTest(method=name):
+                def mutate(data, name=name):
+                    field = next(node["Field"] for node in delay._walk(methods(data)[name]["body"]) if "Field" in node)
+                    field[1] = (field[1] + 1) % 8
+                self.reject(mutate)
+
+    def test_inherited_observer_does_not_read_owned_total_radius(self):
+        def mutate(data):
+            item = methods(data)["inherited"]
+            expression = assignments(item)[0][1]["Ref"]
+            field = expression["place"]["kind"]["Projection"][0]
+            field["kind"]["Projection"][1]["Field"][1] = 6
+            field["ty"] = field["ty"]["Ref"][1]
+            expression["place"] = field
+        self.reject(mutate, "projected borrow type")
+
+    def test_report_read_cannot_change_its_receiver(self):
+        def mutate(data):
+            item = methods(data)["local_numerator"]
+            for node in delay._walk(item["body"]):
+                if node.get("kind") == {"Local": 1}:
+                    node["kind"]["Local"] = 2
+        self.reject(mutate)
+
+    def test_borrowed_observer_cannot_copy_or_move_owned_output(self):
+        def mutate(data):
+            item = methods(data)["total_radius"]
+            place = assignments(item)[0][1]["Ref"]["place"]
+            assignments(item)[0][1] = {"Use": [{"Move": place}, "Yes"]}
+        self.reject(mutate, "forwarding")
+
+    def test_copy_observer_cannot_change_copy_to_move(self):
+        for name in ("duration", "cell", "threshold", "conclusion"):
+            with self.subTest(method=name):
+                def mutate(data, name=name):
+                    operand = assignments(methods(data)[name])[0][1]["Use"][0]
+                    operand["Move"] = operand.pop("Copy")
+                self.reject(mutate, "forwarding")
+
+    def test_conclusion_observer_cannot_synthesize_a_success_conclusion(self):
+        def mutate(data):
+            _, ids = caller._type_ids(data["translated"])
+            assignments(methods(data)["conclusion"])[0][1] = {"Aggregate": [{"Adt": [{"id": {"Adt": ids["conclusion"]}, "generics": EMPTY}, 0, None]}, []]}
+        self.reject(mutate)
+
+    def test_observer_return_cannot_be_omitted(self):
+        self.reject(lambda data: methods(data)["cell"]["body"]["Structured"]["body"]["statements"].pop(), "forwarding")
+
+    def test_extra_effect_and_storage_identity_are_refused(self):
+        self.reject(lambda data: methods(data)["cell"]["body"]["Structured"]["body"]["statements"].insert(0, statement({"InlineAsm": {}})), "effect")
+        self.reject(lambda data: methods(data)["cell"]["body"]["Structured"]["body"]["statements"].insert(0, statement({"StorageDead": 99})), "storage identity")
+
+    def test_unwind_cannot_mutate_or_swallow_the_returned_state(self):
+        def mutate(data):
+            node = next(node["Call"] for node in delay._walk(methods(data)["check_cell_guard"]["body"]) if "Call" in node)
+            node["on_unwind"]["statements"] = [statement("Return")]
+        self.reject(mutate, "forwarding")
+
+    def test_unexpected_static_callee_is_refused(self):
+        self.reject(lambda data: wrapper_call(data)["func"]["Regular"]["kind"]["Fun"].__setitem__("Regular", 999), "caller target")
+
+    def test_dynamic_and_malformed_calls_have_contextual_rejection(self):
+        for function in ({"Move": {"kind": {"Local": 1}}}, None, [], {"Regular": {"kind": None, "generics": EMPTY}}):
+            with self.subTest(function=function):
+                self.reject(lambda data, function=function: wrapper_call(data).__setitem__("func", function), "public static call")
+
+    def test_malformed_call_destination_has_contextual_rejection(self):
+        for destination in (None, [], {}, {"kind": None, "ty": USIZE}):
+            with self.subTest(destination=destination):
+                self.reject(lambda data, destination=destination: wrapper_call(data).__setitem__("dest", destination), "static call destination")
+
+    def test_malformed_call_operand_has_contextual_rejection(self):
+        for operand in (None, [], {}, {"Move": None}, {"Move": {"kind": None, "ty": USIZE}}):
+            with self.subTest(operand=operand):
+                self.reject(lambda data, operand=operand: wrapper_call(data)["args"].__setitem__(0, operand), "static call operand")
+
+    def test_forwarded_reborrows_cannot_be_copied(self):
+        def mutate(data):
+            operand = wrapper_call(data)["args"][4]
+            operand["Copy"] = operand.pop("Move")
+        self.reject(mutate, "static call operand")
+
+    def test_public_method_cannot_add_a_global_even_in_borrow_bookkeeping(self):
+        def mutate(data):
+            global_ = next(item for item in data["translated"]["global_decls"] if item["item_meta"]["name"][-1:] == shared._path("ONE"))
+            read = {"kind": {"Global": {"id": global_["def_id"], "generics": EMPTY}}, "ty": global_["ty"]}
+            methods(data)["cell"]["body"]["Structured"]["body"]["statements"].insert(0, statement({"Borrowck": {"FakeRead": read}}))
+        self.reject(mutate, "public global dependency")
+
+    def test_builtin_or_external_map_err_substitution_is_refused(self):
+        self.reject(lambda data: wrapper_call(data)["func"]["Regular"]["kind"].__setitem__("Fun", {"Builtin": {"ArrayToSlice": {}}}), "public static call")
+        self.reject(lambda data: shared._named(data["translated"]["fun_decls"], TIME + ".guard.evaluate").__setitem__("body", "Opaque"), "opaque")
+
+    def test_function_reference_cannot_escape_a_static_call(self):
+        def mutate(data):
+            assignments(methods(data)["check_cell_guard"])[1][1] = {"Use": [{"Const": {
+                "kind": {"Fun": {"Regular": 999}}, "ty": USIZE}}, "Yes"]}
+        self.reject(mutate, "static call boundary")
+
+    def test_observer_cannot_add_a_new_call_dependency(self):
+        def mutate(data):
+            public = methods(data)
+            call = copy.deepcopy(next(node for node in delay._walk(public["check_cell_guard"]["body"]) if "Call" in node))
+            public["cell"]["body"]["Structured"]["body"]["statements"].insert(0, statement(call))
+        self.reject(mutate)
+
+    def test_boolean_ids_and_body_region_bindings_are_refused(self):
+        self.reject(lambda data: wrapper_call(data)["func"]["Regular"]["kind"]["Fun"].__setitem__("Regular", True))
+        self.reject(lambda data: wrapper_call(data)["func"]["Regular"]["generics"]["regions"][0].__setitem__("Body", True))
+
+    def test_pointer_metadata_is_exact(self):
+        self.reject(lambda data: assignments(methods(data)["audit"])[0][1]["Ref"].__setitem__("ptr_metadata", None), "metadata")
+
+    def test_retained_report_private_layout_and_lifetimes_are_mandatory(self):
+        def mutate(data):
+            report = shared._named(data["translated"]["type_decls"], TIME + ".guard.CellGuardBound")
+            report["kind"]["Struct"][0], report["kind"]["Struct"][1] = report["kind"]["Struct"][1], report["kind"]["Struct"][0]
+        self.reject(mutate, "record custody")
+        self.reject(lambda data: shared._named(data["translated"]["type_decls"], TIME + ".guard.CellGuardBound")["generics"]["regions"].pop(), "generic|lifetime")
+
+    def test_missing_and_misordered_retained_types_are_refused(self):
+        self.reject(lambda data: data["translated"]["type_decls"].remove(shared._named(data["translated"]["type_decls"], TIME + ".guard.CellGuardBound")))
+        def mutate(data):
+            identity = shared._named(data["translated"]["type_decls"], TIME + ".guard.CellGuardBound")["def_id"]
+            entry = {"Type": {"NonRec": identity}}
+            data["translated"]["ordered_decls"].remove(entry)
+            data["translated"]["ordered_decls"].append(entry)
+        self.reject(mutate, "out of order")
+
+    def test_inherited_caller_charge_first_body_is_still_mandatory(self):
+        def mutate(data):
+            evaluate = shared._named(data["translated"]["fun_decls"], TIME + ".guard.evaluate")
+            statements = evaluate["body"]["Structured"]["body"]["statements"]
+            statements.pop(next(i for i, value in enumerate(statements) if isinstance(value["kind"], dict) and "Call" in value["kind"]))
+        self.reject(mutate, "charge-first")
+
+    def test_inherited_witness_and_intrinsic_owner_cannot_disappear(self):
+        def mutate(data):
+            trait = shared._named(data["translated"]["trait_decls"], "core.slice.index.private_slice_index.Sealed")["def_id"]
+            data["translated"]["trait_impls"] = [item for item in data["translated"]["trait_impls"] if item["impl_trait"]["id"] != trait]
+        self.reject(mutate)
+        self.reject(lambda data: data["translated"]["fun_decls"].__setitem__(slice(None), [item for item in data["translated"]["fun_decls"] if item["item_meta"]["name"][-1:] != shared._path("from_output")]), "from_output")
+
+    def test_inherited_intrinsic_vtable_binding_is_exact(self):
+        self.reject(lambda data: data["translated"]["item_names"][0].__setitem__("value", shared._path("core.other.{vtable}")), "metadata")
+
+    def test_inherited_witness_method_declaration_and_order_are_mandatory(self):
+        def mutate(data):
+            item = next(item for item in data["translated"]["trait_impls"] if item["item_meta"]["name"][:-1] == shared._path("core.slice.index") and len(item["methods"]) == 6)
+            entry = {"Fun": {"NonRec": item["methods"][4]["skip_binder"]["id"]}}
+            data["translated"]["ordered_decls"].remove(entry)
+        self.reject(mutate)
+
+    def test_inherited_runtime_global_declaration_is_mandatory(self):
+        def mutate(data):
+            item = next(item for item in data["translated"]["global_decls"] if item["item_meta"]["name"][-1:] == shared._path("ONE"))
+            data["translated"]["global_decls"].remove(item)
+        self.reject(mutate)
+
+    def test_incomplete_source_graph_is_refused(self):
+        self.reject(lambda data: data.__setitem__("has_errors", True), "incomplete")
+
+    def test_configured_canonical_actual_source(self):
+        report = configured_report()
+        for key, count in (("selected_function_ids", 9), ("delegated_function_ids", 1), ("reachable_function_ids", 56),
+                ("reachable_local_function_ids", 38), ("reachable_type_ids", 25), ("reachable_global_ids", 1)):
+            self.assertEqual(len(report[key]), count, key)
+
+    def test_unset_artifact_is_the_only_optional_case(self):
+        with patch.dict(os.environ):
+            os.environ.pop(VARIABLE, None)
+            with self.assertRaises(unittest.SkipTest):
+                configured_report()
+
+    def test_configured_empty_setting_fails(self):
+        with patch.dict(os.environ, {VARIABLE: ""}), self.assertRaises(ValueError):
+            configured_report()
+
+    def test_configured_missing_path_fails(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {VARIABLE: str(Path(directory) / "missing.llbc")}), self.assertRaises(ValueError):
+            configured_report()
+
+    def test_configured_directory_fails(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {VARIABLE: directory}), self.assertRaises(ValueError):
+            configured_report()
+
+    def test_configured_malformed_empty_and_incomplete_files_fail(self):
+        for content in ("{broken", "", "{}"):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "invalid.llbc"
+                path.write_text(content)
+                with patch.dict(os.environ, {VARIABLE: str(path)}), self.assertRaises(ValueError):
+                    configured_report()
+
+
+
+class ReviewedNonrecursiveOrderTests(unittest.TestCase):
+    def test_valid_unrelated_singleton_does_not_change_owned_closure(self):
+        from test_source_declaration_order import add_unrelated_recursive_function
+        import affine_cell_guard_public_models as owned_models
+        baseline = owned_models.guard_data(fixture())
+        data = fixture()
+        add_unrelated_recursive_function(data)
+        self.assertEqual(owned_models.guard_data(data), baseline)
+
+    def test_reviewed_roots_callees_emitted_witnesses_and_initializers_stay_nonrecursive(self):
+        from test_source_declaration_order import mark_recursive
+        import affine_cell_guard_public_models as owned_models
+        data = fixture()
+        report = owned_models.guard_data(data)
+        owned = ({item["def_id"] for item in data["translated"]["fun_decls"] if item}
+            if isinstance(report, int) else set(report["reachable_function_ids"]) |
+            set(report.get("trait_witness_function_ids", [])))
+        emitted = {entry["Fun"]["NonRec"] for entry in data["translated"]["ordered_decls"] if "Fun" in entry}
+        for identity in sorted(owned & emitted):
+            with self.subTest(identity=identity):
+                changed = fixture()
+                mark_recursive(changed, identity)
+                with self.assertRaisesRegex(ValueError, "recursive|discarded|complete private source body"):
+                    owned_models.guard_data(changed)
+
+if __name__ == "__main__":
+    unittest.main()

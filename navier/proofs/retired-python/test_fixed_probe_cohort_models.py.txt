@@ -1,0 +1,412 @@
+"""Mutation checks for the actual native fixed-probe helper cohort."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import fixed_probe_cohort_models as cohort
+import fixed_probe_models as fixed
+from extract_grid3 import expanded_types
+
+
+def _configured_path() -> Path:
+    configured = os.environ.get("NAVIER_FIXED_PROBE_COHORT_LLBC")
+    if not configured:
+        raise AssertionError(
+            "NAVIER_FIXED_PROBE_COHORT_LLBC must name the captured actual three-root LLBC graph; "
+            "cohort qualification has no synthetic positive substitute"
+        )
+    return Path(configured)
+
+
+def _function_name(item: dict) -> tuple[str, ...]:
+    return tuple(
+        part["Ident"][0]
+        for part in item.get("item_meta", {}).get("name", [])
+        if isinstance(part, dict) and "Ident" in part
+    )
+
+
+def _function_item(data: dict, name: tuple[str, ...]) -> tuple[int, dict]:
+    translated = data["translated"]
+    matches = [
+        (index, item)
+        for index, item in enumerate(translated["fun_decls"])
+        if item is not None and _function_name(item) == name
+    ]
+    if len(matches) != 1:
+        raise AssertionError(f"expected one actual source function: {'.'.join(name)}")
+    return matches[0]
+
+
+def _root_item(data: dict, name: str) -> tuple[int, dict]:
+    return _function_item(
+        data,
+        ("navier", "hybrid", "reference_episode", "fixed_probe", "check", name),
+    )
+
+
+def _walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child)
+
+
+def _source_line(node: dict) -> int | None:
+    return (
+        node.get("span", {})
+        .get("data", {})
+        .get("beg", {})
+        .get("line")
+    )
+
+
+def _scalar(node: dict):
+    kind = node.get("kind")
+    if not isinstance(kind, dict):
+        return None
+    return kind.get("Literal", {}).get("Scalar")
+
+
+def _variant(node: dict, tag: str):
+    kind = node.get("kind")
+    if isinstance(kind, dict) and tag in kind:
+        return kind[tag]
+    return node.get(tag)
+
+
+def _change_scalar(body: dict, literal: tuple[str, object], replacement: tuple[str, object]) -> None:
+    def matches_literal(node: dict) -> bool:
+        scalar = _scalar(node)
+        if scalar is None:
+            return False
+        if literal[0] == "Bool":
+            return scalar.get("Bool") == literal[1]
+        return any(value == list(literal) for value in scalar.values())
+
+    matches = [node for node in _walk(body) if matches_literal(node)]
+    if len(matches) != 1:
+        raise AssertionError(f"expected one scalar literal {literal}: found {len(matches)}")
+    scalar = _scalar(matches[0])
+    if literal[0] == "Bool":
+        scalar[literal[0]] = replacement[1]
+    else:
+        value = next(value for value in scalar.values() if value == list(literal))
+        value[1] = replacement[1]
+
+
+def _call_target(node: dict):
+    call = _variant(node, "Call")
+    if not isinstance(call, dict):
+        return None
+    call = call.get("call", {})
+    regular = call.get("func", {}).get("Regular", {})
+    return regular.get("kind", {}).get("Fun", {}).get("Regular")
+
+
+def _local_id(expression):
+    if not isinstance(expression, dict):
+        return None
+    for mode in ("Move", "Copy"):
+        local = expression.get(mode, {}).get("kind", {}).get("Local")
+        if local is not None:
+            return local
+    return None
+
+
+def _set_elapsed_shift(data: dict) -> None:
+    _, item = _root_item(data, "elapsed_upper")
+    _change_scalar(item["body"], ("Usize", "1074"), ("Usize", "1073"))
+
+
+def _set_elapsed_index(data: dict) -> None:
+    _, item = _root_item(data, "elapsed_upper")
+    matches = []
+    for node in _walk(item["body"]):
+        variant = _variant(node, "Call")
+        if not isinstance(variant, dict):
+            continue
+        call = variant.get("call", {})
+        regular = call.get("func", {}).get("Regular", {})
+        builtin = regular.get("kind", {}).get("Fun", {}).get("Builtin", {})
+        if _source_line(node) == 128 and builtin.get("Index", {}).get("is_array") is True:
+            matches.append(call)
+    if len(matches) != 1 or len(matches[0].get("args", [])) != 2:
+        raise AssertionError("elapsed_upper source index changed shape")
+    operand = matches[0]["args"][1]
+    if _local_id(operand) != 13:
+        raise AssertionError("elapsed_upper source index local changed")
+    operand["Copy"]["kind"]["Local"] = 15
+
+
+def _set_elapsed_count(data: dict) -> None:
+    _, item = _root_item(data, "elapsed_upper")
+    matches = []
+    for node in _walk(item["body"]):
+        variant = _variant(node, "Call")
+        if not isinstance(variant, dict) or _source_line(node) != 128:
+            continue
+        regular = variant.get("call", {}).get("func", {}).get("Regular", {})
+        fun = regular.get("kind", {}).get("Fun", {})
+        constants = regular.get("generics", {}).get("const_generics", [])
+        if fun == {"Regular": 1} and len(constants) == 1:
+            scalar = constants[0].get("kind", {}).get("Literal", {}).get("Scalar", {})
+            unsigned = scalar.get("Unsigned")
+            if unsigned == ["Usize", "34"]:
+                matches.append(unsigned)
+    if len(matches) != 1:
+        raise AssertionError("elapsed_upper loop-count call changed shape")
+    matches[0][1] = "33"
+
+
+def _set_elapsed_or(data: dict) -> None:
+    _, item = _root_item(data, "elapsed_upper")
+    matches = [
+        node
+        for node in _walk(item["body"])
+        if isinstance(_variant(node, "BinaryOp"), list)
+        and _variant(node, "BinaryOp")[0] == "BitOr"
+    ]
+    if len(matches) != 2:
+        raise AssertionError("elapsed_upper OR accumulation changed shape")
+    _variant(matches[0], "BinaryOp")[0] = "BitXor"
+
+
+def _set_mass_admission(data: dict) -> None:
+    _, item = _root_item(data, "mass")
+    matches = []
+    for node in _walk(item["body"]):
+        aggregate = _variant(node, "Aggregate")
+        if not isinstance(aggregate, list) or not aggregate:
+            continue
+        adt = aggregate[0].get("Adt") if isinstance(aggregate[0], dict) else None
+        if isinstance(adt, list) and len(adt) >= 2 and adt[1] == 10:
+            matches.append(adt)
+    if len(matches) != 1:
+        raise AssertionError("mass InitialAmount admission changed shape")
+    matches[0][1] = 9
+
+
+def _set_mass_add_order(data: dict) -> None:
+    add = _function_item(
+        data,
+        ("navier", "hybrid", "reference_episode", "fixed_probe", "check", "add"),
+    )[1]
+    add_id = add["def_id"]
+    _, item = _root_item(data, "mass")
+    matches = [
+        _variant(node, "Call")["call"]
+        for node in _walk(item["body"])
+        if isinstance(_variant(node, "Call"), dict)
+        and _call_target(node) == add_id
+        and _source_line(node) == 142
+    ]
+    if len(matches) != 1 or len(matches[0].get("args", [])) != 2:
+        raise AssertionError("mass accumulator addition changed shape")
+    matches[0]["args"].reverse()
+
+
+def _set_uniform_comparison(data: dict) -> None:
+    _, item = _root_item(data, "uniform")
+    matches = [
+        rhs
+        for node in _walk(item["body"])
+        if _source_line(node) == 151
+        and isinstance(node.get("kind"), dict)
+        and isinstance(node["kind"].get("Assign"), list)
+        and len(node["kind"]["Assign"]) == 2
+        and isinstance(node["kind"]["Assign"][1], dict)
+        and isinstance(node["kind"]["Assign"][1].get("BinaryOp"), list)
+        and node["kind"]["Assign"][1]["BinaryOp"][0] == "Eq"
+        for rhs in [node["kind"]["Assign"][1]]
+    ]
+    if len(matches) != 1:
+        raise AssertionError("uniform field comparison changed shape")
+    matches[0]["BinaryOp"][0] = "Ne"
+
+
+def _set_uniform_early_exit(data: dict) -> None:
+    _, item = _root_item(data, "uniform")
+    matches = []
+    for node in _walk(item["body"]):
+        switch = _variant(node, "Switch")
+        conditional = switch.get("If") if isinstance(switch, dict) else None
+        if _source_line(node) == 150 and isinstance(conditional, list) \
+                and len(conditional) == 3 and _local_id(conditional[0]) == 8:
+            matches.append(conditional)
+    if len(matches) != 1:
+        raise AssertionError("uniform early-exit condition changed shape")
+    matches[0][1], matches[0][2] = matches[0][2], matches[0][1]
+
+
+def _set_elapsed_witness(data: dict, *, missing: bool = False) -> None:
+    translated = data["translated"]
+    item = next(
+        item for item in translated["type_decls"]
+        if item is not None
+        and _function_name(item) == (
+            "navier", "hybrid", "reference_episode", "fixed_probe", "check",
+            "elapsed_upper", "closure",
+        )
+    )
+    witness = item["src"]["Closure"]["info"]["fn_once_impl"]
+    if missing:
+        item["src"]["Closure"]["info"]["fn_once_impl"] = None
+        return
+    old_id = witness["skip_binder"]["id"]
+    alternate = next(
+        candidate["def_id"] for candidate in translated["trait_impls"]
+        if candidate is not None and candidate["def_id"] != old_id
+    )
+    witness["skip_binder"]["id"] = alternate
+
+
+def _remove_root(data: dict, name: str) -> None:
+    translated = data["translated"]
+    index, item = _root_item(data, name)
+    identity = item["def_id"]
+    translated["fun_decls"][index] = None
+    kept = []
+    for entry in translated["ordered_decls"]:
+        kind, group = next(iter(entry.items()))
+        if kind != "Fun":
+            kept.append(entry)
+            continue
+        members = group.get("NonRec", []) if set(group) == {"NonRec"} else group.get("Rec", [])
+        members = members if isinstance(members, list) else [members]
+        if identity not in members:
+            kept.append(entry)
+    translated["ordered_decls"] = kept
+
+
+def _mutate_root_body(data: dict) -> None:
+    _, item = _root_item(data, "uniform")
+    _change_scalar(item["body"], ("Usize", "0"), ("Usize", "2"))
+
+
+def _mutate_independent_root(data: dict) -> None:
+    _, item = _function_item(data, ("navier", "reference", "transport", "face"))
+    if item.get("item_meta", {}).get("is_local") is not True:
+        raise AssertionError("independent native root is not local")
+    signature = item.get("signature")
+    if not isinstance(signature, dict) or "is_unsafe" not in signature:
+        raise AssertionError("independent native root signature changed shape")
+    signature["is_unsafe"] = not signature["is_unsafe"]
+
+
+class FixedProbeCohortModelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.path = _configured_path()
+        try:
+            cls.actual = json.loads(cls.path.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise AssertionError("could not read NAVIER_FIXED_PROBE_COHORT_LLBC: " + str(cls.path)) from error
+        cls.receipt = cohort.guard_data(cls.actual)
+
+    def data(self):
+        return copy.deepcopy(self.actual)
+
+    def refuse(self, label, mutate):
+        with self.subTest(mutation=label):
+            data = self.data()
+            mutate(data)
+            with self.assertRaises(ValueError):
+                cohort.guard_data(data)
+
+    def test_unmodified_candidate_pins_all_three_actual_roots(self):
+        self.assertEqual(cohort.guard_llbc(self.path), self.receipt)
+        self.assertEqual(self.receipt["root_paths"], cohort.ROOTS)
+        self.assertEqual(self.receipt["root_keys"], list(cohort._ROOT_KEYS))
+        self.assertEqual(self.receipt["reachable_counts"], cohort._EXPECTED_COUNTS)
+        self.assertEqual(self.receipt["reachable_local_function_count"], 42)
+        self.assertEqual(self.receipt["closure_sha256"], cohort._EXPECTED_CLOSURE_SHA256)
+        self.assertEqual(self.receipt["ordered_declaration_count"], 122)
+        self.assertEqual(self.receipt["order_sha256"], cohort._EXPECTED_ORDER_SHA256)
+        self.assertEqual(
+            set(self.receipt["additional_declaration_keys"]), cohort._EXPECTED_ADDITIONAL_KEYS
+        )
+
+    def test_unrelated_additive_root_changes_do_not_change_cohort_identity(self):
+        data = self.data()
+        # transport::face is a real retained production root outside this cohort.
+        graph = fixed._SemanticGraph(expanded_types(data)["translated"])
+        independent = next(
+            graph.key("Fun", identity)
+            for identity, item in graph.tables["Fun"].items()
+            if tuple(
+                part["Ident"][0]
+                for part in item.get("item_meta", {}).get("name", [])
+                if isinstance(part, dict) and "Ident" in part
+            ) == ("navier", "reference", "transport", "face")
+        )
+        self.assertNotIn(independent, self.receipt["reachable_declaration_keys"])
+        _mutate_independent_root(data)
+        updated = cohort.guard_data(data)
+        for field in (
+            "root_paths", "root_keys", "root_function_ids", "reachable_counts",
+            "reachable_declaration_keys", "additional_declaration_keys", "closure_sha256",
+            "ordered_declaration_count", "order_sha256", "dependency_edges",
+            "used_trait_slots", "trait_witness_edges",
+        ):
+            self.assertEqual(updated[field], self.receipt[field], field)
+
+    def test_requires_a_captured_actual_fixture(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(AssertionError, "NAVIER_FIXED_PROBE_COHORT_LLBC must name"):
+                _configured_path()
+
+    def test_refuses_missing_root(self):
+        self.refuse("missing-mass-root", lambda data: _remove_root(data, "mass"))
+
+    def test_refuses_changed_root_signature(self):
+        def change(data):
+            _, item = _root_item(data, "mass")
+            item["signature"]["is_unsafe"] = True
+        self.refuse("changed-mass-signature", change)
+
+    def test_refuses_changed_root_body(self):
+        self.refuse("changed-uniform-root-body", _mutate_root_body)
+
+    def test_refuses_elapsed_shift_change(self):
+        self.refuse("elapsed-shift", _set_elapsed_shift)
+
+    def test_refuses_elapsed_index_change(self):
+        self.refuse("elapsed-index", _set_elapsed_index)
+
+    def test_refuses_elapsed_loop_count_change(self):
+        self.refuse("elapsed-count", _set_elapsed_count)
+
+    def test_refuses_elapsed_or_accumulation_change(self):
+        self.refuse("elapsed-or-arithmetic", _set_elapsed_or)
+
+    def test_refuses_mass_initial_amount_admission_change(self):
+        self.refuse("mass-admission", _set_mass_admission)
+
+    def test_refuses_mass_accumulator_add_order_change(self):
+        self.refuse("mass-add-order", _set_mass_add_order)
+
+    def test_refuses_uniform_comparison_change(self):
+        self.refuse("uniform-comparison", _set_uniform_comparison)
+
+    def test_refuses_uniform_early_exit_change(self):
+        self.refuse("uniform-early-exit", _set_uniform_early_exit)
+
+    def test_refuses_elapsed_closure_trait_witness_rebinding(self):
+        self.refuse("elapsed-trait-rebind", _set_elapsed_witness)
+
+    def test_refuses_missing_elapsed_closure_trait_witness(self):
+        self.refuse("elapsed-trait-witness-missing", lambda data: _set_elapsed_witness(data, missing=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

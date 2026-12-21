@@ -1,0 +1,255 @@
+"""Guard the production amount-controller transaction marker's complete graph."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+import re
+
+from audited_models import block, identity
+from extract_grid3 import expanded_types
+
+
+DIRECTORY = "Navier/AmountPhaseSource"
+NAMESPACE = "NavierAmountPhaseSource"
+MODULE = ("navier", "hybrid", "amount_controller", "phase")
+ROOTS = tuple("crate::hybrid::amount_controller::phase::_::" + name
+              for name in ("new", "index", "samples", "phase")) + (
+                  "crate::hybrid::amount_controller::phase::transition",)
+PROOFS = ("Navier.Controller.AmountPhase",)
+USIZE = {"Literal": {"UInt": "Usize"}}
+BOOL = {"Literal": "Bool"}
+DECISION_NAME = "reference.observation.ThresholdDecision"
+DECISION_TARGET = "NavierArithmeticSource." + DECISION_NAME
+DECISION_DECLARATION = """inductive reference.observation.ThresholdDecision where
+| Below : reference.observation.ThresholdDecision
+| AtOrAbove : reference.observation.ThresholdDecision
+| Unresolved : reference.observation.ThresholdDecision"""
+DECISION_IDENTITY = """/-- [navier::reference::observation::ThresholdDecision]
+    Source: 'src/reference/observation.rs'
+    Visibility: public -/
+@[discriminant isize]
+"""
+
+
+def _inside_namespace(source: str, namespace: str, declaration: re.Match[str]) -> None:
+    starts = list(re.finditer(rf"(?m)^namespace {re.escape(namespace)}$", source))
+    ends = list(re.finditer(rf"(?m)^end {re.escape(namespace)}$", source))
+    if (len(starts) != 1 or len(ends) != 1
+            or not starts[0].end() < declaration.start() < declaration.end() < ends[0].start()):
+        raise ValueError("shared amount decision is outside its source namespace")
+
+
+def bind_decision(raw: Mapping[str, str], canonical: str) -> dict[str, str]:
+    """Share the actual classifier's decision identity without changing any function."""
+    if set(raw) != {"Types.lean", "Funs.lean"}:
+        raise ValueError("unexpected amount phase files for shared decision binding")
+    source = raw["Types.lean"]
+    actual = block(source, DECISION_NAME)
+    expected = block(canonical, DECISION_NAME)
+    if (actual["declaration"] != DECISION_DECLARATION
+            or expected["declaration"] != DECISION_DECLARATION
+            or identity(actual) != DECISION_IDENTITY
+            or identity(expected) != DECISION_IDENTITY):
+        raise ValueError("shared amount decision differs from its canonical declaration")
+    _inside_namespace(source, NAMESPACE, actual)
+    _inside_namespace(canonical, "NavierArithmeticSource", expected)
+    imports = [line for line in source.splitlines() if line.startswith("import ")]
+    if imports != ["import Aeneas"]:
+        raise ValueError("unexpected amount phase type imports")
+    functions = raw["Funs.lean"]
+    if [line for line in functions.splitlines() if line.startswith("import ")] != [
+            "import Aeneas", "import Navier.AmountPhaseSource.Types"]:
+        raise ValueError("unexpected amount phase function imports")
+    alias = (f"abbrev {DECISION_NAME} := {DECISION_TARGET}\n"
+             f"namespace {DECISION_NAME}\n"
+             f"export {DECISION_TARGET} (Below AtOrAbove Unresolved)\n"
+             f"end {DECISION_NAME}")
+    source = source[:actual.start()] + alias + source[actual.end():]
+    source = source.replace("import Aeneas\n", "import Aeneas\nimport Navier.ArithmeticSource.Types\n", 1)
+    return {"Types.lean": source, "Funs.lean": functions}
+
+
+def _path(*parts: str) -> list[dict]:
+    return [{"Ident": [part, 0]} for part in parts]
+
+
+def _unique(items: list[dict], label: str) -> dict:
+    if len(items) != 1:
+        raise ValueError("missing unique amount phase declaration: " + label)
+    return items[0]
+
+
+def _adt(identity: int, *arguments: dict) -> dict:
+    return {"Adt": {"id": {"Adt": identity}, "generics": {
+        "regions": [], "types": list(arguments), "const_generics": [], "trait_refs": []}}}
+
+
+def _signature(inputs: list[dict], output: dict) -> dict:
+    return {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": inputs, "output": output}
+
+
+def _body(item: dict, arguments: int) -> dict:
+    meta = item.get("item_meta", {})
+    body = item.get("body")
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or meta.get("attr_info", {}).get("public") is not False
+            or any(item.get("generics", {}).values())
+            or not isinstance(body, dict) or set(body) != {"Structured"}):
+        raise ValueError("amount phase graph lacks a private complete safe body")
+    structured = body["Structured"]
+    statements = structured.get("body", {}).get("statements")
+    locals_ = structured.get("locals", {})
+    if (locals_.get("arg_count") != arguments or not isinstance(locals_.get("locals"), list)
+            or not isinstance(statements, list) or not statements):
+        raise ValueError("amount phase graph has an incomplete body")
+    return body
+
+
+def _calls(body: dict) -> set[int]:
+    found = set()
+
+    def visit(value):
+        if isinstance(value, dict):
+            if "Call" in value:
+                node = value.get("Call", {})
+                call = node.get("call", {})
+                function = call.get("func", {})
+                regular = function.get("Regular", {})
+                kind = regular.get("kind", {})
+                target = kind.get("Fun", {})
+                if (set(value) != {"Call"} or set(node) != {"call", "on_unwind"}
+                        or set(call) != {"func", "args", "dest"}
+                        or set(function) != {"Regular"} or set(kind) != {"Fun"}
+                        or set(regular) != {"kind", "generics"}
+                        or set(target) != {"Regular"} or not isinstance(target["Regular"], int)
+                        or any(regular["generics"].values())):
+                    raise ValueError("amount phase graph reaches an unreviewed call")
+                found.add(target["Regular"])
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    visit(body)
+    return found
+
+
+def guard_data(data: dict) -> list[int]:
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete amount phase graph")
+    translated = expanded_types(data)["translated"]
+    types = [item for item in translated["type_decls"] if item]
+
+    def named(*parts: str) -> dict:
+        return _unique([item for item in types if item.get("item_meta", {}).get("name") == _path(*parts)],
+                       "::".join(parts))
+
+    progress = named(*MODULE, "Progress")
+    phase = named(*MODULE, "Phase")
+    event = named(*MODULE, "Event")
+    error = named(*MODULE, "TransitionError")
+    decision = named("navier", "reference", "observation", "ThresholdDecision")
+    result = named("core", "result", "Result")
+    if {item["def_id"] for item in types} != {item["def_id"] for item in
+            (progress, phase, event, error, decision, result)}:
+        raise ValueError("unexpected amount phase type boundary")
+    if any(progress.get("generics", {}).values()):
+        raise ValueError("changed amount phase storage parameters")
+    p, ph, ev, er, d = (_adt(item["def_id"]) for item in (progress, phase, event, error, decision))
+    fields = progress.get("kind", {}).get("Struct", [])
+    if ([(field.get("name"), field.get("ty")) for field in fields]
+            != [("index", USIZE), ("samples", USIZE), ("phase", ph)]
+            or any(field.get("attr_info", {}).get("public") is not False for field in fields)):
+        raise ValueError("changed private amount phase storage")
+    expected_variants = (
+        (phase, [("NeedFlow", []), ("PendingDecision", [d]), ("NeedRelease", []), ("Completed", [])]),
+        (event, [("ObservationReady", [d]), ("Decide", []), ("ReleaseInstalled", [])]),
+        (error, [("InvalidProgress", []), ("WrongPhase", [])]),
+        (decision, [("Below", []), ("AtOrAbove", []), ("Unresolved", [])]),
+    )
+    for item, expected in expected_variants:
+        actual = [(variant.get("name"), [field.get("ty") for field in variant.get("fields", [])])
+                  for variant in item.get("kind", {}).get("Enum", [])]
+        if actual != expected or any(item.get("generics", {}).values()):
+            raise ValueError("changed amount phase variants")
+
+    functions = [item for item in translated["fun_decls"] if item]
+    by_id = {item.get("def_id"): item for item in functions}
+    if len(by_id) != len(functions) or any(not isinstance(identity, int) for identity in by_id):
+        raise ValueError("duplicate amount phase function identity")
+
+    def function(name: str, *, method: bool = False) -> dict:
+        if not method:
+            candidates = [item for item in functions
+                          if item.get("item_meta", {}).get("name") == _path(*MODULE, name)]
+        else:
+            candidates = []
+            for item in functions:
+                path = item.get("item_meta", {}).get("name", [])
+                if (len(path) != len(MODULE) + 2 or path[:len(MODULE)] != _path(*MODULE)
+                        or path[-1:] != _path(name)):
+                    continue
+                binder = path[-2].get("Impl", {}).get("Ty", {})
+                if (binder.get("kind") == "InherentImplBlock"
+                        and not any(binder.get("params", {}).values())
+                        and binder.get("skip_binder") == p):
+                    candidates.append(item)
+        return _unique(candidates, name)
+
+    specs = [
+        (function("new", method=True), [USIZE], _adt(result["def_id"], p, er)),
+        (function("index", method=True), [p], USIZE),
+        (function("samples", method=True), [p], USIZE),
+        (function("phase", method=True), [p], ph),
+        (function("valid"), [p], BOOL),
+        (function("complete"), [p], p),
+        (function("transition"), [p, ev], _adt(result["def_id"], p, er)),
+        (function("MAX_SAMPLES"), [], USIZE),
+    ]
+    selected = [item["def_id"] for item, _, _ in specs]
+    if set(selected) != set(by_id):
+        raise ValueError("unexpected amount phase project or foreign function")
+    bodies = {}
+    for item, inputs, output in specs:
+        if item.get("signature") != _signature(inputs, output):
+            raise ValueError("changed amount phase ownership or result signature")
+        bodies[item["def_id"]] = _body(item, len(inputs))
+    for identity, body in bodies.items():
+        expected = set(selected[4:6]) if identity == selected[6] else set()
+        if _calls(body) != expected:
+            raise ValueError("changed amount phase complete call graph")
+    ordered = []
+    for declaration in translated.get("ordered_decls", []):
+        if "Fun" in declaration:
+            value = declaration["Fun"]
+            if set(value) != {"NonRec"}:
+                raise ValueError("recursive amount phase graph")
+            ordered.append(value["NonRec"])
+    if len(ordered) != len(set(ordered)) or set(ordered) != set(selected):
+        raise ValueError("missing or duplicated amount phase declaration order")
+    if any(ordered.index(callee) >= ordered.index(selected[6]) for callee in selected[4:6]):
+        raise ValueError("amount phase callees are out of order")
+    globals_ = [item for item in translated.get("global_decls", []) if item]
+    maximum = _unique(globals_, "MAX_SAMPLES initializer")
+    initializer = {"kind": {"Call": [{"kind": {"Fun": {"Regular": selected[7]}},
+        "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}, []]}, "ty": USIZE}
+    if (maximum.get("item_meta", {}).get("name") != _path(*MODULE, "MAX_SAMPLES")
+            or maximum.get("global_kind") != "NamedConst" or maximum.get("ty") != USIZE
+            or maximum.get("value") != initializer or any(maximum.get("generics", {}).values())):
+        raise ValueError("changed amount phase finite bound initializer")
+    maximum_kinds = [statement.get("kind") for statement in
+                     bodies[selected[7]]["Structured"]["body"]["statements"]]
+    expected_kinds = [{"StorageLive": 0}, {"Assign": [
+        {"kind": {"Local": 0}, "ty": USIZE}, {"Use": [{"Const": {
+            "kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "64"]}}}, "ty": USIZE}}, "Yes"]}]}, "Return"]
+    if maximum_kinds != expected_kinds:
+        raise ValueError("changed amount phase maximum sample count")
+    return selected
+
+
+def guard_llbc(path: Path) -> list[int]:
+    return guard_data(json.loads(path.read_text()))

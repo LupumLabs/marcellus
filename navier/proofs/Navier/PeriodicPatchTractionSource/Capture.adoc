@@ -19,7 +19,7 @@ gauge and cell fold. The observer's frame reads and returned interval
 require their own source correspondence.
 
 The immutable full Charon and Aeneas packet is
-`$SCRATCH_ROOT/verif/navier-patch-traction-leaves-raw-20261105.Wxn5h0`.
+`/Volumes/helio/verif/navier-patch-traction-leaves-raw-20261105.Wxn5h0`.
 The raw function module there has SHA-256
 `f527cf6c2964e0fe522df8cbe56858495591371c06251229a82ea45617fb0c6a`.
 The retained function module uses complete declaration blocks from that
@@ -27,7 +27,7 @@ emission in their original order. The canonical type aliases and concrete
 external models are maintained separately from the emitted function bodies.
 
 The historical selection packet is
-`$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v1`.
+`/Volumes/helio/verif/navier-periodic-patch-compact-20261114-v1`.
 Its `MANIFEST.sha256` has digest
 `e6461cf34e0c539ed54107e8fea453ba95193c2f318e4633710b8a37f65cd52e`.
 `replay-bytes.sh` reproduces the arithmetic, term and rounding declaration
@@ -35,7 +35,7 @@ sets from the pinned raw bytes. The directed gauge, term and rounding
 proofs build on this arithmetic foundation.
 
 The current arithmetic replay is
-`$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v2`.
+`/Volumes/helio/verif/navier-periodic-patch-compact-20261114-v2`.
 Its `MANIFEST.sha256` has digest
 `5faeeec7a057429a98e86a49767482845206ae4fae4774f1125c8d9593c604b7`.
 The retained declarations have no `Ord::max` call. The current external
@@ -56,8 +56,8 @@ check_packet() (
   shasum -a 256 -c MANIFEST.sha256
 )
 
-selection=$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v1
-foundation=$SCRATCH_ROOT/verif/navier-periodic-patch-compact-20261114-v2
+selection=/Volumes/helio/verif/navier-periodic-patch-compact-20261114-v1
+foundation=/Volumes/helio/verif/navier-periodic-patch-compact-20261114-v2
 check_packet "$selection" e6461cf34e0c539ed54107e8fea453ba95193c2f318e4633710b8a37f65cd52e
 check_packet "$foundation" 5faeeec7a057429a98e86a49767482845206ae4fae4774f1125c8d9593c604b7
 (cd "$selection" && ./replay-bytes.sh)

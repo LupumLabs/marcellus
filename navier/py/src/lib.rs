@@ -2,6 +2,7 @@
 
 mod action;
 mod convert;
+mod env;
 mod hom_poly;
 mod simulation;
 mod unit_sign;
@@ -93,5 +94,7 @@ fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
 
     module.add_class::<ActionBenchmarkResult>()?;
     module.add_function(wrap_pyfunction!(certify_action_benchmark, module)?)?;
+
+    env::register(module)?;
     Ok(())
 }

@@ -230,7 +230,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("scope", toJson "Actual finite public check_completion unconditional outer totality, exact original receipt/mode/auxiliary custody, ordered checked refusal, nonnegative ratios with positive denominators and canonical zero, source-derived physical full-space squared temporal momentum dual-norm bounds, exact equality with existing completionUpper, and separate unscaled kinematic square/integral. No caller ContextMeaning, fit, selected-sample, endpoint-meaning or residual-representation oracle; no countable tails, nonlinear-fluid or output-error lower bound. Auditor implementation is outside semantic roots; independent provider qualification is separate.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_COMPLETION_AUDIT") then
-      unless path.startsWith "/" do throwError "moment audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "moment audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_residual_completion

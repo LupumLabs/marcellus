@@ -1,0 +1,245 @@
+"""Pin the actual elapsed-time, amount-mass and uniform-field helper cohort.
+
+This is a source-selection guard. The existing fixed-probe and rate-error
+guards remain required; Lean proofs establish arithmetic meaning separately.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import fixed_probe_models as fixed
+import fixed_probe_operator_models as operator
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+
+ROOTS = tuple(
+    "crate::hybrid::reference_episode::fixed_probe::check::" + name
+    for name in ("elapsed_upper", "mass", "uniform")
+)
+_ROOT_NAMES = tuple(
+    ("navier",) + tuple(path.removeprefix("crate::").split("::"))
+    for path in ROOTS
+)
+_ROOT_KEYS = (
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.elapsed_upper#"
+    "1e123b04413b5821fb22c80ea25866311a22af46fedc8ec629670bf388e3b627",
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.mass#"
+    "846f99c2725ee3fc74751f487fa7d9d4420fd7445ec339fec33a361aec85ec8f",
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.uniform#"
+    "668591697a8244f21a5fab6cabd8b0d953c653720f980f1ad7466a05ed656e8e",
+)
+_EXPECTED_CLOSURE_SHA256 = "27ba1a272ed46fa419bd44ece7731fdf4f765a370175b0b1f83dfc8d9f6adca7"
+_EXPECTED_ORDER_SHA256 = "79bafab22ab121885ad06e496c77c02727f098df1bb784032cf20e22a6e377cb"
+_EXPECTED_COUNTS = {"Fun": 70, "Type": 27, "Global": 4, "TraitDecl": 12, "TraitImpl": 26}
+_EXPECTED_LOCAL_FUNCTION_COUNT = 42
+_EXPECTED_ORDERED_DECLARATION_COUNT = 122
+_COHORT_OPTIONAL_ORDER_KEYS = frozenset({
+    # This exact foreign iterator witness is captured semantically but omitted
+    # from the candidate's ordered declaration projection.
+    "TraitImpl:core.slice.iter#f92ce56d857feaeb709688f31eaa5dad5dabd684e94159b2c6ba9fc0a0837e7a",
+})
+
+# These are the only declarations in the three-root closure not already pinned
+# by the legacy fixed-probe or rate_error guards.
+_EXPECTED_ADDITIONAL_KEYS = frozenset({
+    "Fun:core.slice.iter.into_iter#64a09fb29ff665aa7434f0e15e98e833ff53e8625671ddcde48ecb00b7785332",
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.elapsed_upper#1e123b04413b5821fb22c80ea25866311a22af46fedc8ec629670bf388e3b627",
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.elapsed_upper.call_once#71e92d791891eff008acba611990a32ec784b38c7e85cf9d681b116b80b54755",
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.elapsed_upper.closure.drop_glue#6d0c2ed7db7b2fa037e0c9318fd294f1e217154b73ad4abe61e21475a1be0257",
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.mass#846f99c2725ee3fc74751f487fa7d9d4420fd7445ec339fec33a361aec85ec8f",
+    "Fun:navier.hybrid.reference_episode.fixed_probe.check.uniform#668591697a8244f21a5fab6cabd8b0d953c653720f980f1ad7466a05ed656e8e",
+    "Type:navier.hybrid.reference_episode.fixed_probe.check.elapsed_upper.closure#a2d02d126557321e366dd332bdbcb397ac258ba9914931e5975f2c568a5c2966",
+    "TraitImpl:core.slice.iter#f92ce56d857feaeb709688f31eaa5dad5dabd684e94159b2c6ba9fc0a0837e7a",
+    "TraitImpl:navier.hybrid.reference_episode.fixed_probe.check.elapsed_upper#bf0dcaf79105d9deadc2560599c22c0bfd6d8a22c25983fa045fefd76e2509bd",
+    "TraitImpl:navier.hybrid.reference_episode.fixed_probe.check.elapsed_upper.closure#79f9ce4767acac568e83480a66db6cd3f3802ebb101da8a981096caf56f29501",
+})
+
+
+def guard_data(data: dict) -> dict:
+    """Require both prior guards and pin the complete three-root closure."""
+    from extract_grid3 import expanded_types
+
+    if not isinstance(data, dict) or data.get("has_errors") is not False:
+        raise ValueError("incomplete native fixed-probe cohort graph")
+
+    # Preserve the previously reviewed legacy roots, UpperBound fingerprints,
+    # rate_error closure, and known foreign recursive-trait witnesses.
+    operator_receipt = operator.guard_data(data)
+    translated = expanded_types(data).get("translated")
+    graph = fixed._SemanticGraph(translated)
+    indexed = graph.index()
+
+    roots = []
+    for expected_name, expected_key in zip(_ROOT_NAMES, _ROOT_KEYS):
+        matches = [
+            (key, identity)
+            for key, (kind, identity) in indexed.items()
+            if kind == "Fun"
+            and tuple(
+                part["Ident"][0]
+                for part in graph.tables[kind][identity]["item_meta"]["name"]
+                if isinstance(part, dict) and "Ident" in part
+            ) == expected_name
+        ]
+        if len(matches) != 1 or matches[0][0] != expected_key:
+            raise ValueError("missing or changed native fixed-probe cohort root: " + "::".join(expected_name))
+        key, identity = matches[0]
+        item = graph.tables["Fun"][identity]
+        if item.get("item_meta", {}).get("is_local") is not True:
+            raise ValueError("native fixed-probe cohort root is not local: " + key)
+        if item.get("item_meta", {}).get("opacity") != "Transparent" \
+                or not isinstance(item.get("body"), dict) or set(item["body"]) != {"Structured"}:
+            raise ValueError("opaque or missing native fixed-probe cohort root body: " + key)
+        roots.append(identity)
+
+    reached = graph.closure(roots, indexed)
+    if operator._closure_fingerprint(reached) != _EXPECTED_CLOSURE_SHA256:
+        raise ValueError("changed native fixed-probe cohort signatures, fields, bodies, effects or trait witnesses")
+    counts = {
+        kind: sum(reached_kind == kind for reached_kind, _, _ in reached.values())
+        for kind in fixed._TABLES
+    }
+    if counts != _EXPECTED_COUNTS:
+        raise ValueError("changed native fixed-probe cohort dependency closure size")
+
+    local_functions = []
+    for key, (kind, identity, _) in reached.items():
+        if kind != "Fun":
+            continue
+        item = graph.tables[kind][identity]
+        meta = item.get("item_meta", {})
+        if meta.get("is_local") is True:
+            if meta.get("opacity") != "Transparent" or not isinstance(item.get("body"), dict) \
+                    or set(item["body"]) != {"Structured"}:
+                raise ValueError("opaque or missing native fixed-probe cohort helper body: " + key)
+            local_functions.append(identity)
+    if len(local_functions) != _EXPECTED_LOCAL_FUNCTION_COUNT:
+        raise ValueError("changed native fixed-probe cohort local helper count")
+
+    positions, recursive = declaration_order(translated)
+    function_ids = [identity for kind, identity, _ in reached.values() if kind == "Fun"]
+    absent_functions = [
+        graph.key("Fun", identity) for identity in function_ids if identity not in positions["Fun"]
+    ]
+    if any(key not in fixed._OPTIONAL_ORDER_KEYS for key in absent_functions):
+        raise ValueError("discarded native fixed-probe cohort function dependency")
+    require_nonrecursive_functions(
+        positions,
+        recursive,
+        [identity for identity in function_ids if identity in positions["Fun"]],
+        "native fixed-probe cohort",
+    )
+    if any(identity not in positions["Fun"] for identity in roots):
+        raise ValueError("discarded native fixed-probe cohort root declaration order")
+
+    # The earlier guard admits exactly the known foreign recursive impls. Do
+    # not let a new recursive witness enter this cohort unnoticed.
+    reached_trait_impls = {
+        identity
+        for kind, identity, _ in reached.values()
+        if kind == "TraitImpl" and identity in positions["TraitImpl"]
+    }
+    known_recursive_keys = {
+        graph.key("TraitImpl", identity)
+        for identity in operator_receipt["legacy_recursive_foreign_trait_implementation_ids"]
+    }
+    selected_recursive_keys = set()
+    for entry in translated["ordered_decls"]:
+        kind, group = next(iter(entry.items()))
+        if kind == "TraitImpl" and "Rec" in group:
+            for identity in group["Rec"]:
+                if identity in reached_trait_impls:
+                    key = graph.key("TraitImpl", identity)
+                    if key not in known_recursive_keys:
+                        raise ValueError("unknown recursive native fixed-probe cohort trait implementation")
+                    selected_recursive_keys.add(key)
+    if selected_recursive_keys != {key for key in known_recursive_keys if key in reached}:
+        raise ValueError("missing or changed known recursive fixed-probe cohort trait group")
+
+    order_projection = operator._order_projection(graph, reached)
+    if len(order_projection) != _EXPECTED_ORDERED_DECLARATION_COUNT \
+            or fixed._digest(order_projection) != _EXPECTED_ORDER_SHA256:
+        raise ValueError("missing or reordered native fixed-probe cohort declarations")
+    dependency_edges = _ordered_edges(graph, reached, positions)
+
+    previously_pinned = set(fixed._EXPECTED) | set(operator_receipt["reachable_declaration_keys"])
+    additional_keys = set(reached) - previously_pinned
+    if additional_keys != _EXPECTED_ADDITIONAL_KEYS:
+        raise ValueError("changed the ten additional native fixed-probe cohort declarations")
+
+    used_trait_slots = []
+    for key, (kind, _, contract) in reached.items():
+        if kind == "TraitDecl":
+            for slot, method in enumerate(contract.get("methods", [])):
+                if method is not None:
+                    used_trait_slots.append([key, slot])
+    trait_witness_edges = sorted(
+        [key, referenced_key]
+        for key, (_, _, contract) in reached.items()
+        for reference_kind, referenced_key in graph.references(contract)
+        if reference_kind == "TraitImpl"
+    )
+    return {
+        "root_paths": ROOTS,
+        "root_keys": list(_ROOT_KEYS),
+        "root_function_ids": roots,
+        "reachable_counts": counts,
+        "reachable_local_function_count": len(local_functions),
+        "reachable_declaration_keys": sorted(reached),
+        "additional_declaration_keys": sorted(additional_keys),
+        "closure_sha256": operator._closure_fingerprint(reached),
+        "ordered_declaration_count": len(order_projection),
+        "order_sha256": fixed._digest(order_projection),
+        "dependency_edges": dependency_edges,
+        "used_trait_slots": sorted(used_trait_slots),
+        "trait_witness_edges": trait_witness_edges,
+        "previous_operator_closure_sha256": operator_receipt["closure_sha256"],
+    }
+
+
+def _ordered_edges(graph: fixed._SemanticGraph, reached, positions) -> list:
+    """Check dependency order, admitting only the cohort's known omitted impl."""
+    selected = {(kind, identity) for kind, identity, _ in reached.values()}
+    optional = fixed._OPTIONAL_ORDER_KEYS | _COHORT_OPTIONAL_ORDER_KEYS
+    edges = set()
+    for key, (kind, identity, _) in reached.items():
+        item = graph.tables[kind][identity]
+        if identity not in positions[kind]:
+            if key not in optional:
+                raise ValueError("missing native fixed-probe cohort dependency declaration: " + key)
+            continue
+        if kind == "Fun":
+            values = (item.get("signature"), item.get("body"))
+        elif kind == "Global":
+            values = (item.get("ty"), item.get("value"))
+        elif kind == "Type":
+            values = (item.get("kind"),)
+        else:
+            continue
+        references = set().union(*(graph.references(graph.normalize(value)) for value in values))
+        for dependency_kind, dependency_key in references:
+            if dependency_kind == "TraitDecl":
+                continue
+            if dependency_key not in reached:
+                raise ValueError("native fixed-probe cohort dependency escaped its semantic closure")
+            _, dependency, _ = reached[dependency_key]
+            if dependency not in positions[dependency_kind]:
+                if dependency_key not in optional:
+                    raise ValueError("missing native fixed-probe cohort dependency declaration: " + dependency_key)
+                continue
+            if dependency_kind == "Type" and kind == "Type" and dependency == identity:
+                continue
+            if positions[dependency_kind][dependency] >= positions[kind][identity]:
+                raise ValueError("native fixed-probe cohort dependency is missing or out of order")
+            if (kind, identity) in selected:
+                edges.add((key, dependency_key, dependency_kind))
+    return [[caller, dependency, kind] for caller, dependency, kind in sorted(edges)]
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete native fixed-probe cohort LLBC graph") from error

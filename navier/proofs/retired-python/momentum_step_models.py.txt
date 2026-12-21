@@ -1,0 +1,113 @@
+"""Bind the ordinary momentum transition without rewriting generated functions."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/MomentumStepSource"
+NAMESPACE = "NavierMomentumStepSource"
+GENERATED = ("Types.lean", "Funs.lean", "FunsExternal_Template.lean")
+EXTERNAL = (f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.Types\n{PRELUDE}"
+            f"open {NAMESPACE}\n" + """
+@[rust_fun
+  "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, u64, core::num::error::TryFromIntError>}::try_from"]
+axiom Usize.Insts.CoreConvertTryFromU64TryFromIntError.try_from
+  : Std.U64 → Result (core.result.Result Std.Usize core.num.error.TryFromIntError)
+@[rust_fun
+  "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<u64, usize, core::num::error::TryFromIntError>}::try_from"]
+axiom U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+  : Std.Usize → Result (core.result.Result Std.U64 core.num.error.TryFromIntError)
+@[rust_fun "core::f64::{f64}::to_bits"]
+axiom core.f64.F64.to_bits : F64 → Result Std.U64
+""")
+SHARED = {'Source': ('binary64.Nonnegative', 'binary64.InvalidWord'),
+ 'ArithmeticSource': ('reference.Register',
+                      'binary64.Finite',
+                      'reference.momentum.MomentumWords',
+                      'reference.triple.Error',
+                      'reference.squares.Error',
+                      'reference.squares.RowSquares',
+                      'reference.triple.SignedSum',
+                      'reference.triple.Decoded',
+                      'reference.triple.Admitted',
+                      'reference.triple.Term',
+                      'reference.triple.Row'),
+ 'Grid3Source': ('cartesian.grid3.layout.Layout3',
+                 'cartesian.grid3.Axis3',
+                 'cartesian.grid3.stencil.MomentumStencil3'),
+ 'MomentumCaptureSource': ('cartesian.stokes3.momentum.capture.MomentumFields3',)}
+LOCAL = {
+    "cartesian.grid3.Grid3": ("""structure cartesian.grid3.Grid3 where
+  layout : cartesian.grid3.layout.Layout3
+  lengths : Array F64 3#usize
+  spacing : Array F64 3#usize
+  volume : F64""", """/-- [navier::cartesian::grid3::Grid3]
+    Source: 'src/cartesian/grid3.rs'
+    Visibility: public -/
+"""),
+    "cartesian.stokes3.squares.step.CursorError": ("""structure cartesian.stokes3.squares.step.CursorError where
+  face : Std.U64""", """/-- [navier::cartesian::stokes3::squares::step::CursorError]
+    Source: 'src/cartesian/stokes3/squares/step.rs' -/
+"""),
+    "cartesian.stokes3.work.DebitError": ("""inductive cartesian.stokes3.work.DebitError where
+| Cancelled : cartesian.stokes3.work.DebitError
+| Work : cartesian.stokes3.work.DebitError""", """/-- [navier::cartesian::stokes3::work::DebitError]
+    Source: 'src/cartesian/stokes3/work.rs' -/
+@[discriminant isize]
+"""),
+    "cartesian.stokes3.squares.step.StepError": ("""inductive cartesian.stokes3.squares.step.StepError where
+| Budget :
+  cartesian.stokes3.work.DebitError →
+  cartesian.stokes3.squares.step.StepError
+| Capture : cartesian.stokes3.squares.step.StepError
+| Evaluation :
+  reference.triple.Error →
+  cartesian.stokes3.squares.step.StepError
+| Accumulation :
+  reference.squares.Error →
+  cartesian.stokes3.squares.step.StepError""", """/-- [navier::cartesian::stokes3::squares::step::StepError]
+    Source: 'src/cartesian/stokes3/squares/step.rs' -/
+@[discriminant isize]
+"""),
+}
+
+def bind_step(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != set(GENERATED):
+        raise ValueError("unexpected momentum step generated files")
+    if surface(raw["FunsExternal_Template.lean"]) != surface(EXTERNAL):
+        raise ValueError("unreviewed momentum step external surface")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = set(LOCAL) | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected momentum step type surface")
+    remainder = source
+    for name in names:
+        declaration = block(remainder, name)
+        if name in LOCAL:
+            expected_declaration, expected_identity = LOCAL[name]
+            if (declaration["declaration"] != expected_declaration
+                    or identity(declaration) != expected_identity):
+                raise ValueError(f"changed local momentum step type: {name}")
+        remainder = remainder[:declaration.start()] + remainder[declaration.end():]
+    context = f"import Aeneas\n{PRELUDE}namespace {NAMESPACE}\nend {NAMESPACE}\n"
+    if surface(remainder) != surface(context):
+        raise ValueError("unexpected momentum step type context")
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual, expected = block(source, name), block(canonical[module], name)
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"changed canonical momentum step type: {name}")
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            declaration = actual["declaration"]
+            constructors = (["mk"] if declaration.startswith("structure ") else
+                re.findall(r"(?m)^\| (\w+) :", declaration) if declaration.startswith("inductive ") else [])
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            source = source[:actual.start()] + alias + source[actual.end():]
+    source = source.replace("import Aeneas\n", "import Aeneas\nimport Navier.MomentumStepSource.TypesExternal\n", 1)
+    return {"Types.lean": source, "Funs.lean": raw["Funs.lean"]}

@@ -138,7 +138,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("scope", toJson "Four emitted moment/time helpers, generated bodies and loops, successful rational/L2/affine-time bridges, and named source-call controls. Native authority and whole-evaluator soundness remain open.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_MOMENT_AUDIT") then
-      unless path.startsWith "/" do throwError "moment audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "moment audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_residual_moment

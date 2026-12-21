@@ -1,0 +1,197 @@
+"""Link the native prepared-delay owner to the canonical integer endpoint assessment."""
+
+from collections.abc import Mapping
+import re
+
+from audited_models import block, identity, surface
+from inventory_models import PRELUDE
+
+DIRECTORY = "Navier/EndpointCallerSource"
+NAMESPACE = "NavierEndpointCallerSource"
+
+SHARED = {
+    "Source": (
+        "minerva.metis.petri.execution.PetriSelectionError",
+        "minerva.metis.petri.PetriAllocationError",
+        "binary64.Nonnegative",
+        "binary64.InvalidWord",
+        "periodic.PeriodicTransport",
+        "hybrid.MassTolerance",
+        "hybrid.interval.DelayInterval",
+        "hybrid.delay.DelayBuilder",
+        "NumericalError",
+        "inventory.InventorySide",
+        "inventory.InventoryError",
+        "hybrid.HybridError",
+        "hybrid.Occurrence",
+        "hybrid.Acceptance",
+        "hybrid.Particle",
+        "hybrid.State",
+        "hybrid.PreparedDelay",
+        "hybrid.horizon.Horizon",
+        "hybrid.DelayRefusal",
+        "hybrid.preparation.PreparationError",
+        "hybrid.DelayBudget",
+        "hybrid.Simulation",
+    ),
+    "ArithmeticSource": (
+        "binary64.Finite",
+        "reference.duration.DurationError",
+        "reference.transport.periodic.Rate",
+        "reference.transport.periodic.InputError",
+        "reference.transport.FaceOverflow",
+        "reference.transport.periodic.Overflow",
+        "reference.rhs.Component",
+        "reference.rhs.AuditError",
+        "reference.transport.periodic.audit.AuditedError",
+        "reference.transport.periodic.audit.affine.time.endpoint.EndpointField",
+        "reference.transport.periodic.audit.affine.time.endpoint.EndpointError",
+        "reference.transport.periodic.audit.endpoint.EndpointAuditError",
+        "reference.Register",
+        "reference.transport.periodic.audit.Audit",
+        "reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointConclusion",
+        "reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit",
+        "reference.duration.Duration",
+        "reference.transport.periodic.audit.endpoint.EndpointReport",
+        "reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget",
+        "reference.rhs.AuditBudget",
+        "reference.operations.FiniteBinary64",
+        "reference.transport.periodic.Periodic",
+    ),
+}
+
+LOCAL = {
+    "periodic.endpoint.EndpointAssessmentError": """inductive periodic.endpoint.EndpointAssessmentError where
+| Numerical : NumericalError → periodic.endpoint.EndpointAssessmentError
+| Input :
+  reference.transport.periodic.InputError →
+  periodic.endpoint.EndpointAssessmentError
+| Audit :
+  reference.transport.periodic.audit.endpoint.EndpointAuditError →
+  periodic.endpoint.EndpointAssessmentError""",
+    "hybrid.endpoint.AuditedDelayError": """inductive hybrid.endpoint.AuditedDelayError where
+| Preparation : hybrid.HybridError → hybrid.endpoint.AuditedDelayError
+| Duration :
+  reference.duration.DurationError →
+  hybrid.endpoint.AuditedDelayError
+| Assessment :
+  periodic.endpoint.EndpointAssessmentError →
+  hybrid.endpoint.AuditedDelayError""",
+    "hybrid.endpoint.PreparedAuditedDelay": """structure hybrid.endpoint.PreparedAuditedDelay where
+  prepared : hybrid.PreparedDelay hybrid.State hybrid.Acceptance
+  assessment : reference.transport.periodic.audit.endpoint.EndpointReport""",
+    "hybrid.Simulation.prepare_until_audited.closure": """def hybrid.Simulation.prepare_until_audited.closure :=
+  periodic.PeriodicTransport × F64 × hybrid.MassTolerance ×
+  hybrid.interval.DelayInterval""",
+}
+
+LOCAL_IDENTITY = {
+    "periodic.endpoint.EndpointAssessmentError": """/-- [navier::periodic::endpoint::EndpointAssessmentError]
+    Source: 'src/periodic/endpoint.rs'
+    Visibility: public -/
+@[discriminant isize]
+""",
+    "hybrid.endpoint.AuditedDelayError": """/-- [navier::hybrid::endpoint::AuditedDelayError]
+    Source: 'src/hybrid/endpoint.rs'
+    Visibility: public -/
+@[discriminant isize]
+""",
+    "hybrid.endpoint.PreparedAuditedDelay": """/-- [navier::hybrid::endpoint::PreparedAuditedDelay]
+    Source: 'src/hybrid/endpoint.rs'
+    Visibility: public -/
+""",
+    "hybrid.Simulation.prepare_until_audited.closure": """/-- [navier::hybrid::{navier::hybrid::Simulation}::prepare_until_audited::closure]
+    Source: 'src/hybrid.rs' -/
+""",
+}
+
+EXTERNALS = {
+    "TypesExternal_Template.lean": "import Aeneas\n" + PRELUDE + '''
+@[rust_type "minerva::metis::petri::execution::PetriExecution"]
+axiom minerva.metis.petri.execution.PetriExecution (X : Type) : Type
+axiom periodic.TransformPlans : Type
+''',
+    "FunsExternal_Template.lean": "import Aeneas\nimport Navier.EndpointCallerSource.Types\n" + PRELUDE + '''
+open NavierEndpointCallerSource
+@[rust_fun "core::f64::{f64}::to_bits"]
+axiom core.f64.F64.to_bits : F64 → Result Std.U64
+axiom hybrid.delay.DelayBuilder.build
+  :
+  hybrid.delay.DelayBuilder → hybrid.State → Result (core.result.Result
+    (hybrid.State × hybrid.Acceptance) hybrid.HybridError)
+axiom reference.transport.periodic.Periodic.assess_endpoint
+  :
+  reference.transport.periodic.Periodic → Slice Std.U64 →
+    reference.duration.Duration →
+    reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit
+    → reference.rhs.AuditBudget →
+    reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget →
+    Result ((core.result.Result
+    reference.transport.periodic.audit.endpoint.EndpointReport
+    reference.transport.periodic.audit.endpoint.EndpointAuditError) ×
+    reference.rhs.AuditBudget ×
+    reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget)
+axiom hybrid.interval.duration_between : F64 → F64 → Result F64
+''',
+}
+
+
+def bind_caller(raw: Mapping[str, str], canonical: Mapping[str, str]) -> dict[str, str]:
+    if set(raw) != {"Types.lean", "Funs.lean", *EXTERNALS}:
+        raise ValueError("unexpected endpoint caller lowering files")
+    for name, expected in EXTERNALS.items():
+        if surface(raw[name]) != surface(expected):
+            raise ValueError(f"unreviewed endpoint caller external surface: {name}")
+    source = raw["Types.lean"]
+    names = re.findall(r"(?m)^(?:structure|inductive|def) ([^\s(]+)", source)
+    expected_names = set(LOCAL) | {name for group in SHARED.values() for name in group}
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        raise ValueError("unexpected endpoint caller type surface")
+    starts = list(re.finditer(rf"(?m)^namespace {NAMESPACE}$", source))
+    ends = list(re.finditer(rf"(?m)^end {NAMESPACE}$", source))
+    if len(starts) != 1 or len(ends) != 1:
+        raise ValueError("unexpected endpoint caller namespace")
+    for name in names:
+        declaration = block(source, name)
+        if not starts[0].end() < declaration.start() < declaration.end() < ends[0].start():
+            raise ValueError(f"declaration outside endpoint caller namespace: {name}")
+    remainder = source
+    for name in names:
+        declaration = block(remainder, name)
+        remainder = remainder[:declaration.start()] + remainder[declaration.end():]
+    expected_context = (f"import Aeneas\nimport Navier.EndpointCallerSource.TypesExternal\n{PRELUDE}"
+                        f"namespace {NAMESPACE}\nend {NAMESPACE}\n")
+    if surface(remainder) != surface(expected_context):
+        raise ValueError("unexpected endpoint caller type context")
+    for name, expected in LOCAL.items():
+        if (block(source, name)["declaration"] != expected
+                or identity(block(source, name)) != LOCAL_IDENTITY[name]):
+            raise ValueError(f"unexpected endpoint caller local declaration: {name}")
+    for module, shared in SHARED.items():
+        for name in shared:
+            actual = block(source, name)
+            expected = block(canonical[module], name)
+            # Source locations can move; the complete declaration must be identical.
+            if (actual["declaration"] != expected["declaration"]
+                    or identity(actual) != identity(expected)):
+                raise ValueError(f"shared declaration differs from {module}: {name}")
+            declaration = actual["declaration"]
+            target = f"Navier{module}.{name}"
+            alias = f"abbrev {name} := {target}"
+            if declaration.startswith("structure "):
+                constructors = ["mk"]
+            elif declaration.startswith("inductive "):
+                constructors = re.findall(r"(?m)^\| (\w+) :", declaration)
+            else:
+                constructors = []
+            if constructors:
+                alias += f"\nnamespace {name}\nexport {target} ({' '.join(constructors)})\nend {name}"
+            source = source[:actual.start()] + alias + source[actual.end():]
+    opening = f"namespace {NAMESPACE}\n"
+    functions = raw["Funs.lean"]
+    if functions.count(opening) != 1:
+        raise ValueError("unexpected endpoint caller function namespace")
+    return {
+        "Types.lean": source.replace(opening, opening + "\nvariable [NavierSource.PublicTypes]\n"),
+        "Funs.lean": functions.replace(opening, opening + "\nvariable [NavierSource.PublicTypes] [NavierSource.PublicOperations]\n"),
+    }

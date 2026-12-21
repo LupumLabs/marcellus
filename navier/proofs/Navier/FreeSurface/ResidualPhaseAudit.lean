@@ -252,7 +252,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("scope", toJson "Actual phase_data for explicit valid phase0/1: unconditional outer totality, exact first ordinary checked refusal with mutated-state custody and the four capacity stages; full twelve-coefficient raw endpoint/rate/density/auxiliary/curvature/defect identities; physical densityRat and alpha-curvature identities derived only from actual Context.new, mode identity and source calls. Source controls distinguish actual finite auxiliary/invalid-index/rate operations from conditional whole-phase success/prefix claims. No independent continuum-tail, universal numeric-success, whole evaluator, native or runtime authority. Auditor implementation is outside semantic roots; provider and independent Phase qualification remain separate.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_PHASE_AUDIT") then
-      unless path.startsWith "/" do
+      unless path.startsWith "/Volumes/helio/" || path.startsWith "/private/tmp/" do
         throwError "phase audit output must use the authorized private storage roots"
       liftIO <| IO.FS.writeFile path report.pretty
 

@@ -162,7 +162,7 @@ elab "#audit_free_surface_weighted_candidate" : command => do
     ("observation_dependencies", toJson (observationClosure.toList.map Name.toString)),
     ("boundary", toJson "Actual executed receipt families at one positive physical point and common finite coverage. Independent countable initial, residual, load mismatch, kinematic and jump obligations. Full-space completion and separate evaluated kinematic square. Explicit finite R>=1, actual exact-solution work/dissipation, fixed hits and original mass. No moving-hit geometry, nonlinear optical theorem, or native evaluator certification.")]
   if let some path ← liftIO (IO.getEnv "NAVIER_WEIGHTED_CANDIDATE_AUDIT") then
-    unless path.startsWith "/" do throwError "candidate audit output path must be absolute"
+    unless path.startsWith "/Volumes/helio/" do throwError "candidate audit output must be on Helio"
     liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_free_surface_weighted_candidate

@@ -1,0 +1,451 @@
+"""Guard the actual shared-input cumulative-sum source boundary."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+from extract_grid3 import expanded_types
+
+
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _path(name: str) -> list[dict]:
+    return [{"Ident": [part, 0]} for part in name.split(".")]
+
+
+def _named(items: list, name: str) -> dict:
+    matches = [item for item in items if item and item.get("item_meta", {}).get("name") == _path(name)]
+    if len(matches) != 1:
+        raise ValueError("missing unique history addition declaration: " + name)
+    return matches[0]
+
+
+def _adt(identity: int, *, arguments=(), constants=()) -> dict:
+    return {"Adt": {"id": {"Adt": identity}, "generics": {
+                "regions": [], "types": list(arguments), "const_generics": list(constants), "trait_refs": []}}}
+
+
+def _tuple(*arguments) -> dict:
+    return {"Adt": {"id": "Tuple", "generics": {
+        "regions": [], "types": list(arguments), "const_generics": [], "trait_refs": []}}}
+
+
+def _register(identity: int, const_kind: dict) -> dict:
+    return _adt(identity, constants=({"kind": const_kind, "ty": _USIZE},))
+
+
+def _empty_generics() -> dict:
+    return {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+
+
+def _function_generics(item: dict, *, regions: int, types=(), consts=(), allow_extras: bool = False) -> None:
+    generics = item.get("generics", {})
+    if ([region.get("index") for region in generics.get("regions", [])] != list(range(regions))
+            or [(value.get("index"), value.get("name")) for value in generics.get("types", [])]
+            != list(enumerate(types))
+            or [(value.get("index"), value.get("name"), value.get("ty"))
+                for value in generics.get("const_generics", [])]
+            != [(index, name, _USIZE) for index, name in enumerate(consts)]
+            or (not allow_extras and any(generics.get(key) for key in
+                   ("trait_clauses", "regions_outlive", "types_outlive", "trait_type_constraints")))):
+        raise ValueError("unexpected history addition function generics")
+
+
+def _complete_local_body(item: dict, arguments: int | None = None) -> dict:
+    body = item.get("body")
+    if not isinstance(body, dict) or set(body) != {"Structured"}:
+        raise ValueError("history addition graph has an opaque project function")
+    structured = body["Structured"]
+    if not isinstance(structured, dict):
+        raise ValueError("history addition graph has an incomplete project body")
+    locals_ = structured.get("locals", {})
+    block = structured.get("body")
+    if not isinstance(locals_, dict) or not isinstance(block, dict):
+        raise ValueError("history addition graph has an incomplete project body")
+    statements = block.get("statements")
+    if (type(locals_.get("arg_count")) is not int or locals_["arg_count"] < 0
+            or (arguments is not None and locals_["arg_count"] != arguments)
+            or not isinstance(locals_.get("locals"), list)
+            or not isinstance(statements, list) or not statements):
+        raise ValueError("history addition graph has an incomplete project body")
+    return body
+
+
+def _calls(body: dict) -> list[tuple[dict, dict]]:
+    """Collect only direct, statically named calls; fail closed on other call forms."""
+    found = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            if "Call" in value:
+                if set(value) != {"Call"} or not isinstance(value["Call"], dict):
+                    raise ValueError("unreviewed history addition call form")
+                node = value["Call"]
+                call = node.get("call")
+                if (set(node) != {"call", "on_unwind"} or not isinstance(call, dict)
+                        or set(call) != {"func", "args", "dest"} or not isinstance(call.get("args"), list)):
+                    raise ValueError("malformed history addition call")
+                func = call.get("func", {})
+                regular = func.get("Regular") if set(func) == {"Regular"} else None
+                if not isinstance(regular, dict) or set(regular) != {"kind", "generics"}:
+                    raise ValueError("dynamic history addition call")
+                kind = regular.get("kind")
+                target = kind.get("Fun") if isinstance(kind, dict) and set(kind) == {"Fun"} else None
+                if not isinstance(target, dict) or len(target) != 1:
+                    raise ValueError("unknown history addition call target")
+                if "Regular" in target and isinstance(target["Regular"], int):
+                    reference = {"Regular": target["Regular"]}
+                elif "Builtin" in target and isinstance(target["Builtin"], dict):
+                    reference = {"Builtin": target["Builtin"]}
+                else:
+                    raise ValueError("unknown history addition function reference")
+                found.append((reference, call))
+                walk(call["args"])
+                walk(node["on_unwind"])
+                return
+            if "Fun" in value:
+                raise ValueError("unscoped history addition function reference")
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    walk(body["Structured"]["body"])
+    return found
+
+
+def _impl_by_id(impls: dict[int, dict], identity: int, prefix: str,
+                trait_id: int, type_arguments: list[dict]) -> dict:
+    impl = impls.get(identity)
+    if not impl:
+        raise ValueError("missing history addition trait implementation")
+    path = impl.get("item_meta", {}).get("name")
+    expected_name = _path(prefix) + [{"Impl": {"Trait": identity}}]
+    details = impl.get("impl_trait", {})
+    generics = details.get("generics", {})
+    if (path != expected_name or details.get("id") != trait_id
+            or generics.get("regions") != [] or generics.get("types") != type_arguments
+            or generics.get("const_generics") != [] or generics.get("trait_refs") != []):
+        raise ValueError("changed history addition trait implementation")
+    return impl
+
+
+def _call_generics(call: dict, *, regions: tuple[str, ...], types: tuple[dict, ...],
+                   has_limb: bool, trait_refs: list[dict] | None = None) -> None:
+    generics = call.get("func", {}).get("Regular", {}).get("generics")
+    if not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics", "trait_refs"}:
+        raise ValueError("malformed history addition call generics")
+    actual_regions = generics["regions"]
+    if len(actual_regions) != len(regions):
+        raise ValueError("changed history addition call lifetime instantiation")
+    for value, expected in zip(actual_regions, regions):
+        if expected == "Body":
+            if not isinstance(value, dict) or set(value) != {"Body"} or not isinstance(value["Body"], int):
+                raise ValueError("changed history addition call lifetime instantiation")
+        elif value != expected:
+            raise ValueError("changed history addition call lifetime instantiation")
+    expected_const = ([{"kind": {"Var": {"Free": 0}}, "ty": _USIZE}] if has_limb else [])
+    if (generics["types"] != list(types) or generics["const_generics"] != expected_const
+            or generics["trait_refs"] != (trait_refs if trait_refs is not None else [])):
+        raise ValueError("changed history addition call type or width instantiation")
+
+
+def _call_target(call: dict) -> int | dict:
+    reference = call["func"]["Regular"]["kind"]["Fun"]
+    return reference.get("Regular") if set(reference) == {"Regular"} else reference.get("Builtin")
+
+
+def _expect_target(item: dict, *, name: list[dict], signature: dict,
+                   local: bool, generic_spec: tuple[int, tuple[str, ...], tuple[str, ...]],
+                   allow_generic_extras: bool = False) -> None:
+    meta = item.get("item_meta", {})
+    if (meta.get("name") != name or meta.get("is_local") is not local
+            or item.get("signature") != signature or item.get("item_meta", {}).get("opacity")
+            != ("Transparent" if local else "Foreign")):
+        raise ValueError("changed history addition callee declaration")
+    regions, types, consts = generic_spec
+    if local:
+        _function_generics(item, regions=regions, types=types, consts=consts,
+                           allow_extras=allow_generic_extras)
+        _complete_local_body(item)
+    else:
+        if item.get("body") != "Opaque":
+            raise ValueError("changed history addition standard boundary")
+        _function_generics(item, regions=regions, types=types, consts=consts,
+                           allow_extras=allow_generic_extras)
+
+
+def _history_call_graph(translated: dict, function: dict, register_id: int) -> None:
+    functions = [item for item in translated["fun_decls"] if item]
+    by_id = {item.get("def_id"): item for item in functions}
+    if len(by_id) != len(functions) or any(not isinstance(identity, int) for identity in by_id):
+        raise ValueError("duplicate or malformed history addition function identity")
+    local_ids = {identity for identity, item in by_id.items() if item.get("item_meta", {}).get("is_local") is True}
+    for item in functions:
+        if item.get("item_meta", {}).get("is_local") is True:
+            body = item.get("body")
+            if not isinstance(body, dict) or set(body) != {"Structured"}:
+                raise ValueError("history addition graph has an opaque project function")
+
+    trait_decls = [item for item in translated.get("trait_decls", []) if item]
+    clone_trait = _named(trait_decls, "core.clone.Clone")["def_id"]
+    from_trait = _named(trait_decls, "core.convert.From")["def_id"]
+    trait_impl_list = [item for item in translated.get("trait_impls", []) if item]
+    trait_impls = {item.get("def_id"): item for item in trait_impl_list}
+    if len(trait_impls) != len(trait_impl_list) or any(not isinstance(identity, int) for identity in trait_impls):
+        raise ValueError("duplicate or malformed history addition trait implementation")
+
+    free_const = {"Var": {"Free": 0}}
+    bound_const = {"Var": {"Bound": [0, 0]}}
+    register = _register(register_id, free_const)
+    array_var = {"Array": [{"TypeVar": {"Free": 0}}, {"kind": free_const, "ty": _USIZE}]}
+    clone_u64_id = None
+    clone_u64_candidates = [item for item in trait_impl_list
+                            if item.get("item_meta", {}).get("name", [])[:3] == _path("core.clone.impls")
+                            and item.get("impl_trait", {}).get("id") == clone_trait
+                            and item.get("impl_trait", {}).get("generics", {}).get("types") == [_U64]]
+    if len(clone_u64_candidates) != 1:
+        raise ValueError("missing unique u64 Clone implementation for array copy")
+    clone_u64_id = clone_u64_candidates[0]["def_id"]
+    _impl_by_id(trait_impls, clone_u64_id, "core.clone.impls", clone_trait, [_U64])
+
+    root_body = _complete_local_body(function, arguments=3)
+    root_calls = _calls(root_body)
+    if len(root_calls) != 2 or any(set(reference) != {"Regular"} for reference, _ in root_calls):
+        raise ValueError("checked_sum has an unreviewed direct call surface")
+    root_targets = [_call_target(call) for _, call in root_calls]
+    if len(set(root_targets)) != 2 or any(identity not in by_id or identity not in local_ids for identity in root_targets):
+        raise ValueError("checked_sum references a missing or non-local callee")
+
+    clone_candidates = [by_id[identity] for identity in root_targets
+                        if by_id[identity].get("item_meta", {}).get("name", [])[-1:] == _path("clone")]
+    add_candidates = [by_id[identity] for identity in root_targets
+                      if by_id[identity].get("item_meta", {}).get("name", [])[-1:] == _path("overflowing_add")]
+    if len(clone_candidates) != 1 or len(add_candidates) != 1:
+        raise ValueError("checked_sum has unexpected local callee names")
+    clone_fn, add_fn = clone_candidates[0], add_candidates[0]
+    clone_id, add_id = clone_fn["def_id"], add_fn["def_id"]
+
+    clone_path = clone_fn.get("item_meta", {}).get("name", [])
+    clone_impl_id = (clone_path[2].get("Impl", {}).get("Trait")
+                     if len(clone_path) == 4 and clone_path[:2] == _path("navier.reference")
+                     and set(clone_path[2]) == {"Impl"} else None)
+    if not isinstance(clone_impl_id, int):
+        raise ValueError("changed local Register clone path")
+    _impl_by_id(trait_impls, clone_impl_id, "navier.reference", clone_trait, [register])
+
+    add_path = add_fn.get("item_meta", {}).get("name", [])
+    add_impl = add_path[2].get("Impl", {}).get("Ty") if len(add_path) == 4 else None
+    expected_add_impl_type = {"Adt": {"id": {"Adt": register_id}, "generics": {
+        "regions": [], "types": [], "const_generics": [{"kind": bound_const, "ty": _USIZE}], "trait_refs": []}}}
+    expected_add_params = {"regions": [], "types": [], "const_generics": [
+        {"index": 0, "name": "LIMBS", "ty": _USIZE}], "trait_clauses": [],
+        "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []}
+    if (add_path[:2] != _path("navier.reference") or len(add_path) != 4
+            or not isinstance(add_impl, dict) or add_impl.get("kind") != "InherentImplBlock"
+            or add_impl.get("skip_binder") != expected_add_impl_type
+            or add_impl.get("params") != expected_add_params):
+        raise ValueError("changed local Register addition path")
+
+    expected_root_call_generics = {
+        clone_id: (1, ()),
+        add_id: (2, ()),
+    }
+    root_counts = {clone_id: 0, add_id: 0}
+    for reference, call in root_calls:
+        identity = reference["Regular"]
+        root_counts[identity] += 1
+        regions, types = expected_root_call_generics[identity]
+        _call_generics(call, regions=("Body",) * regions, types=types, has_limb=True)
+        if len(call["args"]) != regions:
+            raise ValueError("changed checked_sum call arity")
+    if root_counts != {clone_id: 1, add_id: 1}:
+        raise ValueError("checked_sum does not use one clone and one checked addition")
+
+    clone_signature = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+        "inputs": [{"Ref": [{"Var": {"Free": 0}}, register, "Shared"]}], "output": register}
+    _expect_target(clone_fn, name=_path("navier.reference") + [{"Impl": {"Trait": clone_impl_id}},
+                   {"Ident": ["clone", 0]}], signature=clone_signature,
+                   local=True, generic_spec=(1, (), ("LIMBS",)))
+    add_signature_expected = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+        "inputs": [{"Ref": [{"Var": {"Free": 0}}, register, "Mut"]},
+                   {"Ref": [{"Var": {"Free": 1}}, register, "Shared"]}], "output": _BOOL}
+    _expect_target(add_fn, name=add_path, signature=add_signature_expected,
+                   local=True, generic_spec=(2, (), ("LIMBS",)))
+
+    array_clone_candidates = [item for item in functions
+                              if item.get("item_meta", {}).get("is_local") is False
+                              and item.get("item_meta", {}).get("name", [])[:2] == _path("core.array")
+                              and item.get("item_meta", {}).get("name", [])[-1:] == _path("clone")]
+    u64_add_candidates = [item for item in functions
+                          if item.get("item_meta", {}).get("is_local") is False
+                          and item.get("item_meta", {}).get("name", [])[:2] == _path("core.num")
+                          and item.get("item_meta", {}).get("name", [])[-1:] == _path("overflowing_add")]
+    from_candidates = [item for item in functions
+                       if item.get("item_meta", {}).get("is_local") is False
+                       and item.get("item_meta", {}).get("name", [])[:3] == _path("core.convert.num")
+                       and item.get("item_meta", {}).get("name", [])[-1:] == _path("from")
+                       and item.get("signature", {}).get("inputs") == [_BOOL]
+                       and item.get("signature", {}).get("output") == _U64]
+    if len(array_clone_candidates) != 1 or len(u64_add_candidates) != 1 or len(from_candidates) != 1:
+        raise ValueError("missing unique approved history addition standard declarations")
+    array_clone_fn, u64_add_fn, from_fn = array_clone_candidates[0], u64_add_candidates[0], from_candidates[0]
+    array_clone_id, u64_add_id, from_id = array_clone_fn["def_id"], u64_add_fn["def_id"], from_fn["def_id"]
+
+    array_clone_path = array_clone_fn["item_meta"]["name"]
+    array_clone_impl_id = (array_clone_path[2].get("Impl", {}).get("Trait")
+                           if len(array_clone_path) == 4 and set(array_clone_path[2]) == {"Impl"} else None)
+    if not isinstance(array_clone_impl_id, int):
+        raise ValueError("changed core array clone implementation path")
+    _impl_by_id(trait_impls, array_clone_impl_id, "core.array", clone_trait, [array_var])
+
+    from_path = from_fn["item_meta"]["name"]
+    from_impl_id = (from_path[3].get("Impl", {}).get("Trait")
+                    if len(from_path) == 5 and set(from_path[3]) == {"Impl"} else None)
+    if not isinstance(from_impl_id, int):
+        raise ValueError("changed bool-to-u64 From implementation path")
+    _impl_by_id(trait_impls, from_impl_id, "core.convert.num", from_trait, [_U64, _BOOL])
+
+    u64_add_path = u64_add_fn["item_meta"]["name"]
+    expected_u64_impl = {"params": {"regions": [], "types": [], "const_generics": [],
+        "trait_clauses": [], "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []},
+        "skip_binder": _U64, "kind": "InherentImplBlock"}
+    if (len(u64_add_path) != 4 or u64_add_path[:2] != _path("core.num")
+            or u64_add_path[2] != {"Impl": {"Ty": expected_u64_impl}}):
+        raise ValueError("changed u64 overflowing_add declaration path")
+
+    array_type = {"Array": [{"TypeVar": {"Free": 0}},
+                             {"kind": free_const, "ty": _USIZE}]}
+    array_clone_signature = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+        "inputs": [{"Ref": [{"Var": {"Free": 0}}, array_type, "Shared"]}], "output": array_type}
+    u64_add_signature = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+        "inputs": [_U64, _U64], "output": _tuple(_U64, _BOOL)}
+    from_signature = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+        "inputs": [_BOOL], "output": _U64}
+    _expect_target(array_clone_fn, name=array_clone_path, signature=array_clone_signature,
+                   local=False, generic_spec=(1, ("T",), ("N",)), allow_generic_extras=True)
+    _expect_target(u64_add_fn, name=u64_add_path, signature=u64_add_signature,
+                   local=False, generic_spec=(0, (), ()))
+    _expect_target(from_fn, name=from_path, signature=from_signature,
+                   local=False, generic_spec=(0, (), ()))
+    array_clone_generics = array_clone_fn["generics"]
+    clause = array_clone_generics.get("trait_clauses", [])
+    expected_clone_bound = {"id": clone_trait, "generics": {
+        "regions": [], "types": [{"TypeVar": {"Free": 0}}], "const_generics": [], "trait_refs": []}}
+    if (len(clause) != 1 or clause[0].get("origin") != "WhereClauseOnImpl"
+            or clause[0].get("trait_") != {"regions": [], "skip_binder": expected_clone_bound}
+            or array_clone_generics.get("regions_outlive") != []
+            or array_clone_generics.get("types_outlive") != [{"regions": [], "skip_binder": [
+                {"TypeVar": {"Free": 0}}, {"Var": {"Free": 0}}]}]
+            or array_clone_generics.get("trait_type_constraints") != []):
+        raise ValueError("changed core array clone trait constraint")
+
+    clone_calls = _calls(_complete_local_body(clone_fn, arguments=1))
+    if len(clone_calls) != 1 or clone_calls[0][0] != {"Regular": array_clone_id}:
+        raise ValueError("Register clone reaches an unapproved operation")
+    clone_call = clone_calls[0][1]
+    clone_trait_ref = [{"kind": {"TraitImpl": {"id": clone_u64_id, "generics": _empty_generics()}},
+        "trait_decl_ref": {"regions": [], "skip_binder": {"id": clone_trait,
+            "generics": {"regions": [], "types": [_U64], "const_generics": [], "trait_refs": []}}}}]
+    _call_generics(clone_call, regions=("Body",), types=(_U64,), has_limb=True,
+                   trait_refs=clone_trait_ref)
+    if len(clone_call["args"]) != 1:
+        raise ValueError("changed array clone call arity")
+
+    add_calls = _calls(_complete_local_body(add_fn, arguments=2))
+    expected_index = {"Index": {"is_array": True, "mutability": "Shared", "is_range": False}}
+    expected_mut_index = {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}}
+    add_counts: dict[tuple[str, str], int] = {}
+    for reference, call in add_calls:
+        if set(reference) == {"Regular"}:
+            identity = reference["Regular"]
+            if identity == u64_add_id:
+                key = ("function", "u64_add")
+                _call_generics(call, regions=(), types=(), has_limb=False)
+                if len(call["args"]) != 2:
+                    raise ValueError("changed u64 addition call arity")
+            elif identity == from_id:
+                key = ("function", "bool_to_u64")
+                _call_generics(call, regions=(), types=(), has_limb=False)
+                if len(call["args"]) != 1:
+                    raise ValueError("changed bool conversion call arity")
+            else:
+                raise ValueError("Register addition reaches an unapproved foreign or local operation")
+        else:
+            builtin = reference["Builtin"]
+            if builtin == expected_index:
+                key = ("builtin", "index_shared")
+            elif builtin == expected_mut_index:
+                key = ("builtin", "index_mut")
+            else:
+                raise ValueError("Register addition reaches an unapproved builtin")
+            _call_generics(call, regions=("Erased",), types=(_U64,), has_limb=True)
+            if len(call["args"]) != 2:
+                raise ValueError("changed array index call arity")
+        add_counts[key] = add_counts.get(key, 0) + 1
+    if add_counts != {("function", "u64_add"): 2, ("function", "bool_to_u64"): 1,
+                      ("builtin", "index_shared"): 2, ("builtin", "index_mut"): 1}:
+        raise ValueError("changed Register addition standard operation inventory")
+
+    order, recursive = declaration_order(translated)
+    reviewed = {function["def_id"], clone_id, add_id, array_clone_id, u64_add_id, from_id}
+    # Emitted methods of the reviewed Clone/From owners are part of this seam;
+    # named-only standard metadata remains outside emitted declaration order.
+    for identity in (clone_u64_id, clone_impl_id, array_clone_impl_id, from_impl_id):
+        for method in trait_impls[identity].get("methods", []):
+            target = method.get("skip_binder", {}).get("id") if isinstance(method, dict) else None
+            if target in order["Fun"]:
+                reviewed.add(target)
+    require_nonrecursive_functions(order, recursive, reviewed, "history addition")
+    positions = order["Fun"]
+    reachable_locals = {function["def_id"], clone_id, add_id}
+    if (not reachable_locals.issubset(positions)
+            or any(positions[callee] >= positions[caller]
+                   for caller, callee in ((function["def_id"], clone_id), (function["def_id"], add_id)))):
+        raise ValueError("history addition project callees are missing or out of order")
+
+
+def guard_data(data: dict) -> int:
+    translated = expanded_types(data)["translated"]
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete history addition call graph")
+    types = translated["type_decls"]
+    register = _named(types, "navier.reference.Register")["def_id"]
+    quantity = _named(types, "navier.reference.history.HistoryQuantity")["def_id"]
+    error = _named(types, "navier.reference.history.HistoryError")["def_id"]
+    result = _named(types, "core.result.Result")["def_id"]
+    function = _named(translated["fun_decls"], "navier.reference.history.checked_sum")
+    meta = function["item_meta"]
+    body = _complete_local_body(function, 3)
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or meta.get("attr_info", {}).get("public") is not False
+            or not isinstance(body, dict) or set(body) != {"Structured"}
+            or not body["Structured"].get("body")
+            or body["Structured"].get("locals", {}).get("arg_count") != 3
+            or sum(entry == {"Fun": {"NonRec": function["def_id"]}}
+                   for entry in translated["ordered_decls"]) != 1):
+        raise ValueError("history addition lacks its complete private source body")
+    value = _register(register, {"Var": {"Free": 0}})
+    expected = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                "inputs": [{"Ref": [{"Var": {"Free": index}}, value, "Shared"]} for index in (0, 1)]
+                + [_adt(quantity)],
+                "output": _adt(result, arguments=(value, _adt(error)))}
+    generics = function.get("generics", {})
+    if (function.get("signature") != expected
+            or [region.get("index") for region in generics.get("regions", [])] != [0, 1]
+            or generics.get("const_generics") != [{"index": 0, "name": "LIMBS", "ty": _USIZE}]
+            or any(value for key, value in generics.items() if key not in ("regions", "const_generics"))):
+        raise ValueError("history addition changed its width, borrows or typed result")
+    _history_call_graph(translated, function, register)
+    return function["def_id"]
+
+
+def guard_llbc(path: Path) -> int:
+    return guard_data(json.loads(path.read_text()))

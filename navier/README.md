@@ -91,4 +91,16 @@ state and the work it charges on refusal or cancellation.
 Native diagnostics report on the executed step. Certificate APIs state the
 discrete or continuum model and the inputs their bounds require.
 
+## RLVR environments and Python toolkit
+
+The workspace crate `crates/navier-env` wraps Navier's exact checkers as six
+work-metered, forkable RLVR environments (`unit_sign`, `action`, `film`,
+`residue_sign`, `observation`, and moving-sphere PDE `barrier`) with canonical
+task-ID binding, disjoint `split_seed` streams within each domain's injective
+index range, pure reward graders, and parallel batch verifiers. See
+`crates/navier-env/README.md` for the Rust protocol and `py/README.md` for the
+GIL-free Python bindings, canonical task deduplication and cross-split
+exclusion, TRL/`verl` reward adapters, atomic dataset exporter, zero-trust
+JSONL trajectory auditor, and `python -m navier.rlvr` CLI.
+
 Navier is licensed under the GNU Affero General Public License, version 3 only.

@@ -1,0 +1,261 @@
+"""Tamper regressions for the actual closed affine-cell helper boundary."""
+
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import affine_guard_models as models
+import release_time_models as shared
+from test_release_time_models import fixture as release_fixture
+
+
+def fixture():
+    """Typed selection fixture; fresh Lean checks the real source arithmetic."""
+    data = release_fixture()
+    graph = data["translated"]
+    _, prior_ids = shared._type_ids(graph)
+    prior = shared._select_functions(graph, prior_ids)[0]
+    ids = {key: prior_ids[key] for key in ("register", "nonnegative", "result", "ordering", "control", "infallible")}
+    ids.update(finite=17, sum=18, capacity=19)
+    def parameters(regions=0, types=(), consts=()):
+        return {"regions": [{"index": i} for i in range(regions)],
+            "types": [{"index": i, "name": name} for i, name in enumerate(types)],
+            "const_generics": [{"index": i, "name": name, "ty": models._USIZE} for i, name in enumerate(consts)],
+            "trait_clauses": [], "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []}
+    def meta(name, local=True, public=False):
+        return {"name": shared._path(name) if isinstance(name, str) else name,
+            "is_local": local, "opacity": "Transparent" if local else "Foreign", "attr_info": {"public": public}}
+    def adt(key):
+        return shared._adt(ids[key])
+    register = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    for key, name, fields in (
+        ("finite", "navier.binary64.Finite", (("magnitude", adt("nonnegative")), ("negative", models._BOOL))),
+        ("sum", "navier.reference.signed.SignedSum", (("positive", register(66)), ("negative", register(66)))),
+        ("capacity", "navier.reference.signed.Capacity", ()),
+    ):
+        graph["type_decls"].append({"def_id": ids[key], "item_meta": meta(name), "generics": parameters(),
+            "kind": {"Struct": [{"name": field, "ty": ty, "attr_info": {"public": False}} for field, ty in fields]}})
+    schemas = models._schemas(ids)
+    functions = {}
+    next_id = max(item["def_id"] for item in graph["fun_decls"]) + 1
+    for key, schema in schemas.items():
+        if key in prior and prior[key]["signature"] == schema["signature"] and key != "place":
+            functions[key] = prior[key]
+            continue
+        name = shared._path(schema["owner"])
+        if schema["receiver"] is not None:
+            receiver = copy.deepcopy(schema["receiver"])
+            if schema["consts"]:
+                receiver["Adt"]["generics"]["const_generics"][0]["kind"] = {"Var": {"Bound": [0, 0]}}
+            name += [{"Impl": {"Ty": {"params": parameters(consts=schema["consts"]),
+                "skip_binder": receiver, "kind": "InherentImplBlock"}}}]
+        name += shared._path(schema["name"])
+        item = {"def_id": next_id, "item_meta": meta(name, schema["local"], schema["public"]),
+            "signature": schema["signature"], "generics": parameters(schema["regions"], schema["types"], schema["consts"])}
+        next_id += 1
+        graph["fun_decls"].append(item)
+        functions[key] = item
+    capacity = adt("capacity")
+    residual_refs = [{"kind": {"TraitImpl": {"id": 39, "generics": {"regions": [], "types": [capacity],
+        "const_generics": [], "trait_refs": []}}}, "trait_decl_ref": {"regions": [], "skip_binder": {
+            "id": 31, "generics": {"regions": [], "types": [capacity, capacity], "const_generics": [], "trait_refs": []}}}}]
+    def scalar(ty, value, signed=False):
+        return {"Const": {"kind": {"Literal": {"Scalar": {"Signed" if signed else "Unsigned": [ty, value]}}}}}
+    def assign(value):
+        return {"kind": {"Assign": [{"kind": {"Local": 0}, "ty": models._USIZE}, value]}}
+    for key, inventory in models._inventory(ids).items():
+        if key in prior and key != "place":
+            continue
+        statements = []
+        for callee, constants, arguments in inventory:
+            if callee == "repeat":
+                reference, regions, arity = {"Builtin": "ArrayRepeat"}, [], 1
+            elif callee in ("index_shared", "index_mut"):
+                reference = {"Builtin": {"Index": {"is_array": True,
+                    "mutability": "Shared" if callee == "index_shared" else "Mut", "is_range": False}}}
+                regions, arity = ["Erased"], 2
+            else:
+                reference = {"Regular": functions[callee]["def_id"]}
+                regions = [{"Body": i} for i in range(schemas[callee]["regions"])]
+                arity = len(schemas[callee]["signature"]["inputs"])
+            generics = {"regions": regions, "types": [json.loads(t) for t in arguments],
+                "const_generics": [json.loads(c) for c in constants],
+                "trait_refs": residual_refs if callee == "residual" else []}
+            statements.append({"kind": {"Call": {"call": {"func": {"Regular": {
+                "kind": {"Fun": reference}, "generics": generics}},
+                "args": [{"Copy": {"kind": {"Local": i}, "ty": models._USIZE}} for i in range(arity)],
+                "dest": {"kind": {"Local": 0}, "ty": models._USIZE}}, "on_unwind": {"statements": []}}}})
+        if key == "below":
+            statements += [assign(scalar("U64", "0"))] * 2 + [assign(scalar("Usize", "2149"))] * 2
+            statements += [assign({"Const": {"kind": {"Literal": {"Bool": False}}}}) for _ in range(7)]
+            statements += [assign({"Const": {"kind": {"Literal": {"Bool": True}}}}) for _ in range(6)]
+            statements += [assign({"Global": {"id": 0, "generics": {
+                "regions": [], "types": [], "const_generics": [], "trait_refs": []}}}) for _ in range(2)]
+        if key == "one_initializer":
+            statements += [assign(scalar("U64", "1")), assign(scalar("I32", "52", True)), assign(scalar("Usize", "1022"))]
+            functions[key]["is_global_initializer"] = 0
+        arity = len(schemas[key]["signature"]["inputs"])
+        functions[key]["body"] = {"Structured": {"locals": {"arg_count": arity,
+            "locals": [{"index": i} for i in range(arity + 1)]},
+            "body": {"statements": statements or [{"kind": "Return"}]}}}
+    initializer = functions["one_initializer"]
+    graph["global_decls"] = [{"def_id": 0, "item_meta": initializer["item_meta"], "generics": parameters(),
+        "ty": adt("nonnegative"), "src": "TopLevel", "global_kind": "NamedConst",
+        "value": {"kind": {"Call": [{"kind": {"Fun": {"Regular": initializer["def_id"]}}, "generics": {
+            "regions": [], "types": [], "const_generics": [], "trait_refs": []}}, []]}, "ty": adt("nonnegative")}}]
+    ordered, seen = [], set()
+    def visit(key):
+        if key in seen:
+            return
+        seen.add(key)
+        if schemas[key]["local"]:
+            for reference, _ in shared._calls(functions[key]["body"]):
+                if "Regular" in reference:
+                    visit(next(k for k, item in functions.items() if item["def_id"] == reference["Regular"]))
+            if models._globals(functions[key]["body"]):
+                visit("one_initializer")
+                ordered.append({"Global": {"NonRec": 0}})
+        ordered.append({"Fun": {"NonRec": functions[key]["def_id"]}})
+    visit("below")
+    graph["ordered_decls"] = ordered
+    return data
+
+
+class AffineGuardBoundaryTests(unittest.TestCase):
+    def reject(self, change, message=None):
+        data = copy.deepcopy(fixture())
+        change(data)
+        with self.assertRaisesRegex(ValueError, message or ".+"):
+            models.guard_data(data)
+
+    def function(self, data, key):
+        graph = data["translated"]
+        _, ids = models._type_ids(graph)
+        return models._select_functions(graph, ids)[0][key]
+
+    def call(self, data, key, callee):
+        target = self.function(data, callee)["def_id"]
+        return next(call for reference, call in shared._calls(self.function(data, key)["body"])
+            if reference == {"Regular": target})
+
+    def test_closed_root_includes_global_initializer_and_has_no_optional_retention(self):
+        selected = models.guard_data(fixture())
+        self.assertEqual(len(selected["selected_function_ids"]), 1)
+        self.assertEqual(len(selected["reachable_function_ids"]), 21)
+        self.assertEqual(len(selected["reachable_local_function_ids"]), 15)
+        self.assertEqual(len(selected["reachable_global_ids"]), 1)
+        self.assertEqual(models.ROOTS_IF_EXISTS, ())
+
+    def test_deleted_root_or_requested_optional_name_cannot_reduce_coverage(self):
+        def change(data):
+            root = self.function(data, "below")
+            data["translated"]["fun_decls"].remove(root)
+            data["translated"]["options"] = {"start_from_if_exists": list(models.ROOTS)}
+        self.reject(change, "missing unique selected")
+
+    def test_duplicate_function_global_or_trait_identities_are_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].append(
+            copy.deepcopy(self.function(data, "below"))), "duplicate")
+        self.reject(lambda data: data["translated"]["global_decls"].append(
+            copy.deepcopy(data["translated"]["global_decls"][0])), "duplicate")
+        self.reject(lambda data: data["translated"]["trait_impls"].append(
+            copy.deepcopy(data["translated"]["trait_impls"][-1])), "trait identity")
+
+    def test_every_reachable_function_and_global_must_remain_ordered(self):
+        for key in models._schemas(models._type_ids(fixture()["translated"])[1]):
+            def change(data, key=key):
+                identity = self.function(data, key)["def_id"]
+                data["translated"]["ordered_decls"].remove({"Fun": {"NonRec": identity}})
+            self.reject(change, "discarded")
+        self.reject(lambda data: data["translated"]["ordered_decls"].remove({"Global": {"NonRec": 0}}), "ONE initializer")
+
+    def test_root_requires_safe_shared_radius_and_exact_result_type(self):
+        self.reject(lambda data: self.function(data, "below")["signature"]["inputs"][3]["Ref"].__setitem__(2, "Mut"), "signature")
+        self.reject(lambda data: self.function(data, "below")["signature"].__setitem__("is_unsafe", True), "signature")
+        self.reject(lambda data: self.function(data, "below")["signature"].__setitem__("output", models._BOOL), "signature")
+
+    def test_private_finite_fields_signed_storage_and_unit_capacity_are_required(self):
+        self.reject(lambda data: data["translated"]["type_decls"][17]["kind"]["Struct"][1]["attr_info"].__setitem__("public", True), "private fields")
+        self.reject(lambda data: data["translated"]["type_decls"][18]["kind"]["Struct"][0]["ty"]["Adt"]["generics"][
+            "const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "65"), "width")
+        self.reject(lambda data: data["translated"]["type_decls"][19]["kind"]["Struct"].append(
+            {"name": "payload", "ty": models._U64, "attr_info": {"public": False}}), "private fields")
+
+    def test_opaque_incomplete_or_missing_local_bodies_are_rejected(self):
+        self.reject(lambda data: self.function(data, "signed_product").__setitem__("body", "Opaque"), "opaque")
+        self.reject(lambda data: self.function(data, "place")["body"]["Structured"]["body"]["statements"].clear(), "incomplete")
+        self.reject(lambda data: data.__setitem__("has_errors", True), "incomplete")
+        self.reject(lambda data: data["translated"]["fun_decls"].append(
+            {"def_id": 999, "item_meta": {"is_local": True}, "body": "Opaque"}), "opaque")
+
+    def test_unreviewed_dynamic_calls_builtin_effects_and_call_widths_are_rejected(self):
+        self.reject(lambda data: self.call(data, "below", "place")["func"]["Regular"]["kind"]["Fun"].__setitem__("Regular", 999), "callee")
+        self.reject(lambda data: self.call(data, "below", "place").__setitem__("func", {"Pointer": "dynamic"}), "dynamic")
+        self.reject(lambda data: self.call(data, "below", "place")["func"]["Regular"]["kind"].__setitem__("Fun", {"Builtin": "Unknown"}), "builtin")
+        self.reject(lambda data: self.call(data, "below", "compare")["func"]["Regular"]["generics"]["const_generics"][
+            0]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "65"), "inventory")
+        self.reject(lambda data: self.call(data, "below", "place")["func"]["Regular"]["generics"].__setitem__("regions", ["Erased"]), "lifetime")
+
+    def test_same_capacity_residual_conversion_and_bound_are_required(self):
+        self.reject(lambda data: self.call(data, "below", "residual")["func"]["Regular"]["generics"]["trait_refs"][
+            0]["kind"]["TraitImpl"].__setitem__("id", 999), "residual")
+        self.reject(lambda data: self.function(data, "residual")["generics"]["trait_clauses"][0]["trait_"][
+            "skip_binder"]["generics"]["types"].reverse(), "residual trait")
+
+    def test_exact_alignment_and_strict_subtraction_decision_literals_are_required(self):
+        def statements(data):
+            return self.function(data, "below")["body"]["Structured"]["body"]["statements"]
+        def alignment(data):
+            node = next(s["kind"]["Assign"][1]["Const"] for s in statements(data) if "Assign" in s["kind"]
+                and s["kind"]["Assign"][1].get("Const", {}).get("kind", {}).get("Literal", {}).get("Scalar", {}).get(
+                    "Unsigned") == ["Usize", "2149"])
+            node["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "2148"
+        self.reject(alignment, "alignment")
+        def strict(data):
+            node = next(s["kind"]["Assign"][1]["Const"] for s in statements(data) if "Assign" in s["kind"]
+                and s["kind"]["Assign"][1].get("Const", {}).get("kind", {}).get("Literal", {}).get("Bool") is False)
+            node["kind"]["Literal"]["Bool"] = True
+        self.reject(strict, "strict-decision")
+
+    def test_global_one_and_its_actual_initializer_are_closed_and_ordered(self):
+        self.reject(lambda data: data["translated"]["global_decls"].clear(), "ONE global")
+        self.reject(lambda data: data["translated"]["global_decls"][0]["value"]["kind"]["Call"][0]["kind"][
+            "Fun"].__setitem__("Regular", 999), "ONE initializer")
+        self.reject(lambda data: self.function(data, "one_initializer").__setitem__("body", "Opaque"), "opaque")
+        def constant(data):
+            node = self.function(data, "one_initializer")["body"]["Structured"]["body"]["statements"][-1]
+            node["kind"]["Assign"][1]["Const"]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "1023"
+        self.reject(constant, "ONE constant")
+        def global_read(data):
+            reference = models._globals(self.function(data, "below")["body"])[0]
+            reference["id"] = 999
+        self.reject(global_read, "global dependency")
+
+    def test_removed_or_reordered_reachable_calls_fail_closed(self):
+        def removed(data):
+            body = self.function(data, "below")["body"]["Structured"]["body"]["statements"]
+            target = self.function(data, "signed_product")["def_id"]
+            body[:] = [s for s in body if s["kind"].get("Call", {}).get("call", {}).get("func", {}).get(
+                "Regular", {}).get("kind", {}).get("Fun", {}) != {"Regular": target}]
+        self.reject(removed, "inventory")
+        def reordered(data):
+            entries = data["translated"]["ordered_decls"]
+            root = {"Fun": {"NonRec": self.function(data, "below")["def_id"]}}
+            entries.remove(root)
+            entries.insert(0, root)
+        self.reject(reordered, "initializer|out of order")
+
+    def test_disk_guard_and_malformed_graph_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            path.write_text(json.dumps(fixture()))
+            self.assertEqual(len(models.guard_llbc(path)["reachable_function_ids"]), 21)
+            path.write_text("{broken")
+            with self.assertRaisesRegex(ValueError, "complete affine guard LLBC"):
+                models.guard_llbc(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

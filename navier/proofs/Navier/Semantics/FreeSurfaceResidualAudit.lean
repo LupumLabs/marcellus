@@ -128,7 +128,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("boundary", toJson "A concrete polynomial source still must prove RepresentsPhaseResidual on every physical form test.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_RESIDUAL_AUDIT") then
-      unless path.startsWith "/" do throwError "residual audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "residual audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_free_surface_residual

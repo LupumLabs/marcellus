@@ -1,0 +1,78 @@
+"""Protect the native admission graph and its explicit library boundary."""
+
+from pathlib import Path
+import unittest
+
+import bigint_models as model
+
+LANE = Path(__file__).parent
+
+
+def raw_bigint() -> dict[str, str]:
+    types = (LANE / model.DIRECTORY / "Types.lean").read_text().replace(model.DISCRIMINANTS, "")
+    for declaration in model.ENUMS:
+        qualified = declaration.replace("discriminant isize, ", "").replace("@[discriminant isize]\n", "")
+        types = types.replace(qualified, declaration)
+    return {"FunsExternal_Template.lean": model.EXTERNAL, "Types.lean": types,
+            "Funs.lean": (LANE / model.DIRECTORY / "Funs.lean").read_text()}
+
+
+class BigIntModelBoundaryTests(unittest.TestCase):
+    def test_native_functions_and_type_constructors_are_unchanged(self):
+        raw = raw_bigint()
+        bound = model.bind_bigint(raw)
+        self.assertEqual(bound["Funs.lean"], raw["Funs.lean"])
+        self.assertEqual(bound["Types.lean"], (LANE / model.DIRECTORY / "Types.lean").read_text())
+        self.assertNotIn("@[discriminant", bound["Types.lean"])
+        raw["Funs.lean"] = raw["Funs.lean"].replace("i5 - zeros", "changed_native_body", 1)
+        self.assertIn("changed_native_body", model.bind_bigint(raw)["Funs.lean"])
+
+    def test_external_signature_and_identity_drift_refuse(self):
+        for before, after in (("Slice T", "List T"), ("Result (Option T)", "Option T"),
+                              ("core::slice::{[@T]}::last", "unrelated::last")):
+            raw = raw_bigint()
+            raw["FunsExternal_Template.lean"] = model.EXTERNAL.replace(before, after)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "external surface"):
+                model.bind_bigint(raw)
+        raw = raw_bigint()
+        raw["FunsExternal_Template.lean"] += "\naxiom extra : False\n"
+        with self.assertRaisesRegex(ValueError, "external surface"):
+            model.bind_bigint(raw)
+
+    def test_pruned_and_duplicate_native_functions_refuse(self):
+        for function in model.FUNCTIONS:
+            for replacement in ("def missing", f"def {function}\ndef {function}"):
+                raw = raw_bigint()
+                raw["Funs.lean"] = raw["Funs.lean"].replace(f"def {function}", replacement, 1)
+                with self.subTest(function=function, replacement=replacement), self.assertRaises(ValueError):
+                    model.bind_bigint(raw)
+
+    def test_namespace_axioms_and_extra_files_refuse(self):
+        for name in ("Types.lean", "Funs.lean"):
+            for change in ("axiom unchecked : False\n", "def outside := True\n",
+                           f"namespace {model.NAMESPACE}\n"):
+                raw = raw_bigint()
+                raw[name] += change
+                with self.subTest(name=name, change=change), self.assertRaises(ValueError):
+                    model.bind_bigint(raw)
+        raw = raw_bigint()
+        raw["Extra.lean"] = ""
+        with self.assertRaises(ValueError):
+            model.bind_bigint(raw)
+
+    def test_enum_order_or_discriminant_drift_refuses(self):
+        for before, after in (("| Minus :", "| Negative :"),
+                              ("discriminant isize", "discriminant isize [1,2]")):
+            raw = raw_bigint()
+            raw["Types.lean"] = raw["Types.lean"].replace(before, after, 1)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "discriminant declaration"):
+                model.bind_bigint(raw)
+
+    def test_comments_do_not_change_the_library_contract(self):
+        raw = raw_bigint()
+        raw["FunsExternal_Template.lean"] = "/- outer /- inner -/ comment -/\n" + model.EXTERNAL
+        model.bind_bigint(raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

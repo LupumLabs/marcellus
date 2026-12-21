@@ -1,0 +1,206 @@
+"""Reject model and identifier drift at each inventory lowering boundary."""
+
+import unittest
+
+from inventory_models import (
+    EXTERNALS, PRELUDES, RENAMES, PUBLIC_CONTEXT, PUBLIC_EXTERNALS,
+    bind_adapter, bind_policy, bind_public, relative_minerva_locations,
+)
+
+
+def fixture(externals=EXTERNALS):
+    raw = {}
+    for name, declarations in externals.items():
+        raw[name] = PRELUDES[name] + "\n\n" + "\n\n".join(
+            block.replace("] axiom ", "]\naxiom ") for block in declarations) + "\n"
+    for name, renames in RENAMES.items():
+        raw[name] = "\n" + "\n".join(old for old, _ in renames) + "\n"
+    return raw
+
+
+def public_fixture():
+    raw = fixture(PUBLIC_EXTERNALS)
+    for name, (before, _, _) in PUBLIC_CONTEXT.items():
+        raw[name] = (f"import Navier.Source.{before}\nnamespace NavierSource\n" + raw[name]
+                     + "\ndef actual_call := ok (1, 2, 3)\nend NavierSource\n")
+    return raw
+
+
+class InventoryModelBoundaryTests(unittest.TestCase):
+    def test_public_transport_fields_cannot_be_hidden(self):
+        raw = public_fixture()
+        plans = 'axiom periodic.TransformPlans : Type'
+        carrier = 'axiom periodic.PeriodicTransport : Type'
+        for replacement in (carrier, plans + "\n\n" + carrier):
+            with self.subTest(replacement=replacement):
+                bad = raw.copy()
+                bad['TypesExternal_Template.lean'] = bad['TypesExternal_Template.lean'].replace(plans, replacement)
+                with self.assertRaisesRegex(ValueError, "external-model surface"):
+                    bind_public(bad)
+        raw['FunsExternal_Template.lean'] += (
+            '\naxiom periodic.PeriodicTransport.cells : periodic.PeriodicTransport → Result Std.Usize\n')
+        with self.assertRaisesRegex(ValueError, "external-model surface"):
+            bind_public(raw)
+
+    def test_public_interval_constructor_cannot_be_external(self):
+        raw = public_fixture()
+        name = "FunsExternal_Template.lean"
+        duration = 'axiom hybrid.interval.duration_between : F64 → F64 → Result F64'
+        constructor = ('axiom hybrid.interval.DelayInterval.new : F64 → F64 → '
+                       'Result (core.result.Result hybrid.interval.DelayInterval hybrid.HybridError)')
+        for replacement in (constructor, duration + "\n\n" + constructor):
+            with self.subTest(replacement=replacement):
+                bad = raw.copy()
+                bad[name] = bad[name].replace(duration, replacement)
+                with self.assertRaisesRegex(ValueError, "external-model surface"):
+                    bind_public(bad)
+
+    def test_public_parameters_preserve_generated_bodies(self):
+        raw = public_fixture()
+        before = raw.copy()
+        prepared = bind_public(raw)
+        self.assertEqual(raw, before)
+        for name, (old_import, new_import, variables) in PUBLIC_CONTEXT.items():
+            restored = prepared[name].replace(
+                f"import Navier.Source.{new_import}\n", f"import Navier.Source.{old_import}\n"
+            ).replace("\n" + variables + "\n", "")
+            for old, new in RENAMES[name]:
+                restored = restored.replace(new, old)
+            self.assertEqual(restored, raw[name])
+        with self.assertRaisesRegex(ValueError, "external-model surface"):
+            bind_adapter(raw)
+        with self.assertRaisesRegex(ValueError, "external-model surface"):
+            bind_policy(raw)
+
+    def test_public_operations_and_carriers_are_a_closed_surface(self):
+        raw = public_fixture()
+        for name, declarations in PUBLIC_EXTERNALS.items():
+            for declaration in declarations:
+                source = declaration.replace("] axiom ", "]\naxiom ")
+                for replacement in ("", source + "\n\n" + source,
+                                    source.replace("axiom", "opaque"),
+                                    source.replace("Type", "Prop").replace("Result", "Option")):
+                    with self.subTest(name=name, declaration=declaration, replacement=replacement):
+                        bad = raw.copy()
+                        bad[name] = bad[name].replace(source, replacement)
+                        with self.assertRaisesRegex(ValueError, "external-model surface"):
+                            bind_public(bad)
+            for extra in ("axiom unreviewed : Type", "opaque unknown : Type", "import Unreviewed"):
+                bad = raw.copy()
+                bad[name] += "\n" + extra
+                with self.assertRaisesRegex(ValueError, "external-model surface"):
+                    bind_public(bad)
+
+    def test_public_context_must_have_exact_insertion_sites(self):
+        for name, (before, after, variables) in PUBLIC_CONTEXT.items():
+            for old in (f"import Navier.Source.{before}\n", "namespace NavierSource\n"):
+                for replacement in ("", old + old):
+                    raw = public_fixture()
+                    raw[name] = raw[name].replace(old, replacement)
+                    with self.assertRaisesRegex(ValueError, "parameter context"):
+                        bind_public(raw)
+            for extra in (f"import Navier.Source.{after}\n", variables):
+                raw = public_fixture()
+                raw[name] += extra
+                with self.assertRaisesRegex(ValueError, "parameter context"):
+                    bind_public(raw)
+
+    def test_dependency_locations_are_reproducible_without_body_edits(self):
+        paths = ("src/metis/petri/execution.rs", "src/metis/petri.rs")
+        def source(root):
+            return "\n".join(f"/- Generated type\n    Source: '{root}/{path}', lines 1:0-2:1\n-/" for path in paths)
+        body = '\ndef actual_call := "Source: /first/minerva/src/metis/petri.rs"\n'
+        expected = source("../minerva") + body
+        for root in ("/first/minerva", "/second path/minerva"):
+            self.assertEqual(relative_minerva_locations(source(root) + body, root), expected)
+        for bad in (source("/first/minerva").split("/- Generated type")[1],
+                    source("/first/minerva") * 2, source("../minerva"),
+                    source("/other/minerva")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "source-comment location"):
+                relative_minerva_locations(bad, "/first/minerva")
+
+    def test_float_adapter_is_a_distinct_closed_surface(self):
+        raw = fixture()
+        name = "FunsExternal_Template.lean"
+        to_bits = '@[rust_fun "core::f64::{f64}::to_bits"]\naxiom core.f64.F64.to_bits : F64 → Result Std.U64\n\n'
+        raw[name] = raw[name].replace(PRELUDES[name] + "\n\n", PRELUDES[name] + "\n\n" + to_bits)
+        self.assertEqual(bind_adapter(raw), bind_policy(fixture()))
+        with self.assertRaisesRegex(ValueError, "external-model surface"):
+            bind_policy(raw)
+        with self.assertRaisesRegex(ValueError, "external-model surface"):
+            bind_adapter(fixture())
+        for changed in (to_bits + to_bits, to_bits.replace("to_bits", "from_bits"),
+                        to_bits.replace("F64", "F32"), to_bits + "opaque arithmetic : F64\n\n"):
+            with self.subTest(changed=changed):
+                bad = raw.copy()
+                bad[name] = bad[name].replace(to_bits, changed)
+                with self.assertRaisesRegex(ValueError, "external-model surface"):
+                    bind_adapter(bad)
+
+    def test_only_the_three_field_identifiers_change(self):
+        raw = fixture()
+        for name in RENAMES:
+            raw[name] += "\ndef actual_call := ok (1, 2, 3)\n"
+        before = raw.copy()
+        prepared = bind_policy(raw)
+        self.assertEqual(raw, before)
+        self.assertEqual(set(prepared), set(RENAMES))
+        for name, renames in RENAMES.items():
+            restored = prepared[name]
+            for old, new in renames:
+                self.assertEqual(restored.count(new), 1)
+                restored = restored.replace(new, old)
+            self.assertEqual(restored, raw[name])
+
+    def test_missing_duplicate_and_preexisting_replacements_are_rejected(self):
+        for name, renames in RENAMES.items():
+            for old, new in renames:
+                for replacement in ("", old + "\n" + old, new, old + "\n" + new):
+                    with self.subTest(name=name, old=old, replacement=replacement):
+                        raw = fixture()
+                        raw[name] = raw[name].replace(old, replacement)
+                        with self.assertRaisesRegex(ValueError, "identifier shape"):
+                            bind_policy(raw)
+
+    def test_missing_and_extra_files_are_rejected(self):
+        for name in fixture():
+            with self.subTest(missing=name):
+                raw = fixture()
+                del raw[name]
+                with self.assertRaisesRegex(ValueError, "lowering files"):
+                    bind_policy(raw)
+        raw = fixture()
+        raw["AnotherExternal_Template.lean"] = ""
+        with self.assertRaisesRegex(ValueError, "lowering files"):
+            bind_policy(raw)
+
+    def test_signatures_and_rust_names_are_fixed(self):
+        for name in EXTERNALS:
+            for old, new in (("core::num::", "unreviewed::"), ("Type", "Prop"),
+                             ("axiom", "opaque")):
+                with self.subTest(name=name, old=old):
+                    raw = fixture()
+                    raw[name] = raw[name].replace(old, new)
+                    with self.assertRaisesRegex(ValueError, "external-model surface"):
+                        bind_policy(raw)
+
+    def test_extra_or_duplicate_external_declarations_are_rejected(self):
+        for name in EXTERNALS:
+            for extra in ("axiom unreviewed : Type", " axiom unreviewed : Type",
+                          "opaque unreviewed : Type", '@[rust_fun "unreviewed"]\nopaque extra : Type',
+                          "import Unreviewed", fixture()[name]):
+                with self.subTest(name=name, extra=extra):
+                    raw = fixture()
+                    raw[name] += "\n" + extra
+                    with self.assertRaisesRegex(ValueError, "external-model surface"):
+                        bind_policy(raw)
+
+    def test_generated_comments_do_not_change_the_model_surface(self):
+        raw = fixture()
+        for name in EXTERNALS:
+            raw[name] = "-- Generated template\n/- Source location -/\n" + raw[name]
+        self.assertEqual(bind_policy(raw), bind_policy(fixture()))
+
+
+if __name__ == "__main__":
+    unittest.main()

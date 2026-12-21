@@ -1,0 +1,133 @@
+"""Structural order tests and portable unrelated recursive fixture support."""
+
+import copy
+import unittest
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+
+def fixture():
+    return {"fun_decls": [{"def_id": 0}, {"def_id": 1}], "type_decls": [{"def_id": 0}],
+        "global_decls": [], "trait_decls": [], "trait_impls": [],
+        "ordered_decls": [{"Type": {"NonRec": 0}}, {"Fun": {"NonRec": 0}}, {"Fun": {"Rec": [1]}}]}
+
+
+def mark_recursive(data, identity):
+    entries = data["translated"]["ordered_decls"]
+    index = entries.index({"Fun": {"NonRec": identity}})
+    entries[index] = {"Fun": {"Rec": [identity]}}
+
+
+def add_unrelated_recursive_function(data):
+    """Add an independent, owned-word countdown function to a test graph only."""
+    graph = data["translated"]
+    identity = max(item["def_id"] for item in graph["fun_decls"] if item) + 1
+    word = {"Literal": {"UInt": "Usize"}}
+    boolean = {"Literal": "Bool"}
+    empty = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+    types = [word, word, word, boolean]
+    local = lambda index: {"kind": {"Local": index}, "ty": types[index]}
+    scalar = lambda value: {"Const": {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", str(value)]}}}, "ty": word}}
+    statement = lambda kind: {"kind": kind}
+    block = lambda *statements: {"statements": list(statements)}
+    call = {"Call": {"call": {"func": {"Regular": {"kind": {"Fun": {"Regular": identity}}, "generics": empty}},
+        "args": [{"Move": local(2)}], "dest": local(0)}, "on_unwind": block(statement("UnwindResume"))}}
+    body = block(statement({"Assign": [local(3), {"BinaryOp": ["Eq", {"Copy": local(1)}, scalar(0)]}]}),
+        statement({"Switch": {"If": [{"Move": local(3)},
+            block(statement({"Assign": [local(0), {"Use": [scalar(0), "Yes"]}]})),
+            block(statement({"Assign": [local(2), {"BinaryOp": ["Sub", {"Copy": local(1)}, scalar(1)]}]}), statement(call))]}}),
+        statement("Return"))
+    graph["fun_decls"].append({"def_id": identity, "item_meta": {"name": [
+        {"Ident": [name, 0]} for name in ("navier", "source_order_fixture", "countdown")],
+        "is_local": True, "opacity": "Transparent", "attr_info": {"public": False}},
+        "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False, "inputs": [word], "output": word},
+        "generics": {"regions": [], "types": [], "const_generics": [], "trait_clauses": [], "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []},
+        "src": "TopLevel", "is_global_initializer": None, "body": {"Structured": {"bound_body_regions": 0,
+            "locals": {"arg_count": 1, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]}, "body": body}}})
+    graph["ordered_decls"].append({"Fun": {"Rec": [identity]}})
+    return identity
+
+
+class DeclarationOrderTests(unittest.TestCase):
+    def reject(self, mutation, message="declaration"):
+        data = fixture()
+        mutation(data)
+        with self.assertRaisesRegex(ValueError, message):
+            declaration_order(data)
+
+    def test_singleton_position_and_recursive_membership_are_retained(self):
+        positions, recursive = declaration_order(fixture())
+        self.assertEqual(positions["Fun"], {0: 1, 1: 2})
+        self.assertEqual(recursive, frozenset({1}))
+
+    def test_owned_nonrecursive_closure_excludes_unrelated_singleton(self):
+        positions, recursive = declaration_order(fixture())
+        require_nonrecursive_functions(positions, recursive, {0}, "test seam")
+        with self.assertRaisesRegex(ValueError, "recursive test seam"):
+            require_nonrecursive_functions(positions, recursive, {0, 1}, "test seam")
+
+    def test_owned_missing_declaration_is_not_intrinsic_by_default(self):
+        positions, recursive = declaration_order(fixture())
+        with self.assertRaisesRegex(ValueError, "discarded test seam"):
+            require_nonrecursive_functions(positions, recursive, {2}, "test seam")
+
+    def test_owned_boolean_cannot_collapse_with_integer_identity(self):
+        positions, recursive = declaration_order(fixture())
+        for identities in ((0, False), (0, True), (0, -1), (0, "0")):
+            with self.subTest(identities=identities), self.assertRaisesRegex(ValueError, "malformed test seam"):
+                require_nonrecursive_functions(positions, recursive, identities, "test seam")
+
+    def test_empty_multi_and_nonlist_recursive_groups_are_rejected(self):
+        for members in ([], [0, 1], [1, 1], 1, None, {"id": 1}):
+            with self.subTest(members=members):
+                self.reject(lambda data: data["ordered_decls"][2].__setitem__("Fun", {"Rec": members}))
+
+    def test_recursive_nonfunction_kinds_are_rejected(self):
+        for kind in ("Type", "Global", "TraitDecl", "TraitImpl"):
+            with self.subTest(kind=kind):
+                self.reject(lambda data: data["ordered_decls"].append({kind: {"Rec": [0]}}))
+
+    def test_malformed_negative_and_boolean_order_identities_are_rejected(self):
+        for identity in (-1, True, False, "1", None, [], {}):
+            for group in ("NonRec", "Rec"):
+                with self.subTest(identity=identity, group=group):
+                    self.reject(lambda data: data["ordered_decls"][2].__setitem__("Fun",
+                        {group: [identity] if group == "Rec" else identity}))
+
+    def test_duplicate_nonrecursive_recursive_and_cross_form_membership_are_rejected(self):
+        for entry in ({"Fun": {"NonRec": 0}}, {"Fun": {"Rec": [1]}},
+                {"Fun": {"NonRec": 1}}, {"Fun": {"Rec": [0]}}):
+            with self.subTest(entry=entry):
+                self.reject(lambda data: data["ordered_decls"].append(entry), "duplicated")
+
+    def test_unknown_missing_and_malformed_entries_are_rejected(self):
+        for entry in ({"Unknown": {"NonRec": 0}}, {"Fun": {"Rec": [9]}}, {"Fun": {"NonRec": 9}},
+                {}, [], None, {"Fun": {"Rec": [1], "NonRec": 1}}, {"Fun": {"Other": 1}},
+                {"Fun": 1}, {"Fun": {"NonRec": 0}, "Type": {"NonRec": 0}}):
+            with self.subTest(entry=entry):
+                self.reject(lambda data: data["ordered_decls"].append(entry))
+
+    def test_missing_malformed_and_duplicate_retained_tables_are_rejected(self):
+        for table in ("fun_decls", "type_decls", "global_decls", "trait_decls", "trait_impls"):
+            with self.subTest(table=table):
+                self.reject(lambda data: data.pop(table))
+                self.reject(lambda data: data.__setitem__(table, {}))
+                self.reject(lambda data: data[table].extend([{"def_id": 9}, {"def_id": 9}]), "duplicate")
+                for identity in (-1, True, "0", None):
+                    self.reject(lambda data: data[table].append({"def_id": identity}))
+
+    def test_sparse_retained_tables_are_supported(self):
+        data = fixture()
+        data["fun_decls"].insert(0, None)
+        self.assertEqual(declaration_order(data), declaration_order(fixture()))
+
+    def test_order_positions_are_not_recomputed_after_filtering(self):
+        data = fixture()
+        data["ordered_decls"] = [data["ordered_decls"][2], *data["ordered_decls"][:2]]
+        positions, recursive = declaration_order(data)
+        self.assertEqual(positions["Fun"], {1: 0, 0: 2})
+        self.assertEqual(recursive, {1})
+
+
+if __name__ == "__main__":
+    unittest.main()

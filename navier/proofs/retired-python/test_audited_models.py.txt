@@ -1,0 +1,124 @@
+"""Reject drift in the audited release's shared types and external capabilities."""
+
+from pathlib import Path
+import re
+import unittest
+
+from audited_models import EXTERNALS, LOCAL, NAMESPACE, PRELUDE, SHARED, bind_audited, block, surface
+
+LANE = Path(__file__).parent
+CANONICAL = {name: (LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+BOUND = (LANE / "Navier/AuditedSource/Types.lean").read_text()
+
+
+def raw_audited() -> dict[str, str]:
+    declarations = [block(CANONICAL[module], name)[0] for module, names in SHARED.items() for name in names]
+    declarations += [block(BOUND, name)[0] for name in sorted(LOCAL)]
+    types = (f"import Aeneas\nimport Navier.AuditedSource.TypesExternal\n{PRELUDE}\n"
+             f"namespace {NAMESPACE}\n\n" + "\n\n".join(declarations) + f"\n\nend {NAMESPACE}\n")
+    return {**EXTERNALS, "Types.lean": types, "Funs.lean": "def actual_call := unchanged_body\n"}
+
+
+class AuditedModelBoundaryTests(unittest.TestCase):
+    def test_shared_identity_and_unchanged_functions(self):
+        raw = raw_audited()
+        result = bind_audited(raw, CANONICAL)
+        self.assertEqual(result["Funs.lean"], raw["Funs.lean"])
+        for module, names in SHARED.items():
+            for name in names:
+                self.assertIn(f"abbrev {name} := Navier{module}.{name}", result["Types.lean"])
+        for name in LOCAL:
+            self.assertIn(block(BOUND, name)["declaration"], result["Types.lean"])
+
+    def test_shared_fields_variants_and_attributes(self):
+        for before, after in (
+            ("position : F64", "position : Bool"),
+            ("  limbs : Array Std.U64 LIMBS", "  limbs : Array Std.U64 1#usize"),
+            ("| Exhausted :", "| Uncharged :"),
+            ("@[discriminant isize]", "@[discriminant usize]"),
+            ("@[reducible]\n", ""),
+            ("[navier::hybrid::Particle]", "[navier::other::Particle]"),
+            ("Source: 'src/hybrid.rs'", "Source: 'src/other.rs'"),
+        ):
+            raw = raw_audited()
+            self.assertIn(before, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(before, after, 1)
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                bind_audited(raw, CANONICAL)
+
+    def test_only_source_coordinates_may_move(self):
+        raw = raw_audited()
+        raw["Types.lean"] = re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-999:1", raw["Types.lean"])
+        bind_audited(raw, CANONICAL)
+
+    def test_capability_signature_and_literal_drift(self):
+        for name, before, after in (
+            ("TypesExternal_Template.lean", "#[0]", "#[]"),
+            ("FunsExternal_Template.lean", "((Slice Std.U64) × X × Std.Usize)", "(X × Std.Usize)"),
+            ("FunsExternal_Template.lean", "((core.result.Result X E) × (minerva.metis.petri.execution.PetriFiring X))", "(core.result.Result X E)"),
+            ("FunsExternal_Template.lean", "F64 → Result Std.U64", "F64 → Result Std.U32"),
+            ("FunsExternal_Template.lean", "{f64}::to_bits", "{f64}::/- hidden -/to_bits"),
+            ("FunsExternal_Template.lean", "@X>}::apply", "@X>}::  apply"),
+        ):
+            raw = raw_audited()
+            self.assertIn(before, raw[name])
+            raw[name] = raw[name].replace(before, after)
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_audited(raw, CANONICAL)
+
+    def test_unreviewed_commands_namespaces_and_files(self):
+        for command in ("axiom unchecked : True", "abbrev unchecked := True", "attribute [simp] Nat.add_comm",
+                        "set_option autoImplicit true", "namespace Other", "end NavierAuditedSource\nnamespace Other"):
+            raw = raw_audited()
+            raw["Types.lean"] = raw["Types.lean"].replace(f"namespace {NAMESPACE}\n", f"namespace {NAMESPACE}\n{command}\n", 1)
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                bind_audited(raw, CANONICAL)
+        raw = raw_audited()
+        raw["Types.lean"] = raw["Types.lean"].replace("  stock : Std.U64\n\n", "  stock : Std.U64\naxiom hidden : False\n\n")
+        with self.assertRaises(ValueError):
+            bind_audited(raw, CANONICAL)
+        for name in EXTERNALS:
+            raw = raw_audited()
+            raw[name] += "\naxiom unchecked : True\n"
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                bind_audited(raw, CANONICAL)
+        raw = raw_audited()
+        raw["Other.lean"] = ""
+        with self.assertRaises(ValueError):
+            bind_audited(raw, CANONICAL)
+
+    def test_declarations_must_be_unique_and_canonical(self):
+        for module in SHARED:
+            canonical = dict(CANONICAL)
+            canonical[module] *= 2
+            with self.subTest(module=module), self.assertRaises(ValueError):
+                bind_audited(raw_audited(), canonical)
+        raw = raw_audited()
+        raw["Types.lean"] += block(CANONICAL["Source"], "hybrid.State")[0] + "\n\n"
+        with self.assertRaises(ValueError):
+            bind_audited(raw, CANONICAL)
+
+    def test_shared_declarations_cannot_escape_the_namespace(self):
+        for destination in ("before", "after"):
+            raw = raw_audited()
+            shared = block(raw["Types.lean"], "hybrid.State")[0]
+            raw["Types.lean"] = raw["Types.lean"].replace(shared, "", 1)
+            if destination == "before":
+                raw["Types.lean"] = shared + "\n\n" + raw["Types.lean"]
+            else:
+                raw["Types.lean"] += "\n" + shared + "\n\n"
+            with self.subTest(destination=destination), self.assertRaisesRegex(ValueError, "outside audited release namespace"):
+                bind_audited(raw, CANONICAL)
+
+    def test_comment_and_string_boundaries(self):
+        self.assertEqual(surface('a /- outer /- nested -/ -/ b -- tail\n c'), surface('a b c'))
+        self.assertNotEqual(surface('"a  b"'), surface('"a b"'))
+        self.assertNotEqual(surface('"a/-b-/"'), surface('"a"'))
+        self.assertEqual(surface('"a\\\"b"'), (("string", '"a\\\"b"'),))
+        for invalid in ('/- missing', '"missing', '"escaped\\"'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                surface(invalid)
+
+
+if __name__ == "__main__":
+    unittest.main()

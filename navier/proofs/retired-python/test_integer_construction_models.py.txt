@@ -1,0 +1,108 @@
+"""Guard native construction, carrier identity and the unused dictionary boundary."""
+
+from pathlib import Path
+import unittest
+
+import integer_construction_models as model
+
+LANE = Path(__file__).parent
+
+
+def canonical_types() -> str:
+    return (LANE / "Navier/BigIntSource/Types.lean").read_text()
+
+
+def raw_construction() -> dict[str, str]:
+    types = (LANE / model.DIRECTORY / "Types.lean").read_text()
+    for declaration, alias in model.SHARED:
+        types = types.replace(alias, declaration)
+    functions = (LANE / model.DIRECTORY / "Funs.lean").read_text().replace(
+        "\nvariable [LibraryTypes] [Operations]\n", "")
+    return {**model.EXTERNALS, "Types.lean": types, "Funs.lean": functions}
+
+
+class ConstructionBoundaryTests(unittest.TestCase):
+    def test_only_carrier_aliases_and_section_variables_change(self):
+        raw = raw_construction()
+        bound = model.bind_construction(raw, canonical_types())
+        for name, content in bound.items():
+            self.assertEqual(content, (LANE / model.DIRECTORY / name).read_text())
+        self.assertEqual(bound["Funs.lean"].replace(
+            "\nvariable [LibraryTypes] [Operations]\n", ""), raw["Funs.lean"])
+        raw["Funs.lean"] = raw["Funs.lean"].replace("i1 + 1#u64", "changed_native_body", 1)
+        self.assertIn("changed_native_body", model.bind_construction(raw, canonical_types())["Funs.lean"])
+
+    def test_source_and_canonical_carrier_drift_refuse(self):
+        for before, after in (("Option Std.U64", "Option Std.U32"),
+                              ("| Minus :", "| Negative :"),
+                              ("  numer : T", "  numerator : T")):
+            for target in ("source", "canonical"):
+                raw, canonical = raw_construction(), canonical_types()
+                if target == "source":
+                    raw["Types.lean"] = raw["Types.lean"].replace(before, after, 1)
+                else:
+                    canonical = canonical.replace(before, after, 1)
+                with self.subTest(target=target, before=before), self.assertRaisesRegex(ValueError, "carrier"):
+                    model.bind_construction(raw, canonical)
+
+    def test_missing_duplicate_or_opaque_native_functions_refuse(self):
+        for function in model.FUNCTIONS:
+            for replacement in ("def missing", f"def {function}\ndef {function}", f"axiom {function}"):
+                raw = raw_construction()
+                raw["Funs.lean"] = raw["Funs.lean"].replace(f"def {function}", replacement, 1)
+                with self.subTest(function=function, replacement=replacement), self.assertRaises(ValueError):
+                    model.bind_construction(raw, canonical_types())
+
+    def test_external_drift_refuses(self):
+        for name, expected in model.EXTERNALS.items():
+            for change in (expected + "\naxiom extra : False\n",
+                           expected.replace("num_bigint", "foreign_integer", 1),
+                           expected.replace("Type", "Prop") if name.startswith("Types") else
+                           expected.replace("Result Bool", "Bool")):
+                raw = raw_construction()
+                raw[name] = change
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "external surface"):
+                    model.bind_construction(raw, canonical_types())
+
+    def test_namespace_axioms_and_extra_files_refuse(self):
+        for name in ("Types.lean", "Funs.lean"):
+            for change in ("axiom unchecked : False\n", "def outside := True\n",
+                           f"namespace {model.NAMESPACE}\n"):
+                raw = raw_construction()
+                raw[name] += change
+                with self.subTest(name=name, change=change), self.assertRaises(ValueError):
+                    model.bind_construction(raw, canonical_types())
+        raw = raw_construction()
+        raw["Extra.lean"] = ""
+        with self.assertRaises(ValueError):
+            model.bind_construction(raw, canonical_types())
+
+    def test_global_declarations_and_nested_namespaces_refuse(self):
+        for name in ("Types.lean", "Funs.lean"):
+            for declaration in ("def global_value := True\n", "instance : Inhabited Nat := ⟨0⟩\n"):
+                raw = raw_construction()
+                opener = f"namespace {model.NAMESPACE}\n"
+                raw[name] = raw[name].replace(opener, declaration + opener, 1)
+                with self.subTest(name=name, declaration=declaration), self.assertRaisesRegex(ValueError, "prelude"):
+                    model.bind_construction(raw, canonical_types())
+            raw = raw_construction()
+            raw[name] = raw[name].replace(opener, opener + "namespace Nested\nend Nested\n", 1)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "namespace nesting"):
+                model.bind_construction(raw, canonical_types())
+
+    def test_missing_files_refuse(self):
+        for name in raw_construction():
+            raw = raw_construction()
+            del raw[name]
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "files"):
+                model.bind_construction(raw, canonical_types())
+
+    def test_external_comments_do_not_change_contract(self):
+        raw = raw_construction()
+        for name in model.EXTERNALS:
+            raw[name] = "/- outer /- inner -/ comment -/\n" + raw[name]
+        model.bind_construction(raw, canonical_types())
+
+
+if __name__ == "__main__":
+    unittest.main()

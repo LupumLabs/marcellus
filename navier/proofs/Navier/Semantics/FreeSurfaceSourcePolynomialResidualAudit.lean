@@ -142,7 +142,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("boundary", toJson "Source-connected semantics only. Native finite arithmetic and extraction qualification remain separate; kinematic defect, chart jumps and external traction mismatch are not momentum density.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_SOURCE_POLYNOMIAL_AUDIT") then
-      unless path.startsWith "/" do throwError "source polynomial audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "source polynomial audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_free_surface_source_polynomial

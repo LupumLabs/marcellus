@@ -1,0 +1,315 @@
+"""Reject drift in actual admission graphs, shared identities and explicit effects."""
+
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import admission_models as models
+import extract_admission as replay
+from inventory_models import PRELUDE
+
+LANE = Path(__file__).resolve().parent
+SOURCE = (LANE / "Navier/Source/Types.lean").read_text()
+
+
+def raw_admission(kind: str) -> dict[str, str]:
+    namespace = models.NAMESPACES[kind]
+    declarations = [models.declaration_block(SOURCE, name)[0] for name in models.SHARED[kind]]
+    return {**models.EXTERNALS[kind], "Funs.lean": models.REVIEWED_FUNCTIONS[kind],
+        "Types.lean": "import Aeneas\nimport " + models.DIRECTORIES[kind].replace("/", ".")
+        + ".TypesExternal\n" + PRELUDE + "namespace " + namespace + "\n\n"
+        + "\n\n".join(declarations) + "\n\nend " + namespace + "\n"}
+
+
+def graph_fixture(kind: str) -> dict:
+    def path(*names):
+        return [{"Ident": [name, 0]} for name in names]
+
+    def method(identifier, type_id, module, name, region_count):
+        receiver = {"Adt": {"id": {"Adt": type_id}, "generics": {
+            "regions": [{"Var": {"Bound": [0, index]}} for index in range(region_count)],
+            "types": [], "const_generics": [], "trait_refs": []}}}
+        implementation = {"Impl": {"Ty": {"kind": "InherentImplBlock", "params": {
+            "regions": [{"index": index, "name": "'a"} for index in range(region_count)],
+            "types": []}, "skip_binder": {"HashConsedValue": [identifier + 100, receiver]}}}}
+        return {"def_id": identifier, "item_meta": {
+            "name": path(*module) + [implementation] + path(name),
+            "is_local": True, "opacity": "Transparent"}, "signature": {"inputs": []},
+            "body": {"Structured": {"body": {"statements": [{"kind": {"Return": None}}]}}}}
+
+    functions = [method(11, 0, ("navier", "hybrid"), "check_state", 0)]
+    types = [{"def_id": 0, "item_meta": {"name": path("navier", "hybrid", "Simulation")}}]
+    if kind == "delay":
+        functions.insert(0, method(12, 1, ("navier", "hybrid", "delay"), "build", 1))
+        types.append({"def_id": 1, "item_meta": {"name": path("navier", "hybrid", "delay", "DelayBuilder")}})
+    return {"has_errors": False, "translated": {"fun_decls": functions, "type_decls": types,
+        "ordered_decls": [{"Fun": {"NonRec": item["def_id"]}} for item in functions]}}
+
+
+class AdmissionBoundaryTests(unittest.TestCase):
+    def test_exact_shared_types_explicit_effects_and_function_custody(self):
+        for kind in models.DIRECTORIES:
+            with self.subTest(kind=kind):
+                raw = raw_admission(kind)
+                bound = models.bind_admission(raw, SOURCE, kind)
+                self.assertEqual(set(bound), set(replay.BOUND_FILES))
+                context = "namespace " + models.NAMESPACES[kind] + "\n"
+                inserted = context + "\n" + models.FUNCTION_CONTEXT[kind] + "\n"
+                self.assertEqual(bound["Funs.lean"].replace(inserted, context),
+                                 models.normalize_source_coordinates(raw["Funs.lean"]))
+                for name in models.SHARED[kind]:
+                    self.assertIn("abbrev " + name + " := NavierSource." + name, bound["Types.lean"])
+                imports = re.findall(r"(?m)^import (.+)$", bound["TypesExternal.lean"])
+                self.assertEqual(imports, ["Navier.Source.PublicTypes", "Navier.Source.Types"])
+                for text in bound.values():
+                    self.assertNotRegex(text, r"(?m)^\s*(?:axiom|sorry|unsafe)\b")
+
+    def test_altered_shared_declaration_rejected_even_when_both_sides_change(self):
+        for kind in models.DIRECTORIES:
+            for both in (False, True):
+                raw = raw_admission(kind)
+                raw["Types.lean"] = raw["Types.lean"].replace("  cells : Std.Usize", "  cells : Std.U64")
+                canonical = SOURCE.replace("  cells : Std.Usize", "  cells : Std.U64") if both else SOURCE
+                with self.subTest(kind=kind, both=both), self.assertRaisesRegex(ValueError, "admission (type|declaration)"):
+                    models.bind_admission(raw, canonical, kind)
+
+    def test_altered_rust_identity_source_path_and_attributes_rejected(self):
+        for kind in models.DIRECTORIES:
+            for old, new in (("[navier::hybrid::State]", "[navier::other::State]"),
+                             ("Source: 'src/hybrid.rs'", "Source: 'src/other.rs'"),
+                             ("@[discriminant isize]", "@[discriminant u64]")):
+                raw = raw_admission(kind)
+                self.assertIn(old, raw["Types.lean"])
+                raw["Types.lean"] = raw["Types.lean"].replace(old, new)
+                with self.subTest(kind=kind, old=old), self.assertRaises(ValueError):
+                    models.bind_admission(raw, SOURCE, kind)
+
+    def test_coordinate_only_changes_are_deterministic_without_body_normalization(self):
+        for kind in models.DIRECTORIES:
+            raw = raw_admission(kind)
+            moved = {name: re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-1000:1", text)
+                     for name, text in raw.items()}
+            self.assertEqual(models.bind_admission(raw, SOURCE, kind),
+                             models.bind_admission(moved, SOURCE, kind))
+            changed = dict(moved)
+            changed["Funs.lean"] = changed["Funs.lean"].replace("if i != i1", "if i == i1")
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "function"):
+                models.bind_admission(changed, SOURCE, kind)
+        example = "    Source: 'src/a.rs', lines 1:2-3:4 -/\nlet lines := 12\n"
+        self.assertEqual(models.normalize_source_coordinates(example),
+                         "    Source: 'src/a.rs' -/\nlet lines := 12\n")
+
+    def test_external_templates_are_closed_including_rust_provenance(self):
+        for kind in models.DIRECTORIES:
+            for file in models.EXTERNALS[kind]:
+                for change in ("extra", "signature", "path"):
+                    raw = raw_admission(kind)
+                    if change == "extra":
+                        raw[file] += "\naxiom unchecked : False\n"
+                    elif change == "signature":
+                        old = "periodic.TransformPlans : Type" if file.startswith("Types") else "F64 → hybrid.MassTolerance"
+                        new = "periodic.TransformPlans : Prop" if file.startswith("Types") else "Bool → hybrid.MassTolerance"
+                        raw[file] = raw[file].replace(old, new)
+                    else:
+                        raw[file] = raw[file].replace("Source: 'src/", "Source: 'other/")
+                    with self.subTest(kind=kind, file=file, change=change), self.assertRaisesRegex(ValueError, "external template"):
+                        models.bind_admission(raw, SOURCE, kind)
+        raw = raw_admission("delay")
+        raw["FunsExternal_Template.lean"] = raw["FunsExternal_Template.lean"].replace("propose_state", "build")
+        with self.assertRaisesRegex(ValueError, "external template"):
+            models.bind_admission(raw, SOURCE, "delay")
+
+    def test_new_missing_duplicate_types_and_namespace_escape_refused(self):
+        for kind in models.DIRECTORIES:
+            for change in ("new", "missing", "duplicate", "escape", "context", "file"):
+                raw = raw_admission(kind)
+                declaration = models.declaration_block(raw["Types.lean"], "hybrid.State")[0]
+                if change == "new":
+                    raw["Types.lean"] += "\nstructure Unreviewed where\n  field : Bool\n"
+                elif change == "missing":
+                    raw["Types.lean"] = raw["Types.lean"].replace(declaration, "")
+                elif change == "duplicate":
+                    raw["Types.lean"] += declaration + "\n\n"
+                elif change == "escape":
+                    raw["Types.lean"] = raw["Types.lean"].replace(declaration, "") + declaration + "\n\n"
+                elif change == "context":
+                    raw["Types.lean"] += "\naxiom unchecked : False\n"
+                else:
+                    raw["Unexpected.lean"] = ""
+                with self.subTest(kind=kind, change=change), self.assertRaises(ValueError):
+                    models.bind_admission(raw, SOURCE, kind)
+
+    def test_function_body_surface_scope_and_omission_refused(self):
+        for kind in models.DIRECTORIES:
+            for change in ("body", "whitespace", "path", "identity", "escape", "extra", "omission"):
+                raw = raw_admission(kind)
+                text = raw["Funs.lean"]
+                if change == "body":
+                    text = text.replace("if i != i1", "if i == i1")
+                elif change == "whitespace":
+                    text = text.replace("let i :=", "let  i :=")
+                elif change == "path":
+                    text = text.replace("Source: 'src/hybrid.rs'", "Source: 'src/foreign.rs'")
+                elif change == "identity":
+                    text = text.replace("::check_state]", "::other_state]")
+                elif change == "escape":
+                    opening = "namespace " + models.NAMESPACES[kind] + "\n"
+                    text = text.replace(opening, "") + opening
+                elif change == "extra":
+                    text += "\ndef unchecked : False := by sorry\n"
+                else:
+                    text = text.replace("def hybrid.Simulation.check_state", "axiom hybrid.Simulation.check_state")
+                raw["Funs.lean"] = text
+                with self.subTest(kind=kind, change=change), self.assertRaisesRegex(ValueError, "function"):
+                    models.bind_admission(raw, SOURCE, kind)
+
+    def test_actual_structured_ordered_graph_and_unique_receiver_required(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            llbc = Path(temporary) / "source.llbc"
+            for kind in models.DIRECTORIES:
+                base = graph_fixture(kind)
+                llbc.write_text(json.dumps(base))
+                self.assertEqual(replay.selected_graph(llbc, kind), [11] if kind == "state" else [12, 11])
+                for index in range(len(base["translated"]["fun_decls"])):
+                    for change in ("errors", "opaque", "empty", "body_omitted", "unordered", "duplicate",
+                                   "foreign", "receiver", "trait", "local", "metadata", "receiver_duplicate"):
+                        data = deepcopy(base)
+                        graph = data["translated"]
+                        root = graph["fun_decls"][index]
+                        if change == "errors":
+                            data["has_errors"] = True
+                        elif change == "opaque":
+                            root["body"] = None
+                        elif change == "empty":
+                            root["body"] = {"Structured": {}}
+                        elif change == "body_omitted":
+                            root["body"]["Structured"]["body"]["statements"] = []
+                        elif change == "unordered":
+                            graph["ordered_decls"] = [item for item in graph["ordered_decls"]
+                                if item["Fun"]["NonRec"] != root["def_id"]]
+                        elif change == "duplicate":
+                            graph["fun_decls"].append(root)
+                        elif change == "foreign":
+                            root["item_meta"]["name"][1] = {"Ident": ["other", 0]}
+                        elif change == "receiver":
+                            root["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"] = {"Deduplicated": 9999}
+                        elif change == "trait":
+                            root["item_meta"]["name"][-2]["Impl"]["Ty"]["kind"] = "TraitImpl"
+                        elif change == "local":
+                            root["item_meta"]["is_local"] = False
+                        elif change == "metadata":
+                            root["item_meta"]["opacity"] = "Opaque"
+                        else:
+                            graph["type_decls"].append(graph["type_decls"][0])
+                        llbc.write_text(json.dumps(data))
+                        with self.subTest(kind=kind, index=index, change=change), self.assertRaises(ValueError):
+                            replay.selected_graph(llbc, kind)
+
+    def test_explicit_helio_evidence_required(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(replay, "HELIO", Path(temporary)):
+            self.assertEqual(replay.helio_path(Path(temporary) / "evidence"),
+                             (Path(temporary) / "evidence").resolve())
+            with self.assertRaises(ValueError):
+                replay.helio_path(Path(temporary).parent / "outside-evidence")
+
+    def test_internal_generate_destination_refuses_before_tools_and_publication(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "helio/evidence"
+            with (patch.object(replay, "HELIO", root / "helio"),
+                  patch.object(replay.extract, "LANE", root / "internal/proof"),
+                  patch.object(replay.extract, "tool_pins") as tools,
+                  patch.object(replay, "environment") as environment,
+                  patch.object(replay, "translate") as translated,
+                  patch.object(replay, "publish") as published):
+                with self.assertRaisesRegex(ValueError, "publication staging"):
+                    replay.verify("generate", output)
+            tools.assert_not_called()
+            environment.assert_not_called()
+            translated.assert_not_called()
+            published.assert_not_called()
+            report = json.loads((output / "report.json").read_text())
+            self.assertEqual(report["status"], "refused")
+            self.assertFalse(report["published"])
+            self.assertEqual(report["graphs"], {})
+            self.assertIn("destination proof lane on Helio", report["error"])
+
+    def test_internal_check_destination_reaches_normal_tool_validation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with (patch.object(replay, "HELIO", root / "helio"),
+                  patch.object(replay.extract, "LANE", root / "internal/proof"),
+                  patch.object(replay.extract, "tool_pins",
+                               side_effect=RuntimeError("pinned tool validation reached")) as tools,
+                  patch.object(replay, "translate") as translated,
+                  patch.object(replay, "publish") as published):
+                with self.assertRaisesRegex(RuntimeError, "pinned tool validation reached"):
+                    replay.verify("check", root / "helio/evidence")
+            tools.assert_called_once_with()
+            translated.assert_not_called()
+            published.assert_not_called()
+
+    def test_refused_second_binding_never_publishes_the_first_namespace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lane = root / "proof"
+            source = lane / "Navier/Source/Types.lean"
+            source.parent.mkdir(parents=True)
+            source.write_text(SOURCE)
+            for kind, directory in models.DIRECTORIES.items():
+                target = lane / directory
+                target.mkdir(parents=True)
+                for name in replay.BOUND_FILES:
+                    (target / name).write_text("retained " + kind)
+
+            def translated(kind, _output, _aeneas, _charon, _env, _receipt):
+                raw = raw_admission(kind)
+                if kind == "delay":
+                    raw["FunsExternal_Template.lean"] += "\naxiom unchecked : False\n"
+                return raw
+
+            with (patch.object(replay, "HELIO", root), patch.object(replay.extract, "LANE", lane),
+                  patch.object(replay.extract, "ROOT", root / "native"),
+                  patch.object(replay.extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                  patch.object(replay, "input_snapshot", return_value={}),
+                  patch.object(replay, "environment", return_value={}),
+                  patch.object(replay, "translate", side_effect=translated),
+                  patch.object(replay, "publish") as published):
+                with self.assertRaisesRegex(ValueError, "external template"):
+                    replay.verify("generate", root / "evidence")
+            published.assert_not_called()
+            report = json.loads((root / "evidence/report.json").read_text())
+            self.assertEqual(report["status"], "refused")
+            self.assertFalse(report["published"])
+            self.assertTrue((root / "evidence/bound/Navier/StateAdmissionSource/Funs.lean").is_file())
+            for kind, directory in models.DIRECTORIES.items():
+                self.assertTrue(all((lane / directory / name).read_text() == "retained " + kind
+                                    for name in replay.BOUND_FILES))
+
+
+@unittest.skipUnless(os.environ.get("NAVIER_ADMISSION_FIXTURE_DIR"), "set frozen admission fixture directory")
+class FrozenAdmissionFixtures(unittest.TestCase):
+    def test_both_real_checked_graphs_and_reviewed_bindings(self):
+        state = Path(os.environ["NAVIER_ADMISSION_FIXTURE_DIR"])
+        for kind, root in (("state", state), ("delay", state / "producer-v1")):
+            with self.subTest(kind=kind):
+                replay.selected_graph(root / "source.llbc", kind)
+                raw = {path.name: path.read_text()
+                       for path in (root / "generated" / models.DIRECTORIES[kind]).iterdir()}
+                bound = models.bind_admission(raw, SOURCE, kind)
+                for name, text in bound.items():
+                    expected = (root / "proof" / models.DIRECTORIES[kind] / name).read_text()
+                    if name == "TypesExternal.lean":
+                        # The accepted dependency reduction changes only these two imports.
+                        expected = expected.replace("import Navier.ArithmeticSource.Types\n", "")
+                        expected = expected.replace("import Navier.EpisodeProducerSource.Types\n", "")
+                    self.assertEqual(text, models.normalize_source_coordinates(expected))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1729 @@
+"""Translation failures cannot publish renewed source or success evidence."""
+
+import json
+import copy
+import os
+import signal
+import subprocess
+from contextlib import ExitStack
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, call, patch
+
+from arithmetic_models import STORED_FLOAT_MODEL
+import extract
+import extract_audited
+import extract_endpoint_caller
+import extract_release_caller
+from test_barrier_rational_models import raw_rational
+from test_bigint_models import raw_bigint
+from test_integer_construction_models import raw_construction, canonical_types
+from test_observation_models import graph as observation_graph
+
+
+def late_pin_cases():
+    initial = (Path("aeneas"), Path("charon"), {"AENEAS_COMMIT": "pinned"})
+    return initial, (
+        ("aeneas-path", (Path("replacement-aeneas"), initial[1], dict(initial[2]))),
+        ("charon-path", (initial[0], Path("replacement-charon"), dict(initial[2]))),
+        ("pins", (initial[0], initial[1], {"AENEAS_COMMIT": "replacement"})),
+        ("unavailable", FileNotFoundError("canonical translator unavailable")),
+    )
+
+
+class ExtractionBoundaryTests(unittest.TestCase):
+    def test_native_cohort_roots_extend_the_operator_baseline_once(self):
+        self.assertEqual(extract.ARITHMETIC_COHORT_BASELINE_ROOTS,
+                         extract.ARITHMETIC_OPERATOR_BASELINE_ROOTS + extract.fixed_probe_cohort.ROOTS)
+        self.assertEqual(extract.ARITHMETIC_ROOTS,
+                         extract.ARITHMETIC_COHORT_BASELINE_ROOTS + extract.fixed_probe_exposure.ROOTS)
+        for root in extract.fixed_probe_exposure.ROOTS:
+            self.assertNotIn(root, extract.ARITHMETIC_COHORT_BASELINE_ROOTS)
+            self.assertEqual(extract.ARITHMETIC_ROOTS.count(root), 1)
+        self.assertEqual(extract.fixed_probe_cohort.ROOTS,
+                         extract.fixed_probe_operator.ADDITIVE_TEST_ROOTS)
+        for root in extract.fixed_probe_cohort.ROOTS:
+            self.assertNotIn(root, extract.ARITHMETIC_OPERATOR_BASELINE_ROOTS)
+            self.assertEqual(extract.ARITHMETIC_ROOTS.count(root), 1)
+
+    def test_cohort_boundary_checks_supplied_subject_before_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            llbc = root / "cohort.llbc"
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_COHORT_LLBC": str(llbc)}, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc") as legacy, \
+                    patch.object(extract.fixed_probe_cohort, "guard_llbc") as cohort, \
+                    patch.object(extract, "translate") as translate, \
+                    patch.object(extract, "run") as run:
+                extract.boundary_tests(root, "boundary", ["test_fixed_probe_cohort_models.py"])
+            legacy.assert_called_once_with(llbc)
+            cohort.assert_called_once_with(llbc)
+            translate.assert_not_called()
+            self.assertEqual(run.call_args.kwargs["environment"]["NAVIER_FIXED_PROBE_COHORT_LLBC"],
+                             str(llbc.resolve()))
+
+    def test_cohort_boundary_refuses_changed_subject_before_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            llbc = root / "cohort.llbc"
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_COHORT_LLBC": str(llbc)}, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc"), \
+                    patch.object(extract.fixed_probe_cohort, "guard_llbc",
+                                 side_effect=ValueError("changed cohort source")), \
+                    patch.object(extract, "run") as run:
+                with self.assertRaisesRegex(ValueError, "changed cohort source"):
+                    extract.boundary_tests(root, "boundary", ["test_fixed_probe_cohort_models.py"])
+            run.assert_not_called()
+
+    def test_exposure_boundary_checks_supplied_subject_before_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            llbc = root / "exposure.llbc"
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_EXPOSURE_LLBC": str(llbc)}, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc") as legacy, \
+                    patch.object(extract.fixed_probe_exposure, "guard_llbc") as exposure, \
+                    patch.object(extract, "translate") as translate, \
+                    patch.object(extract, "run") as run:
+                extract.boundary_tests(root, "boundary", ["test_fixed_probe_exposure_models.py"])
+            legacy.assert_called_once_with(llbc)
+            exposure.assert_called_once_with(llbc)
+            translate.assert_not_called()
+            self.assertEqual(run.call_args.kwargs["environment"]["NAVIER_FIXED_PROBE_EXPOSURE_LLBC"],
+                             str(llbc.resolve()))
+
+    def test_exposure_boundary_refuses_changed_subject_before_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            llbc = root / "exposure.llbc"
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_EXPOSURE_LLBC": str(llbc)}, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc"), \
+                    patch.object(extract.fixed_probe_exposure, "guard_llbc",
+                                 side_effect=ValueError("changed exposure source")), \
+                    patch.object(extract, "run") as run:
+                with self.assertRaisesRegex(ValueError, "changed exposure source"):
+                    extract.boundary_tests(root, "boundary", ["test_fixed_probe_exposure_models.py"])
+            run.assert_not_called()
+
+    def test_module_workers_share_one_unchanged_boundary_deadline(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            modules = ["test_inventory_models.py", "test_inventory_models.py"]
+            with patch.object(extract, "run") as run:
+                extract.boundary_tests(root, "boundary", modules)
+            run.assert_called_once_with(root, "boundary",
+                ["python3", str(extract.LANE / "run_boundary_tests.py"),
+                 "--output", str(root / "boundary-modules"), "--jobs", "8", *modules],
+                cwd=extract.LANE, timeout_seconds=900)
+
+    def test_fixed_probe_boundary_uses_checked_supplied_graph_and_two_workers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            llbc = root / "actual-source.llbc"
+            modules = ["test_fixed_probe_models.py", "test_observation_models.py"]
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_LLBC": str(llbc)}), \
+                    patch.object(extract.fixed_probe, "guard_llbc") as guard, \
+                    patch.object(extract, "tool_pins") as pins, \
+                    patch.object(extract, "translate") as translate, \
+                    patch.object(extract, "run") as run:
+                extract.boundary_tests(root, "boundary", modules)
+            guard.assert_called_once_with(llbc)
+            pins.assert_not_called()
+            translate.assert_not_called()
+            run.assert_called_once()
+            command = run.call_args.args[2]
+            self.assertEqual(command[command.index("--jobs") + 1], "2")
+            self.assertEqual(command[-2:], modules)
+            self.assertEqual(run.call_args.kwargs["environment"]["NAVIER_FIXED_PROBE_LLBC"],
+                             str(llbc.resolve()))
+            self.assertEqual(run.call_args.kwargs["timeout_seconds"],
+                             extract.MODEL_BOUNDARY_TIMEOUT_SECONDS)
+
+    def test_fixed_probe_boundary_extracts_actual_graph_when_not_supplied(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected = root / "boundary-fixed-probe-source"
+            aeneas, charon = Path("aeneas"), Path("charon")
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_LLBC": ""}), \
+                    patch.object(extract, "tool_pins", return_value=(aeneas, charon, {})), \
+                    patch.object(extract, "translate") as translate, \
+                    patch.object(extract.fixed_probe, "guard_llbc") as guard, \
+                    patch.object(extract, "run") as run:
+                extract.boundary_tests(root, "boundary", ["test_fixed_probe_models.py"])
+            translate.assert_called_once_with(selected, extract.ARITHMETIC_ROOTS, aeneas, charon,
+                namespace="NavierArithmeticSource", subdir=extract.ARITHMETIC_DIRECTORY,
+                roots_if_exists=extract.ARITHMETIC_ROOTS_IF_EXISTS, include=extract.fixed_probe.INCLUDES)
+            guard.assert_called_once_with(selected / "source.llbc")
+            self.assertEqual(run.call_args.kwargs["environment"]["NAVIER_FIXED_PROBE_LLBC"],
+                             str((selected / "source.llbc").resolve()))
+
+    def test_fixed_probe_boundary_refuses_bad_graph_before_running_tests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_LLBC": str(root / "bad.llbc")}), \
+                    patch.object(extract.fixed_probe, "guard_llbc",
+                                 side_effect=ValueError("wrong production subject")), \
+                    patch.object(extract, "run") as run:
+                with self.assertRaisesRegex(ValueError, "wrong production subject"):
+                    extract.boundary_tests(root, "boundary", ["test_fixed_probe_models.py"])
+            run.assert_not_called()
+
+    def test_operator_boundary_checks_both_supplied_actual_graphs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            operator_llbc, cohort_llbc = root / "operator.llbc", root / "cohort.llbc"
+            modules = ["test_fixed_probe_operator_models.py"]
+            environment = {"NAVIER_FIXED_PROBE_OPERATOR_LLBC": str(operator_llbc),
+                           "NAVIER_FIXED_PROBE_COHORT_LLBC": str(cohort_llbc)}
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc") as legacy, \
+                    patch.object(extract.fixed_probe_operator, "guard_llbc") as operator, \
+                    patch.object(extract, "tool_pins") as pins, \
+                    patch.object(extract, "translate") as translate, \
+                    patch.object(extract, "run") as run:
+                extract.boundary_tests(root, "boundary", modules)
+            legacy.assert_called_once_with(operator_llbc)
+            self.assertEqual(operator.call_args_list, [call(operator_llbc), call(cohort_llbc)])
+            pins.assert_not_called()
+            translate.assert_not_called()
+            supplied = run.call_args.kwargs["environment"]
+            self.assertEqual(supplied["NAVIER_FIXED_PROBE_OPERATOR_LLBC"],
+                             str(operator_llbc.resolve()))
+            self.assertEqual(supplied["NAVIER_FIXED_PROBE_COHORT_LLBC"],
+                             str(cohort_llbc.resolve()))
+            command = run.call_args.args[2]
+            self.assertEqual(command[command.index("--jobs") + 1], "2")
+
+    def test_operator_boundary_extracts_checked_additive_graph_when_missing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            llbc = root / "operator.llbc"
+            selected = root / "boundary-fixed-probe-cohort-source"
+            aeneas, charon = Path("aeneas"), Path("charon")
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_OPERATOR_LLBC": str(llbc)}, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc") as legacy, \
+                    patch.object(extract.fixed_probe_operator, "guard_llbc") as operator, \
+                    patch.object(extract, "tool_pins", return_value=(aeneas, charon, {})), \
+                    patch.object(extract, "translate") as translate, \
+                    patch.object(extract, "run") as run:
+                extract.boundary_tests(root, "boundary", ["test_fixed_probe_operator_models.py"])
+            legacy.assert_called_once_with(llbc)
+            translate.assert_called_once_with(
+                selected, extract.ARITHMETIC_ROOTS,
+                aeneas, charon, namespace="NavierArithmeticSource",
+                subdir=extract.ARITHMETIC_DIRECTORY,
+                roots_if_exists=extract.ARITHMETIC_ROOTS_IF_EXISTS, include=extract.fixed_probe.INCLUDES)
+            self.assertEqual(operator.call_args_list, [call(llbc), call(selected / "source.llbc")])
+            self.assertEqual(run.call_args.kwargs["environment"]["NAVIER_FIXED_PROBE_COHORT_LLBC"],
+                             str((selected / "source.llbc").resolve()))
+
+    def test_operator_boundary_refuses_supplied_cohort_before_running_tests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            llbc, cohort = root / "operator.llbc", root / "cohort.llbc"
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_OPERATOR_LLBC": str(llbc),
+                                        "NAVIER_FIXED_PROBE_COHORT_LLBC": str(cohort)}, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc"), \
+                    patch.object(extract.fixed_probe_operator, "guard_llbc",
+                                 side_effect=[{}, ValueError("changed cohort closure")]) as guard, \
+                    patch.object(extract, "translate") as translate, \
+                    patch.object(extract, "run") as run:
+                with self.assertRaisesRegex(ValueError, "changed cohort closure"):
+                    extract.boundary_tests(root, "boundary", ["test_fixed_probe_operator_models.py"])
+            self.assertEqual(guard.call_args_list, [call(llbc), call(cohort)])
+            translate.assert_not_called()
+            run.assert_not_called()
+
+    def test_operator_boundary_preserves_cohort_translation_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_OPERATOR_LLBC": "operator.llbc"}, clear=True), \
+                    patch.object(extract.fixed_probe, "guard_llbc"), \
+                    patch.object(extract.fixed_probe_operator, "guard_llbc"), \
+                    patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})), \
+                    patch.object(extract, "translate", side_effect=RuntimeError("checked cohort failed")), \
+                    patch.object(extract, "run") as run:
+                with self.assertRaisesRegex(RuntimeError, "checked cohort failed"):
+                    extract.boundary_tests(root, "boundary", ["test_fixed_probe_operator_models.py"])
+            run.assert_not_called()
+
+    def test_fixed_probe_boundary_preserves_extraction_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.dict(os.environ, {"NAVIER_FIXED_PROBE_LLBC": ""}), \
+                    patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})), \
+                    patch.object(extract, "translate", side_effect=ValueError("retention failed")), \
+                    patch.object(extract.fixed_probe, "guard_llbc") as guard, \
+                    patch.object(extract, "run") as run:
+                with self.assertRaisesRegex(ValueError, "retention failed"):
+                    extract.boundary_tests(root, "boundary", ["test_fixed_probe_models.py"])
+            guard.assert_not_called()
+            run.assert_not_called()
+
+    def test_expanded_boundary_deadline_preserves_failure_and_log(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            process = Mock(pid=17)
+            process.wait.return_value = 1
+            with patch.object(extract.subprocess, "Popen", return_value=process), \
+                    patch.object(extract.os, "killpg") as kill:
+                with self.assertRaises(extract.CommandFailure) as failure:
+                    extract.run(root, "boundary", ["test"],
+                                timeout_seconds=extract.MODEL_BOUNDARY_TIMEOUT_SECONDS)
+            self.assertEqual(failure.exception.returncode, 1)
+            process.wait.assert_called_once_with(timeout=extract.MODEL_BOUNDARY_TIMEOUT_SECONDS)
+            kill.assert_not_called()
+            self.assertTrue((root / "boundary.log").is_file())
+
+    def test_expanded_boundary_timeout_reaps_its_process_group(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            expired = subprocess.TimeoutExpired(["test"], extract.MODEL_BOUNDARY_TIMEOUT_SECONDS)
+            process = Mock(pid=17)
+            process.wait.side_effect = [expired, subprocess.TimeoutExpired(["test"], 5), 0]
+            with patch.object(extract.subprocess, "Popen", return_value=process), \
+                    patch.object(extract.os, "killpg") as kill:
+                with self.assertRaises(subprocess.TimeoutExpired) as failure:
+                    extract.run(root, "boundary", ["test"],
+                                timeout_seconds=extract.MODEL_BOUNDARY_TIMEOUT_SECONDS)
+            self.assertIs(failure.exception, expired)
+            self.assertEqual(kill.call_args_list, [((17, signal.SIGTERM),), ((17, signal.SIGKILL),)])
+            self.assertEqual(process.wait.call_count, 3)
+            self.assertTrue((root / "boundary.log").is_file())
+
+    def test_full_renewal_rechecks_live_pins_before_publication(self):
+        initial, cases = late_pin_cases()
+        directories = ("Navier/Source", extract.ARITHMETIC_DIRECTORY,
+                       extract.RELEASE_DIRECTORY, extract.AUDITED_DIRECTORY,
+                       extract.BARRIER_DIRECTORY, extract.FILM_DIRECTORY,
+                       extract.rational.DIRECTORY, extract.bigint.DIRECTORY,
+                       extract.construction.DIRECTORY)
+        for mode in ("check", "generate"):
+            for failure, live in cases:
+                with self.subTest(mode=mode, failure=failure), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    lane, minerva = root / "proofs", root / "minerva"
+                    lane.mkdir()
+                    (lane / "lean-toolchain").write_text("test-toolchain\n")
+                    vav = minerva / "proofs/Vav/Vav"
+                    vav.mkdir(parents=True)
+                    (vav / "Types.lean").write_text("test types\n")
+                    for directory in directories:
+                        (lane / directory).mkdir(parents=True)
+                        for name in extract.GENERATED:
+                            (lane / directory / name).write_text("retained source\n")
+                    (lane / "Navier/Source/TypesExternal.lean").write_text(STORED_FLOAT_MODEL)
+                    (lane / extract.bigint.DIRECTORY / "FunsExternal.lean").write_text("retained external\n")
+                    original = {path: path.read_bytes() for path in lane.rglob("*.lean")}
+                    output = root / "renewal"
+
+                    def translate(directory, _roots, *_args, **options):
+                        generated = directory / options.get("subdir", "Navier/Source")
+                        generated.mkdir(parents=True)
+                        for name in extract.GENERATED:
+                            (generated / name).write_text("retained source\n")
+                        (directory / "source.llbc").write_text("{}\n")
+                        return generated
+
+                    def prepare(directory, files, **options):
+                        generated = directory / options.get("source_directory", "Navier/Source")
+                        generated.mkdir(parents=True)
+                        for name, content in files.items():
+                            (generated / name).write_text(content)
+                        return generated
+
+                    with ExitStack() as stack:
+                        for target, name, options in (
+                            (extract, "ROOT", {"new": root}),
+                            (extract, "LANE", {"new": lane}),
+                            (extract, "MINERVA", {"new": minerva}),
+                            (extract, "capture", {"return_value": "test-head"}),
+                            (extract, "run", {}),
+                            (extract, "boundary_tests", {}),
+                            (extract, "translate", {"side_effect": translate}),
+                            (extract, "prepare", {"side_effect": prepare}),
+                            (extract, "bind_policy", {"side_effect": lambda files: files}),
+                            (extract, "bind_adapter", {"side_effect": lambda files: files}),
+                            (extract, "bind_public", {"side_effect": lambda files: files}),
+                            (extract, "bind_release", {"side_effect": lambda files, _types: files}),
+                            (extract, "bind_audited", {"side_effect": lambda files, _types: files}),
+                            (extract, "relative_minerva_locations", {"side_effect": lambda content, _path: content}),
+                            (extract, "share_error", {"side_effect": lambda content, _types: content}),
+                            (extract, "share_word_types", {"side_effect": lambda content, _types, **_options: content}),
+                            (extract.rational, "bind_rational", {"side_effect": lambda files: files}),
+                            (extract.bigint, "bind_bigint", {"side_effect": lambda files: files}),
+                            (extract.construction, "bind_construction", {"side_effect": lambda files, _types: files}),
+                        ):
+                            stack.enter_context(patch.object(target, name, **options))
+                        stack.enter_context(patch("observation_models.selected_observation_graph", return_value=[0]))
+                        stack.enter_context(patch("history_models.guard_llbc", return_value=1))
+                        stack.enter_context(patch.object(extract.release_time, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.affine_guard, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.polygon, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.history_delay, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.polygon_traversal, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.polygon_slab_update, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.polygon_endpoint_guard, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.affine_finite_guard, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.guard_budget, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.affine_cell_guard, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.affine_cell_guard_public, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.polygon_cell_guard, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.polygon_construction, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.manifest_guard, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.guarded_interval, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.fixed_probe, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.fixed_probe_operator, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.fixed_probe_cohort, "guard_llbc", return_value={}))
+                        stack.enter_context(patch.object(extract.fixed_probe_exposure, "guard_llbc", return_value={}))
+                        pins = stack.enter_context(patch.object(extract, "tool_pins", side_effect=[initial, live]))
+                        snapshots = stack.enter_context(patch.object(extract, "source_snapshot", return_value={}))
+                        prove = stack.enter_context(patch.object(extract, "prove"))
+                        publish = stack.enter_context(patch.object(extract, "publish_generated"))
+                        message = "unavailable" if failure == "unavailable" else "canonical translator paths or pins changed"
+                        with self.assertRaisesRegex((ValueError, FileNotFoundError), message):
+                            extract.verify(mode, output)
+                        self.assertEqual(pins.call_count, 2)
+                        self.assertEqual(snapshots.call_count, 2)
+                        self.assertEqual(len(prove.call_args_list), 12)
+                        self.assertEqual(prove.call_args.args[1], extract.construction.PROOFS)
+                        publish.assert_not_called()
+                    self.assertFalse((output / "report.json").exists())
+                    self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_arithmetic_renewal_rechecks_live_pins_before_publication(self):
+        initial, cases = late_pin_cases()
+        for mode in ("check", "generate"):
+            for failure, live in cases:
+                with self.subTest(mode=mode, failure=failure), tempfile.TemporaryDirectory() as temporary:
+                    lane = Path(temporary) / "proofs"
+                    directory = extract.ARITHMETIC_DIRECTORY
+                    modules = ("Navier.ArithmeticSource.Types", "Navier.ArithmeticSource.Funs",
+                               "Navier.Arithmetic.HistoryAddition")
+                    for module in modules:
+                        path = lane / (module.replace(".", "/") + ".lean")
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text("retained source\n")
+                    source_types = lane / "Navier/Source/Types.lean"
+                    source_types.parent.mkdir(parents=True)
+                    source_types.write_text("retained source\n")
+                    source_types.with_name("TypesExternal.lean").write_text(STORED_FLOAT_MODEL)
+                    original = {path: path.read_bytes() for path in lane.rglob("*.lean")}
+                    output = lane.parent / "renewal"
+
+                    def translate(raw, _roots, *_args, **_options):
+                        generated = raw / directory
+                        generated.mkdir(parents=True)
+                        for name in extract.GENERATED:
+                            (generated / name).write_text("retained source\n")
+                        (raw / "source.llbc").write_text("{}\n")
+                        return generated
+
+                    def capture(_cwd, *command):
+                        if command[-1] == "LEAN_PATH":
+                            return str(lane / ".lake/build/lib/lean") + ":/dependency/cache"
+                        return "lean"
+
+                    def run(output, label, _command, **options):
+                        if label.startswith("Navier-"):
+                            self.assertNotIn(str(lane / ".lake/build/lib/lean"),
+                                             options["environment"]["LEAN_PATH"].split(":"))
+                        (output / (label + ".log")).write_text("")
+
+                    with ExitStack() as stack:
+                        for target, name, options in (
+                            (extract, "LANE", {"new": lane}),
+                            (extract_audited, "dependencies", {}),
+                            (extract, "boundary_tests", {}),
+                            (extract, "translate", {"side_effect": translate}),
+                            (extract, "capture", {"side_effect": capture}),
+                            (extract, "owned_proof_closure", {"return_value": modules}),
+                            (extract_audited, "share_word_types", {"side_effect": lambda content, _types, **_options: content}),
+                            (extract_audited, "selected_triple_graph", {"return_value": []}),
+                            (extract_audited, "selected_momentum_graph", {"return_value": []}),
+                            (extract_audited, "selected_square_graph", {"return_value": 0}),
+                            (extract_audited, "selected_row_squares_graph", {"return_value": []}),
+                            (extract_audited, "selected_observation_graph", {"return_value": [0]}),
+                            (extract_audited, "history_addition_graph", {"return_value": 1}),
+                            (extract.release_time, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon, "guard_llbc", {"return_value": {}}),
+                            (extract.history_delay, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_traversal, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_slab_update, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_endpoint_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_finite_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.guard_budget, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_cell_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_cell_guard_public, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_cell_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_construction, "guard_llbc", {"return_value": {}}),
+                            (extract.manifest_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.guarded_interval, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe_operator, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe_cohort, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe_exposure, "guard_llbc", {"return_value": {}}),
+                        ):
+                            stack.enter_context(patch.object(target, name, **options))
+                        pins = stack.enter_context(patch.object(extract, "tool_pins", side_effect=[initial, live]))
+                        snapshots = stack.enter_context(patch.object(extract_audited, "snapshot", return_value={}))
+                        invoke = stack.enter_context(patch.object(extract, "run", side_effect=run))
+                        publish = stack.enter_context(patch.object(extract_audited, "publish"))
+                        message = "unavailable" if failure == "unavailable" else "canonical translator paths or pins changed"
+                        with self.assertRaisesRegex((ValueError, FileNotFoundError), message):
+                            extract_audited.verify(mode, output, arithmetic=True)
+                        self.assertEqual(pins.call_count, 2)
+                        self.assertEqual(snapshots.call_count, 2)
+                        self.assertEqual(invoke.call_args.args[1], "Navier-Arithmetic-HistoryAddition")
+                        publish.assert_not_called()
+                    self.assertFalse((output / "report.json").exists())
+                    self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_endpoint_renewal_rechecks_live_pins_and_reviewed_compiler_before_publication(self):
+        initial, cases = late_pin_cases()
+        for mode in ("check", "generate"):
+            for failure, live in (*cases, ("reviewed-compiler", initial)):
+                with self.subTest(mode=mode, failure=failure), tempfile.TemporaryDirectory() as temporary:
+                    lane = (Path(temporary) / "proofs").resolve()
+                    modules = tuple(directory.replace("/", ".") + "." + name.removesuffix(".lean")
+                                    for directory in (extract.ARITHMETIC_DIRECTORY, extract_endpoint_caller.DIRECTORY)
+                                    for name in extract.GENERATED)
+                    for directory in ("Navier/Source", *(
+                            "Navier/" + name for name in extract_endpoint_caller.SHARED),
+                            extract_endpoint_caller.DIRECTORY):
+                        (lane / directory).mkdir(parents=True, exist_ok=True)
+                        for name in extract.GENERATED:
+                            (lane / directory / name).write_text("retained source\n")
+                    (lane / "Navier/Source/TypesExternal.lean").write_text(STORED_FLOAT_MODEL)
+                    original = {path: path.read_bytes() for path in lane.rglob("*.lean")}
+                    output = lane.parent / "renewal"
+                    bodies = "\n".join("def " + name + " := test" for name in (
+                        "hybrid.Simulation.advance_until_audited", "hybrid.Simulation.prepare_until_audited",
+                        "hybrid.endpoint.PreparedAuditedDelay.commit", "hybrid.endpoint.PreparedAuditedDelay.candidate",
+                        "hybrid.endpoint.PreparedAuditedDelay.impl.assessment")) + "\n"
+
+                    def translate(raw, _roots, *_args, **options):
+                        generated = raw / options["subdir"]
+                        generated.mkdir(parents=True)
+                        for name in extract.GENERATED:
+                            (generated / name).write_text(bodies if raw.name == "raw" and name == "Funs.lean" else "retained source\n")
+                        (raw / "source.llbc").write_text("{}\n")
+                        return generated
+
+                    def capture(_cwd, *command):
+                        if "--src-deps" in command:
+                            source = Path(command[-1])
+                            if source == lane / "Navier/Test.lean":
+                                return "\n".join(str(lane / (module.replace(".", "/") + ".lean")) for module in modules)
+                            return ""
+                        if command[-1] == "LEAN_PATH":
+                            return str(lane / ".lake/build/lib/lean") + ":/dependency/cache"
+                        return "lean"
+
+                    def run(output, label, _command, **options):
+                        if label.startswith("Navier-"):
+                            self.assertNotIn(str(lane / ".lake/build/lib/lean"),
+                                             options["environment"]["LEAN_PATH"].split(":"))
+                        (output / (label + ".log")).write_text("")
+
+                    proof = lane / "Navier/Test.lean"
+                    proof.write_text("retained proof\n")
+                    original[proof] = proof.read_bytes()
+                    with ExitStack() as stack:
+                        for target, name, options in (
+                            (extract, "LANE", {"new": lane}),
+                            (extract, "ARITHMETIC_PROOFS", {"new": ("Test",)}),
+                            (extract_endpoint_caller, "PROOFS", {"new": ()}),
+                            (extract_endpoint_caller, "dependencies", {}),
+                            (extract, "translate", {"side_effect": translate}),
+                            (extract, "capture", {"side_effect": capture}),
+                            (extract_endpoint_caller, "share_word_types", {"side_effect": lambda content, _types, **_options: content}),
+                            (extract_endpoint_caller, "bind_caller", {"return_value": {name: "retained source\n" for name in extract.GENERATED}}),
+                            (extract_endpoint_caller, "selected_reference", {"return_value": []}),
+                            (extract_endpoint_caller, "selected_graph", {"return_value": []}),
+                            (extract_endpoint_caller, "selected_observation_graph", {"return_value": [0]}),
+                            (extract_endpoint_caller, "history_addition_graph", {"return_value": 1}),
+                            (extract.release_time, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon, "guard_llbc", {"return_value": {}}),
+                            (extract.history_delay, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_traversal, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_slab_update, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_endpoint_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_finite_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.guard_budget, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_cell_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.affine_cell_guard_public, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_cell_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.polygon_construction, "guard_llbc", {"return_value": {}}),
+                            (extract.manifest_guard, "guard_llbc", {"return_value": {}}),
+                            (extract.guarded_interval, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe_operator, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe_cohort, "guard_llbc", {"return_value": {}}),
+                            (extract.fixed_probe_exposure, "guard_llbc", {"return_value": {}}),
+                        ):
+                            stack.enter_context(patch.object(target, name, **options))
+                        pins = stack.enter_context(patch.object(extract, "tool_pins", side_effect=[initial, live]))
+                        snapshots = stack.enter_context(patch.object(extract_endpoint_caller, "snapshot", return_value={}))
+                        compiler = stack.enter_context(patch.object(extract_endpoint_caller, "compiler", side_effect=(
+                            [Path("reviewed-aeneas"), ValueError("reviewed compiler changed")]
+                            if failure == "reviewed-compiler" else [Path("reviewed-aeneas")])))
+                        boundary = stack.enter_context(patch.object(extract, "boundary_tests"))
+                        invoke = stack.enter_context(patch.object(extract, "run", side_effect=run))
+                        publish = stack.enter_context(patch.object(extract_endpoint_caller, "publish"))
+                        message = ("unavailable" if failure == "unavailable" else "reviewed compiler changed"
+                                   if failure == "reviewed-compiler" else "canonical translator paths or pins changed")
+                        with self.assertRaisesRegex((ValueError, FileNotFoundError), message):
+                            extract_endpoint_caller.verify(mode, output, Path("reviewed-compiler"))
+                        boundary.assert_called_once()
+                        self.assertIn("test_fixed_probe_models.py", boundary.call_args.args[2])
+                        self.assertEqual(pins.call_count, 2)
+                        self.assertEqual(snapshots.call_count, 2)
+                        self.assertEqual(compiler.call_count, 2 if failure == "reviewed-compiler" else 1)
+                        self.assertEqual(invoke.call_args.args[1], "Navier-Test")
+                        publish.assert_not_called()
+                    self.assertFalse((output / "report.json").exists())
+                    self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_endpoint_renewal_checks_observation_shape_before_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                lane = Path(temporary)
+                retained = lane / extract.ARITHMETIC_DIRECTORY
+                retained.mkdir(parents=True)
+                for name in extract.GENERATED:
+                    (retained / name).write_text("retained source\n")
+                output = lane / "renewal"
+
+                def translate(raw, *_args, **_kwargs):
+                    raw.mkdir(parents=True)
+                    data = observation_graph()
+                    data["translated"]["type_decls"][0]["kind"]["Struct"][1]["attr_info"]["public"] = True
+                    (raw / "source.llbc").write_text(json.dumps(data))
+                    return raw
+
+                with (patch.object(extract, "LANE", lane),
+                      patch.object(extract_endpoint_caller, "compiler", return_value=Path("reviewed-aeneas")),
+                      patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                      patch.object(extract_endpoint_caller, "dependencies"),
+                      patch.object(extract_endpoint_caller, "snapshot", return_value={}),
+                      patch.object(extract, "translate", side_effect=translate),
+                      patch.object(extract, "run") as prove,
+                      patch.object(extract_endpoint_caller, "publish") as publish):
+                    with self.assertRaisesRegex(ValueError, "Threshold must retain private bits"):
+                        extract_endpoint_caller.verify(mode, output, Path("reviewed-compiler"))
+                    prove.assert_not_called()
+                    publish.assert_not_called()
+                self.assertFalse((output / "report.json").exists())
+                for name in extract.GENERATED:
+                    self.assertEqual((retained / name).read_text(), "retained source\n")
+
+    def test_arithmetic_renewal_checks_observation_shape_before_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                lane = Path(temporary)
+                retained = lane / extract.ARITHMETIC_DIRECTORY
+                retained.mkdir(parents=True)
+                for name in extract.GENERATED:
+                    (retained / name).write_text("retained source\n")
+                output = lane / "renewal"
+
+                def translate(raw, *_args, **_kwargs):
+                    raw.mkdir(parents=True)
+                    data = observation_graph()
+                    data["translated"]["fun_decls"][3]["signature"]["inputs"][1]["Ref"][2] = "Mut"
+                    (raw / "source.llbc").write_text(json.dumps(data))
+                    return raw
+
+                with (patch.object(extract, "LANE", lane),
+                      patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                      patch.object(extract_audited, "dependencies"),
+                      patch.object(extract_audited, "snapshot", return_value={}),
+                      patch.object(extract, "translate", side_effect=translate),
+                      patch.object(extract_audited, "selected_triple_graph", return_value=[]),
+                      patch.object(extract_audited, "selected_momentum_graph", return_value=[]),
+                      patch.object(extract_audited, "selected_square_graph", return_value=0),
+                      patch.object(extract_audited, "selected_row_squares_graph", return_value=[]),
+                      patch.object(extract, "run") as prove,
+                      patch.object(extract_audited, "publish") as publish):
+                    with self.assertRaisesRegex(ValueError, "unexpected observation function signature: classify"):
+                        extract_audited.verify(mode, output, arithmetic=True)
+                    prove.assert_not_called()
+                    publish.assert_not_called()
+                self.assertFalse((output / "report.json").exists())
+                for name in extract.GENERATED:
+                    self.assertEqual((retained / name).read_text(), "retained source\n")
+
+    def test_full_renewal_checks_private_observation_fields_before_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                lane = root / "proofs"
+                lane.mkdir()
+                (lane / "lean-toolchain").write_text("test-toolchain\n")
+                minerva = root / "minerva"
+                vav = minerva / "proofs/Vav/Vav"
+                vav.mkdir(parents=True)
+                (vav / "Types.lean").write_text("test types\n")
+                retained = {}
+                for directory in ("Navier/Source", extract.ARITHMETIC_DIRECTORY):
+                    source = lane / directory
+                    source.mkdir(parents=True)
+                    for name in extract.GENERATED:
+                        path = source / name
+                        path.write_text("retained source\n")
+                        retained[path] = path.read_bytes()
+
+                def translate(directory, roots, *_args, **kwargs):
+                    generated = directory / kwargs.get("subdir", "Navier/Source")
+                    generated.mkdir(parents=True)
+                    for name in extract.GENERATED:
+                        (generated / name).write_text("retained source\n")
+                    if roots == extract.ARITHMETIC_ROOTS:
+                        data = observation_graph()
+                        data["translated"]["type_decls"][0]["kind"]["Struct"][0]["attr_info"]["public"] = True
+                        (directory / "source.llbc").write_text(json.dumps(data))
+                    return generated
+
+                def prepare(directory, normalized, **_kwargs):
+                    generated = directory / "Navier/Source"
+                    generated.mkdir(parents=True)
+                    for name, content in normalized.items():
+                        (generated / name).write_text(content)
+                    return generated
+
+                output = root / "renewal"
+                with (patch.object(extract, "ROOT", root), patch.object(extract, "LANE", lane),
+                      patch.object(extract, "MINERVA", minerva),
+                      patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                      patch.object(extract, "source_snapshot", return_value={}),
+                      patch.object(extract, "capture", return_value="test-head"),
+                      patch.object(extract, "run"),
+                      patch.object(extract, "boundary_tests"),
+                      patch.object(extract, "translate", side_effect=translate),
+                      patch.object(extract, "prepare", side_effect=prepare),
+                      patch.object(extract, "bind_policy", side_effect=lambda files: files),
+                      patch.object(extract, "bind_adapter", side_effect=lambda files: files),
+                      patch.object(extract, "bind_public", side_effect=lambda files: files),
+                      patch.object(extract, "relative_minerva_locations", side_effect=lambda content, _path: content),
+                      patch.object(extract, "share_error", side_effect=lambda content, _types: content),
+                      patch.object(extract, "prove") as prove,
+                      patch.object(extract, "publish_generated") as publish):
+                    with self.assertRaisesRegex(ValueError, "Threshold must retain private bits"):
+                        extract.verify(mode, output)
+                    self.assertTrue(all(call.args[1] != extract.ARITHMETIC_PROOFS
+                                        for call in prove.call_args_list))
+                    publish.assert_not_called()
+                self.assertFalse((output / "report.json").exists())
+                self.assertEqual({path: path.read_bytes() for path in retained}, retained)
+
+    def test_interval_and_history_guard_failure_prevents_scoped_and_endpoint_publication(self):
+        for mode, endpoint, source_guard in (
+                (mode, endpoint, source_guard) for mode in ("check", "generate")
+                for endpoint in (False, True) for source_guard in
+                (extract.affine_guard, extract.polygon, extract.history_delay, extract.polygon_traversal, extract.polygon_slab_update, extract.polygon_endpoint_guard, extract.affine_finite_guard, extract.guard_budget, extract.affine_cell_guard, extract.affine_cell_guard_public, extract.polygon_cell_guard, extract.polygon_construction, extract.manifest_guard, extract.guarded_interval, extract.fixed_probe, extract.fixed_probe_operator, extract.fixed_probe_cohort, extract.fixed_probe_exposure)):
+            with self.subTest(mode=mode, endpoint=endpoint, guard=source_guard.__name__), tempfile.TemporaryDirectory() as temporary:
+                lane = Path(temporary) / "proofs"
+                retained = lane / extract.ARITHMETIC_DIRECTORY
+                retained.mkdir(parents=True)
+                original = {}
+                for name in extract.GENERATED:
+                    path = retained / name
+                    path.write_text("retained source\n")
+                    original[path] = path.read_bytes()
+                output = lane.parent / "renewal"
+
+                def translate(raw, _roots, *_args, **options):
+                    generated = raw / options["subdir"]
+                    generated.mkdir(parents=True)
+                    for name in extract.GENERATED:
+                        (generated / name).write_text("retained source\n")
+                    (raw / "source.llbc").write_text("{}\n")
+                    return generated
+
+                module = extract_endpoint_caller if endpoint else extract_audited
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(extract, "LANE", lane))
+                    stack.enter_context(patch.object(extract, "tool_pins",
+                        return_value=(Path("aeneas"), Path("charon"), {})))
+                    stack.enter_context(patch.object(extract, "translate", side_effect=translate))
+                    stack.enter_context(patch.object(module, "dependencies"))
+                    stack.enter_context(patch.object(module, "snapshot", return_value={}))
+                    stack.enter_context(patch.object(module, "selected_observation_graph", return_value=[0]))
+                    stack.enter_context(patch.object(module, "history_addition_graph", return_value=1))
+                    stack.enter_context(patch.object(extract.release_time, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.history_delay, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_traversal, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_slab_update, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_endpoint_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_finite_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.guard_budget, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_cell_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_cell_guard_public, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_cell_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_construction, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.manifest_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.guarded_interval, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe_operator, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe_cohort, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe_exposure, "guard_llbc", return_value={}))
+                    guard = stack.enter_context(patch.object(source_guard, "guard_llbc",
+                        side_effect=ValueError("interval guard closure changed")))
+                    if endpoint:
+                        stack.enter_context(patch.object(module, "compiler", return_value=Path("reviewed-aeneas")))
+                    else:
+                        for name in ("selected_triple_graph", "selected_momentum_graph", "selected_square_graph",
+                                     "selected_row_squares_graph"):
+                            stack.enter_context(patch.object(module, name, return_value=[]))
+                    stack.enter_context(patch.object(extract, "boundary_tests"))
+                    prove = stack.enter_context(patch.object(extract, "run"))
+                    publish = stack.enter_context(patch.object(module, "publish"))
+                    with self.assertRaisesRegex(ValueError, "interval guard closure changed"):
+                        if endpoint:
+                            module.verify(mode, output, Path("reviewed-compiler"))
+                        else:
+                            module.verify(mode, output, arithmetic=True)
+                    guard.assert_called_once()
+                    prove.assert_not_called()
+                    publish.assert_not_called()
+                self.assertFalse((output / "report.json").exists())
+                self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_closed_arithmetic_guard_failure_prevents_proof_and_publication(self):
+        for mode, guard in ((mode, guard) for mode in ("check", "generate")
+                            for guard in (extract.release_time, extract.affine_guard,
+                                          extract.polygon, extract.history_delay, extract.polygon_traversal, extract.polygon_slab_update, extract.polygon_endpoint_guard, extract.affine_finite_guard, extract.guard_budget, extract.affine_cell_guard, extract.affine_cell_guard_public, extract.polygon_cell_guard, extract.polygon_construction, extract.manifest_guard, extract.guarded_interval, extract.fixed_probe, extract.fixed_probe_operator, extract.fixed_probe_cohort, extract.fixed_probe_exposure)):
+            with self.subTest(mode=mode, guard=guard.__name__), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                lane, minerva = root / "proofs", root / "minerva"
+                lane.mkdir()
+                (lane / "lean-toolchain").write_text("test-toolchain\n")
+                vav = minerva / "proofs/Vav/Vav"
+                vav.mkdir(parents=True)
+                (vav / "Types.lean").write_text("test types\n")
+                retained = {}
+                for directory in ("Navier/Source", extract.ARITHMETIC_DIRECTORY):
+                    source = lane / directory
+                    source.mkdir(parents=True)
+                    for name in extract.GENERATED:
+                        path = source / name
+                        path.write_text("retained source\n")
+                        retained[path] = path.read_bytes()
+
+                def translate(directory, _roots, *_args, **options):
+                    generated = directory / options.get("subdir", "Navier/Source")
+                    generated.mkdir(parents=True)
+                    for name in extract.GENERATED:
+                        (generated / name).write_text("retained source\n")
+                    (directory / "source.llbc").write_text("{}\n")
+                    return generated
+
+                def prepare(directory, files, **_options):
+                    generated = directory / "Navier/Source"
+                    generated.mkdir(parents=True)
+                    for name, content in files.items():
+                        (generated / name).write_text(content)
+                    return generated
+
+                output = root / "renewal"
+                with ExitStack() as stack:
+                    for name, options in (
+                        ("ROOT", {"new": root}), ("LANE", {"new": lane}),
+                        ("MINERVA", {"new": minerva}),
+                        ("tool_pins", {"return_value": (Path("aeneas"), Path("charon"), {})}),
+                        ("source_snapshot", {"return_value": {}}),
+                        ("capture", {"return_value": "test-head"}), ("run", {}),
+                        ("translate", {"side_effect": translate}), ("prepare", {"side_effect": prepare}),
+                        ("bind_policy", {"side_effect": lambda files: files}),
+                        ("bind_adapter", {"side_effect": lambda files: files}),
+                        ("bind_public", {"side_effect": lambda files: files}),
+                        ("relative_minerva_locations", {"side_effect": lambda content, _path: content}),
+                        ("share_error", {"side_effect": lambda content, _types: content}),
+                    ):
+                        stack.enter_context(patch.object(extract, name, **options))
+                    stack.enter_context(patch("observation_models.selected_observation_graph", return_value=[0]))
+                    stack.enter_context(patch("history_models.guard_llbc", return_value=1))
+                    stack.enter_context(patch.object(extract.release_time, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.history_delay, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_traversal, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_slab_update, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_endpoint_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_finite_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.guard_budget, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_cell_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.affine_cell_guard_public, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_cell_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.polygon_construction, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.manifest_guard, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.guarded_interval, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe_operator, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe_cohort, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(extract.fixed_probe_exposure, "guard_llbc", return_value={}))
+                    stack.enter_context(patch.object(guard, "guard_llbc",
+                        side_effect=ValueError("arithmetic source closure changed")))
+                    prove = stack.enter_context(patch.object(extract, "prove"))
+                    publish = stack.enter_context(patch.object(extract, "publish_generated"))
+                    with self.assertRaisesRegex(ValueError, "arithmetic source closure changed"):
+                        extract.verify(mode, output)
+                    self.assertTrue(all(call.args[1] != extract.ARITHMETIC_PROOFS
+                                        for call in prove.call_args_list))
+                    publish.assert_not_called()
+                self.assertFalse((output / "report.json").exists())
+                self.assertEqual({path: path.read_bytes() for path in retained}, retained)
+
+    def test_translation_enables_invariants_and_propagates_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "translation"
+
+            def invoke(directory, label, command):
+                if label == "charon":
+                    cargo = command[command.index("--") + 1:]
+                    self.assertIn("--no-default-features", cargo)
+                    self.assertEqual(cargo[cargo.index("--features") + 1], "simulation")
+                    (directory / "source.llbc").write_text(json.dumps({"has_errors": False}))
+                else:
+                    self.assertEqual(label, "aeneas")
+                    self.assertIn("-checks", command)
+                    self.assertIn("-abort-on-error", command)
+                    raise RuntimeError("translator invariant failed")
+
+            with patch.object(extract, "run", side_effect=invoke):
+                with self.assertRaisesRegex(RuntimeError, "translator invariant failed"):
+                    extract.translate(output, ("crate::root",), Path("aeneas"), Path("charon"))
+
+    def test_release_caller_paths_select_simulation(self):
+        for translate in (extract_release_caller.translate, extract_release_caller.translate_owned):
+            with self.subTest(path=translate.__name__), tempfile.TemporaryDirectory() as temporary:
+                def invoke(_directory, label, command):
+                    self.assertEqual(label, "charon")
+                    cargo = command[command.index("--") + 1:]
+                    self.assertIn("--no-default-features", cargo)
+                    self.assertEqual(cargo[cargo.index("--features") + 1], "simulation")
+                    raise RuntimeError("selected simulation")
+                with patch.object(extract, "run", side_effect=invoke):
+                    with self.assertRaisesRegex(RuntimeError, "selected simulation"):
+                        translate(Path(temporary) / "translation", Path("aeneas"), Path("charon"))
+
+    def test_incomplete_graph_never_reaches_translator(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            def invoke(directory, label, command):
+                self.assertEqual(label, "charon")
+                (directory / "source.llbc").write_text(json.dumps({"has_errors": True}))
+
+            with patch.object(extract, "run", side_effect=invoke) as invoked:
+                with self.assertRaisesRegex(ValueError, "incomplete call graph"):
+                    extract.translate(Path(temporary) / "translation", (), Path("aeneas"), Path("charon"))
+                self.assertEqual(invoked.call_count, 1)
+
+    def test_failed_renewal_leaves_sources_and_report_unpublished(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                lane = root / "proofs"
+                lane.mkdir()
+                (lane / "lean-toolchain").write_text("test-toolchain\n")
+                original = {}
+                for directory in ("Navier/Source", extract.ARITHMETIC_DIRECTORY,
+                                  extract.RELEASE_DIRECTORY, extract.AUDITED_DIRECTORY, extract.BARRIER_DIRECTORY, extract.FILM_DIRECTORY, extract.rational.DIRECTORY, extract.bigint.DIRECTORY, extract.construction.DIRECTORY):
+                    source = lane / directory
+                    source.mkdir(parents=True)
+                    for name in extract.GENERATED:
+                        path = source / name
+                        path.write_text("retained source\n")
+                        original[path] = path.read_bytes()
+                output = root / "renewal"
+                with (patch.object(extract, "ROOT", root), patch.object(extract, "LANE", lane),
+                      patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                      patch.object(extract, "source_snapshot", return_value={}),
+                      patch.object(extract, "capture", return_value="test-head"),
+                      patch.object(extract, "run"),
+                      patch.object(extract, "boundary_tests"),
+                      patch.object(extract, "translate", side_effect=RuntimeError("invariant failed"))):
+                    with self.assertRaisesRegex(RuntimeError, "invariant failed"):
+                        extract.verify(mode, output)
+                self.assertFalse((output / "report.json").exists())
+                self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_full_publication_restores_every_graph_after_late_failure(self):
+        directories = ("Navier/Source", extract.ARITHMETIC_DIRECTORY,
+                       extract.RELEASE_DIRECTORY, extract.AUDITED_DIRECTORY,
+                       extract.BARRIER_DIRECTORY, extract.FILM_DIRECTORY, extract.rational.DIRECTORY,
+                       extract.bigint.DIRECTORY, extract.construction.DIRECTORY)
+        for error in (OSError, KeyboardInterrupt):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                lane, fresh = root / "proofs", root / "fresh"
+                graphs, original = {}, {}
+                for directory in directories:
+                    graphs[directory] = fresh / directory
+                    for base in (lane, fresh):
+                        (base / directory).mkdir(parents=True)
+                        for name in extract.GENERATED:
+                            path = base / directory / name
+                            path.write_text(f"{base.name}/{directory}/{name}\n")
+                            if base == lane:
+                                original[path] = path.read_bytes()
+                replace, attempts = os.replace, 0
+
+                def fail_last(source, target):
+                    nonlocal attempts
+                    attempts += 1
+                    if attempts == len(original):
+                        raise error("late replacement failed")
+                    replace(source, target)
+
+                with (patch.object(extract, "LANE", lane),
+                      patch.object(extract_release_caller.os, "replace", side_effect=fail_last)):
+                    retained = extract.generated_snapshot()
+                    modes = {path: path.stat().st_mode for path in original}
+                    with self.assertRaisesRegex(error, "late replacement failed"):
+                        extract.publish_generated(graphs, retained)
+                    self.assertEqual({path: path.stat().st_mode for path in original}, modes)
+                self.assertEqual({path: path.read_bytes() for path in original}, original)
+                self.assertFalse(list(lane.glob(".release-publication-*")))
+
+    def test_full_publication_preserves_concurrently_changed_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = Path(temporary)
+            target = lane / extract.construction.DIRECTORY / "Funs.lean"
+            target.parent.mkdir(parents=True)
+            target.write_text("retained\n")
+            with (patch.object(extract, "LANE", lane),
+                  patch.object(extract_release_caller, "publish") as publish):
+                retained = extract.generated_snapshot()
+                target.write_text("concurrent change\n")
+                with self.assertRaisesRegex(ValueError, "generated targets changed"):
+                    extract.publish_generated({}, retained)
+                publish.assert_not_called()
+            self.assertEqual(target.read_text(), "concurrent change\n")
+
+    def test_failed_isolated_renewal_preserves_sources_and_omits_report(self):
+        for mode, graph in ((m, g) for m in ("check", "generate") for g in ("release", "arithmetic", "rhs", "barrier", "film", "rational", "bigint", "construction")):
+            arithmetic, rhs_caller = graph == "arithmetic", graph == "rhs"
+            with self.subTest(mode=mode, arithmetic=arithmetic), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = root / (extract.FILM_DIRECTORY if graph == "film" else
+                                 extract.construction.DIRECTORY if graph == "construction" else
+                                 extract.bigint.DIRECTORY if graph == "bigint" else
+                                 extract.rational.DIRECTORY if graph == "rational" else
+                                 extract.BARRIER_DIRECTORY if graph == "barrier" else
+                                 extract_audited.rhs.DIRECTORY if rhs_caller else
+                                 extract.ARITHMETIC_DIRECTORY if arithmetic else extract.AUDITED_DIRECTORY)
+                source.mkdir(parents=True)
+                for name in extract.GENERATED:
+                    (source / name).write_text("retained source\n")
+                output = root / "renewal"
+                with (patch.object(extract, "LANE", root),
+                      patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                      patch.object(extract_audited, "snapshot", return_value={}),
+                      patch.object(extract_audited, "dependencies"),
+                      patch.object(extract, "translate", side_effect=RuntimeError("invariant failed"))):
+                    with self.assertRaisesRegex(RuntimeError, "invariant failed"):
+                        extract_audited.verify(mode, output, arithmetic=arithmetic, rhs_caller=rhs_caller, barrier=graph == "barrier", film_pair=graph == "film", barrier_rational=graph == "rational", bigint=graph == "bigint", integer_construction=graph == "construction")
+                self.assertFalse((output / "report.json").exists())
+                for name in extract.GENERATED:
+                    self.assertEqual((source / name).read_text(), "retained source\n")
+
+    def test_barrier_renewal_rejects_stale_or_unproved_sources(self):
+        cases = (("check", "stale"), ("generate", "external"),
+                 ("check", "proof"), ("generate", "proof"),
+                 ("check", "changed"), ("generate", "changed"))
+        for mode, failure, kind in ((m, f, k) for m, f in cases for k in ("binomial", "film", "rational", "bigint", "construction")):
+            model = (extract.construction if kind == "construction" else
+                     extract.rational if kind == "rational" else extract.bigint if kind == "bigint" else None)
+            with self.subTest(mode=mode, failure=failure, graph=kind), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                lane = root / "proofs"
+                graph = model.DIRECTORY if model else extract.FILM_DIRECTORY if kind == "film" else extract.BARRIER_DIRECTORY
+                source = lane / graph
+                source.mkdir(parents=True)
+                raw = (raw_construction() if kind == "construction" else
+                       raw_rational() if kind == "rational" else raw_bigint() if kind == "bigint" else
+                       {name: "retained source\n" for name in extract.GENERATED})
+                retained = (model.bind_construction(raw, canonical_types()) if kind == "construction" else
+                            model.bind_rational(raw) if kind == "rational" else
+                            model.bind_bigint(raw) if kind == "bigint" else raw)
+                if kind == "construction":
+                    canonical = lane / extract.bigint.DIRECTORY / "Types.lean"
+                    canonical.parent.mkdir(parents=True)
+                    canonical.write_text(canonical_types())
+                for name, content in retained.items():
+                    (source / name).write_text(content)
+                proof_names = model.PROOFS if model else extract.FILM_PROOFS if kind == "film" else extract.BARRIER_PROOFS
+                proofs = [lane / f"Navier/{name}.lean" for name in proof_names]
+                for proof in proofs:
+                    proof.parent.mkdir(parents=True, exist_ok=True)
+                    proof.write_text("retained proof\n")
+                failure_label = "Navier-" + proof_names[-1].replace("/", "-")
+                original = {p: p.read_bytes() for p in lane.rglob("*.lean")}
+                output = root / "renewal"
+
+                def translate(directory, roots, _aeneas, _charon, **options):
+                    self.assertEqual(roots, model.ROOTS if model else extract.FILM_ROOTS if kind == "film" else extract.BARRIER_ROOTS)
+                    self.assertEqual(options["namespace"], model.NAMESPACE if model else "NavierFilmSource" if kind == "film" else "NavierBarrierSource")
+                    self.assertEqual(options["subdir"], graph)
+                    if model:
+                        self.assertEqual(options["include"], model.INCLUDE if kind in ("bigint", "construction") else ("num_rational",))
+                    generated = directory / graph
+                    generated.mkdir(parents=True)
+                    for name, content in raw.items():
+                        if failure == "stale" and name == "Funs.lean":
+                            content = "-- changed source\n" + content
+                        (generated / name).write_text(content)
+                    if failure == "external":
+                        (generated / "FunsExternal.lean").write_text("opaque dependency\n")
+                    return generated
+
+                def capture(_cwd, *command):
+                    if "--src-deps" in command:
+                        path = Path(command[-1])
+                        if path in proofs:
+                            return str(source / "Funs.lean")
+                        if path.name == "Funs.lean":
+                            return str(source / "Types.lean")
+                        return ""
+                    if command[-1] == "LEAN_PATH":
+                        return str(lane / ".lake/build/lib/lean") + ":/dependency/cache"
+                    return "lean"
+
+                def run(directory, label, _command, **options):
+                    if label.startswith("Navier-"):
+                        self.assertNotIn(str(lane / ".lake/build/lib/lean"),
+                                         options["environment"]["LEAN_PATH"].split(":"))
+                        if failure == "proof" and label == failure_label:
+                            raise RuntimeError("proof failed")
+                    (directory / (label + ".log")).write_text("")
+
+                snapshots = [{"input": "before"}, {"input": "after" if failure == "changed" else "before"}]
+                with (patch.object(extract, "LANE", lane),
+                      patch.object(extract, "tool_pins", return_value=(Path("aeneas"), Path("charon"), {})),
+                      patch.object(extract_audited, "snapshot", side_effect=snapshots),
+                      patch.object(extract_audited, "dependencies"),
+                      patch.object(extract, "translate", side_effect=translate),
+                      patch.object(extract, "capture", side_effect=capture),
+                      patch.object(extract, "run", side_effect=run),
+                      patch.object(extract_audited, "publish") as publish):
+                    message = {"stale": "stale", "external": "unexpected integer construction" if kind == "construction" else "unexpected native integer" if kind == "bigint" else "unexpected rational" if kind == "rational" else "external-model",
+                               "proof": "proof failed", "changed": "inputs changed"}[failure]
+                    with self.assertRaisesRegex((ValueError, RuntimeError), message):
+                        extract_audited.verify(mode, output, barrier=kind == "binomial",
+                                               film_pair=kind == "film",
+                                               barrier_rational=kind == "rational", bigint=kind == "bigint",
+                                               integer_construction=kind == "construction")
+                    publish.assert_not_called()
+                self.assertFalse((output / "report.json").exists())
+                self.assertEqual({p: p.read_bytes() for p in original}, original)
+
+
+def triple_graph():
+    module = [{"Ident": [name, 0]} for name in ("navier", "reference", "triple")]
+    types = [{"def_id": index, "item_meta": {"name": module + [{"Ident": [name, 0]}]}}
+             for index, name in enumerate(("Row", "Admitted", "SignedSum", "Term", "Error"))]
+    types.append({"def_id": 5, "item_meta": {"name": [
+        {"Ident": [name, 0]} for name in ("core", "result", "Result")]}})
+    functions = []
+
+    def adt(identity, regions=(), arguments=(), consts=()):
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": list(regions), "types": list(arguments),
+            "const_generics": list(consts), "trait_refs": []}}}
+
+    def parameters(count, outlive=()):
+        return {"regions": [{"index": index} for index in range(count)], "types": [],
+                "const_generics": [], "trait_clauses": [], "regions_outlive": list(outlive),
+                "types_outlive": [], "trait_type_constraints": []}
+
+    source_region = {"Var": {"Free": 0}}
+    receiver_region = {"Var": {"Free": 1}}
+    borrowed_terms = {"Ref": [source_region, {"Slice": adt(3)}, "Shared"]}
+    word = {"Literal": {"UInt": "U64"}}
+    index = {"Literal": {"UInt": "Usize"}}
+    boolean = {"Literal": "Bool"}
+    length_3 = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "3"]}}},
+                "ty": copy.deepcopy(index)}
+    length_99 = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "99"]}}},
+                 "ty": copy.deepcopy(index)}
+    register_99 = adt(6, consts=[length_99])
+    types[0]["generics"] = parameters(1)
+    types[0]["kind"] = {"Struct": [
+        {"name": "terms", "ty": copy.deepcopy(borrowed_terms),
+         "attr_info": {"public": False}},
+        {"name": "negative", "ty": boolean, "attr_info": {"public": False}},
+        {"name": "numerator", "ty": register_99, "attr_info": {"public": False}},
+    ]}
+    types[3]["generics"] = parameters(0)
+    types[3]["kind"] = {"Struct": [
+        {"name": "factors", "ty": {"Array": [word, length_3]},
+         "attr_info": {"public": True}},
+        {"name": "subtract", "ty": boolean, "attr_info": {"public": True}},
+    ]}
+    types.append({"def_id": 6, "item_meta": {"name": [
+        {"Ident": ["navier", 0]}, {"Ident": ["reference", 0]},
+        {"Ident": ["Register", 0]}]},
+        "generics": {**parameters(0), "const_generics": [{"index": 0}]},
+        "kind": {"Struct": [{"name": "limbs", "ty": {"Array": [word, {
+            "kind": {"Var": {"Bound": [0, 0]}}, "ty": index}]},
+            "attr_info": {"public": False}}]}})
+
+    for identity, methods in ((0, (("terms", "Shared"), ("negative", "Shared"), ("numerator", "Shared"))),
+                              (1, (("sum", "Shared"),)), (2, (("term", "Mut"), ("finish", None)))):
+        for name, borrow in methods:
+            bound_regions = [{"Var": {"Bound": [0, 0]}}] if identity == 0 else []
+            binder = {"kind": "InherentImplBlock", "params": parameters(1 if identity == 0 else 0),
+                      "skip_binder": adt(identity, bound_regions)}
+            receiver = adt(identity, [source_region] if identity == 0 else [])
+            inputs = [{"Ref": [receiver_region if identity == 0 else source_region,
+                               receiver, borrow]}] if borrow else [receiver]
+            outlive = [{"regions": [], "skip_binder": [source_region, receiver_region]}] if identity == 0 else []
+            functions.append({"def_id": len(functions), "item_meta": {
+                "name": module + [{"Impl": {"Ty": binder}}, {"Ident": [name, 0]}]},
+                "generics": parameters(2 if identity == 0 else 1 if borrow else 0, outlive),
+                "signature": {"inputs": inputs, "is_unsafe": False,
+                              "output": copy.deepcopy(borrowed_terms) if name == "terms" else {}},
+                "body": {"Structured": {}}})
+    for name in ("evaluate", "admit", "decode", "finite", "product", "add"):
+        functions.append({"def_id": len(functions), "item_meta": {
+            "name": module + [{"Ident": [name, 0]}]},
+            "generics": parameters(1 if name == "evaluate" else 0),
+            "signature": {"inputs": [copy.deepcopy(borrowed_terms)] if name == "evaluate" else [],
+                          "output": adt(5, arguments=[adt(0, [source_region]), adt(4)])
+                                    if name == "evaluate" else {},
+                          "is_unsafe": False}, "body": {"Structured": {}}})
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+            "ordered_decls": [{"Fun": {"NonRec": item["def_id"]}} for item in functions]}}
+
+
+class TripleExtractionTests(unittest.TestCase):
+    def test_actual_receivers_and_complete_bodies_are_required(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            original = triple_graph()
+            path.write_text(json.dumps(original))
+            self.assertEqual(extract_audited.selected_triple_graph(path), list(range(6)))
+            for defect in ("incomplete", "borrow", "region", "opaque", "missing", "duplicate", "unsafe"):
+                with self.subTest(defect=defect):
+                    changed = copy.deepcopy(original)
+                    functions = changed["translated"]["fun_decls"]
+                    if defect == "incomplete":
+                        changed["has_errors"] = True
+                    elif defect == "borrow":
+                        functions[0]["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                    elif defect == "region":
+                        functions[0]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]["regions"] = []
+                    elif defect == "opaque":
+                        functions[8]["body"] = "Opaque"
+                    elif defect == "missing":
+                        functions.pop()
+                    elif defect == "duplicate":
+                        functions.append(copy.deepcopy(functions[8]))
+                    else:
+                        functions[0]["signature"]["is_unsafe"] = True
+                    path.write_text(json.dumps(changed))
+                    with self.assertRaises(ValueError):
+                        extract_audited.selected_triple_graph(path)
+
+    def test_custody_signature_changes_are_refused(self):
+        free0 = {"Var": {"Free": 0}}
+        free1 = {"Var": {"Free": 1}}
+        defects = (
+            ("mutable input", ("fun_decls", 6, "signature", "inputs", 0, "Ref", 2), "Mut"),
+            ("unrelated input lifetime", ("fun_decls", 6, "signature", "inputs", 0, "Ref", 0), free1),
+            ("unrelated output lifetime", ("fun_decls", 6, "signature", "output", "Adt", "generics", "types", 0,
+                                           "Adt", "generics", "regions", 0), free1),
+            ("different input element", ("fun_decls", 6, "signature", "inputs", 0, "Ref", 1, "Slice", "Adt", "id", "Adt"), 4),
+            ("different result type", ("fun_decls", 6, "signature", "output", "Adt", "id", "Adt"), 4),
+            ("different output row", ("fun_decls", 6, "signature", "output", "Adt", "generics", "types", 0, "Adt", "id", "Adt"), 1),
+            ("different output error", ("fun_decls", 6, "signature", "output", "Adt", "generics", "types", 1, "Adt", "id", "Adt"), 3),
+            ("missing input", ("fun_decls", 6, "signature", "inputs"), []),
+            ("missing output", ("fun_decls", 6, "signature", "output"), None),
+            ("missing input region parameter", ("fun_decls", 6, "generics", "regions"), []),
+            ("extra input region parameter", ("fun_decls", 6, "generics", "regions"), [{"index": 0}, {"index": 1}]),
+            ("different receiver lifetime", ("fun_decls", 0, "signature", "inputs", 0, "Ref", 0), free0),
+            ("shortened getter lifetime", ("fun_decls", 0, "signature", "output", "Ref", 0), free1),
+            ("mutable getter", ("fun_decls", 0, "signature", "output", "Ref", 2), "Mut"),
+            ("different getter element", ("fun_decls", 0, "signature", "output", "Ref", 1, "Slice", "Adt", "id", "Adt"), 4),
+            ("missing getter output", ("fun_decls", 0, "signature", "output"), None),
+            ("missing getter receiver region", ("fun_decls", 0, "generics", "regions"), [{"index": 0}]),
+            ("missing receiver outlives relation", ("fun_decls", 0, "generics", "regions_outlive"), []),
+            ("mutable retained terms", ("type_decls", 0, "kind", "Struct", 0, "ty", "Ref", 2), "Mut"),
+            ("unrelated retained terms lifetime", ("type_decls", 0, "kind", "Struct", 0, "ty", "Ref", 0), free1),
+            ("public Row.terms", ("type_decls", 0, "kind", "Struct", 0, "attr_info", "public"), True),
+            ("public Row.negative", ("type_decls", 0, "kind", "Struct", 1, "attr_info", "public"), True),
+            ("public Row.numerator", ("type_decls", 0, "kind", "Struct", 2, "attr_info", "public"), True),
+            ("missing retained terms", ("type_decls", 0, "kind", "Struct"), []),
+            ("missing retained region parameter", ("type_decls", 0, "generics", "regions"), []),
+            ("missing consuming receiver", ("fun_decls", 5, "signature", "inputs"), []),
+            ("different consuming receiver", ("fun_decls", 5, "signature", "inputs", 0, "Adt", "id", "Adt"), 1),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            for label, location, replacement in defects:
+                with self.subTest(defect=label):
+                    changed = triple_graph()
+                    target = changed["translated"]
+                    for component in location[:-1]:
+                        target = target[component]
+                    target[location[-1]] = copy.deepcopy(replacement)
+                    path.write_text(json.dumps(changed))
+                    with self.assertRaises(ValueError):
+                        extract_audited.selected_triple_graph(path)
+            for borrow in ("Shared", "Mut"):
+                with self.subTest(finish_borrow=borrow):
+                    changed = triple_graph()
+                    signature = changed["translated"]["fun_decls"][5]["signature"]
+                    signature["inputs"] = [{"Ref": [free0, signature["inputs"][0], borrow]}]
+                    path.write_text(json.dumps(changed))
+                    with self.assertRaisesRegex(ValueError, "consuming receiver"):
+                        extract_audited.selected_triple_graph(path)
+
+    def test_custody_checks_use_type_identity_and_resolve_interned_types(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            graph = triple_graph()
+            translated = graph["translated"]
+            identities = {item["def_id"]: (item["def_id"] + 1) * 17 for item in translated["type_decls"]}
+            for item in translated["type_decls"]:
+                item["def_id"] = identities[item["def_id"]]
+
+            def remap(value):
+                if isinstance(value, dict):
+                    if isinstance(value.get("Adt"), int):
+                        value["Adt"] = identities[value["Adt"]]
+                    for child in value.values():
+                        remap(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        remap(child)
+
+            remap(graph)
+            functions = translated["fun_decls"]
+            borrowed = functions[6]["signature"]["inputs"][0]
+            functions[6]["signature"]["inputs"][0] = {"HashConsedValue": [99, borrowed]}
+            functions[0]["signature"]["output"] = {"Deduplicated": 99}
+            translated["type_decls"][0]["kind"]["Struct"][0]["ty"] = {"Deduplicated": 99}
+            receiver = functions[5]["signature"]["inputs"][0]
+            functions[5]["signature"]["inputs"][0] = {"HashConsedValue": [100, receiver]}
+            path.write_text(json.dumps(graph))
+            self.assertEqual(extract_audited.selected_triple_graph(path), list(range(6)))
+            functions[0]["signature"]["output"] = {"Deduplicated": 101}
+            path.write_text(json.dumps(graph))
+            with self.assertRaisesRegex(ValueError, "Row.terms custody signature"):
+                extract_audited.selected_triple_graph(path)
+
+
+def momentum_graph():
+    module = [{"Ident": [name, 0]} for name in ("navier", "reference", "momentum")]
+    word = {"Literal": {"UInt": "U64"}}
+    index = {"Literal": {"UInt": "Usize"}}
+
+    def adt(identity):
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+
+    def array(element, size):
+        return {"Array": [element, {"kind": {"Literal": {"Scalar": {
+            "Unsigned": ["Usize", str(size)]}}}, "ty": index}]}
+
+    fields = [(name, word) for name in ("velocity", "source", "force", "timestep", "inverse_spacing")]
+    fields += [(name, array(word, 3)) for name in ("rates", "ahead", "back")]
+    fields += [(name, word) for name in ("pressure_head", "pressure_tail")]
+    types = [{"def_id": 0, "item_meta": {"name": module + [{"Ident": ["MomentumWords", 0]}]},
+              "kind": {"Struct": [{"name": name, "ty": copy.deepcopy(ty)} for name, ty in fields]}},
+             {"def_id": 1, "item_meta": {"name": [{"Ident": [name, 0]} for name in
+                ("navier", "reference", "triple", "Term")]}}]
+    binder = {"kind": "InherentImplBlock", "params": {"regions": [], "types": []}, "skip_binder": adt(0)}
+    signature = {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                 "inputs": [{"Ref": [{"Var": {"Free": 0}}, adt(0), "Shared"]}],
+                 "output": array(adt(1), 17)}
+    functions = [{"def_id": 0, "item_meta": {"name": module + [
+        {"Impl": {"Ty": binder}}, {"Ident": ["terms", 0]}]}, "signature": signature,
+        "body": {"Structured": {}}},
+        {"def_id": 1, "item_meta": {"name": module + [{"Ident": ["ONE", 0]}]},
+         "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                       "inputs": [], "output": word}, "body": {"Structured": {}}}]
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+        "ordered_decls": [{"Fun": {"NonRec": item["def_id"]}} for item in functions]}}
+
+
+class MomentumExtractionTests(unittest.TestCase):
+    def test_word_assembly_requires_exact_shape_and_immutable_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            path.write_text(json.dumps(momentum_graph()))
+            self.assertEqual(extract_audited.selected_momentum_graph(path), [0, 1])
+            for defect in ("incomplete", "mutable", "wrong_words", "wrong_term", "wrong_count",
+                           "opaque_terms", "opaque_unit", "unit_input", "unit_type", "unsafe",
+                           "missing_field", "renamed_field", "array_size", "array_word", "extra_helper"):
+                with self.subTest(defect=defect):
+                    changed = momentum_graph()
+                    data = changed["translated"]
+                    terms, unit = data["fun_decls"]
+                    fields = data["type_decls"][0]["kind"]["Struct"]
+                    if defect == "incomplete":changed["has_errors"] = True
+                    elif defect == "mutable":terms["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                    elif defect == "wrong_words":terms["signature"]["inputs"][0]["Ref"][1]["Adt"]["id"]["Adt"] = 1
+                    elif defect == "wrong_term":terms["signature"]["output"]["Array"][0]["Adt"]["id"]["Adt"] = 0
+                    elif defect == "wrong_count":terms["signature"]["output"]["Array"][1]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "18"
+                    elif defect == "opaque_terms":terms["body"] = "Opaque"
+                    elif defect == "opaque_unit":unit["body"] = "Opaque"
+                    elif defect == "unit_input":unit["signature"]["inputs"] = [{"Literal": {"UInt": "U64"}}]
+                    elif defect == "unit_type":unit["signature"]["output"] = {"Literal": {"UInt": "Usize"}}
+                    elif defect == "unsafe":terms["signature"]["is_unsafe"] = True
+                    elif defect == "missing_field":fields.pop()
+                    elif defect == "renamed_field":fields[0]["name"] = "other"
+                    elif defect == "array_size":fields[5]["ty"]["Array"][1]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "4"
+                    elif defect == "array_word":fields[6]["ty"]["Array"][0] = {"Literal": {"UInt": "Usize"}}
+                    else:
+                        extra = copy.deepcopy(unit)
+                        extra["def_id"] = 2
+                        extra["item_meta"]["name"][-1] = {"Ident": ["hidden", 0]}
+                        data["fun_decls"].append(extra)
+                        data["ordered_decls"].append({"Fun": {"NonRec": 2}})
+                    path.write_text(json.dumps(changed))
+                    with self.assertRaises(ValueError):
+                        extract_audited.selected_momentum_graph(path)
+
+    def test_interned_word_types_are_resolved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            changed = momentum_graph()
+            fields = changed["translated"]["type_decls"][0]["kind"]["Struct"]
+            fields[0]["ty"] = {"HashConsedValue": [90, fields[0]["ty"]]}
+            fields[1]["ty"] = {"Deduplicated": 90}
+            path.write_text(json.dumps(changed))
+            self.assertEqual(extract_audited.selected_momentum_graph(path), [0, 1])
+            fields[1]["ty"] = {"Deduplicated": 91}
+            path.write_text(json.dumps(changed))
+            with self.assertRaisesRegex(ValueError, "missing Grid3 type identity"):
+                extract_audited.selected_momentum_graph(path)
+
+
+def square_graph():
+    module = [{"Ident": [name, 0]} for name in ("navier", "reference", "square")]
+
+    def register(length):
+        return {"Adt": {"id": {"Adt": 0}, "generics": {
+            "regions": [], "types": [], "const_generics": [{
+                "kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", str(length)]}}},
+                "ty": {"Literal": {"UInt": "Usize"}}}], "trait_refs": []}}}
+
+    function = {"def_id": 0, "item_meta": {"name": module + [{"Ident": ["square99", 0]}]},
+                "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                              "inputs": [{"Ref": [{"Var": {"Free": 0}}, register(99), "Shared"]}],
+                              "output": register(198)},
+                "generics": {"regions": [{"index": 0}], "types": [], "const_generics": [],
+                             "trait_clauses": [], "regions_outlive": [], "types_outlive": [],
+                             "trait_type_constraints": []}, "body": {"Structured": {}}}
+    return {"has_errors": False, "translated": {
+        "type_decls": [{"def_id": 0, "item_meta": {"name": [
+            {"Ident": [name, 0]} for name in ("navier", "reference", "Register")]}}],
+        "fun_decls": [function], "ordered_decls": [{"Fun": {"NonRec": 0}}]}}
+
+
+class SquareExtractionTests(unittest.TestCase):
+    def test_square_requires_selected_shared_input_and_concrete_widths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            path.write_text(json.dumps(square_graph()))
+            self.assertEqual(extract_audited.selected_square_graph(path), 0)
+            for defect in ("incomplete", "opaque", "unordered", "mutable", "moved",
+                           "input_width", "output_width", "register_type", "unsafe",
+                           "abi", "variadic", "generic", "region", "extra_input", "extra_helper"):
+                with self.subTest(defect=defect):
+                    changed = square_graph()
+                    data = changed["translated"]
+                    function = data["fun_decls"][0]
+                    signature = function["signature"]
+                    if defect == "incomplete":changed["has_errors"] = True
+                    elif defect == "opaque":function["body"] = "Opaque"
+                    elif defect == "unordered":data["ordered_decls"] = []
+                    elif defect == "mutable":signature["inputs"][0]["Ref"][2] = "Mut"
+                    elif defect == "moved":signature["inputs"][0] = signature["inputs"][0]["Ref"][1]
+                    elif defect in ("input_width", "output_width"):
+                        target = signature["inputs"][0]["Ref"][1] if defect == "input_width" else signature["output"]
+                        target["Adt"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "98" if defect == "input_width" else "197"
+                    elif defect == "register_type":signature["output"]["Adt"]["id"]["Adt"] = 1
+                    elif defect == "unsafe":signature["is_unsafe"] = True
+                    elif defect == "abi":signature["abi"] = "C"
+                    elif defect == "variadic":signature["is_variadic"] = True
+                    elif defect == "generic":function["generics"]["types"] = [{"index": 0}]
+                    elif defect == "region":function["generics"]["regions"][0]["index"] = 1
+                    elif defect == "extra_input":signature["inputs"].append({"Literal": {"UInt": "U64"}})
+                    else:
+                        extra = copy.deepcopy(function)
+                        extra["def_id"] = 1
+                        extra["item_meta"]["name"][-1] = {"Ident": ["hidden", 0]}
+                        data["fun_decls"].append(extra)
+                        data["ordered_decls"].append({"Fun": {"NonRec": 1}})
+                    path.write_text(json.dumps(changed))
+                    with self.assertRaises(ValueError):
+                        extract_audited.selected_square_graph(path)
+
+    def test_square_signature_resolves_interned_input_types(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            changed = square_graph()
+            function = changed["translated"]["fun_decls"][0]
+            borrowed = function["signature"]["inputs"][0]
+            function["signature"]["inputs"][0] = {"HashConsedValue": [91, borrowed]}
+            path.write_text(json.dumps(changed))
+            self.assertEqual(extract_audited.selected_square_graph(path), 0)
+
+
+def row_squares_graph():
+    module = ("navier", "reference", "squares")
+    state_id, error_id, row_id, register_id, result_id, term_id = 10, 11, 12, 13, 14, 15
+    method_ids = (120, 121, 122, 123, 124)
+
+    def path(*names):
+        return [{"Ident": [name, 0]} for name in names]
+
+    def region(index, kind="Free"):
+        return {"Var": {kind: index if kind == "Free" else [0, index]}}
+
+    def adt(identity, *, regions=(), types=(), consts=()):
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": list(regions), "types": list(types),
+            "const_generics": list(consts), "trait_refs": []}}}
+
+    def register(width):
+        return adt(register_id, consts=({
+            "kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", str(width)]}}},
+            "ty": {"Literal": {"UInt": "Usize"}}},))
+
+    def array(element, size):
+        return {"Array": [element, {"kind": {"Literal": {"Scalar": {
+            "Unsigned": ["Usize", str(size)]}}}, "ty": {"Literal": {"UInt": "Usize"}}}]}
+
+    def method(identifier, name, inputs, output, parameters):
+        binder = {"kind": "InherentImplBlock", "params": {"regions": [], "types": []},
+                  "skip_binder": adt(state_id)}
+        return {"def_id": identifier,
+                "item_meta": {"name": path(*module) + [{"Impl": {"Ty": binder}},
+                                                              {"Ident": [name, 0]}]},
+                "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                              "inputs": inputs, "output": output},
+                "generics": parameters, "body": {"Structured": {}}}
+
+    def parameters(regions=(), outlive=()):
+        return {"regions": [{"index": index} for index in regions],
+                "types": [], "const_generics": [], "trait_clauses": [],
+                "regions_outlive": list(outlive), "types_outlive": [],
+                "trait_type_constraints": []}
+
+    def state_type():
+        return adt(state_id)
+
+    def error_type():
+        return adt(error_id)
+
+    def result_type():
+        unit = {"Adt": {"id": "Tuple", "generics": {
+            "regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+        return adt(result_id, types=(unit, error_type()))
+
+    def state_ref(lifetime=0, borrow="Shared"):
+        return {"Ref": [region(lifetime), state_type(), borrow]}
+
+    word = {"Literal": {"UInt": "U64"}}
+    boolean = {"Literal": "Bool"}
+    wide = register(198)
+    row_input = {"Ref": [region(1), adt(row_id, regions=(region(2),)), "Shared"]}
+    push_outlives = ({"regions": [], "skip_binder": [region(2), region(1)]},)
+    functions = [
+        method(method_ids[0], "new", [word], state_type(), parameters()),
+        method(method_ids[1], "count", [state_ref()], word, parameters((0,))),
+        method(method_ids[2], "limit", [state_ref()], word, parameters((0,))),
+        method(method_ids[3], "numerator", [state_ref()],
+               {"Ref": [region(0), wide, "Shared"]}, parameters((0,))),
+        method(method_ids[4], "push", [state_ref(0, "Mut"), row_input],
+               result_type(), parameters((0, 1, 2), push_outlives)),
+    ]
+    state_fields = [
+        {"name": "numerator", "ty": wide, "attr_info": {"public": False}},
+        {"name": "count", "ty": word, "attr_info": {"public": False}},
+        {"name": "limit", "ty": word, "attr_info": {"public": False}},
+    ]
+    types = [
+        {"def_id": state_id, "item_meta": {"name": path(*module, "RowSquares")},
+         "generics": parameters(), "kind": {"Struct": state_fields}},
+        {"def_id": error_id, "item_meta": {"name": path(*module, "Error")},
+         "generics": parameters(), "kind": {"Enum": [
+             {"name": "RowLimit", "fields": []}, {"name": "Capacity", "fields": []}]}},
+        {"def_id": row_id, "item_meta": {"name": path("navier", "reference", "triple", "Row")},
+         "generics": parameters((0,)), "kind": {"Struct": [
+             {"name": "terms", "ty": {"Ref": [region(0), {"Slice": adt(term_id)}, "Shared"]},
+              "attr_info": {"public": False}},
+             {"name": "negative", "ty": boolean, "attr_info": {"public": False}},
+             {"name": "numerator", "ty": register(99), "attr_info": {"public": False}},
+         ]}},
+        {"def_id": register_id, "item_meta": {"name": path("navier", "reference", "Register")},
+         "generics": {**parameters(), "const_generics": [{"index": 0}]},
+         "kind": {"Struct": [{"name": "limbs", "ty": {"Array": [word, {
+             "kind": {"Var": {"Bound": [0, 0]}}, "ty": {"Literal": {"UInt": "Usize"}}}]},
+             "attr_info": {"public": False}}]}},
+        {"def_id": result_id, "item_meta": {"name": path("core", "result", "Result")},
+         "generics": {**parameters(), "types": [{"index": 0}, {"index": 1}]},
+         "kind": {"Enum": []}},
+        {"def_id": term_id, "item_meta": {"name": path("navier", "reference", "triple", "Term")},
+         "generics": parameters(), "kind": {"Struct": [
+             {"name": "factors", "ty": array(word, 3), "attr_info": {"public": True}},
+             {"name": "subtract", "ty": boolean, "attr_info": {"public": True}},
+         ]}},
+    ]
+    return {"has_errors": False, "translated": {
+        "type_decls": types, "fun_decls": functions,
+        "ordered_decls": [{"Fun": {"NonRec": identifier}} for identifier in method_ids]}}
+
+
+class RowSquaresExtractionTests(unittest.TestCase):
+    def write_and_check(self, path, graph):
+        path.write_text(json.dumps(graph))
+        return extract_audited.selected_row_squares_graph(path)
+
+    def test_complete_methods_and_interned_storage_types_are_selected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            graph = row_squares_graph()
+            self.assertEqual(self.write_and_check(path, graph), [120, 121, 122, 123, 124])
+
+            interned = row_squares_graph()
+            data = interned["translated"]
+            functions = data["fun_decls"]
+            state = functions[0]["signature"]["output"]
+            functions[0]["signature"]["output"] = {"HashConsedValue": [90, state]}
+            for function in functions[1:]:
+                function["signature"]["inputs"][0]["Ref"][1] = {"Deduplicated": 90}
+            fields = data["type_decls"][0]["kind"]["Struct"]
+            wide = fields[0]["ty"]
+            fields[0]["ty"] = {"HashConsedValue": [91, wide]}
+            functions[3]["signature"]["output"]["Ref"][1] = {"Deduplicated": 91}
+            row = functions[4]["signature"]["inputs"][1]
+            functions[4]["signature"]["inputs"][1] = {"HashConsedValue": [92, row]}
+            self.assertEqual(self.write_and_check(path, interned), [120, 121, 122, 123, 124])
+
+    def test_missing_incomplete_unstructured_unselected_and_extra_bodies_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            cases = ("incomplete", "missing", "unstructured", "unselected", "extra helper")
+            for defect in cases:
+                with self.subTest(defect=defect):
+                    graph = row_squares_graph()
+                    data = graph["translated"]
+                    if defect == "incomplete":
+                        graph["has_errors"] = True
+                    elif defect == "missing":
+                        data["fun_decls"].pop()
+                    elif defect == "unstructured":
+                        data["fun_decls"][4]["body"] = "Opaque"
+                    elif defect == "unselected":
+                        data["ordered_decls"].pop()
+                    else:
+                        helper = copy.deepcopy(data["fun_decls"][4])
+                        helper["def_id"] = 125
+                        helper["item_meta"]["name"][-1] = {"Ident": ["hidden", 0]}
+                        data["fun_decls"].append(helper)
+                        data["ordered_decls"].append({"Fun": {"NonRec": 125}})
+                    with self.assertRaises(ValueError):
+                        self.write_and_check(path, graph)
+
+    def test_private_fixed_width_storage_and_refusal_variants_are_required(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            for defect in ("count width", "numerator width", "public field", "public Row.terms",
+                           "public Row.negative", "public Row.numerator", "wrong Row terms type",
+                           "wrong Row terms lifetime", "mutable Row terms", "wrong Row negative type",
+                           "wrong Row numerator width", "extra Row field", "extra Row region",
+                           "wrong Term identity", "missing variant", "extra variant field",
+                           "wrong storage field"):
+                with self.subTest(defect=defect):
+                    graph = row_squares_graph()
+                    data = graph["translated"]
+                    fields = data["type_decls"][0]["kind"]["Struct"]
+                    variants = data["type_decls"][1]["kind"]["Enum"]
+                    row_fields = data["type_decls"][2]["kind"]["Struct"]
+                    if defect == "count width":
+                        fields[1]["ty"] = {"Literal": {"UInt": "Usize"}}
+                    elif defect == "numerator width":
+                        fields[0]["ty"]["Adt"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "197"
+                    elif defect == "public field":
+                        fields[0]["attr_info"]["public"] = True
+                    elif defect.startswith("public Row."):
+                        row_field = {"public Row.terms": 0, "public Row.negative": 1,
+                                      "public Row.numerator": 2}[defect]
+                        data["type_decls"][2]["kind"]["Struct"][row_field]["attr_info"]["public"] = True
+                    elif defect == "wrong Row terms type":
+                        row_fields[0]["ty"]["Ref"][1]["Slice"]["Adt"]["id"]["Adt"] = 99
+                    elif defect == "wrong Row terms lifetime":
+                        row_fields[0]["ty"]["Ref"][0] = {"Var": {"Free": 1}}
+                    elif defect == "mutable Row terms":
+                        row_fields[0]["ty"]["Ref"][2] = "Mut"
+                    elif defect == "wrong Row negative type":
+                        row_fields[1]["ty"] = {"Literal": {"UInt": "U64"}}
+                    elif defect == "wrong Row numerator width":
+                        row_fields[2]["ty"]["Adt"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"][1] = "98"
+                    elif defect == "extra Row field":
+                        row_fields.append({"name": "extra", "ty": {"Literal": "Bool"},
+                                           "attr_info": {"public": False}})
+                    elif defect == "extra Row region":
+                        data["type_decls"][2]["generics"]["regions"].append({"index": 1})
+                    elif defect == "wrong Term identity":
+                        data["type_decls"][5]["item_meta"]["name"][-1] = {"Ident": ["Other", 0]}
+                    elif defect == "missing variant":
+                        variants.pop()
+                    elif defect == "extra variant field":
+                        variants[0]["fields"] = [{"name": "detail"}]
+                    else:
+                        fields[2]["name"] = "other"
+                    with self.assertRaises(ValueError):
+                        self.write_and_check(path, graph)
+
+    def test_push_custody_result_lifetimes_generics_and_safe_rust_abi_are_required(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            for defect in ("moved row", "mutable row", "shared receiver", "moved receiver",
+                           "missing terms outlives", "reversed terms outlives", "wrong result",
+                           "wrong getter lifetime", "generic method", "unsafe", "C ABI", "variadic"):
+                with self.subTest(defect=defect):
+                    graph = row_squares_graph()
+                    data = graph["translated"]
+                    push = data["fun_decls"][4]
+                    signature = push["signature"]
+                    if defect == "moved row":
+                        signature["inputs"][1] = signature["inputs"][1]["Ref"][1]
+                    elif defect == "mutable row":
+                        signature["inputs"][1]["Ref"][2] = "Mut"
+                    elif defect == "shared receiver":
+                        signature["inputs"][0]["Ref"][2] = "Shared"
+                    elif defect == "moved receiver":
+                        signature["inputs"][0] = signature["inputs"][0]["Ref"][1]
+                    elif defect == "missing terms outlives":
+                        push["generics"]["regions_outlive"] = []
+                    elif defect == "reversed terms outlives":
+                        push["generics"]["regions_outlive"][0]["skip_binder"].reverse()
+                    elif defect == "wrong result":
+                        signature["output"]["Adt"]["generics"]["types"][0] = {"Literal": {"UInt": "U64"}}
+                    elif defect == "wrong getter lifetime":
+                        data["fun_decls"][3]["signature"]["output"]["Ref"][0] = {"Var": {"Free": 1}}
+                    elif defect == "generic method":
+                        push["generics"]["types"] = [{"index": 0}]
+                    elif defect == "unsafe":
+                        signature["is_unsafe"] = True
+                    elif defect == "C ABI":
+                        signature["abi"] = "C"
+                    else:
+                        signature["is_variadic"] = True
+                    with self.assertRaises(ValueError):
+                        self.write_and_check(path, graph)
+
+
+if __name__ == "__main__":
+    unittest.main()

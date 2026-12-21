@@ -1,0 +1,435 @@
+#!/usr/bin/env python3
+"""Diagnose actual amount-controlled release lowering without publishing assurance."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+
+import extract
+from extract_grid3 import expanded_types
+from verify import snapshot as verification_snapshot
+
+
+NAMESPACE = "NavierAmountReleaseProbe"
+DIRECTORY = "Navier/AmountReleaseProbe"
+MODULE = "navier.hybrid.amount_release"
+SIMULATION = "navier.hybrid.Simulation"
+BUDGET = "navier.reference.release.audit.AuditBudget"
+DECISION = "navier.reference.observation.ThresholdDecision"
+ACTION = MODULE + ".AmountReleaseAction"
+REPORT = "navier.reference.transport.periodic.audit.endpoint.EndpointReport"
+ENDPOINT = "navier.reference.transport.periodic.audit.affine.time.endpoint.EndpointBudget"
+LIMIT = "navier.reference.transport.periodic.audit.affine.time.endpoint.limit.EndpointLimit"
+ROOTS = {
+    "branch": ("crate::hybrid::amount_release::release_if_at_or_above",),
+    "composed": ("crate::hybrid::_::advance_then_release_if_amount",),
+}
+OPTIONAL_ROOTS = {
+    "branch": (),
+    "composed": ("crate::hybrid::amount_release::_::advance_then_release_if_amount",),
+}
+OPAQUE = {
+    "branch": ("crate::periodic::TransformPlans", "crate::hybrid::audit::_::release_audited"),
+    "composed": ("crate::periodic::TransformPlans", "crate::hybrid::interval::duration_between",
+                 "crate::hybrid::delay::_::build",
+                 "crate::reference::transport::periodic::_::assess_endpoint",
+                 "crate::hybrid::audit::_::release_audited"),
+}
+FROZEN_MINERVA = "6bc44d6dc67a8859dfa595276e00233efd08fdd8"
+REVIEWED_COMMIT = "eea4f7e0ab47fe1e6518efa69aaeaecd34d0ac94"
+REVIEWED_BINARIES = {
+    "endpoint": "70570ca437e03bf19b1abe54b3a9227c1c2948d5e130ae49f3f1e14bb1283df9",
+    "release": "be922f017738056e18273efe37799eea934f080ab1b893c3ef9a5f84103d2ab4",
+}
+
+
+def snapshot() -> dict[str, str]:
+    """Include this diagnostic even before shared enrollment has been updated."""
+    result = verification_snapshot()
+    for name in ("probe_amount_release.py", "test_probe_amount_release.py"):
+        path = extract.LANE / name
+        result["navier/proofs/" + name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def _path(name: str) -> list[dict]:
+    return [{"Ident": [part, 0]} for part in name.split(".")]
+
+
+def _adt(identity: int | str, *, regions=(), types=(), const_generics=()) -> dict:
+    return {"Adt": {"id": "Tuple" if identity == "Tuple" else {"Adt": identity},
+                    "generics": {"regions": list(regions), "types": list(types),
+                                 "const_generics": list(const_generics), "trait_refs": []}}}
+
+
+def _ref(identity: int, index: int, kind: str = "Mut") -> dict:
+    return {"Ref": [{"Var": {"Free": index}}, _adt(identity), kind]}
+
+
+def _signature(inputs: list, output: dict) -> dict:
+    return {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": inputs, "output": output}
+
+
+def _named(items: list, name: str) -> dict:
+    matches = [item for item in items if item and item.get("item_meta", {}).get("name") == _path(name)]
+    if len(matches) != 1:
+        raise ValueError(f"missing unique amount-release declaration: {name}")
+    return matches[0]
+
+
+def _method(items: list, module: str, receiver: int, method: str, *, regions: int = 0) -> dict:
+    matches = []
+    for item in items:
+        if not item:
+            continue
+        name = item.get("item_meta", {}).get("name", [])
+        if (len(name) != len(module.split(".")) + 2 or name[:-2] != _path(module)
+                or name[-1:] != _path(method)):
+            continue
+        binder = name[-2].get("Impl", {}).get("Ty", {})
+        params = binder.get("params", {})
+        if (binder.get("kind") == "InherentImplBlock"
+                and isinstance(params, dict)
+                and [region.get("index") for region in params.get("regions", [])] == list(range(regions))
+                and all(not value for key, value in params.items() if key != "regions")
+                and binder.get("skip_binder") == _adt(receiver,
+                    regions=({"Var": {"Bound": [0, index]}} for index in range(regions)))):
+            matches.append(item)
+    if len(matches) != 1:
+        raise ValueError(f"missing unique amount-release method: {module}.{method}")
+    return matches[0]
+
+
+def _generics(item: dict, count: int, *, outlives=()) -> None:
+    generics = item.get("generics", {})
+    if (not isinstance(generics, dict)
+            or [region.get("index") for region in generics.get("regions", [])] != list(range(count))
+            or generics.get("regions_outlive", []) != list(outlives)
+            or any(value for key, value in generics.items() if key not in ("regions", "regions_outlive"))):
+        raise ValueError("changed amount-release region or generic contract")
+
+
+def _ordered(item: dict, translated: dict) -> None:
+    if sum(entry == {"Fun": {"NonRec": item["def_id"]}}
+           for entry in translated.get("ordered_decls", [])) != 1:
+        raise ValueError("amount-release body is absent or duplicated in declaration order")
+
+
+def _complete(item: dict, translated: dict) -> None:
+    meta, body = item.get("item_meta", {}), item.get("body")
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or not isinstance(body, dict) or set(body) != {"Structured"}
+            or not isinstance(body["Structured"].get("body"), dict)
+            or not body["Structured"]["body"]
+            or not isinstance(body["Structured"].get("locals", {}).get("locals"), list)
+            or body["Structured"]["locals"].get("arg_count") != len(item.get("signature", {}).get("inputs", []))):
+        raise ValueError("amount-release selected body is not complete and transparent")
+    signature = item.get("signature", {})
+    if (signature.get("is_unsafe") is not False or signature.get("abi") != "Rust"
+            or signature.get("is_variadic") is not False):
+        raise ValueError("amount-release body is not a safe Rust function")
+    _ordered(item, translated)
+
+
+def _fields(item: dict, fields: list[tuple[str, dict, bool]]) -> None:
+    actual = item.get("kind", {}).get("Struct")
+    if (item.get("item_meta", {}).get("is_local") is not True
+            or item.get("item_meta", {}).get("opacity") != "Transparent"
+            or not isinstance(actual, list)
+            or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                for field in actual] != fields):
+        raise ValueError("changed amount-release field type, visibility or owner shape")
+
+
+def _enum(item: dict, variants: list[tuple[str, list[dict]]]) -> None:
+    actual = item.get("kind", {}).get("Enum")
+    if (item.get("item_meta", {}).get("is_local") is not True
+            or item.get("item_meta", {}).get("opacity") != "Transparent"
+            or not isinstance(actual, list) or len(actual) != len(variants)):
+        raise ValueError("changed amount-release enum shape")
+    for index, (variant, (name, fields)) in enumerate(zip(actual, variants)):
+        if (variant.get("id") != index or variant.get("name") != name
+                or variant.get("attr_info", {}).get("public") is not True
+                or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}
+                or [(field.get("ty"), field.get("name"), field.get("attr_info", {}).get("public"))
+                    for field in variant.get("fields", [])] != [(ty, None, True) for ty in fields]):
+            raise ValueError("changed amount-release enum shape")
+
+
+def _opaque(item: dict, translated: dict, signature: dict, regions: int, *, outlives=()) -> None:
+    _generics(item, regions, outlives=outlives)
+    _ordered(item, translated)
+    if (item.get("item_meta", {}).get("is_local") is not True
+            or item.get("body") != "Opaque" or item["item_meta"].get("opacity") != "Opaque"
+            or item.get("signature") != signature):
+        raise ValueError("changed opaque actual project-operation boundary")
+
+
+def _calls(value: object):
+    if isinstance(value, dict):
+        if "Call" in value:
+            yield value["Call"]["call"]
+        for child in value.values():
+            yield from _calls(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _calls(child)
+
+
+def _called(call: dict) -> int | None:
+    return call.get("func", {}).get("Regular", {}).get("kind", {}).get("Fun", {}).get("Regular")
+
+
+def _label(item: dict) -> str:
+    return ".".join(part["Ident"][0] if "Ident" in part else "<impl>"
+                    for part in item["item_meta"]["name"])
+
+
+def graph_inventory(llbc: Path, mode: str) -> dict:
+    """Guard actual selected roots and call boundaries, without claiming execution semantics."""
+    if mode not in ROOTS:
+        raise ValueError("invalid amount-release probe mode")
+    data = expanded_types(json.loads(llbc.read_text()))
+    if data.get("has_errors") is not False:
+        raise ValueError("Charon emitted an incomplete amount-release graph")
+    translated = data["translated"]
+    types, functions = translated["type_decls"], translated["fun_decls"]
+    for items in (types, functions):
+        identities = [item["def_id"] for item in items if item]
+        if len(set(identities)) != len(identities):
+            raise ValueError("duplicate amount-release declaration identity")
+    named = {name: _named(types, name) for name in (
+        SIMULATION, BUDGET, DECISION, ACTION, "core.result.Result", "navier.hybrid.State",
+        "navier.hybrid.Acceptance", "navier.hybrid.audit.ReleaseAudit", "navier.hybrid.audit.AuditedReleaseError",
+        "navier.periodic.PeriodicTransport", "navier.hybrid.DelayBudget", "navier.hybrid.MassTolerance",
+        "minerva.metis.petri.execution.PetriExecution")}
+    identity = lambda name: named[name]["def_id"]
+    wide, word, floating = {"Literal": {"UInt": "U64"}}, {"Literal": {"UInt": "Usize"}}, {"Literal": {"Float": "F64"}}
+    result = lambda value, error: _adt(identity("core.result.Result"), types=(value, error))
+    receipt = _adt("Tuple", types=tuple(_adt(identity(name)) for name in (
+        "navier.hybrid.State", "navier.hybrid.Acceptance", "navier.hybrid.audit.ReleaseAudit")))
+    released = result(receipt, _adt(identity("navier.hybrid.audit.AuditedReleaseError")))
+    _fields(named[BUDGET], [("remaining", word, False)])
+    _fields(named[SIMULATION], [
+        ("gate", _adt(identity("minerva.metis.petri.execution.PetriExecution"), regions=("Static",), types=(_adt("Tuple"),)), False),
+        ("model", _adt(identity("navier.periodic.PeriodicTransport")), False),
+        ("state", _adt(identity("navier.hybrid.State")), False),
+        ("initial_inventory", floating, False),
+        ("tolerance", _adt(identity("navier.hybrid.MassTolerance")), False),
+        ("budget", _adt(identity("navier.hybrid.DelayBudget")), False)])
+    _enum(named[DECISION], [("Below", []), ("AtOrAbove", []), ("Unresolved", [])])
+    _enum(named[ACTION], [("Below", []), ("Unresolved", []), ("Attempted", [released])])
+    branch = _named(functions, MODULE + ".release_if_at_or_above")
+    _complete(branch, translated)
+    _generics(branch, 2)
+    if branch["signature"] != _signature([
+            _ref(identity(SIMULATION), 0), _adt(identity(DECISION)), _ref(identity(BUDGET), 1)], _adt(identity(ACTION))):
+        raise ValueError("changed amount-release branch loan or signature")
+    release = _method(functions, "navier.hybrid.audit", identity(SIMULATION), "release_audited")
+    _opaque(release, translated, _signature([
+        _ref(identity(SIMULATION), 0), _ref(identity(BUDGET), 1)], released), 2)
+    branch_calls = list(_calls(branch["body"]))
+    if len(branch_calls) != 1 or _called(branch_calls[0]) != release["def_id"]:
+        raise ValueError("branch must contain exactly one actual audited-release call site")
+    selected = [branch]
+    if mode == "composed":
+        for name in (MODULE + ".AmountReleaseRequest", MODULE + ".AmountReleaseOutcome", MODULE + ".AmountReleaseError",
+                     "navier.hybrid.observation.amount.CellObservationError", "navier.hybrid.endpoint.AuditedDelayError",
+                     "navier.hybrid.horizon.Horizon", LIMIT, REPORT, ENDPOINT, "navier.reference.rhs.AuditBudget",
+                     "navier.reference.observation.Threshold", "navier.binary64.Finite", "navier.reference.Register",
+                     "navier.hybrid.delay.DelayBuilder", "navier.reference.transport.periodic.Periodic",
+                     "navier.hybrid.HybridError", "navier.reference.duration.Duration",
+                     "navier.reference.transport.periodic.audit.endpoint.EndpointAuditError"):
+            named[name] = _named(types, name)
+        request, outcome, error = (MODULE + ".AmountRelease" + suffix for suffix in ("Request", "Outcome", "Error"))
+        threshold = "navier.reference.observation.Threshold"
+        _fields(named[threshold], [("bits", wide, False), ("decoded", _adt(identity("navier.binary64.Finite")), False)])
+        _fields(named[request], [("horizon", _adt(identity("navier.hybrid.horizon.Horizon")), True),
+            ("limit", _adt(identity(LIMIT)), True), ("cell", word, True), ("threshold", _adt(identity(threshold)), True)])
+        _fields(named[outcome], [("request", _adt(identity(request)), False),
+            ("retired", _adt(identity("navier.hybrid.State")), False),
+            ("receipt", _adt(identity("navier.hybrid.Acceptance")), False),
+            ("assessment", _adt(identity(REPORT)), False), ("action", _adt(identity(ACTION)), False)])
+        _enum(named[error], [("Observation", [_adt(identity("navier.hybrid.observation.amount.CellObservationError"))]),
+                            ("Delay", [_adt(identity("navier.hybrid.endpoint.AuditedDelayError"))])])
+        width = {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", "132"]}}}, "ty": word}
+        radius = _adt(identity("navier.reference.Register"), const_generics=(width,))
+        report_fields = named[REPORT].get("kind", {}).get("Struct", [])
+        numerator = [field for field in report_fields if field.get("name") == "numerator"]
+        if len(numerator) != 1 or numerator[0].get("ty") != radius or numerator[0].get("attr_info", {}).get("public") is not False:
+            raise ValueError("changed concrete shared report radius")
+        classify = _named(functions, "navier.reference.observation.classify")
+        _complete(classify, translated)
+        _generics(classify, 1)
+        if classify["signature"] != _signature([_adt(identity("navier.binary64.Finite")),
+                {"Ref": [{"Var": {"Free": 0}}, radius, "Shared"]}, _adt(identity(threshold))], _adt(identity(DECISION))):
+            raise ValueError("changed actual classifier shared-radius signature")
+        root = _method(functions, MODULE, identity(SIMULATION), "advance_then_release_if_amount")
+        _complete(root, translated)
+        _generics(root, 4)
+        if root["signature"] != _signature([_ref(identity(SIMULATION), 0), _adt(identity(request)),
+                _ref(identity("navier.reference.rhs.AuditBudget"), 1), _ref(identity(ENDPOINT), 2),
+                _ref(identity(BUDGET), 3)], result(_adt(identity(outcome)), _adt(identity(error)))):
+            raise ValueError("changed composed amount-release owner or budget loans")
+        advance = _method(functions, "navier.hybrid", identity(SIMULATION), "advance_until_audited")
+        _complete(advance, translated)
+        root_calls = [_called(call) for call in _calls(root["body"])]
+        if any(root_calls.count(item["def_id"]) != 1 for item in (advance, classify, branch)):
+            raise ValueError("composed root must retain one actual advance, classifier and branch call site")
+        selected += [root, classify, advance]
+    else:
+        root = branch
+    opaque = [item for item in functions if item and item["item_meta"]["name"][:1] == _path("navier")
+              and item["item_meta"].get("opacity") == "Opaque"]
+    allowed = {release["def_id"]}
+    if mode == "composed":
+        duration = _named(functions, "navier.hybrid.interval.duration_between")
+        _opaque(duration, translated, _signature([floating, floating], floating), 0)
+        builder = "navier.hybrid.delay.DelayBuilder"
+        build = _method(functions, "navier.hybrid.delay", identity(builder), "build", regions=1)
+        _opaque(build, translated, _signature([
+            _adt(identity(builder), regions=({"Var": {"Free": 0}},)), _ref(identity("navier.hybrid.State"), 1, "Shared")],
+            result(_adt("Tuple", types=(_adt(identity("navier.hybrid.State")), _adt(identity("navier.hybrid.Acceptance")))),
+                   _adt(identity("navier.hybrid.HybridError")))), 2)
+        periodic = "navier.reference.transport.periodic.Periodic"
+        assess = _method(functions, "navier.reference.transport.periodic", identity(periodic), "assess_endpoint", regions=1)
+        _opaque(assess, translated, _signature([
+            {"Ref": [{"Var": {"Free": 1}}, _adt(identity(periodic), regions=({"Var": {"Free": 0}},)), "Shared"]},
+            {"Ref": [{"Var": {"Free": 2}}, {"Slice": wide}, "Shared"]},
+            _adt(identity("navier.reference.duration.Duration")), _adt(identity(LIMIT)),
+            _ref(identity("navier.reference.rhs.AuditBudget"), 3), _ref(identity(ENDPOINT), 4)],
+            result(_adt(identity(REPORT)), _adt(identity("navier.reference.transport.periodic.audit.endpoint.EndpointAuditError")))),
+            5, outlives=({"regions": [], "skip_binder": [{"Var": {"Free": 0}}, {"Var": {"Free": 1}}]},))
+        allowed.update(item["def_id"] for item in (duration, build, assess))
+    if {item["def_id"] for item in opaque} != allowed:
+        raise ValueError("unexpected opaque project operation in amount-release graph")
+    return {"selected_root": root["def_id"], "selected_functions": [item["def_id"] for item in selected],
+            "ordered_declarations": len(translated["ordered_decls"]),
+            "functions": [{"id": item["def_id"], "name": _label(item), "opacity": item["item_meta"].get("opacity")}
+                          for item in functions if item],
+            "opaque_project_operations": [{"id": item["def_id"], "name": _label(item)} for item in opaque],
+            "selected_bodies_sha256": {str(item["def_id"]): hashlib.sha256(
+                json.dumps(item["body"], sort_keys=True).encode()).hexdigest() for item in selected},
+            "limits": "Selection, signature and static call-site coverage; no dynamic execution, backward-update or custody theorem."}
+
+
+def reviewed_compiler(root: Path) -> tuple[Path, dict]:
+    if extract.capture(root, "git", "rev-parse", "HEAD") != REVIEWED_COMMIT:
+        raise ValueError("amount-release reviewed compiler differs from the existing commit pin")
+    if extract.capture(root, "git", "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("amount-release reviewed compiler source is dirty")
+    binary = root / "src/_build/default/main.exe"
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    matches = [name for name, pin in REVIEWED_BINARIES.items() if digest == pin]
+    if len(matches) != 1:
+        raise ValueError("amount-release reviewed compiler differs from the existing executable pins")
+    return binary, {"commit": REVIEWED_COMMIT, "sha256": digest, "lane": matches[0]}
+
+
+def _logs(output: Path) -> dict:
+    paths = [output / name for name in ("charon.log", "aeneas.log")]
+    return {"logs_sha256": {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths},
+            "logs_size_bytes": {path.name: path.stat().st_size for path in paths}}
+
+
+def probe(output: Path, mode: str, aeneas: Path, charon: Path) -> dict:
+    if mode not in ROOTS:
+        raise ValueError("invalid amount-release probe mode")
+    output.mkdir()
+    llbc = output / "source.llbc"
+    command = [str(charon), "cargo", "--preset=aeneas", "--error-on-warnings", "--abort-on-error"]
+    for root in ROOTS[mode]:
+        command += ["--start-from", root]
+    for root in OPTIONAL_ROOTS[mode]:
+        command += ["--start-from-if-exists", root]
+    for item in OPAQUE[mode]:
+        command += ["--opaque", item]
+    command += ["--dest-file", str(llbc), "--", "--manifest-path", "Cargo.toml", "--locked", "--lib",
+                "--no-default-features", "--features", "simulation"]
+    extract.run(output, "charon", command)
+    inventory = graph_inventory(llbc, mode)
+    aeneas_command = [str(aeneas), "-backend", "lean", "-split-files", "-sequential", "-warnings-as-errors",
+        "-abort-on-error", "-checks", "-no-progress-bar", "-namespace", NAMESPACE, "-subdir", DIRECTORY,
+        "-dest", str(output), str(llbc)]
+    result = {"roots": ROOTS[mode], "optional_roots": OPTIONAL_ROOTS[mode], "opaque": OPAQUE[mode],
+              "inventory": inventory, "commands": {"charon": command, "aeneas": aeneas_command},
+              "llbc_sha256": hashlib.sha256(llbc.read_bytes()).hexdigest(),
+              "native_assurance": False, "lean_checked": False, "published": False}
+    try:
+        extract.run(output, "aeneas", aeneas_command)
+    except extract.CommandFailure as error:
+        if error.returncode < 0:
+            raise
+        return {**result, "translation": "failed", "stage": "aeneas", "exit_code": error.returncode,
+                "error": str(error), **_logs(output)}
+    generated = output / DIRECTORY
+    symbol = "hybrid.amount_release." + ("release_if_at_or_above" if mode == "branch" else "Simulation.advance_then_release_if_amount")
+    if not re.search(r"(?m)^def " + re.escape(symbol) + r"(?:\s|\()", (generated / "Funs.lean").read_text()):
+        raise ValueError("amount-release selected root emitted no matching definition")
+    return {**result, "translation": "emitted", "stage": "aeneas", "exit_code": 0,
+            **_logs(output),
+            "generated_files_sha256": {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                       for path in sorted(generated.glob("*.lean"))}}
+
+
+def diagnose(output: Path, *, mode: str = "both", compiler_root: Path | None = None) -> None:
+    if mode not in (*ROOTS, "both"):
+        raise ValueError("invalid amount-release probe mode")
+    output.mkdir(parents=True, exist_ok=False)
+    aeneas, charon, pins = extract.tool_pins()
+    before = snapshot()
+    minerva = extract.capture(extract.MINERVA, "git", "rev-parse", "HEAD")
+    if minerva != FROZEN_MINERVA:
+        raise ValueError("amount-release diagnosis requires the frozen Minerva snapshot")
+    reviewed = {"status": "not_supplied", "used": False, "required_commit": REVIEWED_COMMIT,
+                "known_sha256": REVIEWED_BINARIES}
+    binary = None
+    if compiler_root is not None:
+        binary, provenance = reviewed_compiler(compiler_root)
+        reviewed = {"status": "available", "used": True, **provenance}
+    modes = tuple(ROOTS) if mode == "both" else (mode,)
+    results = {"canonical": {name: probe(output / ("canonical-" + name), name, aeneas, charon) for name in modes}}
+    if binary is not None:
+        results["reviewed"] = {name: probe(output / ("reviewed-" + name), name, binary, charon) for name in modes}
+        if reviewed_compiler(compiler_root) != (binary, provenance):
+            raise ValueError("reviewed compiler changed during amount-release diagnosis")
+    if extract.tool_pins() != (aeneas, charon, pins):
+        raise ValueError("translator pins changed during amount-release diagnosis")
+    if snapshot() != before or extract.capture(extract.MINERVA, "git", "rev-parse", "HEAD") != minerva:
+        raise ValueError("inputs changed during amount-release diagnosis")
+    report = {"status": "diagnostic_complete", "native_assurance": False, "lean_checked": False, "published": False,
+              "scope": "actual selected amount-release branch and composed adapter; no source theorem or publication",
+              "translator_invariant_checks": True, "translator_pins": pins, "minerva_head": minerva,
+              "reviewed_compiler": reviewed, "results": results, "source_files_sha256": before,
+              "environment": {key: os.environ.get(key) for key in ("AENEAS_ROOT", "CARGO_TARGET_DIR", "RUSTUP_TOOLCHAIN")}}
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    for compiler, cases in results.items():
+        for name, result in cases.items():
+            print(f"{compiler} {name}: {result['translation']}")
+    print(f"Diagnostic only: {output / 'report.json'}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True, help="new output directory")
+    parser.add_argument("--mode", choices=(*ROOTS, "both"), default="both")
+    parser.add_argument("--reviewed-compiler-root", type=Path, help="existing clean pinned reviewed compiler, never rebuilt")
+    args = parser.parse_args()
+    diagnose(args.output.resolve(), mode=args.mode,
+             compiler_root=args.reviewed_compiler_root.resolve() if args.reviewed_compiler_root else None)
+
+
+if __name__ == "__main__":
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    main()

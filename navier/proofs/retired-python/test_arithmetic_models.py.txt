@@ -1,0 +1,76 @@
+"""Reject drift before sharing actual word declarations between extraction graphs."""
+
+import unittest
+
+from arithmetic_models import STORED_FLOAT_MODEL, share_word_types
+
+
+VALUE = "structure binary64.Nonnegative where\n  significand : Std.U64\n  shift : Std.Usize\n"
+ERROR = "inductive binary64.InvalidWord where\n| Nonfinite : binary64.InvalidWord\n| Negative : binary64.InvalidWord\n"
+CANONICAL = VALUE + "\n" + ERROR + "\n"
+SOURCE = ("import Aeneas\nnamespace NavierArithmeticSource\n\n"
+          "/-- [navier::binary64::Nonnegative]\n"
+          "    Source: 'src/binary64.rs', lines 4:0-7:1 -/\n" + VALUE + "\n"
+          "/-- [navier::binary64::InvalidWord]\n"
+          "    Source: 'src/binary64.rs', lines 10:0-13:1 -/\n"
+          "@[discriminant isize]\n" + ERROR + "\nend NavierArithmeticSource\n")
+
+
+class ArithmeticModelBoundaryTests(unittest.TestCase):
+    def test_matching_declarations_become_transparent_aliases(self):
+        result = share_word_types(SOURCE, CANONICAL)
+        self.assertIn("import Navier.Source.Types\n", result)
+        for name in ("Nonnegative", "InvalidWord"):
+            self.assertIn(f"abbrev binary64.{name} := NavierSource.binary64.{name}\n", result)
+        self.assertNotIn("discriminant", result)
+        self.assertNotIn("axiom", result)
+
+    def test_changed_missing_or_duplicate_declarations_are_rejected(self):
+        for changed in (SOURCE.replace("significand : Std.U64", "significand : Std.U32"),
+                        SOURCE.replace("| Negative : binary64.InvalidWord\n", ""),
+                        SOURCE.replace(VALUE, ""), SOURCE + VALUE + "\n",
+                        SOURCE + ERROR + "\n"):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                share_word_types(changed, CANONICAL)
+        for changed in ("", CANONICAL * 2, CANONICAL.replace("Std.U64", "Std.U32")):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                share_word_types(SOURCE, changed)
+
+    def test_metadata_and_import_drift_are_rejected(self):
+        for changed in (SOURCE.replace("discriminant isize", "discriminant usize"),
+                        SOURCE.replace("src/binary64.rs", "src/other.rs"),
+                        SOURCE.replace("import Aeneas\n", ""),
+                        SOURCE.replace("import Aeneas\n", "import Aeneas\nimport Aeneas\n")):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                share_word_types(changed, CANONICAL)
+
+    def test_native_payload_reuses_only_the_reviewed_stored_word_type(self):
+        source = SOURCE.replace("end NavierArithmeticSource", "structure Payload where\n  value : F64\n\nend NavierArithmeticSource")
+        result = share_word_types(source, CANONICAL, stored_float=STORED_FLOAT_MODEL)
+        self.assertIn("abbrev F64 := NavierSource.F64\n", result)
+        self.assertIn("value : F64", result)
+        self.assertNotIn("axiom", result)
+        self.assertEqual(result.count("abbrev F64 :="), 1)
+
+    def test_float_payload_requires_the_exact_existing_representation(self):
+        source = SOURCE.replace("end NavierArithmeticSource", "structure Payload where\n  value : F64\n\nend NavierArithmeticSource")
+        for model in (None, "", STORED_FLOAT_MODEL.replace("Std.U64", "Std.U32"),
+                      STORED_FLOAT_MODEL.replace("deriving Inhabited", "deriving Inhabited\naxiom trusted : False"),
+                      STORED_FLOAT_MODEL.replace("bits : Aeneas.Std.U64", "value : Float")):
+            with self.subTest(model=model), self.assertRaises(ValueError):
+                share_word_types(source, CANONICAL, stored_float=model)
+
+    def test_generated_float_representation_or_namespace_cannot_shadow_the_binding(self):
+        source = SOURCE.replace("end NavierArithmeticSource", "structure Payload where\n  value : F64\n\nend NavierArithmeticSource")
+        for declaration in ("structure", "inductive", "def", "abbrev", "axiom"):
+            changed = source.replace("structure Payload", f"{declaration} F64 := Nat\nstructure Payload")
+            with self.subTest(declaration=declaration), self.assertRaises(ValueError):
+                share_word_types(changed, CANONICAL, stored_float=STORED_FLOAT_MODEL)
+        for changed in (source.replace("namespace NavierArithmeticSource\n", ""),
+                        source + "namespace NavierArithmeticSource\n"):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                share_word_types(changed, CANONICAL, stored_float=STORED_FLOAT_MODEL)
+
+
+if __name__ == "__main__":
+    unittest.main()

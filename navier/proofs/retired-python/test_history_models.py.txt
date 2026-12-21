@@ -1,0 +1,376 @@
+"""Reject drift in the cumulative-sum source's ownership and capacity boundary."""
+
+import copy
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import extract
+import extract_audited
+import extract_endpoint_caller
+import observation_models
+from history_models import guard_data
+
+
+def fixture():
+    usize = {"Literal": {"UInt": "Usize"}}
+    u64 = {"Literal": {"UInt": "U64"}}
+    boolean = {"Literal": "Bool"}
+    free = {"Var": {"Free": 0}}
+    bound = {"Var": {"Bound": [0, 0]}}
+
+    def path(name):
+        if isinstance(name, list):
+            return name
+        return [{"Ident": [part, 0]} for part in name.split(".")]
+
+    def meta(name, *, local=True, opacity=None, public=False):
+        return {"name": path(name), "is_local": local,
+                "opacity": opacity or ("Transparent" if local else "Foreign"),
+                "attr_info": {"public": public}}
+
+    def adt(identity, types=(), constants=()):
+        return {"Adt": {"id": {"Adt": identity}, "generics": {
+            "regions": [], "types": list(types), "const_generics": list(constants), "trait_refs": []}}}
+
+    def register(const=free):
+        return adt(0, constants=({"kind": const, "ty": usize},))
+
+    def generics(regions=0, *, type_names=(), const_names=()):
+        return {"regions": [{"index": index} for index in range(regions)],
+                "types": [{"index": index, "name": name} for index, name in enumerate(type_names)],
+                "const_generics": [{"index": index, "name": name, "ty": usize}
+                                   for index, name in enumerate(const_names)],
+                "trait_clauses": [], "regions_outlive": [], "types_outlive": [],
+                "trait_type_constraints": []}
+
+    def call(target, call_generics, arg_count):
+        return {"Call": {"call": {
+            "func": {"Regular": {"kind": {"Fun": target}, "generics": call_generics}},
+            "args": [{"Copy": {"kind": {"Local": index}, "ty": usize}}
+                     for index in range(arg_count)],
+            "dest": {"kind": {"Local": 0}, "ty": usize}},
+            "on_unwind": {"statements": []}}}
+
+    def structured(arg_count, statements):
+        return {"Structured": {"locals": {"arg_count": arg_count,
+                "locals": [{"index": index} for index in range(arg_count + 1)]},
+            "body": {"statements": [{"kind": statement} for statement in statements]}}}
+
+    def trait_impl(identity, owner, trait, types):
+        return {"def_id": identity,
+            "item_meta": meta(path(owner) + [{"Impl": {"Trait": identity}}], local=False),
+            "impl_trait": {"id": trait, "generics": {"regions": [], "types": types,
+                "const_generics": [], "trait_refs": []}}}
+
+    def ref_for_trait_impl(identity, trait, types):
+        return [{"kind": {"TraitImpl": {"id": identity, "generics": {
+                    "regions": [], "types": [], "const_generics": [], "trait_refs": []}}},
+                 "trait_decl_ref": {"regions": [], "skip_binder": {"id": trait,
+                    "generics": {"regions": [], "types": types,
+                                "const_generics": [], "trait_refs": []}}}}]
+
+    const_free = {"kind": free, "ty": usize}
+    array_var = {"Array": [{"TypeVar": {"Free": 0}}, const_free]}
+    local_clone_impl = 35
+    array_clone_impl = 32
+    u64_clone_impl = 33
+    from_impl = 34
+    clone_trait = 30
+    from_trait = 31
+
+    root = {"def_id": 0, "item_meta": meta("navier.reference.history.checked_sum", public=False),
+        "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": [{"Ref": [{"Var": {"Free": index}}, register(), "Shared"]}
+                       for index in (0, 1)] + [adt(1)],
+            "output": adt(2, types=(register(), adt(3)))},
+        "generics": generics(2, const_names=("LIMBS",)),
+        "body": structured(3, [])}
+    clone = {"def_id": 1,
+        "item_meta": meta(path("navier.reference") + [{"Impl": {"Trait": local_clone_impl}},
+                                                         {"Ident": ["clone", 0]}], public=True),
+        "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": [{"Ref": [{"Var": {"Free": 0}}, register(), "Shared"]}], "output": register()},
+        "generics": generics(1, const_names=("LIMBS",)),
+        "body": structured(1, [call({"Regular": 3}, {
+            "regions": [{"Body": 20}], "types": [u64], "const_generics": [const_free],
+            "trait_refs": ref_for_trait_impl(u64_clone_impl, clone_trait, [u64])}, 1)])}
+    add_impl_type = {"params": generics(const_names=("LIMBS",)),
+        "skip_binder": register(bound), "kind": "InherentImplBlock"}
+    add = {"def_id": 2,
+        "item_meta": meta(path("navier.reference") + [{"Impl": {"Ty": add_impl_type}},
+                                                         {"Ident": ["overflowing_add", 0]}], public=True),
+        "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": [{"Ref": [{"Var": {"Free": 0}}, register(), "Mut"]},
+                       {"Ref": [{"Var": {"Free": 1}}, register(), "Shared"]}],
+            "output": boolean},
+        "generics": generics(2, const_names=("LIMBS",)),
+        "body": structured(2, [
+            call({"Regular": 4}, {"regions": [], "types": [], "const_generics": [], "trait_refs": []}, 2),
+            call({"Regular": 5}, {"regions": [], "types": [], "const_generics": [], "trait_refs": []}, 1),
+            call({"Builtin": {"Index": {"is_array": True, "mutability": "Shared", "is_range": False}}},
+                {"regions": ["Erased"], "types": [u64], "const_generics": [const_free], "trait_refs": []}, 2),
+            call({"Builtin": {"Index": {"is_array": True, "mutability": "Shared", "is_range": False}}},
+                {"regions": ["Erased"], "types": [u64], "const_generics": [const_free], "trait_refs": []}, 2),
+            call({"Builtin": {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}}},
+                {"regions": ["Erased"], "types": [u64], "const_generics": [const_free], "trait_refs": []}, 2),
+            call({"Regular": 4}, {"regions": [], "types": [], "const_generics": [], "trait_refs": []}, 2)] )}
+    # Keep the foreign declarations' full qualified implementation paths and signatures explicit.
+    array_clone = {"def_id": 3,
+        "item_meta": meta(path("core.array") + [{"Impl": {"Trait": array_clone_impl}},
+                                                   {"Ident": ["clone", 0]}], local=False),
+        "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": [{"Ref": [{"Var": {"Free": 0}}, array_var, "Shared"]}], "output": array_var},
+        "generics": generics(1, type_names=("T",), const_names=("N",)), "body": "Opaque"}
+    array_clone["generics"]["trait_clauses"] = [{"clause_id": 0, "origin": "WhereClauseOnImpl",
+        "trait_": {"regions": [], "skip_binder": {"id": clone_trait, "generics": {
+            "regions": [], "types": [{"TypeVar": {"Free": 0}}], "const_generics": [], "trait_refs": []}}}}]
+    array_clone["generics"]["types_outlive"] = [{"regions": [],
+        "skip_binder": [{"TypeVar": {"Free": 0}}, {"Var": {"Free": 0}}]}]
+    u64_add = {"def_id": 4,
+        "item_meta": meta(path("core.num") + [{"Impl": {"Ty": {"params": generics(),
+            "skip_binder": u64, "kind": "InherentImplBlock"}}}, {"Ident": ["overflowing_add", 0]}], local=False),
+        "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": [u64, u64], "output": {"Adt": {"id": "Tuple", "generics": {
+                "regions": [], "types": [u64, boolean], "const_generics": [], "trait_refs": []}}}},
+        "generics": generics(), "body": "Opaque"}
+    convert = {"def_id": 5,
+        "item_meta": meta(path("core.convert.num") + [{"Impl": {"Trait": from_impl}},
+                                                          {"Ident": ["from", 0]}], local=False),
+        "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": [boolean], "output": u64},
+        "generics": generics(), "body": "Opaque"}
+    names = ("navier.reference.Register", "navier.reference.history.HistoryQuantity",
+             "core.result.Result", "navier.reference.history.HistoryError")
+    impls = [trait_impl(array_clone_impl, "core.array", clone_trait, [array_var]),
+             trait_impl(u64_clone_impl, "core.clone.impls", clone_trait, [u64]),
+             trait_impl(from_impl, "core.convert.num", from_trait, [u64, boolean]),
+             trait_impl(local_clone_impl, "navier.reference", clone_trait, [register()])]
+    root["body"] = structured(3, [call({"Regular": 1}, {
+        "regions": [{"Body": 10}], "types": [], "const_generics": [const_free], "trait_refs": []}, 1),
+        call({"Regular": 2}, {"regions": [{"Body": 11}, {"Body": 12}], "types": [],
+            "const_generics": [const_free], "trait_refs": []}, 2)])
+    return {"has_errors": False, "translated": {
+        "type_decls": [{"def_id": index, "item_meta": meta(name)} for index, name in enumerate(names)],
+        "trait_decls": [{"def_id": clone_trait, "item_meta": meta("core.clone.Clone", local=False)},
+                        {"def_id": from_trait, "item_meta": meta("core.convert.From", local=False)}],
+        "trait_impls": impls, "fun_decls": [root, clone, add, array_clone, u64_add, convert],
+        "global_decls": [], "ordered_decls": [{"Fun": {"NonRec": identity}} for identity in (3, 4, 5, 1, 2, 0)]}}
+
+
+class HistoryBoundaryTests(unittest.TestCase):
+    def test_complete_shared_input_body_is_selected(self):
+        self.assertEqual(guard_data(fixture()), 0)
+
+    def reject(self, change):
+        data = copy.deepcopy(fixture())
+        change(data)
+        with self.assertRaises(ValueError):
+            guard_data(data)
+
+    def test_mutable_source_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][0]["signature"]["inputs"][0]["Ref"].__setitem__(2, "Mut"))
+
+    def test_public_helper_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][0]["item_meta"]["attr_info"].__setitem__("public", True))
+
+    def test_untyped_result_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][0]["signature"].__setitem__("output", {"Literal": {"Bool": None}}))
+
+    def test_missing_body_or_order_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][0].__setitem__("body", "Opaque"))
+        self.reject(lambda data: data["translated"].__setitem__("ordered_decls", []))
+
+    def test_malformed_structured_body_or_locals_fail_at_the_body_boundary(self):
+        for field in ("body", "locals"):
+            with self.subTest(field=field):
+                self.reject(lambda data: data["translated"]["fun_decls"][0]["body"]["Structured"].__setitem__(field, None))
+
+    def test_local_argument_count_requires_nonnegative_integer_identity(self):
+        for count in (True, -1, "2"):
+            with self.subTest(count=count):
+                self.reject(lambda data: data["translated"]["fun_decls"][0]["body"]["Structured"]["locals"].__setitem__("arg_count", count))
+
+    def test_incomplete_graph_or_new_effect_is_rejected(self):
+        self.reject(lambda data: data.__setitem__("has_errors", True))
+        self.reject(lambda data: data["translated"]["fun_decls"][0]["generics"].__setitem__("trait_clauses", ["effect"]))
+
+    def test_unreachable_opaque_local_function_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].append({
+            "def_id": 70, "item_meta": {"is_local": True}, "body": "Opaque"}))
+
+    def test_reachable_opaque_foreign_callee_is_rejected(self):
+        def change(data):
+            clone_call = data["translated"]["fun_decls"][1]["body"]["Structured"]["body"]["statements"][0]["kind"]["Call"]["call"]
+            clone_call["func"]["Regular"]["kind"]["Fun"]["Regular"] = 6
+            data["translated"]["fun_decls"].append({"def_id": 6,
+                "item_meta": {"name": [{"Ident": ["core", 0]}, {"Ident": ["intrinsics", 0]},
+                    {"Ident": ["unreviewed", 0]}], "is_local": False, "opacity": "Foreign"},
+                "signature": {}, "body": "Opaque"})
+            data["translated"]["ordered_decls"].append({"Fun": {"NonRec": 6}})
+        self.reject(change)
+
+    def test_missing_reachable_callee_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][0]["body"]["Structured"]["body"][
+            "statements"][0]["kind"]["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].__setitem__(
+                "Regular", 99))
+
+    def test_dynamic_call_and_unknown_builtin_are_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"][0]["body"]["Structured"]["body"][
+            "statements"][0]["kind"]["Call"]["call"].__setitem__("func", {"Pointer": "unknown"}))
+        self.reject(lambda data: data["translated"]["fun_decls"][2]["body"]["Structured"]["body"][
+            "statements"][2]["kind"]["Call"]["call"]["func"]["Regular"]["kind"].__setitem__(
+                "Fun", {"Builtin": {"Unreviewed": "unknown"}}))
+
+
+class HistoryPublicationTests(unittest.TestCase):
+    def guarded_renewal(self, flow, mode, defect="signature"):
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            root = Path(temporary)
+            lane = root / "proofs"
+            lane.mkdir()
+            (lane / "lean-toolchain").write_text("test-toolchain\n")
+            minerva = root / "minerva"
+            vav = minerva / "proofs/Vav/Vav"
+            vav.mkdir(parents=True)
+            (vav / "Types.lean").write_text("test types\n")
+            retained = {}
+            for directory in ("Navier/Source", extract.ARITHMETIC_DIRECTORY):
+                destination = lane / directory
+                destination.mkdir(parents=True)
+                for name in extract.GENERATED:
+                    path = destination / name
+                    path.write_text("retained source\n")
+                    retained[path] = path.read_bytes()
+
+            def translate(directory, _roots, *_args, **kwargs):
+                generated = directory / kwargs.get("subdir", "Navier/Source")
+                generated.mkdir(parents=True)
+                for name in extract.GENERATED:
+                    (generated / name).write_text("retained source\n")
+                data = fixture()
+                if defect == "signature":
+                    data["translated"]["fun_decls"][0]["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                else:
+                    data["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"][
+                        0]["kind"]["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]["Regular"] = 99
+                (directory / "source.llbc").write_text(json.dumps(data))
+                return generated
+
+            def prepare(directory, normalized, **_kwargs):
+                generated = directory / "Navier/Source"
+                generated.mkdir(parents=True)
+                for name, content in normalized.items():
+                    (generated / name).write_text(content)
+                return generated
+
+            for target, name, value in (
+                (extract, "ROOT", root), (extract, "LANE", lane), (extract, "MINERVA", minerva),
+                (extract, "tool_pins", (Path("aeneas"), Path("charon"), {})),
+                (extract, "source_snapshot", {}), (extract, "capture", "test-head"),
+                (extract_audited, "snapshot", {}), (extract_endpoint_caller, "snapshot", {}),
+                (extract_endpoint_caller, "compiler", Path("reviewed-aeneas")),
+                (observation_models, "selected_observation_graph", []),
+                (extract_audited, "selected_observation_graph", []),
+                (extract_endpoint_caller, "selected_observation_graph", []),
+                (extract_audited, "selected_triple_graph", []),
+                (extract_audited, "selected_momentum_graph", []),
+                (extract_audited, "selected_square_graph", 0),
+                (extract_audited, "selected_row_squares_graph", []),
+            ):
+                if name in ("ROOT", "LANE", "MINERVA"):
+                    stack.enter_context(patch.object(target, name, value))
+                else:
+                    stack.enter_context(patch.object(target, name, return_value=value))
+            stack.enter_context(patch.object(extract_audited, "dependencies"))
+            stack.enter_context(patch.object(extract_endpoint_caller, "dependencies"))
+            stack.enter_context(patch.object(extract, "translate", side_effect=translate))
+            stack.enter_context(patch.object(extract, "prepare", side_effect=prepare))
+            # This fixture supplies only the history seam. The fixed-probe
+            # graph has its own mandatory actual-source mutation controls.
+            probe = stack.enter_context(patch.object(extract.fixed_probe, "guard_llbc", return_value={}))
+            stack.enter_context(patch.object(extract.fixed_probe_operator, "guard_llbc", return_value={}))
+            stack.enter_context(patch.object(extract.fixed_probe_cohort, "guard_llbc", return_value={}))
+            stack.enter_context(patch.object(extract.fixed_probe_exposure, "guard_llbc", return_value={}))
+            for name in ("bind_policy", "bind_adapter", "bind_public"):
+                stack.enter_context(patch.object(extract, name, side_effect=lambda files: files))
+            stack.enter_context(patch.object(extract, "relative_minerva_locations", side_effect=lambda content, _path: content))
+            stack.enter_context(patch.object(extract, "share_error", side_effect=lambda content, _types: content))
+            run = stack.enter_context(patch.object(extract, "run"))
+            prove = stack.enter_context(patch.object(extract, "prove"))
+            publish = stack.enter_context(patch.object(extract, "publish_generated"))
+            audited_publish = stack.enter_context(patch.object(extract_audited, "publish"))
+            endpoint_publish = stack.enter_context(patch.object(extract_endpoint_caller, "publish"))
+            output = root / "renewal"
+            expected_error = ("width, borrows or typed result" if defect == "signature"
+                              else "checked_sum references a missing or non-local callee")
+            with self.assertRaisesRegex(ValueError, expected_error):
+                if flow == "full":
+                    extract.verify(mode, output)
+                elif flow == "arithmetic":
+                    extract_audited.verify(mode, output, arithmetic=True)
+                else:
+                    extract_endpoint_caller.verify(mode, output, root / "reviewed-compiler")
+            self.assertTrue(all(call.args[1] != extract.ARITHMETIC_PROOFS for call in prove.call_args_list))
+            if flow != "endpoint":
+                probe.assert_any_call(output / ("arithmetic" if flow == "full" else "raw") / "source.llbc")
+            if flow != "full":
+                run.assert_not_called()
+            for publisher in (publish, audited_publish, endpoint_publish):
+                publisher.assert_not_called()
+            self.assertFalse((output / "report.json").exists())
+            self.assertTrue(all(path.read_bytes() == content for path, content in retained.items()))
+
+    def test_full_modes_guard_before_arithmetic_proof_and_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode):
+                self.guarded_renewal("full", mode)
+
+    def test_focused_modes_guard_before_proof_and_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode):
+                self.guarded_renewal("arithmetic", mode)
+
+    def test_endpoint_modes_guard_before_proof_and_publication(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode):
+                self.guarded_renewal("endpoint", mode)
+
+    def test_all_publication_paths_reject_a_missing_reachable_callee(self):
+        for flow in ("full", "arithmetic", "endpoint"):
+            for mode in ("check", "generate"):
+                with self.subTest(flow=flow, mode=mode):
+                    self.guarded_renewal(flow, mode, defect="missing_callee")
+
+
+
+class ReviewedNonrecursiveOrderTests(unittest.TestCase):
+    def test_valid_unrelated_singleton_does_not_change_owned_closure(self):
+        from test_source_declaration_order import add_unrelated_recursive_function
+        import history_models as owned_models
+        baseline = owned_models.guard_data(fixture())
+        data = fixture()
+        add_unrelated_recursive_function(data)
+        self.assertEqual(owned_models.guard_data(data), baseline)
+
+    def test_reviewed_roots_callees_emitted_witnesses_and_initializers_stay_nonrecursive(self):
+        from test_source_declaration_order import mark_recursive
+        import history_models as owned_models
+        data = fixture()
+        report = owned_models.guard_data(data)
+        owned = ({item["def_id"] for item in data["translated"]["fun_decls"] if item}
+            if isinstance(report, int) else set(report["reachable_function_ids"]) |
+            set(report.get("trait_witness_function_ids", [])))
+        emitted = {entry["Fun"]["NonRec"] for entry in data["translated"]["ordered_decls"] if "Fun" in entry}
+        for identity in sorted(owned & emitted):
+            with self.subTest(identity=identity):
+                changed = fixture()
+                mark_recursive(changed, identity)
+                with self.assertRaisesRegex(ValueError, "recursive|discarded|complete private source body"):
+                    owned_models.guard_data(changed)
+
+if __name__ == "__main__":
+    unittest.main()

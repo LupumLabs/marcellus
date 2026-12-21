@@ -1,0 +1,706 @@
+"""Portable semantic tampering of actual finite admission and decoder closure."""
+
+import copy
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import affine_finite_guard_models as models
+import release_time_models as shared
+
+TYPES = {"nonnegative": 0, "finite": 1, "invalid": 2, "option": 3, "result": 4,
+    "quantity": 5, "history_error": 6, "field": 7, "error": 8}
+FUNCTIONS = {"finite": 0, "finite_from": 1, "nonnegative_from": 2, "parts": 3}
+U64 = {"Literal": {"UInt": "U64"}}
+USIZE = {"Literal": {"UInt": "Usize"}}
+BOOL = {"Literal": "Bool"}
+EMPTY = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+
+
+def parameters(types=()):
+    return {"regions": [], "types": [{"index": i, "name": name} for i, name in enumerate(types)],
+        "const_generics": [], "trait_clauses": [], "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []}
+
+
+def meta(name, local=True, public=False):
+    return {"name": shared._path(name) if isinstance(name, str) else name,
+        "is_local": local, "opacity": "Transparent" if local else "Foreign", "attr_info": {"public": public}}
+
+
+def a(key, *arguments):
+    return shared._adt(TYPES[key], arguments)
+
+
+def result(value, error):
+    return a("result", value, a(error))
+
+
+def statement(kind):
+    return {"kind": kind}
+
+
+def block(*statements):
+    return {"statements": list(statements)}
+
+
+def scalar(ty, value, signed=False):
+    return {"Const": {"kind": {"Literal": {"Scalar": {
+        "Signed" if signed else "Unsigned": [ty, str(value)]}}},
+        "ty": {"Literal": {"Int" if signed else "UInt": ty}}}}
+
+
+def boolean(value):
+    return {"Const": {"kind": {"Literal": {"Bool": value}}, "ty": BOOL}}
+
+
+class Body:
+    """Test-only LLBC constructors; bodies below are independent source fixtures."""
+
+    def __init__(self, types):
+        self.types = types
+
+    def p(self, index):
+        return {"kind": {"Local": index}, "ty": self.types[index]}
+
+    def copy(self, index):
+        return {"Copy": self.p(index)}
+
+    def move(self, index):
+        return {"Move": self.p(index)}
+
+    def field(self, index, owner, variant, field=0):
+        base = self.p(index)
+        owner_ = {"Tuple": 2} if owner == "tuple" else {"Adt": [TYPES[owner], variant]}
+        ty = base["ty"]["Adt"]["generics"]["types"][field] if owner in ("tuple", "option", "result") else {
+            "nonnegative": [U64, USIZE], "finite": [a("nonnegative"), BOOL]}[owner][field]
+        return {"Copy": {"kind": {"Projection": [base, {"Field": [owner_, field]}]}, "ty": ty}}
+
+    def use(self, target, operand):
+        return statement({"Assign": [self.p(target), {"Use": [operand, "Yes"]}]})
+
+    def binary(self, target, operation, left, right):
+        return statement({"Assign": [self.p(target), {"BinaryOp": [operation, left, right]}]})
+
+    def unary(self, target, operation, operand):
+        return statement({"Assign": [self.p(target), {"UnaryOp": [operation, operand]}]})
+
+    def aggregate(self, target, ty, variant, operands):
+        return statement({"Assign": [self.p(target), {"Aggregate": [{"Adt": [ty["Adt"], variant, None]}, operands]}]})
+
+    def call(self, key, target, args):
+        return statement({"Call": {"call": {"func": {"Regular": {
+            "kind": {"Fun": {"Regular": FUNCTIONS[key]}}, "generics": EMPTY}},
+            "args": [self.move(i) for i in args], "dest": self.p(target)}, "on_unwind": block(statement("UnwindResume"))}})
+
+    def choose(self, condition, yes, no):
+        return statement({"Switch": {"If": [self.move(condition), yes, no]}})
+
+    def match(self, index, branches):
+        return statement({"Switch": {"Match": [self.p(index), branches, None]}})
+
+
+@lru_cache(maxsize=1)
+def _fixture():
+    """Four complete typed source bodies, nine layouts, no artifact dependency.
+
+    This explicitly describes LLBC operations and transport, and does not call
+    the guard's expected-action generator or implement numerical decoding.
+    """
+    v = lambda i: {"TypeVar": {"Free": i}}
+    specs = {
+        "nonnegative": ("navier.binary64.Nonnegative", True, False, (), "Struct", (("significand", U64), ("shift", USIZE))),
+        "finite": ("navier.binary64.Finite", True, False, (), "Struct", (("magnitude", a("nonnegative")), ("negative", BOOL))),
+        "invalid": ("navier.binary64.InvalidWord", True, False, (), "Enum", (("Nonfinite", ()), ("Negative", ()))),
+        "option": ("core.option.Option", False, True, ("T",), "Enum", (("None", ()), ("Some", ((None, v(0)),)))),
+        "result": ("core.result.Result", False, True, ("T", "E"), "Enum", (("Ok", ((None, v(0)),)), ("Err", ((None, v(1)),)))),
+        "field": (models._MODULE + ".CellGuardField", True, True, (), "Enum", (("Source", ()), ("Derivative", ()), ("Threshold", ()))),
+        "error": (models._MODULE + ".CellGuardError", True, True, (), "Enum", (("Exhausted", ()),
+            ("Cell", (("cell", USIZE), ("cells", USIZE))), ("Nonfinite", (("field", a("field")), ("cell", USIZE))),
+            ("Capacity", ()), ("History", ((None, a("history_error")),)))),
+        "history_error": ("navier.reference.history.HistoryError", True, True, (), "Enum", (("Nonfinite", (("quantity", a("quantity")),)),
+            ("Negative", (("quantity", a("quantity")),)), ("ZeroCircumference", ()), ("OutsideCircle", (("quantity", a("quantity")),)),
+            ("CellCount", (("actual", USIZE),)), ("Capacity", (("quantity", a("quantity")),)))),
+        "quantity": ("navier.reference.history.HistoryQuantity", True, True, (), "Enum", tuple((name, ()) for name in (
+            "FieldAmount", "Position", "ElapsedTime", "Circumference", "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition"))),
+    }
+    types = []
+    for key, (name, local, public, binders, shape, fields) in specs.items():
+        field_ = lambda pair: {"name": pair[0], "ty": pair[1], "attr_info": {"public": public if shape == "Enum" else False}}
+        values = [field_(pair) for pair in fields] if shape == "Struct" else [
+            {"id": i, "name": name, "attr_info": {"public": public}, "fields": [field_(pair) for pair in payload],
+                "discriminant": {"Scalar": {"Signed": ["Isize", str(i)]}}} for i, (name, payload) in enumerate(fields)]
+        types.append({"def_id": TYPES[key], "item_meta": meta(name, local, public), "src": "TopLevel",
+            "generics": parameters(binders), "kind": {shape: values}})
+    option = a("option", a("finite"))
+    pair = shared._tuple(U64, USIZE)
+    signatures = {
+        "finite": shared._signature([U64, a("field"), USIZE], result(a("finite"), "error")),
+        "finite_from": shared._signature([U64], option),
+        "nonnegative_from": shared._signature([U64], result(a("nonnegative"), "invalid")),
+        "parts": shared._signature([a("nonnegative")], pair),
+    }
+    locals_ = {
+        "finite": [result(a("finite"), "error"), U64, a("field"), USIZE, option, U64,
+            a("finite"), a("finite"), a("error"), a("field"), USIZE],
+        "finite_from": [option, U64, result(a("nonnegative"), "invalid"), U64, U64, U64, U64,
+            a("nonnegative"), a("finite"), a("nonnegative"), BOOL, BOOL, U64, U64, U64, pair, a("nonnegative")],
+        "nonnegative_from": [result(a("nonnegative"), "invalid"), U64, U64, U64, U64, U64, U64, U64, U64, U64,
+            BOOL, U64, a("invalid"), BOOL, U64, U64, BOOL, U64, BOOL, U64, a("invalid"), U64, USIZE, pair, BOOL,
+            U64, U64, U64, U64, U64, USIZE, U64, U64, U64, a("nonnegative"), U64, USIZE],
+        "parts": [pair, a("nonnegative"), U64, USIZE],
+    }
+    ret = statement("Return")
+    tuple_constructor = shared._tuple()
+    b = Body(locals_["finite"])
+    success = block(b.use(6, b.field(4, "option", 1)), b.use(7, b.copy(6)),
+        b.aggregate(0, signatures["finite"]["output"], 0, [b.move(7)]), ret)
+    bodies = {"finite": block(b.use(5, b.copy(1)), b.call("finite_from", 4, [5]),
+        b.match(4, [[[0], block()], [[1], success]]), b.use(9, b.copy(2)), b.use(10, b.copy(3)),
+        b.aggregate(8, a("error"), 2, [b.move(9), b.move(10)]),
+        b.aggregate(0, signatures["finite"]["output"], 1, [b.move(8)]), ret)}
+    b = Body(locals_["finite_from"])
+    sign = block(b.use(16, b.copy(7)), b.call("parts", 15, [16]), b.use(14, b.field(15, "tuple", None)),
+        b.binary(10, "Ne", b.move(14), scalar("U64", 0)))
+    bodies["finite_from"] = block(b.use(4, b.copy(1)), b.binary(6, {"Shl": "Panic"}, scalar("U64", 1), scalar("I32", 63, True)),
+        b.unary(5, "Not", b.move(6)), b.binary(3, "BitAnd", b.move(4), b.move(5)), b.call("nonnegative_from", 2, [3]),
+        b.match(2, [[[0], block()], [[1], block(b.aggregate(0, option, 0, []), ret)]]),
+        b.use(7, b.field(2, "result", 0)), b.use(9, b.copy(7)), b.use(13, b.copy(1)),
+        b.binary(12, {"Shr": "Panic"}, b.move(13), scalar("I32", 63, True)),
+        b.binary(11, "Ne", b.move(12), scalar("U64", 0)), b.choose(11, sign, block(b.use(10, boolean(False)))),
+        b.aggregate(8, a("finite"), None, [b.move(9), b.move(10)]), b.aggregate(0, option, 1, [b.move(8)]), ret)
+    b = Body(locals_["parts"])
+    bodies["parts"] = block(b.use(2, b.field(1, "nonnegative", None)), b.use(3, b.field(1, "nonnegative", None, 1)),
+        b.aggregate(0, tuple_constructor, None, [b.move(2), b.move(3)]), ret)
+    b = Body(locals_["nonnegative_from"])
+    subnormal = block(b.use(26, b.copy(5)), b.aggregate(23, tuple_constructor, None, [b.move(26), scalar("Usize", 0)]))
+    normal = block(b.binary(28, {"Shl": "Panic"}, scalar("U64", 1), scalar("I32", 52, True)), b.use(29, b.copy(5)),
+        b.binary(27, "BitOr", b.move(28), b.move(29)), b.use(32, b.copy(2)),
+        b.binary(33, {"Sub": "Panic"}, b.copy(32), scalar("U64", 1)), b.use(31, b.move(33)),
+        b.unary(30, {"Cast": {"Scalar": [{"UInt": "U64"}, {"UInt": "Usize"}]}}, b.move(31)),
+        b.aggregate(23, tuple_constructor, None, [b.move(27), b.move(30)]))
+    decoded = block(b.use(25, b.copy(2)), b.binary(24, "Eq", b.move(25), scalar("U64", 0)), b.choose(24, subnormal, normal),
+        b.use(21, b.field(23, "tuple", None)), b.use(22, b.field(23, "tuple", None, 1)), b.use(35, b.copy(21)), b.use(36, b.copy(22)),
+        b.aggregate(34, a("nonnegative"), None, [b.move(35), b.move(36)]),
+        b.aggregate(0, signatures["nonnegative_from"]["output"], 0, [b.move(34)]), ret)
+    negative = block(b.use(17, b.copy(2)), b.binary(16, "Ne", b.move(17), scalar("U64", 0)),
+        b.choose(16, block(), block(b.use(19, b.copy(5)), b.binary(18, "Ne", b.move(19), scalar("U64", 0)),
+            b.choose(18, block(), decoded))), b.aggregate(20, a("invalid"), 1, []),
+        b.aggregate(0, signatures["nonnegative_from"]["output"], 1, [b.move(20)]))
+    admitted = block(b.use(15, b.copy(1)), b.binary(14, {"Shr": "Panic"}, b.move(15), scalar("I32", 63, True)),
+        b.binary(13, "Ne", b.move(14), scalar("U64", 0)), b.choose(13, negative, decoded))
+    bodies["nonnegative_from"] = block(b.use(4, b.copy(1)), b.binary(3, {"Shr": "Panic"}, b.move(4), scalar("I32", 52, True)),
+        b.binary(2, "BitAnd", b.move(3), scalar("U64", 2047)), b.use(6, b.copy(1)),
+        b.binary(8, {"Shl": "Panic"}, scalar("U64", 1), scalar("I32", 52, True)),
+        b.binary(9, {"Sub": "Panic"}, b.copy(8), scalar("U64", 1)), b.use(7, b.move(9)), b.binary(5, "BitAnd", b.move(6), b.move(7)),
+        b.use(11, b.copy(2)), b.binary(10, "Eq", b.move(11), scalar("U64", 2047)),
+        b.choose(10, block(b.aggregate(12, a("invalid"), 0, []),
+            b.aggregate(0, signatures["nonnegative_from"]["output"], 1, [b.move(12)])), admitted), ret)
+    functions = []
+    for key in FUNCTIONS:
+        name = models._MODULE + ".finite" if key == "finite" else shared._path("navier.binary64") + [
+            {"Impl": {"Ty": {"params": parameters(), "skip_binder": a("finite" if key == "finite_from" else "nonnegative"),
+                "kind": "InherentImplBlock"}}}] + shared._path("parts" if key == "parts" else "from_bits")
+        functions.append({"def_id": FUNCTIONS[key], "item_meta": meta(name), "src": "TopLevel", "is_global_initializer": None,
+            "generics": parameters(), "signature": signatures[key], "body": {"Structured": {"bound_body_regions": 0,
+                "locals": {"arg_count": len(signatures[key]["inputs"]),
+                    "locals": [{"index": i, "ty": ty} for i, ty in enumerate(locals_[key])]}, "body": bodies[key]}}})
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+        "global_decls": [], "trait_decls": [], "trait_impls": [], "ordered_decls": [
+            {"Type": {"NonRec": i}} for i in range(9)] + [{"Fun": {"NonRec": i}} for i in (2, 3, 1, 0)]}}
+
+
+def fixture():
+    # Match JSON transport: separate occurrences cannot alias each other.
+    return json.loads(json.dumps(_fixture()))
+
+
+def walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk(child)
+
+
+class AffineFiniteGuardTests(unittest.TestCase):
+    def function(self, data, key="finite"):
+        return next(item for item in data["translated"]["fun_decls"] if item["def_id"] == FUNCTIONS[key])
+
+    def body(self, data, key="finite"):
+        return self.function(data, key)["body"]["Structured"]
+
+    def statements(self, data, key="finite"):
+        return self.body(data, key)["body"]["statements"]
+
+    def type(self, data, key):
+        return next(item for item in data["translated"]["type_decls"] if item["def_id"] == TYPES[key])
+
+    def assign(self, data, target, key="finite", operation=None):
+        return next(node["Assign"][1] for node in walk(self.body(data, key)["body"])
+            if "Assign" in node and node["Assign"][0]["kind"] == {"Local": target}
+            and (operation is None or operation in node["Assign"][1]))
+
+    def calls(self, data, key="finite"):
+        return [node["Call"]["call"] for node in walk(self.body(data, key)["body"]) if "Call" in node]
+
+    def root_match(self, data):
+        return self.statements(data)[2]["kind"]["Switch"]["Match"]
+
+    def decoder_match(self, data):
+        return self.statements(data, "finite_from")[5]["kind"]["Switch"]["Match"]
+
+    def sign_if(self, data):
+        return self.statements(data, "finite_from")[11]["kind"]["Switch"]["If"]
+
+    def reject(self, change, message=".+"):
+        data = fixture()
+        change(data)
+        with self.assertRaisesRegex(ValueError, message):
+            models.guard_data(data)
+
+    def test_closed_root_inventory_has_no_optional_or_intrinsic_escape(self):
+        report = models.guard_data(fixture())
+        self.assertEqual(models.ROOTS, ("crate::reference::transport::periodic::audit::affine::time::guard::finite",))
+        self.assertEqual(models.ROOTS_IF_EXISTS, ())
+        self.assertEqual(models.PROOFS, ("Arithmetic/AffineFiniteGuard", "Arithmetic/AffineFiniteGuardRegressions"))
+        self.assertEqual(report["selected_function_ids"], [0])
+        self.assertEqual(report["reachable_function_ids"], [0, 1, 2, 3])
+        self.assertEqual(report["reachable_local_function_ids"], [0, 1, 2, 3])
+        self.assertEqual(report["reachable_type_ids"], list(range(9)))
+        self.assertEqual(report["standard_type_declaration_ids"], [3, 4])
+        self.assertEqual(report["call_edges"], [[0, 1], [1, 2], [1, 3]])
+        self.assertEqual(len(report["type_edges"]), 18)
+        for key in ("reachable_global_ids", "reachable_trait_declaration_ids", "reachable_trait_implementation_ids",
+                "trait_witness_function_ids", "intrinsic_trait_declaration_ids", "intrinsic_trait_implementation_ids",
+                "global_edges", "trait_witness_edges"):
+            self.assertEqual(report[key], [], key)
+
+    def test_removed_actual_root_cannot_hide_behind_optional_selector(self):
+        def change(data):
+            data["translated"]["fun_decls"].remove(self.function(data))
+            data["translated"]["options"] = {"start_from_if_exists": list(models.ROOTS)}
+        self.reject(change, "missing unique")
+
+    def test_selected_but_unordered_actual_root_is_rejected(self):
+        self.reject(lambda data: data["translated"]["ordered_decls"].remove({"Fun": {"NonRec": 0}}), "discarded")
+
+    def test_every_actual_decoder_definition_and_order_entry_is_mandatory(self):
+        for key in ("finite_from", "nonnegative_from", "parts"):
+            with self.subTest(key=key):
+                self.reject(lambda data, key=key: data["translated"]["fun_decls"].remove(self.function(data, key)), "unique")
+                self.reject(lambda data, key=key: data["translated"]["ordered_decls"].remove(
+                    {"Fun": {"NonRec": FUNCTIONS[key]}}), "discarded")
+
+    def test_every_reachable_concrete_type_and_order_entry_is_mandatory(self):
+        for key in TYPES:
+            with self.subTest(key=key):
+                self.reject(lambda data, key=key: data["translated"]["type_decls"].remove(self.type(data, key)), "unique")
+                self.reject(lambda data, key=key: data["translated"]["ordered_decls"].remove(
+                    {"Type": {"NonRec": TYPES[key]}}), "discarded")
+
+    def test_duplicate_or_noninteger_ids_fail_closed_in_all_declaration_tables(self):
+        for table in ("fun_decls", "type_decls", "global_decls", "trait_decls", "trait_impls"):
+            with self.subTest(table=table):
+                def change(data, table=table):
+                    item = data["translated"][table][0] if data["translated"][table] else {"def_id": 99}
+                    data["translated"][table].extend([copy.deepcopy(item), copy.deepcopy(item)])
+                self.reject(change, "duplicate")
+                self.reject(lambda data, table=table: data["translated"][table].append({"def_id": True}), "malformed")
+
+    def test_duplicate_recursive_and_unresolved_order_entries_fail_closed(self):
+        for entry in ({"Fun": {"NonRec": 0}}, {"Fun": {"Rec": [0]}}, {"Fun": {"NonRec": 99}},
+                {"Unknown": {"NonRec": 0}}, {"Fun": {"NonRec": True}}):
+            with self.subTest(entry=entry):
+                self.reject(lambda data, entry=entry: data["translated"]["ordered_decls"].append(entry))
+
+    def test_callees_must_precede_their_actual_callers(self):
+        for identity in (1, 2, 3):
+            def change(data, identity=identity):
+                entry = {"Fun": {"NonRec": identity}}
+                data["translated"]["ordered_decls"].remove(entry)
+                data["translated"]["ordered_decls"].append(entry)
+            self.reject(change, "out of order")
+
+    def test_function_input_and_payload_types_must_precede_their_users(self):
+        for identity in range(9):
+            def change(data, identity=identity):
+                entry = {"Type": {"NonRec": identity}}
+                data["translated"]["ordered_decls"].remove(entry)
+                data["translated"]["ordered_decls"].append(entry)
+            self.reject(change, "out of order")
+
+    def test_nested_type_dependency_order_is_retained(self):
+        def change(data):
+            order = data["translated"]["ordered_decls"]
+            order[0], order[1] = order[1], order[0]
+        self.reject(change, "field/payload")
+
+    def test_unique_exact_free_root_name_is_required(self):
+        self.reject(lambda data: self.function(data)["item_meta"]["name"][-1]["Ident"].__setitem__(0, "finite_wrapper"), "unique")
+        def change(data):
+            duplicate = copy.deepcopy(self.function(data))
+            duplicate["def_id"] = 99
+            data["translated"]["fun_decls"].append(duplicate)
+        self.reject(change, "unique")
+
+    def test_exact_inherent_decoder_owner_is_required(self):
+        for key in ("finite_from", "nonnegative_from", "parts"):
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][-2]["Impl"]["Ty"].__setitem__(
+                "skip_binder", a("error")), "unique")
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][-2]["Impl"]["Ty"].__setitem__(
+                "kind", "TraitImplBlock"), "unique")
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["name"][-2]["Impl"]["Ty"]["params"].__setitem__(
+                "const_generics", [{"index": 0, "name": "UNREVIEWED", "ty": USIZE}]), "generic")
+
+    def test_private_transparent_safe_rust_functions_are_required(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"]["attr_info"].__setitem__("public", True), "signature")
+            self.reject(lambda data, key=key: self.function(data, key)["item_meta"].__setitem__("is_local", False), "signature")
+            self.reject(lambda data, key=key: self.function(data, key).__setitem__("src", {"TraitImpl": {}}), "signature")
+            for field, value in (("is_unsafe", True), ("is_variadic", True), ("abi", "C")):
+                self.reject(lambda data, key=key, field=field, value=value: self.function(data, key)["signature"].__setitem__(field, value), "signature")
+
+    def test_owned_word_field_cell_signature_and_result_order_are_exact(self):
+        for index in range(3):
+            self.reject(lambda data, index=index: self.function(data)["signature"]["inputs"].__setitem__(index,
+                {"Ref": ["Erased", self.function(data)["signature"]["inputs"][index], "Mut"]}), "signature")
+        self.reject(lambda data: self.function(data)["signature"]["inputs"].__setitem__(0, USIZE), "signature")
+        self.reject(lambda data: self.function(data)["signature"]["output"]["Adt"]["generics"]["types"].reverse(), "signature")
+
+    def test_exact_empty_generic_and_lifetime_bindings_are_required(self):
+        for key in FUNCTIONS:
+            for field in parameters():
+                self.reject(lambda data, key=key, field=field: self.function(data, key)["generics"][field].append({"unexpected": True}), "generic")
+            self.reject(lambda data, key=key: self.function(data, key)["generics"].__setitem__("unreviewed_effect", []), "generic")
+            self.reject(lambda data, key=key: self.body(data, key).__setitem__("bound_body_regions", 1), "lifetime")
+
+    def test_opaque_missing_empty_and_error_bodies_are_rejected(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key).__setitem__("body", "Opaque"), "opaque")
+            self.reject(lambda data, key=key: self.function(data, key).pop("body"), "opaque")
+            self.reject(lambda data, key=key: self.statements(data, key).clear(), "incomplete")
+        self.reject(lambda data: data.__setitem__("has_errors", True), "incomplete")
+        self.reject(lambda data: data.pop("has_errors"), "incomplete")
+
+    def test_generated_local_indices_count_and_argument_types_are_exact(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.body(data, key)["locals"]["locals"][1].__setitem__("ty", BOOL), "locals")
+            self.reject(lambda data, key=key: self.body(data, key)["locals"]["locals"][1].__setitem__("index", 99), "local signature")
+            self.reject(lambda data, key=key: self.body(data, key)["locals"]["locals"].append({"index": 99, "ty": BOOL}), "locals")
+            self.reject(lambda data, key=key: self.body(data, key)["locals"].__setitem__("arg_count", 99), "incomplete")
+
+    def test_generated_places_cannot_lie_about_types_or_indices(self):
+        self.reject(lambda data: self.statements(data)[0]["kind"]["Assign"][0].__setitem__("ty", BOOL), "place signature")
+        self.reject(lambda data: self.assign(data, 5)["Use"][0]["Copy"]["kind"].__setitem__("Local", 99), "place signature")
+
+    def test_private_decoded_magnitude_and_sign_layout_are_exact(self):
+        for key in ("finite", "nonnegative"):
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Struct"].reverse(), "decoded fields")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Struct"][0]["attr_info"].__setitem__("public", True), "decoded fields")
+        self.reject(lambda data: self.type(data, "finite")["kind"]["Struct"][1].__setitem__("ty", U64), "decoded fields")
+        self.reject(lambda data: self.type(data, "nonnegative")["kind"]["Struct"][1].__setitem__("ty", U64), "decoded fields")
+
+    def test_exact_type_names_ownership_opacity_and_top_level_origins_are_required(self):
+        for key in TYPES:
+            self.reject(lambda data, key=key: self.type(data, key)["item_meta"]["name"][-1]["Ident"].__setitem__(0, "Unreviewed"), "unique")
+            self.reject(lambda data, key=key: self.type(data, key)["item_meta"].__setitem__("opacity", "Opaque"), "ownership")
+            self.reject(lambda data, key=key: self.type(data, key).__setitem__("src", {"TraitImpl": {}}), "ownership")
+
+    def test_standard_option_and_result_are_complete_ordered_layouts(self):
+        for key in ("option", "result"):
+            self.reject(lambda data, key=key: self.type(data, key)["item_meta"].__setitem__("is_local", True), "ownership")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Enum"].reverse(), "variants")
+            self.reject(lambda data, key=key: self.type(data, key)["generics"]["types"][0].__setitem__("name", "Other"), "generic")
+            self.reject(lambda data, key=key: self.type(data, key)["kind"]["Enum"][1]["fields"][0].__setitem__("ty", U64), "variants")
+
+    def test_guard_field_variant_names_order_and_discriminants_are_exact(self):
+        for index in range(3):
+            self.reject(lambda data, index=index: self.type(data, "field")["kind"]["Enum"][index].__setitem__("name", "Other"), "variants")
+            self.reject(lambda data, index=index: self.type(data, "field")["kind"]["Enum"][index]["discriminant"]["Scalar"]["Signed"].__setitem__(1, "99"), "variants")
+
+    def test_nonfinite_error_payload_keeps_field_then_cell(self):
+        self.reject(lambda data: self.type(data, "error")["kind"]["Enum"][2]["fields"].reverse(), "variants")
+        self.reject(lambda data: self.type(data, "error")["kind"]["Enum"][2]["fields"][1].__setitem__("ty", U64), "variants")
+
+    def test_every_guard_error_and_history_payload_variant_is_retained(self):
+        for key in ("error", "history_error", "quantity", "invalid"):
+            for index in range(len(self.type(fixture(), key)["kind"]["Enum"])):
+                self.reject(lambda data, key=key, index=index: self.type(data, key)["kind"]["Enum"].pop(index), "shape")
+        self.reject(lambda data: self.type(data, "error")["kind"]["Enum"][4]["fields"][0].__setitem__("ty", a("invalid")), "variants")
+
+    def test_type_generics_cannot_introduce_regions_traits_or_effects(self):
+        for key in TYPES:
+            self.reject(lambda data, key=key: self.type(data, key)["generics"]["regions"].append({"index": 0}), "generic")
+            self.reject(lambda data, key=key: self.type(data, key)["generics"]["trait_clauses"].append({"trait": 99}), "generic")
+
+    def test_actual_decoder_receives_original_word(self):
+        self.reject(lambda data: self.assign(data, 5)["Use"].__setitem__(0, scalar("U64", 0)), "word/context")
+        self.reject(lambda data: self.calls(data)[0]["args"][0]["Move"]["kind"].__setitem__("Local", 1), "word/context")
+
+    def test_original_guard_field_is_forwarded_unchanged(self):
+        self.reject(lambda data: self.assign(data, 9)["Use"][0]["Copy"]["kind"].__setitem__("Local", 9), "word/context")
+
+    def test_original_cell_is_forwarded_unchanged(self):
+        self.reject(lambda data: self.assign(data, 10)["Use"].__setitem__(0, scalar("Usize", 0)), "word/context")
+        self.reject(lambda data: self.assign(data, 10)["Use"][0]["Copy"]["kind"].__setitem__("Local", 10), "word/context")
+
+    def test_none_branch_constructs_exact_nonfinite_error(self):
+        self.reject(lambda data: self.assign(data, 8)["Aggregate"][0]["Adt"].__setitem__(1, 3), "word/context")
+        self.reject(lambda data: self.assign(data, 8)["Aggregate"][1].reverse(), "word/context")
+        self.reject(lambda data: self.statements(data)[6]["kind"]["Assign"][1]["Aggregate"][0]["Adt"].__setitem__(1, 0), "word/context")
+
+    def test_some_branch_returns_original_decoded_value(self):
+        self.reject(lambda data: self.assign(data, 7)["Use"][0]["Copy"]["kind"].__setitem__("Local", 7), "word/context")
+        self.reject(lambda data: self.root_match(data)[1][1][1]["statements"][2]["kind"]["Assign"][1]["Aggregate"][1][
+            0]["Move"]["kind"].__setitem__("Local", 6), "word/context")
+
+    def test_some_and_none_discriminants_cannot_swap(self):
+        self.reject(lambda data: self.root_match(data)[1][0][0].__setitem__(0, 1), "word/context")
+        self.reject(lambda data: self.root_match(data)[1].reverse(), "word/context")
+
+    def test_complete_option_match_cannot_gain_fallback_or_lose_branch(self):
+        self.reject(lambda data: self.root_match(data).__setitem__(2, block()), "coverage")
+        self.reject(lambda data: self.root_match(data)[1].pop(), "word/context")
+
+    def test_success_must_return_before_error_construction(self):
+        self.reject(lambda data: self.root_match(data)[1][1][1]["statements"].pop(), "word/context")
+        self.reject(lambda data: self.statements(data).pop(), "word/context")
+
+    def test_all_three_actual_decoder_calls_are_mandatory(self):
+        self.reject(lambda data: self.statements(data).pop(1), "inventory")
+        self.reject(lambda data: self.statements(data, "finite_from").pop(4), "inventory")
+        self.reject(lambda data: self.sign_if(data)[1]["statements"].pop(1), "inventory")
+
+    def test_decoder_calls_cannot_reorder_or_gain_new_calls(self):
+        def change(data):
+            body = self.statements(data, "finite_from")
+            first = body.pop(4)
+            body.append(first)
+        self.reject(change, "callee")
+        self.reject(lambda data: self.statements(data).insert(1, copy.deepcopy(self.statements(data)[1])), "inventory")
+
+    def test_opaque_missing_unreviewed_and_foreign_callees_are_rejected(self):
+        self.reject(lambda data: self.calls(data)[0]["func"]["Regular"]["kind"]["Fun"].__setitem__("Regular", 99), "callee")
+        def change(data):
+            foreign = copy.deepcopy(self.function(data, "finite_from"))
+            foreign.update(def_id=99, item_meta=meta("core.option.Option.ok_or", False, True), body="Opaque")
+            data["translated"]["fun_decls"].append(foreign)
+            self.calls(data)[0]["func"]["Regular"]["kind"]["Fun"] = {"Regular": 99}
+        self.reject(change, "callee")
+        self.reject(lambda data: data["translated"]["fun_decls"].append({"def_id": 99,
+            "item_meta": {"is_local": True}, "body": "Opaque"}), "opaque")
+
+    def test_option_ok_or_and_map_err_wrappers_cannot_replace_actual_root(self):
+        for method in ("ok_or", "map_err"):
+            def change(data, method=method):
+                wrapper = copy.deepcopy(self.function(data, "finite_from"))
+                wrapper.update(def_id=99, item_meta=meta("core.option.Option." + method, False, True), body="Opaque")
+                data["translated"]["fun_decls"].append(wrapper)
+                self.calls(data)[0]["func"]["Regular"]["kind"]["Fun"] = {"Regular": 99}
+            self.reject(change, "callee")
+
+    def test_dynamic_builtin_and_unscoped_function_references_are_rejected(self):
+        self.reject(lambda data: self.calls(data)[0].__setitem__("func", {"Pointer": "dynamic"}), "dynamic")
+        self.reject(lambda data: self.calls(data)[0]["func"]["Regular"]["kind"].__setitem__("Fun", {"Builtin": {"Index": {}}}), "callee")
+        self.reject(lambda data: self.assign(data, 5)["Use"].__setitem__(0,
+            {"Const": {"kind": {"FnPtr": {"Fun": {"Regular": 1}}}, "ty": U64}}), "constant|function")
+
+    def test_calls_have_exact_empty_generics_and_no_trait_witnesses(self):
+        for key in ("finite", "finite_from"):
+            for index in range(len(self.calls(fixture(), key))):
+                for field in EMPTY:
+                    self.reject(lambda data, key=key, index=index, field=field: self.calls(data, key)[index][
+                        "func"]["Regular"]["generics"][field].append({"unreviewed": True}), "generics")
+
+    def test_trait_impl_cannot_be_substituted_for_inherent_decoder(self):
+        self.reject(lambda data: self.function(data, "finite_from")["item_meta"]["name"][-2].__setitem__("Impl", {"Trait": 99}), "unique")
+        self.reject(lambda data: self.function(data, "parts").__setitem__("src", {"TraitImpl": {"impl_ref": {"id": 99}}}), "signature")
+
+    def test_exact_call_arity_destination_and_argument_types_are_checked(self):
+        self.reject(lambda data: self.calls(data)[0]["args"].clear(), "arity")
+        self.reject(lambda data: self.calls(data)[0]["dest"].__setitem__("ty", a("finite")), "place signature")
+        self.reject(lambda data: self.calls(data)[0]["args"][0]["Move"].__setitem__("ty", BOOL), "place signature")
+
+    def test_global_dependencies_and_initializer_roles_are_rejected(self):
+        for key in FUNCTIONS:
+            self.reject(lambda data, key=key: self.function(data, key).__setitem__("is_global_initializer", 0), "signature")
+        def change(data):
+            data["translated"]["global_decls"].append({"def_id": 0, "ty": U64})
+            self.assign(data, 5)["Use"][0]["Copy"]["kind"] = {"Global": {"id": 0, "generics": EMPTY}}
+        self.reject(change, "global dependency")
+
+    def test_unreviewed_effects_borrows_loops_and_unwind_paths_fail_closed(self):
+        for effect in ({"Drop": {}}, {"Assert": {}}, {"Loop": block(statement("Return"))}, {"Abort": "Panic"},
+                {"Borrowck": {"Other": True}}, {"Continue": 0}):
+            self.reject(lambda data, effect=effect: self.statements(data).insert(0, statement(effect)))
+        self.reject(lambda data: self.statements(data)[1]["kind"]["Call"].__setitem__("on_unwind", block(statement("Return"))), "effect")
+
+    def test_input_words_and_context_cannot_be_mutated_in_body(self):
+        b = Body([local["ty"] for local in self.body(fixture())["locals"]["locals"]])
+        for target in (1, 2, 3):
+            self.reject(lambda data, target=target: self.statements(data).insert(0, b.use(target, b.copy(target))), "word/context")
+
+    def test_sign_bit_is_masked_before_nonnegative_decode(self):
+        self.reject(lambda data: self.assign(data, 6, "finite_from")["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"][
+            "Signed"].__setitem__(1, "62"), "sign-mask")
+        self.reject(lambda data: self.assign(data, 5, "finite_from")["UnaryOp"].__setitem__(0, "Neg"), "sign-mask")
+        self.reject(lambda data: self.assign(data, 3, "finite_from")["BinaryOp"].__setitem__(0, "BitOr"), "sign-mask")
+
+    def test_nonnegative_decoder_receives_masked_word(self):
+        self.reject(lambda data: self.calls(data, "finite_from")[0]["args"][0]["Move"]["kind"].__setitem__("Local", 1), "sign-mask")
+
+    def test_decoder_error_becomes_none_and_returns(self):
+        self.reject(lambda data: self.decoder_match(data)[1][1][1]["statements"][0]["kind"]["Assign"][1][
+            "Aggregate"][0]["Adt"].__setitem__(1, 1), "sign-mask")
+        self.reject(lambda data: self.decoder_match(data)[1][1][1]["statements"].pop(), "sign-mask")
+
+    def test_original_sign_is_taken_from_original_word(self):
+        self.reject(lambda data: self.assign(data, 13, "finite_from")["Use"][0]["Copy"]["kind"].__setitem__("Local", 3), "sign-mask")
+        self.reject(lambda data: self.assign(data, 12, "finite_from")["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"][
+            "Signed"].__setitem__(1, "62"), "sign-mask")
+
+    def test_signed_zero_is_normalized_using_significand_not_shift(self):
+        self.reject(lambda data: self.assign(data, 14, "finite_from")["Use"][0]["Copy"]["kind"]["Projection"][1]["Field"].__setitem__(1, 1), "projection signature|zero normalization")
+        self.reject(lambda data: self.assign(data, 10, "finite_from", "BinaryOp")["BinaryOp"].__setitem__(0, "Eq"), "zero normalization")
+        self.reject(lambda data: self.assign(data, 10, "finite_from", "Use")["Use"][0]["Const"]["kind"]["Literal"].__setitem__("Bool", True), "zero normalization")
+
+    def test_sign_branch_and_decoded_magnitude_transport_are_exact(self):
+        def change(data):
+            branch = self.sign_if(data)
+            branch[1], branch[2] = branch[2], branch[1]
+        self.reject(change, "zero normalization")
+        self.reject(lambda data: self.assign(data, 9, "finite_from")["Use"][0]["Copy"]["kind"].__setitem__("Local", 16), "word/context")
+        self.reject(lambda data: self.assign(data, 8, "finite_from")["Aggregate"][1].reverse(), "zero normalization")
+
+    def test_parts_preserves_significand_then_shift_value_order(self):
+        self.reject(lambda data: self.assign(data, 0, "parts")["Aggregate"][1].reverse(), "word/context")
+        self.reject(lambda data: self.assign(data, 2, "parts")["Use"][0]["Copy"]["kind"]["Projection"][1]["Field"].__setitem__(1, 1), "projection signature")
+
+    def test_exponent_extraction_width_and_mask_are_exact(self):
+        self.reject(lambda data: self.assign(data, 3, "nonnegative_from")["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"][
+            "Signed"].__setitem__(1, "51"), "word/context")
+        self.reject(lambda data: self.assign(data, 2, "nonnegative_from")["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"][
+            "Unsigned"].__setitem__(1, "2046"), "word/context")
+
+    def test_fraction_mask_and_source_word_are_exact(self):
+        self.reject(lambda data: self.assign(data, 8, "nonnegative_from")["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"][
+            "Signed"].__setitem__(1, "51"), "word/context")
+        self.reject(lambda data: self.assign(data, 9, "nonnegative_from")["BinaryOp"].__setitem__(0, {"Add": "Panic"}), "word/context")
+        self.reject(lambda data: self.assign(data, 6, "nonnegative_from")["Use"][0]["Copy"]["kind"].__setitem__("Local", 2), "word/context")
+
+    def test_nonfinite_precedence_and_exact_invalid_variant_are_retained(self):
+        self.reject(lambda data: self.assign(data, 10, "nonnegative_from")["BinaryOp"].__setitem__(0, "Ne"), "word/context")
+        self.reject(lambda data: self.assign(data, 12, "nonnegative_from")["Aggregate"][0]["Adt"].__setitem__(1, 1), "word/context")
+        self.reject(lambda data: self.assign(data, 20, "nonnegative_from")["Aggregate"][0]["Adt"].__setitem__(1, 0), "word/context")
+
+    def test_negative_nonzero_and_negative_zero_decoder_branches_are_exact(self):
+        for target in (13, 16, 18):
+            self.reject(lambda data, target=target: self.assign(data, target, "nonnegative_from")["BinaryOp"].__setitem__(0, "Eq"), "word/context")
+
+    def test_subnormal_value_uses_fraction_and_zero_shift(self):
+        self.reject(lambda data: self.assign(data, 26, "nonnegative_from")["Use"][0]["Copy"]["kind"].__setitem__("Local", 2), "word/context")
+        self.reject(lambda data: self.assign(data, 23, "nonnegative_from")["Aggregate"][1][1]["Const"]["kind"]["Literal"][
+            "Scalar"]["Unsigned"].__setitem__(1, "1"), "word/context")
+
+    def test_normal_significand_hidden_bit_and_exponent_minus_one_are_exact(self):
+        self.reject(lambda data: self.assign(data, 28, "nonnegative_from")["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"][
+            "Signed"].__setitem__(1, "51"), "word/context")
+        self.reject(lambda data: self.assign(data, 27, "nonnegative_from")["BinaryOp"].__setitem__(0, "BitAnd"), "word/context")
+        self.reject(lambda data: self.assign(data, 33, "nonnegative_from")["BinaryOp"][2]["Const"]["kind"]["Literal"]["Scalar"][
+            "Unsigned"].__setitem__(1, "2"), "word/context")
+
+    def test_usize_shift_conversion_and_decoded_field_order_are_exact(self):
+        self.reject(lambda data: self.assign(data, 30, "nonnegative_from")["UnaryOp"][0]["Cast"]["Scalar"].__setitem__(1, {"UInt": "U64"}), "word/context")
+        self.reject(lambda data: self.assign(data, 34, "nonnegative_from")["Aggregate"][1].reverse(), "word/context")
+
+    def test_boolean_integer_aliases_cannot_bypass_typed_schemas(self):
+        self.reject(lambda data: self.type(data, "option")["kind"]["Enum"][1].__setitem__("id", True), "variants")
+        self.reject(lambda data: self.function(data)["signature"].__setitem__("is_unsafe", 0), "signature")
+        self.reject(lambda data: self.function(data)["signature"].__setitem__("is_variadic", 0), "signature")
+        self.reject(lambda data: self.body(data, "finite_from")["locals"].__setitem__("arg_count", True), "locals|incomplete project body")
+        self.reject(lambda data: self.assign(data, 10, "finite_from", "Use")["Use"][0]["Const"]["kind"]["Literal"].__setitem__("Bool", 0), "boolean literal")
+
+    def test_missing_or_conflicting_interned_types_fail_closed(self):
+        self.reject(lambda data: self.function(data)["signature"].__setitem__("output", {"Deduplicated": 999}), "missing.*type identity")
+        self.reject(lambda data: data.__setitem__("interned", [{"HashConsedValue": [99, U64]}, {"HashConsedValue": [99, BOOL]}]), "conflicting.*type identities")
+
+    def test_guard_llbc_accepts_the_portable_graph(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.llbc"
+            path.write_text(json.dumps(fixture()))
+            self.assertEqual(models.guard_llbc(path), models.guard_data(fixture()))
+
+    def test_guard_llbc_rejects_missing_directory_malformed_and_empty_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            malformed = root / "malformed.llbc"
+            malformed.write_text("{bad")
+            empty = root / "empty.llbc"
+            empty.write_text("")
+            for path in (root / "missing.llbc", root, malformed, empty, Path("")):
+                with self.subTest(path=path):
+                    with self.assertRaises(ValueError):
+                        models.guard_llbc(path)
+
+    def test_guard_llbc_rejects_invalid_or_incomplete_json_graphs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.llbc"
+            for data in (None, [], {}, {"has_errors": False}, {"has_errors": False, "translated": {}},
+                    {"has_errors": False, "translated": {"fun_decls": "invalid"}}):
+                with self.subTest(data=data):
+                    path.write_text(json.dumps(data))
+                    with self.assertRaises(ValueError):
+                        models.guard_llbc(path)
+
+    def test_configured_actual_source_artifact(self):
+        configured = os.environ.get("NAVIER_AFFINE_FINITE_GUARD_LLBC")
+        if configured is None:
+            self.skipTest("set NAVIER_AFFINE_FINITE_GUARD_LLBC to replay the actual source artifact")
+        report = models.guard_llbc(Path(configured))
+        self.assertEqual(len(report["selected_function_ids"]), 1)
+        self.assertEqual(len(report["reachable_function_ids"]), 4)
+        self.assertEqual(len(report["reachable_local_function_ids"]), 4)
+        self.assertEqual(len(report["reachable_type_ids"]), 9)
+        self.assertEqual(len(report["standard_type_declaration_ids"]), 2)
+        self.assertEqual(len(report["call_edges"]), 3)
+        self.assertEqual(len(report["type_edges"]), 18)
+        self.assertEqual(report["reachable_global_ids"], [])
+        self.assertEqual(report["reachable_trait_declaration_ids"], [])
+        self.assertEqual(report["reachable_trait_implementation_ids"], [])
+        self.assertEqual(report["intrinsic_trait_declaration_ids"], [])
+        self.assertEqual(report["intrinsic_trait_implementation_ids"], [])
+
+
+
+class ReviewedNonrecursiveOrderTests(unittest.TestCase):
+    def test_valid_unrelated_singleton_does_not_change_owned_closure(self):
+        from test_source_declaration_order import add_unrelated_recursive_function
+        import affine_finite_guard_models as owned_models
+        baseline = owned_models.guard_data(fixture())
+        data = fixture()
+        add_unrelated_recursive_function(data)
+        self.assertEqual(owned_models.guard_data(data), baseline)
+
+    def test_reviewed_roots_callees_emitted_witnesses_and_initializers_stay_nonrecursive(self):
+        from test_source_declaration_order import mark_recursive
+        import affine_finite_guard_models as owned_models
+        data = fixture()
+        report = owned_models.guard_data(data)
+        owned = ({item["def_id"] for item in data["translated"]["fun_decls"] if item}
+            if isinstance(report, int) else set(report["reachable_function_ids"]) |
+            set(report.get("trait_witness_function_ids", [])))
+        emitted = {entry["Fun"]["NonRec"] for entry in data["translated"]["ordered_decls"] if "Fun" in entry}
+        for identity in sorted(owned & emitted):
+            with self.subTest(identity=identity):
+                changed = fixture()
+                mark_recursive(changed, identity)
+                with self.assertRaisesRegex(ValueError, "recursive|discarded|complete private source body"):
+                    owned_models.guard_data(changed)
+
+if __name__ == "__main__":
+    unittest.main()

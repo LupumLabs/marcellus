@@ -1,0 +1,477 @@
+"""Fail closed on the selected release-window and exact timing-charge graph."""
+
+from __future__ import annotations
+
+from collections import Counter
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+ROOTS = tuple(f"crate::reference::history::release_time::_::{name}"
+              for name in ("from_bits", "lower", "upper")) + (
+    "crate::reference::history::_::release_timing",
+    "crate::reference::history::release_time::maximum_displacement",
+    "crate::reference::history::release_time::at_or_after",
+    "crate::reference::history::release_time::rate_charge",
+)
+# Rust resolution finds the relocated AmountRadius method through its type's
+# original module. Charon's declaration-order pass matches its actual module.
+ROOTS_IF_EXISTS = ("crate::reference::history::release_time::_::release_timing",)
+PROOFS = ("Arithmetic/ReleaseTimeWindow", "Arithmetic/ReleaseTiming")
+
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_U32 = {"Literal": {"UInt": "U32"}}
+_U128 = {"Literal": {"UInt": "U128"}}
+_BOOL = {"Literal": "Bool"}
+_MODULE = "navier.reference.history.release_time"
+_ROOT_KEYS = ("window", "lower", "upper", "timing", "maximum", "after", "rate")
+
+
+def _path(name):
+    return [{"Ident": [part, 0]} for part in name.split(".")]
+
+
+def _adt(identity, types=(), constants=()):
+    return {"Adt": {"id": {"Adt": identity}, "generics": {
+        "regions": [], "types": list(types), "const_generics": list(constants), "trait_refs": []}}}
+
+
+def _const(value):
+    kind = {"Var": {"Free": value[1]}} if isinstance(value, tuple) else {
+        "Literal": {"Scalar": {"Unsigned": ["Usize", str(value)]}}}
+    return {"kind": kind, "ty": _USIZE}
+
+
+def _tuple(*types):
+    return {"Adt": {"id": "Tuple", "generics": {
+        "regions": [], "types": list(types), "const_generics": [], "trait_refs": []}}}
+
+
+def _ref(index, value, mutability="Shared"):
+    return {"Ref": [{"Var": {"Free": index}}, value, mutability]}
+
+
+def _signature(inputs, output):
+    return {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+            "inputs": inputs, "output": output}
+
+
+def _named(items, name):
+    matches = [item for item in items if item and item.get("item_meta", {}).get("name") == _path(name)]
+    if len(matches) != 1 or not isinstance(matches[0].get("def_id"), int):
+        raise ValueError("missing unique release-time declaration: " + name)
+    return matches[0]
+
+
+def _method(item, owner, method, receiver):
+    name = item.get("item_meta", {}).get("name", [])
+    if len(name) != len(_path(owner)) + 2 or name[:-2] != _path(owner) or name[-1:] != _path(method):
+        return False
+    binder = name[-2].get("Impl", {}).get("Ty", {})
+    expected = receiver
+    # Impl binders use bound const variables; signatures use free variables.
+    def bound(value):
+        if isinstance(value, dict):
+            if set(value) == {"Var"} and set(value["Var"]) == {"Free"}:
+                return {"Var": {"Bound": [0, value["Var"]["Free"]]}}
+            return {key: bound(child) for key, child in value.items()}
+        if isinstance(value, list):
+            return [bound(child) for child in value]
+        return value
+    return (binder.get("kind") == "InherentImplBlock" and binder.get("skip_binder") == bound(expected)
+            and isinstance(binder.get("params"), dict)
+            and all(not value for key, value in binder["params"].items() if key != "const_generics"))
+
+
+def _calls(body):
+    """Only regular static calls and the reviewed array builtins are admitted."""
+    found = []
+    def walk(value):
+        if isinstance(value, dict):
+            if "Call" in value:
+                if set(value) != {"Call"} or not isinstance(value["Call"], dict):
+                    raise ValueError("unreviewed release-time call form")
+                node = value["Call"]
+                call = node.get("call")
+                if (set(node) != {"call", "on_unwind"} or not isinstance(call, dict)
+                        or set(call) != {"func", "args", "dest"} or not isinstance(call["args"], list)):
+                    raise ValueError("malformed release-time call")
+                function = call.get("func", {})
+                regular = function.get("Regular") if set(function) == {"Regular"} else None
+                if not isinstance(regular, dict) or set(regular) != {"kind", "generics"}:
+                    raise ValueError("dynamic release-time call")
+                kind = regular["kind"]
+                reference = kind.get("Fun") if isinstance(kind, dict) and set(kind) == {"Fun"} else None
+                if (not isinstance(reference, dict) or len(reference) != 1
+                        or not (set(reference) == {"Regular"} and isinstance(reference["Regular"], int)
+                                or set(reference) == {"Builtin"})):
+                    raise ValueError("unknown release-time function reference")
+                found.append((reference, call))
+                walk(call["args"])
+                walk(node["on_unwind"])
+                return
+            if "Fun" in value:
+                raise ValueError("unscoped release-time function reference")
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(body["Structured"]["body"])
+    return found
+
+
+def _type_ids(translated):
+    names = {
+        "register": "navier.reference.Register", "position": "navier.reference.BitPosition",
+        "duration": "navier.reference.duration.Duration", "duration_error": "navier.reference.duration.DurationError",
+        "nonnegative": "navier.binary64.Nonnegative", "invalid": "navier.binary64.InvalidWord",
+        "window": _MODULE + ".ReleaseTimeWindow", "window_error": _MODULE + ".ReleaseTimeWindowError",
+        "elapsed": "navier.reference.history.ElapsedTime", "amount": "navier.reference.history.AmountRadius",
+        "quantity": "navier.reference.history.HistoryQuantity", "error": "navier.reference.history.HistoryError",
+        "result": "core.result.Result", "option": "core.option.Option", "ordering": "core.cmp.Ordering",
+        "control": "core.ops.control_flow.ControlFlow", "infallible": "core.convert.Infallible",
+    }
+    declarations = {key: _named(translated["type_decls"], name) for key, name in names.items()}
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _check_types(declarations, ids):
+    import history_models as history
+    reg = lambda width: _adt(ids["register"], constants=(_const(width),))
+    fields = {
+        "register": (("limbs", {"Array": [_U64, _const(("var", 0))]}),),
+        "position": (("limb", _USIZE), ("bit", _U32)),
+        "nonnegative": (("significand", _U64), ("shift", _USIZE)),
+        "duration": (("bits", _U64), ("decoded", _adt(ids["nonnegative"]))),
+        "window": (("lower", _adt(ids["duration"])), ("upper", _adt(ids["duration"]))),
+        "elapsed": ((None, reg(34)),), "amount": ((None, reg(132)),),
+    }
+    for key, expected in fields.items():
+        item = declarations[key]
+        meta = item.get("item_meta", {})
+        if meta.get("is_local") is not True or meta.get("opacity") != "Transparent":
+            raise ValueError("opaque release-time input type: " + key)
+        actual = item.get("kind", {}).get("Struct")
+        if (not isinstance(actual, list) or [(f.get("name"), f.get("ty")) for f in actual] != list(expected)
+                or any(f.get("attr_info", {}).get("public") is not False for f in actual)):
+            raise ValueError("changed release-time fields or storage width: " + key)
+        history._function_generics(item, regions=0, consts=("LIMBS",) if key == "register" else ())
+    enums = {
+        "quantity": tuple((name, ()) for name in ("FieldAmount", "Position", "ElapsedTime", "Circumference",
+            "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition")),
+        "duration_error": (("Nonfinite", ()), ("Negative", ())),
+        "invalid": (("Nonfinite", ()), ("Negative", ())),
+        "window_error": (("Lower", (_adt(ids["duration_error"]),)),
+                         ("Upper", (_adt(ids["duration_error"]),)), ("Reversed", ())),
+        "error": (("Nonfinite", (_adt(ids["quantity"]),)), ("Negative", (_adt(ids["quantity"]),)),
+                  ("ZeroCircumference", ()), ("OutsideCircle", (_adt(ids["quantity"]),)),
+                  ("CellCount", (_USIZE,)), ("Capacity", (_adt(ids["quantity"]),))),
+    }
+    for key, expected in enums.items():
+        item = declarations[key]
+        history._function_generics(item, regions=0)
+        actual = item.get("kind", {}).get("Enum")
+        if (item.get("item_meta", {}).get("is_local") is not True
+                or item.get("item_meta", {}).get("opacity") != "Transparent"
+                or not isinstance(actual, list) or len(actual) != len(expected)):
+            raise ValueError("changed release-time error type: " + key)
+        for index, (variant, (name, arguments)) in enumerate(zip(actual, expected)):
+            if (variant.get("id") != index or variant.get("name") != name
+                    or [field.get("ty") for field in variant.get("fields", [])] != list(arguments)
+                    or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}):
+                raise ValueError("changed release-time error variants: " + key)
+
+
+def _schemas(ids):
+    """Reviewed declarations, independent of source IDs and source arithmetic bodies."""
+    r = lambda width: _adt(ids["register"], constants=(_const(width),))
+    a = lambda name: _adt(ids[name])
+    result = lambda value: _adt(ids["result"], (value, a("error")))
+    v = lambda index: {"TypeVar": {"Free": index}}
+    schemas = {}
+    def add(key, owner, name, inputs, output, *, receiver=None, regions=0, consts=(),
+            types=(), local=True, public=False, trait=False, extras=False):
+        schemas[key] = {"owner": owner, "name": name, "receiver": receiver, "trait": trait,
+            "signature": _signature(inputs, output), "regions": regions, "consts": consts,
+            "types": types, "local": local, "public": public, "extras": extras}
+    add("window", _MODULE, "from_bits", [_U64, _U64], _adt(ids["result"], (a("window"), a("window_error"))),
+        receiver=a("window"), public=True)
+    for key in ("lower", "upper"):
+        add(key, _MODULE, key, [a("window")], a("duration"), receiver=a("window"), public=True)
+    add("timing", _MODULE, "release_timing", [a("nonnegative"), {"Array": [a("nonnegative"), _const(2)]},
+        _ref(0, r(34))], result(a("amount")), receiver=a("amount"), regions=1)
+    add("maximum", _MODULE, "maximum_displacement", [_ref(i, a("elapsed")) for i in range(3)],
+        _adt(ids["option"], (r(34),)), regions=3)
+    add("after", _MODULE, "at_or_after", [_ref(i, a("elapsed")) for i in range(2)], _BOOL, regions=2)
+    add("rate", _MODULE, "rate_charge", [a("nonnegative"), a("nonnegative"), _ref(0, r(34))], result(r(132)), regions=1)
+    add("duration", "navier.reference.duration", "from_bits", [_U64],
+        _adt(ids["result"], (a("duration"), a("duration_error"))), receiver=a("duration"), public=True)
+    add("decoder", "navier.binary64", "from_bits", [_U64],
+        _adt(ids["result"], (a("nonnegative"), a("invalid"))), receiver=a("nonnegative"))
+    add("parts", "navier.binary64", "parts", [a("nonnegative")], _tuple(_U64, _USIZE), receiver=a("nonnegative"))
+    add("place", "navier.reference.history", "place", [_ref(0, r(("var", 0))), _USIZE, a("quantity")],
+        result(r(("var", 1))), regions=1, consts=("SOURCE", "TARGET"))
+    add("decoded", "navier.reference.history", "decoded", [a("nonnegative"), a("quantity")],
+        result(r(("var", 0))), consts=("TARGET",))
+    add("sum", "navier.reference.history", "checked_sum", [_ref(i, r(("var", 0))) for i in range(2)] +
+        [a("quantity")], result(r(("var", 0))), regions=2, consts=("LIMBS",))
+    register = r(("var", 0))
+    for key, inputs, output, regions, public in (
+        ("highest_bit", [_ref(0, register)], _adt(ids["option"], (a("position"),)), 1, True),
+        ("shifted_limb", [_ref(0, register), _USIZE, _USIZE], _U64, 1, True),
+        ("mul_word", [_ref(0, register), _U64], _tuple(register, _U64), 1, True),
+        ("from_limbs", [{"Array": [_U64, _const(("var", 0))]}], register, 0, True),
+        ("compare", [_ref(i, register) for i in range(2)], a("ordering"), 2, False),
+        ("subtract", [_ref(0, register, "Mut"), _ref(1, register)], _tuple(), 2, False),
+        ("overflowing_add", [_ref(0, register, "Mut"), _ref(1, register)], _BOOL, 2, True),
+    ):
+        add(key, "navier.reference", key, inputs, output, receiver=register,
+            regions=regions, consts=("LIMBS",), public=public)
+    add("clone", "navier.reference", "clone", [_ref(0, register)], register,
+        regions=1, consts=("LIMBS",), public=True, trait=True)
+    for key, output in (("limb", _USIZE), ("bit", _U32)):
+        add(key, "navier.reference", key, [a("position")], output, receiver=a("position"), public=True)
+    for key, word, inputs, output in (
+        ("leading_zeros", _U64, [_U64], _U32),
+        ("checked_add", _USIZE, [_USIZE, _USIZE], _adt(ids["option"], (_USIZE,))),
+        ("add_word", _U64, [_U64, _U64], _tuple(_U64, _BOOL)),
+        ("sub_word", _U64, [_U64, _U64], _tuple(_U64, _BOOL)),
+    ):
+        method = {"add_word": "overflowing_add", "sub_word": "overflowing_sub"}.get(key, key)
+        add(key, "core.num", method, inputs, output, receiver=word, local=False, public=True)
+    for key, inputs, output in (("bool_u64", [_BOOL], _U64), ("u64_u128", [_U64], _U128)):
+        add(key, "core.convert.num", "from", inputs, output, local=False, public=True, trait=True)
+    add("array_clone", "core.array", "clone", [_ref(0, {"Array": [v(0), _const(("var", 0))]})],
+        {"Array": [v(0), _const(("var", 0))]}, regions=1, consts=("N",), types=("T",),
+        local=False, public=True, trait=True, extras=True)
+    add("branch", "core.result", "branch", [_adt(ids["result"], (v(0), v(1)))],
+        _adt(ids["control"], (_adt(ids["result"], (a("infallible"), v(1))), v(0))),
+        types=("T", "E"), local=False, public=True, trait=True)
+    add("residual", "core.result", "from_residual", [_adt(ids["result"], (a("infallible"), v(1)))],
+        _adt(ids["result"], (v(0), v(2))), types=("T", "E", "F"), local=False, public=True,
+        trait=True, extras=True)
+    return schemas
+
+
+def _select_functions(translated, ids):
+    import history_models as history
+    functions = [item for item in translated["fun_decls"] if item]
+    by_id = {item.get("def_id"): item for item in functions}
+    if len(by_id) != len(functions) or any(not isinstance(identity, int) for identity in by_id):
+        raise ValueError("duplicate or malformed release-time function identity")
+    for item in functions:
+        if item.get("item_meta", {}).get("is_local") is True:
+            history._complete_local_body(item)
+    selected = {}
+    schemas = _schemas(ids)
+    for key, spec in schemas.items():
+        def matches(item):
+            if spec["receiver"] is not None:
+                return _method(item, spec["owner"], spec["name"], spec["receiver"])
+            name = item.get("item_meta", {}).get("name", [])
+            if spec["trait"]:
+                return (name[:-2] == _path(spec["owner"]) and name[-1:] == _path(spec["name"])
+                    and len(name) == len(_path(spec["owner"])) + 2
+                    and isinstance(name[-2].get("Impl", {}).get("Trait"), int)
+                    and item.get("signature") == spec["signature"])
+            return name == _path(spec["owner"] + "." + spec["name"])
+        candidates = [item for item in functions if matches(item)]
+        if len(candidates) != 1:
+            raise ValueError("missing unique selected release-time function: " + key)
+        item = candidates[0]
+        meta = item.get("item_meta", {})
+        if (item.get("signature") != spec["signature"] or meta.get("is_local") is not spec["local"]
+                or meta.get("opacity") != ("Transparent" if spec["local"] else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not spec["public"]):
+            raise ValueError("changed release-time signature, visibility or ownership: " + key)
+        history._function_generics(item, regions=spec["regions"], types=spec["types"],
+            consts=spec["consts"], allow_extras=spec["extras"])
+        if spec["receiver"] is not None:
+            binder = meta["name"][-2]["Impl"]["Ty"]
+            history._function_generics({"generics": binder["params"]}, regions=0, consts=spec["consts"])
+        if spec["local"]:
+            history._complete_local_body(item, len(spec["signature"]["inputs"]))
+        elif item.get("body") != "Opaque":
+            raise ValueError("changed reviewed scalar boundary: " + key)
+        selected[key] = item
+    return selected, schemas, by_id
+
+
+def _inventory(ids):
+    r = lambda width: _adt(ids["register"], constants=(_const(width),))
+    error = _adt(ids["error"])
+    nonnegative = _adt(ids["nonnegative"])
+    amount = _adt(ids["amount"])
+    var = ("var", 0)
+    target = ("var", 1)
+    def call(key, constants=(), types=(), count=1):
+        return [(key, tuple(json.dumps(_const(c), sort_keys=True) for c in constants),
+                 tuple(json.dumps(t, sort_keys=True) for t in types))] * count
+    shared = lambda width, ty=_U64, count=1: call("index_shared", (width,), (ty,), count)
+    mutable = lambda width: call("index_mut", (width,), (_U64,))
+    repeat = lambda width: call("repeat", (width,), (_U64,))
+    return {
+        "window": call("duration", count=2), "lower": [], "upper": [], "decoder": [], "parts": [],
+        "duration": call("decoder"), "limb": [], "bit": [], "from_limbs": [],
+        "after": call("compare", (34,)),
+        "maximum": call("compare", (34,), count=3) + call("clone", (34,), count=2) + call("subtract", (34,), count=2),
+        "rate": call("parts", count=2) + call("place", (34, 36)) + call("place", (36, 132)) +
+            call("mul_word", (36,), count=2) + call("branch", types=(r(36), error)) +
+            call("residual", types=(r(132), error, error)),
+        "timing": shared(2, nonnegative, 2) + call("rate", count=2) + call("sum", (132,)) +
+            call("decoded", (33,)) + call("place", (33, 132)) + call("compare", (132,)) +
+            call("branch", types=(r(132), error), count=4) + call("branch", types=(r(33), error)) +
+            call("residual", types=(amount, error, error), count=5),
+        "place": call("highest_bit", (var,)) + call("limb") + call("bit") + call("checked_add") +
+            repeat(target) + call("shifted_limb", (var,)) + mutable(target) + call("from_limbs", (target,)),
+        "decoded": call("parts") + call("from_limbs", (1,)) + call("place", (1, var)),
+        "sum": call("clone", (var,)) + call("overflowing_add", (var,)),
+        "highest_bit": shared(var) + call("leading_zeros"),
+        "shifted_limb": shared(var, count=2),
+        "compare": shared(var, count=4),
+        "subtract": shared(var, count=2) + mutable(var) + call("sub_word", count=2) + call("bool_u64"),
+        "overflowing_add": shared(var, count=2) + mutable(var) + call("add_word", count=2) + call("bool_u64"),
+        "mul_word": repeat(var) + shared(var) + mutable(var) + call("u64_u128", count=2),
+        "clone": call("array_clone", (var,), (_U64,)),
+    }
+
+
+def _runtime_constants(body):
+    found = Counter()
+    def walk(value):
+        if isinstance(value, dict):
+            constant = value.get("Const", {}).get("kind", {}).get("Literal", {}).get("Scalar")
+            if constant is not None:
+                found[json.dumps(constant, sort_keys=True)] += 1
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(body["Structured"]["body"])
+    return found
+
+
+def guard_data(data):
+    from extract_grid3 import expanded_types
+    import history_models as history
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete release-time source graph")
+    translated = expanded_types(data)["translated"]
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions, schemas, by_id = _select_functions(translated, ids)
+    # Reuse the existing independently reviewed clone/addition trait boundary.
+    history.guard_data(data)
+    by_selected_id = {item["def_id"]: key for key, item in functions.items()}
+    order, recursive = declaration_order(translated)
+    require_nonrecursive_functions(order, recursive, by_selected_id, "release-time")
+    positions = order["Fun"]
+    expected = _inventory(ids)
+    impls = {item["def_id"]: item for item in translated.get("trait_impls", []) if item}
+    from_trait = _named(translated["trait_decls"], "core.convert.From")["def_id"]
+    try_trait = _named(translated["trait_decls"], "core.ops.try_trait.Try")["def_id"]
+    residual_trait = _named(translated["trait_decls"], "core.ops.try_trait.FromResidual")["def_id"]
+    variable = lambda index: {"TypeVar": {"Free": index}}
+    trait_boundaries = {
+        "u64_u128": ("core.convert.num", from_trait, [_U128, _U64]),
+        "bool_u64": ("core.convert.num", from_trait, [_U64, _BOOL]),
+        "branch": ("core.result", try_trait, [_adt(ids["result"], (variable(0), variable(1)))]),
+        "residual": ("core.result", residual_trait,
+            [_adt(ids["result"], (variable(0), variable(2))),
+             _adt(ids["result"], (_adt(ids["infallible"]), variable(1)))]),
+    }
+    for key, (owner, trait, arguments) in trait_boundaries.items():
+        identity = functions[key]["item_meta"]["name"][-2]["Impl"]["Trait"]
+        history._impl_by_id(impls, identity, owner, trait, arguments)
+    residual_generics = functions["residual"]["generics"]
+    expected_bound = {"regions": [], "skip_binder": {"id": from_trait, "generics": {
+        "regions": [], "types": [variable(2), variable(1)], "const_generics": [], "trait_refs": []}}}
+    bounds = residual_generics.get("trait_clauses", [])
+    if (len(bounds) != 1 or bounds[0].get("origin") != "WhereClauseOnImpl"
+            or bounds[0].get("trait_") != expected_bound
+            or any(residual_generics.get(key) for key in
+                   ("regions_outlive", "types_outlive", "trait_type_constraints"))):
+        raise ValueError("changed reviewed result residual trait boundary")
+    same = [item for item in impls.values() if item.get("item_meta", {}).get("name", [])[:-1] == _path("core.convert")
+            and item.get("impl_trait", {}).get("id") == from_trait
+            and item.get("impl_trait", {}).get("generics", {}).get("types") ==
+            [{"TypeVar": {"Free": 0}}] * 2]
+    if len(same) != 1:
+        raise ValueError("missing reviewed same-error residual conversion")
+    history._impl_by_id(impls, same[0]["def_id"], "core.convert", from_trait,
+                       [{"TypeVar": {"Free": 0}}] * 2)
+    emitted_witnesses = {method["skip_binder"]["id"] for method in same[0].get("methods", [])
+        if isinstance(method, dict) and method.get("skip_binder", {}).get("id") in positions}
+    require_nonrecursive_functions(order, recursive, emitted_witnesses, "release-time error witness")
+    residual_refs = [{"kind": {"TraitImpl": {"id": same[0]["def_id"], "generics": {
+        "regions": [], "types": [_adt(ids["error"])], "const_generics": [], "trait_refs": []}}},
+        "trait_decl_ref": {"regions": [], "skip_binder": {"id": from_trait, "generics": {
+            "regions": [], "types": [_adt(ids["error"])] * 2, "const_generics": [], "trait_refs": []}}}}]
+    edges = []
+    for key, inventory in expected.items():
+        item = functions[key]
+        observed = []
+        for reference, call in _calls(item["body"]):
+            if "Regular" in reference:
+                identity = reference["Regular"]
+                if identity not in by_selected_id:
+                    raise ValueError("release-time reaches a missing or unreviewed callee")
+                callee = by_selected_id[identity]
+                regions = schemas[callee]["regions"]
+                region_kind = "Body"
+                arity = len(schemas[callee]["signature"]["inputs"])
+                edges.append((item["def_id"], identity))
+                if positions[identity] >= positions[item["def_id"]]:
+                    raise ValueError("release-time callee missing or out of order")
+            else:
+                builtin = reference["Builtin"]
+                if builtin == "ArrayRepeat":
+                    callee, regions, region_kind, arity = "repeat", 0, "Body", 1
+                elif builtin in ({"Index": {"is_array": True, "mutability": "Shared", "is_range": False}},
+                                  {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}}):
+                    callee = "index_shared" if builtin["Index"]["mutability"] == "Shared" else "index_mut"
+                    regions, region_kind, arity = 1, "Erased", 2
+                else:
+                    raise ValueError("unapproved release-time builtin")
+            generics = call["func"]["Regular"]["generics"]
+            if (not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics", "trait_refs"}
+                    or len(generics["regions"]) != regions or len(call["args"]) != arity):
+                raise ValueError("changed release-time call arity or lifetimes")
+            for region in generics["regions"]:
+                if (region_kind == "Erased" and region != "Erased" or region_kind == "Body" and
+                    (not isinstance(region, dict) or set(region) != {"Body"} or not isinstance(region["Body"], int))):
+                    raise ValueError("changed release-time call lifetime instantiation")
+            if callee == "residual":
+                if generics["trait_refs"] != residual_refs:
+                    raise ValueError("changed release-time residual conversion")
+            elif callee != "array_clone" and generics["trait_refs"]:
+                raise ValueError("unreviewed release-time call effect or trait")
+            observed.append((callee, tuple(json.dumps(c, sort_keys=True) for c in generics["const_generics"]),
+                             tuple(json.dumps(t, sort_keys=True) for t in generics["types"])))
+        if Counter(observed) != Counter(inventory):
+            raise ValueError("changed release-time direct call inventory or width instantiation: " + key)
+    constants = {
+        "window": (("U64", "9223372036854775807", 2),),
+        "rate": (("Usize", "0", 1), ("U64", "0", 2), ("Usize", "1076", 1)),
+        "timing": (("Usize", "0", 1), ("Usize", "1", 1), ("Usize", "3224", 1)),
+    }
+    for key, values in constants.items():
+        expected_constants = Counter({json.dumps({"Unsigned": [ty, value]}, sort_keys=True): count
+                                      for ty, value, count in values})
+        if _runtime_constants(functions[key]["body"]) != expected_constants:
+            raise ValueError("changed release-time admission mask, index or lattice scale: " + key)
+    return {"selected_function_ids": [functions[key]["def_id"] for key in _ROOT_KEYS],
+            "reachable_function_ids": sorted(by_selected_id),
+            "reachable_local_function_ids": sorted(item["def_id"] for key, item in functions.items() if schemas[key]["local"]),
+            "call_edges": [list(edge) for edge in sorted(set(edges))]}
+
+
+def guard_llbc(path: Path):
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        raise ValueError("could not read a complete release-time LLBC graph") from error

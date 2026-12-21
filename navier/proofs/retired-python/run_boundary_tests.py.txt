@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Run unittest modules and reviewed mutation-method batches in bounded processes."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import importlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+MAX_JOBS = 8
+METHODS_PER_BATCH = 2
+HEAVY_MODULES = {
+    "test_polygon_construction_models": "PolygonConstructionActualSourceTests",
+    "test_manifest_guard_models": "ActualManifestGuardTests",
+    "test_guarded_interval_models": "GuardedIntervalActualTests",
+    "test_episode_producer_graph": "ActualProducerGraph",
+}
+PORTABLE_METHOD_CLASSES = {
+    "test_guarded_interval_models": ("GuardedIntervalPortableTests",),
+    "test_episode_producer_graph": ("PortableProducerGraph",),
+}
+ACTUAL_INPUTS = {
+    "test_polygon_construction_models": "NAVIER_POLYGON_CONSTRUCTION_LLBC",
+    "test_manifest_guard_models": "NAVIER_MANIFEST_GUARD_LLBC",
+    "test_guarded_interval_models": "NAVIER_GUARDED_INTERVAL_LLBC",
+    "test_episode_producer_graph": "NAVIER_EPISODE_PRODUCER_LLBC",
+}
+
+
+def _jobs(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("jobs must be an integer from 1 to 8") from error
+    if not 1 <= count <= MAX_JOBS:
+        raise argparse.ArgumentTypeError("jobs must be an integer from 1 to 8")
+    return count
+
+
+def _module_name(name: str) -> str:
+    # Match unittest's conversion of existing module filenames into import names.
+    if os.path.isfile(name) and name.lower().endswith(".py"):
+        if os.path.isabs(name):
+            relative = os.path.relpath(name)
+            if os.path.isabs(relative) or relative.startswith(os.pardir):
+                return name
+            name = relative
+        return os.path.normpath(name)[:-3].replace("\\", ".").replace("/", ".")
+    return name
+
+
+def _cases(name: str) -> list[unittest.TestCase]:
+    module = importlib.import_module(name)
+    if hasattr(module, "load_tests"):
+        raise ValueError("method batching does not support custom load_tests: " + name)
+    if any(hasattr(module, hook) for hook in ("setUpModule", "tearDownModule")):
+        raise ValueError("unexpected module fixtures in reviewed batching module: " + name)
+    loader = unittest.TestLoader()
+    suite = loader.loadTestsFromModule(module)
+    if loader.errors:
+        raise ValueError("unittest discovery failed: " + "\n".join(loader.errors))
+    cases = []
+
+    def visit(item):
+        if type(item) is unittest.TestSuite:
+            for child in item:
+                visit(child)
+        elif isinstance(item, unittest.TestCase):
+            expected = f"{type(item).__module__}.{type(item).__qualname__}.{item._testMethodName}"
+            if type(item).__module__ != name or item.id() != expected:
+                raise ValueError("unsupported unittest case identity: " + item.id())
+            cases.append(item)
+        else:
+            raise ValueError("unsupported unittest discovery item")
+
+    visit(suite)
+    if not cases:
+        raise ValueError("empty heavy-module discovery: " + name)
+    return cases
+
+
+def _discover(module: str, destination: Path) -> None:
+    name = _module_name(module)
+    if name not in HEAVY_MODULES:
+        raise ValueError("unreviewed module requested method batching: " + name)
+    cases = _cases(name)
+    result = {"module": module, "module_name": name,
+              "cases": [{"id": case.id(), "class": type(case).__qualname__} for case in cases]}
+    destination.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+
+def _coverage(ids: list[str], partitions: list[dict]) -> None:
+    if (not isinstance(ids, list) or not ids
+            or any(not isinstance(identity, str) or not identity for identity in ids)):
+        raise ValueError("malformed discovered unittest case identities")
+    selected = []
+    for partition in partitions:
+        batch = partition["case_ids"]
+        if (not isinstance(batch, list) or not batch
+                or any(not isinstance(identity, str) or not identity for identity in batch)):
+            raise ValueError("empty or malformed unittest method batch")
+        selected.extend(batch)
+    if Counter(selected) != Counter(ids):
+        raise ValueError("batched unittest coverage differs from discovered case ID multiset")
+
+
+def _partitions(discovery: dict) -> list[dict]:
+    name, groups = discovery["module_name"], {}
+    for case in discovery["cases"]:
+        if not isinstance(case["class"], str) or not case["id"].startswith(name + "." + case["class"] + "."):
+            raise ValueError("malformed discovered unittest class identity")
+        groups.setdefault(case["class"], []).append(case["id"])
+    actual = HEAVY_MODULES[name]
+    if actual not in groups:
+        raise ValueError("missing reviewed actual-source test class: " + actual)
+    partitions = []
+    for class_name, ids in groups.items():
+        methods = class_name == actual or class_name in PORTABLE_METHOD_CLASSES.get(name, ())
+        size = METHODS_PER_BATCH if methods else len(ids)
+        for offset in range(0, len(ids), size):
+            partitions.append({"class": class_name, "mode": "methods" if methods else "class",
+                               "case_ids": ids[offset:offset + size]})
+    _coverage([case["id"] for case in discovery["cases"]], partitions)
+    return partitions
+
+
+class _RecordedResult(unittest.TextTestResult):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.executed_ids = []
+        self.subtests = 0
+        self.fixture_skips = 0
+
+    def startTest(self, test):
+        self.executed_ids.append(test.id())
+        super().startTest(test)
+
+    def addSubTest(self, test, subtest, error):
+        self.subtests += 1
+        super().addSubTest(test, subtest, error)
+
+    def addSkip(self, test, reason):
+        if not isinstance(test, unittest.TestCase):
+            self.fixture_skips += 1
+        super().addSkip(test, reason)
+
+
+def _execution_coverage(receipt: dict, requested: list[str], name: str, class_name: str) -> None:
+    if receipt["selected_ids"] != requested:
+        raise ValueError("unittest batch execution receipt disagrees with selected cases")
+    complete = Counter(receipt["executed_ids"]) == Counter(requested)
+    actual = class_name == HEAVY_MODULES[name]
+    configured = ACTUAL_INPUTS[name] in os.environ
+    if actual and configured:
+        if not complete or receipt["skips"] or receipt["fixture_skips"]:
+            raise ValueError("configured actual-source batch did not execute every selected case without skips")
+    elif receipt["fixture_skips"]:
+        if not actual or configured or receipt["executed_ids"]:
+            raise ValueError("unexpected unittest fixture skip")
+    elif not complete:
+        raise ValueError("executed unittest case coverage differs from requested case ID multiset")
+
+
+def _execute_batch(path: Path) -> int:
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    name = plan["module_name"]
+    if name not in HEAVY_MODULES or _module_name(plan["module"]) != name:
+        raise ValueError("unreviewed unittest batch module")
+    _coverage(plan["discovered_ids"], plan["partitions"])
+    requested = plan["partitions"][plan["batch_index"]]["case_ids"]
+    cases = _cases(name)
+    available = {}
+    for case in cases:
+        available.setdefault(case.id(), []).append(case)
+    if Counter(requested) - Counter(case.id() for case in cases):
+        raise ValueError("missing unittest batch selector")
+    if Counter(case.id() for case in cases) != Counter(plan["discovered_ids"]):
+        raise ValueError("unittest discovery changed before batch execution")
+    selected = [available[identity].pop(0) for identity in requested]
+    start = time.monotonic()
+    result = unittest.TextTestRunner(resultclass=_RecordedResult).run(unittest.TestSuite(selected))
+    receipt = {"status": "passed" if result.wasSuccessful() else "failed",
+               "selected_ids": requested, "executed_ids": result.executed_ids,
+               "tests_run": result.testsRun, "subtests": result.subtests,
+               "failures": len(result.failures), "errors": len(result.errors),
+               "skips": len(result.skipped), "fixture_skips": result.fixture_skips,
+               "actual_input_configured": ACTUAL_INPUTS[name] in os.environ,
+               "skip_reasons": [[str(test), reason] for test, reason in result.skipped],
+               "elapsed_seconds": time.monotonic() - start}
+    if result.wasSuccessful():
+        try:
+            _execution_coverage(receipt, requested, name, plan["partitions"][plan["batch_index"]]["class"])
+        except ValueError as error:
+            receipt.update(status="failed", error=str(error))
+            path.with_suffix(".run.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+            raise
+    path.with_suffix(".run.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return 0 if result.wasSuccessful() else 1
+
+
+def _results(output: Path, jobs: int, invocations: list[dict], status: str,
+             interrupted: int | None = None, error: str | None = None) -> None:
+    report = {"status": status, "jobs": jobs, "signal": interrupted,
+              "error": error, "methods_per_batch": METHODS_PER_BATCH,
+              "invocations": sorted(invocations, key=lambda item: (
+                  item["index"], item["phase"] != "discovery", item.get("batch_index", 0)))}
+    temporary = output / "results.json.tmp"
+    temporary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(output / "results.json")
+
+
+def _diagnostic(output: Path, invocation: dict) -> None:
+    path = output / invocation["log"]
+    tail = path.read_text(encoding="utf-8", errors="replace")[-6000:]
+    print(f"Module log: {path}", flush=True)
+    if tail:
+        print(tail, end="" if tail.endswith("\n") else "\n", flush=True)
+
+
+def _reap(active: dict, invocations: list[dict]) -> None:
+    """Stop only our direct children; the caller owns their shared process group."""
+    cancelled = set()
+    for index, (process, _) in active.items():
+        if process.poll() is None:
+            cancelled.add(index)
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+    deadline = time.monotonic() + 2
+    for index, (process, log) in active.items():
+        try:
+            try:
+                code = process.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                code = process.wait()
+            invocations[index].update(returncode=code, status=(
+                "interrupted" if index in cancelled else "passed" if code == 0 else "failed"))
+        finally:
+            log.close()
+    active.clear()
+
+
+def run_modules(modules: list[str], output: Path, jobs: int = 4) -> int:
+    """Run every argument, including repeats, and retain partial failure evidence."""
+    if not modules or type(jobs) is not int or not 1 <= jobs <= MAX_JOBS:
+        raise ValueError("request at least one module and between 1 and 8 jobs")
+    output.mkdir(parents=True, exist_ok=False)
+    invocations = []
+    for index, module in enumerate(modules, 1):
+        discovery = _module_name(module) in HEAVY_MODULES
+        invocations.append({"index": index, "module": module,
+            "phase": "discovery" if discovery else "module", "batch_index": 0,
+            "log": f"{index:04d}-discovery.log" if discovery else f"{index:04d}.log",
+            "selectors": [] if discovery else [module], "case_ids": None,
+            "status": "pending", "pid": None, "returncode": None})
+    active = {}
+    diagnosed = set()
+    interrupted = None
+    error = None
+
+    def stop(signum, _frame):
+        nonlocal interrupted
+        if interrupted is None:
+            interrupted = signum
+
+    handlers = {signum: signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)}
+    for signum in handlers:
+        signal.signal(signum, stop)
+
+    def command(invocation):
+        if invocation["phase"] == "module":
+            return [sys.executable, "-B", "-m", "unittest", invocation["module"]]
+        launcher = str(Path(__file__).resolve())
+        if invocation["phase"] == "discovery":
+            return [sys.executable, "-B", launcher, "--discovery-child", invocation["module"],
+                    str(output / f"{invocation['index']:04d}-discovery.json")]
+        return [sys.executable, "-B", launcher, "--batch-child", str(output / invocation["plan"])]
+
+    def complete(invocation):
+        if invocation["phase"] == "discovery":
+            discovery = json.loads((output / f"{invocation['index']:04d}-discovery.json").read_text())
+            if discovery["module"] != invocation["module"] or discovery["module_name"] != _module_name(invocation["module"]):
+                raise ValueError("discovery module custody changed")
+            partitions = _partitions(discovery)
+            ids = [case["id"] for case in discovery["cases"]]
+            invocation["case_ids"] = ids
+            for batch_index, partition in enumerate(partitions):
+                prefix = f"{invocation['index']:04d}-batch-{batch_index + 1:04d}"
+                plan = {**discovery, "discovered_ids": ids, "partitions": partitions,
+                        "batch_index": batch_index}
+                (output / (prefix + ".plan.json")).write_text(json.dumps(plan, indent=2) + "\n")
+                invocations.append({"index": invocation["index"], "module": invocation["module"],
+                    "phase": "batch", "mode": partition["mode"], "batch_index": batch_index + 1,
+                    "class": partition["class"], "log": prefix + ".log", "plan": prefix + ".plan.json",
+                    "selectors": partition["case_ids"], "case_ids": partition["case_ids"],
+                    "status": "pending", "pid": None, "returncode": None})
+        elif invocation["phase"] == "batch":
+            receipt = json.loads((output / invocation["plan"]).with_suffix(".run.json").read_text())
+            _execution_coverage(receipt, invocation["case_ids"], _module_name(invocation["module"]), invocation["class"])
+            if receipt["status"] != "passed":
+                raise ValueError("unittest batch execution receipt disagrees with selected cases")
+            invocation["execution"] = receipt
+
+    def priority(index):
+        item = invocations[index]
+        if item["phase"] == "discovery":
+            return (0, 0, item["index"])
+        if item.get("mode") == "methods":
+            return (1, item["batch_index"], item["index"])
+        return (2, item["index"], item["batch_index"])
+
+    try:
+        _results(output, jobs, invocations, "running")
+        while (any(item["status"] == "pending" for item in invocations) or active) and interrupted is None:
+            pending = sorted((index for index, item in enumerate(invocations)
+                              if item["status"] == "pending"), key=priority)
+            for index in pending[:max(0, jobs - len(active))]:
+                if interrupted is not None:
+                    break
+                log = (output / invocations[index]["log"]).open("wb")
+                try:
+                    process = subprocess.Popen(
+                        command(invocations[index]),
+                        stdout=log, stderr=subprocess.STDOUT, start_new_session=False)
+                except OSError as failure:
+                    log.write((str(failure) + "\n").encode("utf-8"))
+                    log.close()
+                    invocations[index].update(status="failed", error=str(failure))
+                    _diagnostic(output, invocations[index])
+                    diagnosed.add(index)
+                else:
+                    active[index] = (process, log)
+                    invocations[index].update(status="running", pid=process.pid)
+                _results(output, jobs, invocations, "running")
+            completed = []
+            for index, (process, log) in active.items():
+                code = process.poll()
+                if code is not None:
+                    process.wait()
+                    log.close()
+                    invocations[index].update(returncode=code, status="passed" if code == 0 else "failed")
+                    if code == 0:
+                        try:
+                            complete(invocations[index])
+                        except Exception as failure:
+                            message = f"{type(failure).__name__}: {failure}"
+                            invocations[index].update(status="failed", error=message)
+                            with (output / invocations[index]["log"]).open("a") as retained:
+                                retained.write(message + "\n")
+                    completed.append(index)
+                    print(f"{invocations[index]['log']} {invocations[index]['module']}: {invocations[index]['status']} ({code})", flush=True)
+                    if invocations[index]["status"] == "failed":
+                        _diagnostic(output, invocations[index])
+                        diagnosed.add(index)
+            for index in completed:
+                del active[index]
+            if completed:
+                _results(output, jobs, invocations, "running")
+            elif active and interrupted is None:
+                time.sleep(0.05)
+    except KeyboardInterrupt:
+        interrupted = signal.SIGINT
+    except Exception as failure:
+        error = f"{type(failure).__name__}: {failure}"
+    finally:
+        try:
+            _reap(active, invocations)
+        finally:
+            for signum, handler in handlers.items():
+                signal.signal(signum, handler)
+    for index, invocation in enumerate(invocations):
+        if invocation["status"] == "failed" and index not in diagnosed:
+            _diagnostic(output, invocation)
+    status = ("interrupted" if interrupted is not None else "failed"
+              if error is not None or any(item["status"] != "passed" for item in invocations) else "passed")
+    _results(output, jobs, invocations, status, interrupted, error)
+    print(f"Boundary modules {status}; results: {output / 'results.json'}", flush=True)
+    failed = [item for item in invocations if item["status"] == "failed"]
+    if failed:
+        # Keep assertion context in the caller's bounded tail after later successes.
+        _diagnostic(output, failed[-1])
+    return 128 + interrupted if interrupted is not None else 0 if status == "passed" else 1
+
+
+def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[1] == "--discovery-child":
+        sys.path.insert(0, os.getcwd())
+        _discover(sys.argv[2], Path(sys.argv[3]))
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--batch-child":
+        sys.path.insert(0, os.getcwd())
+        return _execute_batch(Path(sys.argv[2]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--jobs", type=_jobs, default=4)
+    parser.add_argument("modules", nargs="+")
+    arguments = parser.parse_args()
+    try:
+        return run_modules(arguments.modules, arguments.output, arguments.jobs)
+    except OSError as error:
+        parser.exit(1, f"boundary launcher: {error}\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

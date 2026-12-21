@@ -1,0 +1,928 @@
+"""Guard the actual ordered polygon endpoint and slab traversal source graph.
+
+This retains source identities, input custody, traversal wiring and the reviewed
+arithmetic/standard boundary. Fresh PolygonTraversal Lean proofs establish its
+mathematical meaning; this guard does not reimplement the residual arithmetic.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+_MODULE = "navier.reference.transport.periodic.audit.polygon"
+ROOTS = tuple("crate::reference::transport::periodic::audit::polygon::" + name
+              for name in ("accumulate_endpoint", "slab_charge"))
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/PolygonTraversal", "Arithmetic/PolygonTraversalRegressions")
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_U128 = {"Literal": {"UInt": "U128"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _helpers():
+    # extract imports selector constants before the shared helpers finish loading.
+    import history_models as history
+    import release_time_models as shared
+    import history_delay_models as delay
+    import polygon_models as polygon
+    return history, shared, delay, polygon
+
+
+def _type_ids(translated):
+    _, shared, delay, _ = _helpers()
+    names = {
+        "register": "navier.reference.Register", "operand": "navier.reference.operations.FiniteBinary64",
+        "duration": "navier.reference.duration.Duration", "finite": "navier.binary64.Finite",
+        "nonnegative": "navier.binary64.Nonnegative", "invalid": "navier.binary64.InvalidWord",
+        "row": "navier.reference.triple.Row", "term": "navier.reference.triple.Term",
+        "triple_error": "navier.reference.triple.Error", "admitted": "navier.reference.triple.Admitted",
+        "decoded": "navier.reference.triple.Decoded", "signed": "navier.reference.triple.SignedSum",
+        "capacity": "navier.reference.signed.Capacity", "cell": _MODULE + ".CellWords",
+        "endpoint": _MODULE + ".PolygonEndpoint", "error": _MODULE + ".PolygonError",
+        "quantity": "navier.reference.history.HistoryQuantity", "history_error": "navier.reference.history.HistoryError",
+        "result": "core.result.Result", "option": "core.option.Option", "ordering": "core.cmp.Ordering",
+        "control": "core.ops.control_flow.ControlFlow", "infallible": "core.convert.Infallible",
+    }
+    declarations = {key: shared._named(delay._declarations(translated, "type_decls"), name)
+                    for key, name in names.items()}
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _type_specs(ids):
+    _, shared, _, _ = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    array = lambda ty, width: {"Array": [ty, shared._const(width)]}
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    v = lambda i: {"TypeVar": {"Free": i}}
+    # local, public, lifetime count, type binders, const binders, shape, fields/variants
+    specs = {
+        "register": (True, True, 0, (), ("LIMBS",), "Struct", (("limbs", array(_U64, ("var", 0)), False),)),
+        "operand": (True, True, 0, (), (), "Struct", (("bits", _U64, False), ("decoded", a("finite"), False))),
+        "duration": (True, True, 0, (), (), "Struct", (("bits", _U64, False), ("decoded", a("nonnegative"), False))),
+        "finite": (True, False, 0, (), (), "Struct", (("magnitude", a("nonnegative"), False), ("negative", _BOOL, False))),
+        "nonnegative": (True, False, 0, (), (), "Struct", (("significand", _U64, False), ("shift", _USIZE, False))),
+        "term": (True, True, 0, (), (), "Struct", (("factors", array(_U64, 3), True), ("subtract", _BOOL, True))),
+        "row": (True, True, 1, (), (), "Struct", (("terms", shared._ref(0, {"Slice": a("term")}), False),
+            ("negative", _BOOL, False), ("numerator", r(99), False))),
+        "admitted": (True, False, 0, (), (), "Struct", (("count", _USIZE, False), ("terms", array(a("decoded"), 17), False))),
+        "decoded": (True, False, 0, (), (), "Struct", (("factors", array(a("finite"), 3), False), ("subtract", _BOOL, False))),
+        "signed": (True, False, 0, (), (), "Struct", (("positive", r(99), False), ("negative", r(99), False))),
+        "capacity": (True, False, 0, (), (), "Struct", ()),
+        "cell": (True, False, 0, (), (), "Struct", (("first", _U64, False), ("last", _U64, False),
+            ("at", array(_U64, 3), False))),
+    }
+    enums = {
+        "endpoint": (True, True, (), (("Start", ()), ("Finish", ()))),
+        "triple_error": (True, True, (), (("TermCount", (("actual", _USIZE),)),
+            ("Nonfinite", (("term", _USIZE), ("factor", _USIZE))), ("Capacity", ()))),
+        "invalid": (True, False, (), (("Nonfinite", ()), ("Negative", ()))),
+        "quantity": (True, True, (), tuple((name, ()) for name in ("FieldAmount", "Position", "ElapsedTime",
+            "Circumference", "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition"))),
+        "history_error": (True, True, (), (("Nonfinite", (("quantity", a("quantity")),)),
+            ("Negative", (("quantity", a("quantity")),)), ("ZeroCircumference", ()),
+            ("OutsideCircle", (("quantity", a("quantity")),)), ("CellCount", (("actual", _USIZE),)),
+            ("Capacity", (("quantity", a("quantity")),)))),
+        "error": (True, True, (), (("Exhausted", ()), ("SlabCount", (("actual", _USIZE),)),
+            ("CellCount", (("slab", _USIZE), ("actual", _USIZE), ("expected", _USIZE))),
+            ("ZeroDuration", (("slab", _USIZE),)), ("Residual", (("slab", _USIZE), ("endpoint", a("endpoint")),
+                ("cell", _USIZE), ("error", a("triple_error")))),
+            ("History", (("slab", _USIZE), ("error", a("history_error")))))),
+        "result": (False, True, ("T", "E"), (("Ok", ((None, v(0)),)), ("Err", ((None, v(1)),)))),
+        "option": (False, True, ("T",), (("None", ()), ("Some", ((None, v(0)),)))),
+        "control": (False, True, ("B", "C"), (("Continue", ((None, v(1)),)), ("Break", ((None, v(0)),)))),
+        "infallible": (False, True, (), ()),
+        "ordering": (False, True, (), (("Less", ()), ("Equal", ()), ("Greater", ()))),
+    }
+    for key, (local, public, types, variants) in enums.items():
+        specs[key] = (local, public, 0, types, (), "Enum", variants)
+    return specs
+
+
+def _check_types(declarations, ids):
+    _, _, delay, polygon = _helpers()
+    polygon._check_types({key: declarations[key] for key in ("register", "cell", "term", "row", "capacity", "result")}, ids)
+    for key, (local, public, regions, types, consts, shape, fields) in _type_specs(ids).items():
+        item, meta = declarations[key], declarations[key].get("item_meta", {})
+        if (meta.get("is_local") is not local or meta.get("opacity") != ("Transparent" if local else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not public or set(item.get("kind", {})) != {shape}):
+            raise ValueError("changed polygon-traversal type ownership or shape: " + key)
+        delay._parameters(item, regions=regions, types=types, consts=consts)
+        actual = item["kind"][shape]
+        if shape == "Struct":
+            if [(f.get("name"), f.get("ty"), f.get("attr_info", {}).get("public")) for f in actual] != list(fields):
+                raise ValueError("changed polygon-traversal private storage, widths or custody: " + key)
+        else:
+            if len(actual) != len(fields):
+                raise ValueError("changed polygon-traversal enum coverage: " + key)
+            for i, (variant, (name, members)) in enumerate(zip(actual, fields)):
+                public_variant = public if local else True
+                discriminant = {"Scalar": {"Signed": ["I8", str(i - 1)]}} if key == "ordering" else {
+                    "Scalar": {"Signed": ["Isize", str(i)]}}
+                if (variant.get("id") != i or variant.get("name") != name
+                        or variant.get("attr_info", {}).get("public") is not public_variant
+                        or variant.get("discriminant") != discriminant
+                        or [(f.get("name"), f.get("ty"), f.get("attr_info", {}).get("public"))
+                            for f in variant.get("fields", [])] != [(n, ty, public_variant) for n, ty in members]):
+                    raise ValueError("changed polygon-traversal enum identity or error context: " + key)
+
+
+def _schemas(ids):
+    _, shared, _, polygon = _helpers()
+    schemas = polygon._schemas(ids)
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    row = lambda region: polygon._row(ids, region)
+    result = lambda ty, error="triple_error": shared._adt(ids["result"], (ty, a(error)))
+    array = lambda ty, width: {"Array": [ty, shared._const(width)]}
+    v = lambda i: {"TypeVar": {"Free": i}}
+    def add(key, owner, name, inputs, output, *, receiver=None, regions=0, consts=(), types=(),
+            local=True, public=False, trait=False, extras=False, initializer=None):
+        schemas[key] = {"owner": owner, "name": name, "receiver": receiver, "regions": regions,
+            "consts": consts, "types": types, "local": local, "public": public, "trait": trait,
+            "extras": extras, "outlives": (), "initializer": initializer,
+            "signature": shared._signature(inputs, output)}
+    source = lambda region: shared._ref(region, {"Slice": a("operand")})
+    inputs = [source(0), source(1), array(_U64, 2), a("duration"), _USIZE]
+    add("accumulate_endpoint", _MODULE, "accumulate_endpoint", inputs + [a("endpoint"), shared._ref(2, r(99), "Mut")],
+        result(shared._tuple(), "error"), regions=3)
+    add("slab_charge", _MODULE, "slab_charge", inputs, result(r(132), "error"), regions=2)
+    for key, owner, receiver in (("operand_bits", "navier.reference.operations", a("operand")),
+            ("duration_bits", "navier.reference.duration", a("duration"))):
+        add(key, owner, "to_bits", [receiver], _U64, receiver=receiver, public=True)
+    register = r(("var", 0))
+    add("mul_word", "navier.reference", "mul_word", [shared._ref(0, register), _U64],
+        shared._tuple(register, _U64), receiver=register, regions=1, consts=("LIMBS",), public=True)
+    add("subtract", "navier.reference", "subtract", [shared._ref(0, register, "Mut"), shared._ref(1, register)],
+        shared._tuple(), receiver=register, regions=2, consts=("LIMBS",))
+    add("compare", "navier.reference", "compare", [shared._ref(0, register), shared._ref(1, register)],
+        a("ordering"), receiver=register, regions=2, consts=("LIMBS",))
+    add("sub_word", "core.num", "overflowing_sub", [_U64, _U64], shared._tuple(_U64, _BOOL),
+        receiver=_U64, local=False, public=True)
+    add("u64_u128", "core.convert.num", "from", [_U64], _U128, local=False, public=True, trait=True)
+    add("slice_len", "core.slice", "len", [shared._ref(0, {"Slice": v(0)})], _USIZE,
+        receiver={"Slice": v(0)}, regions=1, types=("T",), local=False, public=True, extras=True)
+    add("branch", "core.result", "branch", [shared._adt(ids["result"], (v(0), v(1)))],
+        shared._adt(ids["control"], (shared._adt(ids["result"], (a("infallible"), v(1))), v(0))),
+        types=("T", "E"), local=False, public=True, trait=True)
+    add("residual", "core.result", "from_residual", [shared._adt(ids["result"], (a("infallible"), v(1)))],
+        shared._adt(ids["result"], (v(0), v(2))), types=("T", "E", "F"),
+        local=False, public=True, trait=True, extras=True)
+    add("triple_evaluate", "navier.reference.triple", "evaluate", [shared._ref(0, {"Slice": a("term")})],
+        result(row(0)), regions=1, public=True)
+    add("admit", "navier.reference.triple", "admit", [shared._ref(0, {"Slice": a("term")})], result(a("admitted")), regions=1)
+    add("sum", "navier.reference.triple", "sum", [shared._ref(0, a("admitted"))],
+        result(shared._tuple(_BOOL, r(99))), receiver=a("admitted"), regions=1)
+    add("decode", "navier.reference.triple", "decode", [a("term"), _USIZE], result(a("decoded")))
+    add("triple_finite", "navier.reference.triple", "finite", [_U64, _USIZE, _USIZE], result(a("finite")))
+    add("product", "navier.reference.triple", "product", [a("nonnegative")] * 3, r(99))
+    add("triple_add", "navier.reference.triple", "add", [shared._ref(0, r(99), "Mut"), shared._ref(1, r(99))],
+        result(shared._tuple()), regions=2)
+    add("finish", "navier.reference.triple", "finish", [a("signed")], shared._tuple(_BOOL, r(99)), receiver=a("signed"))
+    add("term_add", "navier.reference.triple", "term", [shared._ref(0, a("signed"), "Mut"), a("decoded")],
+        result(shared._tuple()), receiver=a("signed"), regions=1)
+    add("finite_from", "navier.binary64", "from_bits", [_U64], shared._adt(ids["option"], (a("finite"),)), receiver=a("finite"))
+    add("nonnegative_from", "navier.binary64", "from_bits", [_U64], result(a("nonnegative"), "invalid"), receiver=a("nonnegative"))
+    add("magnitude", "navier.binary64", "magnitude", [a("finite")], a("nonnegative"), receiver=a("finite"))
+    add("negative", "navier.binary64", "is_negative", [a("finite")], _BOOL, receiver=a("finite"))
+    add("parts", "navier.binary64", "parts", [a("nonnegative")], shared._tuple(_U64, _USIZE), receiver=a("nonnegative"))
+    add("register_zero", "navier.reference", "ZERO", [], register, receiver=register,
+        consts=("LIMBS",), public=True, initializer="register_zero")
+    add("decoded_zero", "navier.reference.triple", "ZERO", [], a("decoded"), receiver=a("decoded"), initializer="decoded_zero")
+    add("finite_zero", "navier.binary64", "ZERO", [], a("finite"), receiver=a("finite"), initializer="finite_zero")
+    return schemas
+
+
+def _select_functions(translated, ids):
+    history, shared, delay, polygon = _helpers()
+    # Preserve the independently reviewed core helper identity checks.
+    core, _ = polygon._select_functions(translated, ids)
+    items = delay._declarations(translated, "fun_decls")
+    schemas, selected = _schemas(ids), {}
+    globals_ = delay._declarations(translated, "global_decls")
+    for key, spec in schemas.items():
+        def matches(item):
+            if key in core:
+                return item["def_id"] == core[key]["def_id"]
+            if key == "slice_len":
+                name = item.get("item_meta", {}).get("name", [])
+                binder = name[-2].get("Impl", {}).get("Ty", {}) if len(name) >= 2 else {}
+                return (name[:-2] == shared._path("core.slice") and name[-1:] == shared._path("len")
+                    and binder.get("kind") == "InherentImplBlock"
+                    and binder.get("skip_binder") == {"Slice": {"TypeVar": {"Bound": [0, 0]}}})
+            if spec["receiver"] is not None:
+                return shared._method(item, spec["owner"], spec["name"], spec["receiver"])
+            name = item.get("item_meta", {}).get("name", [])
+            if spec["trait"]:
+                return (name[:-2] == shared._path(spec["owner"]) and name[-1:] == shared._path(spec["name"])
+                    and len(name) == len(shared._path(spec["owner"])) + 2
+                    and type(name[-2].get("Impl", {}).get("Trait")) is int and item.get("signature") == spec["signature"])
+            return name == shared._path(spec["owner"] + "." + spec["name"])
+        candidates = [item for item in items if matches(item)]
+        if len(candidates) != 1:
+            raise ValueError("missing unique actual polygon-traversal function: " + key)
+        item, meta = candidates[0], candidates[0].get("item_meta", {})
+        initializer = spec.get("initializer")
+        expected_global = None
+        if initializer:
+            matches_global = [g for g in globals_ if g.get("item_meta", {}).get("name") == meta["name"]]
+            if len(matches_global) != 1:
+                raise ValueError("missing unique polygon-traversal ZERO global: " + key)
+            expected_global = matches_global[0]["def_id"]
+        if (item.get("signature") != spec["signature"] or meta.get("is_local") is not spec["local"]
+                or meta.get("opacity") != ("Transparent" if spec["local"] else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not spec["public"]
+                or item.get("is_global_initializer") != expected_global):
+            raise ValueError("changed polygon-traversal signature, visibility, custody or initializer: " + key)
+        delay._parameters(item, regions=spec["regions"], types=spec["types"], consts=spec["consts"], extras=spec["extras"])
+        if key == "slice_len":
+            generics = item["generics"]
+            if (generics["types_outlive"] != [{"regions": [], "skip_binder": [
+                    {"TypeVar": {"Free": 0}}, {"Var": {"Free": 0}}]}]
+                    or any(generics[name] for name in ("trait_clauses", "regions_outlive", "trait_type_constraints"))):
+                raise ValueError("changed polygon-traversal standard slice lifetime boundary")
+        if spec["receiver"] is not None and key not in core:
+            delay._parameters({"generics": meta["name"][-2]["Impl"]["Ty"]["params"]},
+                consts=spec["consts"], types=spec["types"])
+        if spec["local"]:
+            history._complete_local_body(item, len(spec["signature"]["inputs"]))
+        elif item.get("body") != "Opaque":
+            raise ValueError("changed polygon-traversal reviewed standard boundary: " + key)
+        if not spec["trait"] and item.get("src") != "TopLevel":
+            raise ValueError("changed polygon-traversal source declaration owner")
+        selected[key] = item
+    return selected, schemas
+
+
+def _inventory(ids):
+    _, shared, _, polygon = _helpers()
+    inventory = polygon._inventory(ids)
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    row = polygon._row(ids, 0)
+    unit = shared._tuple()
+    pair = shared._tuple(_BOOL, r(99))
+    def call(key, constants=(), types=(), count=1):
+        return [(key, tuple(json.dumps(shared._const(c), sort_keys=True) for c in constants),
+            tuple(json.dumps(t, sort_keys=True) for t in types))] * count
+    index = lambda ty, width, count=1, mutable=False: call("index_mut" if mutable else "index_shared", (width,), (ty,), count)
+    slice_index = lambda ty, count=1: call("slice_index", types=(ty,), count=count)
+    branch = lambda ty, count=1: call("branch", types=(ty, a("triple_error")), count=count)
+    residual = lambda ty, count=1: call("residual", types=(ty, a("triple_error"), a("triple_error")), count=count)
+    var = ("var", 0)
+    inventory.update({
+        "accumulate_endpoint": call("slice_len", types=(a("operand"),)) + slice_index(a("operand"), 5)
+            + call("operand_bits", count=5) + call("duration_bits") + call("residual_terms")
+            + call("array_slice", (6,), (a("term"),)) + call("triple_evaluate") + call("add_row"),
+        "slab_charge": call("accumulate_endpoint", count=2) + call("branch", types=(unit, a("error")), count=2)
+            + call("residual", types=(r(132), a("error"), a("error")), count=2) + call("align_charge"),
+        "operand_bits": [], "duration_bits": [], "register_zero": call("repeat", (var,), (_U64,)),
+        "decoded_zero": call("repeat", (3,), (a("finite"),)), "finite_zero": [],
+        "mul_word": call("repeat", (var,), (_U64,)) + index(_U64, var) + index(_U64, var, mutable=True)
+            + call("u64_u128", count=2),
+        "subtract": index(_U64, var, 2) + index(_U64, var, mutable=True) + call("sub_word", count=2) + call("bool_u64"),
+        "compare": index(_U64, var, 4),
+        "triple_evaluate": call("admit") + call("sum") + branch(a("admitted")) + branch(pair) + residual(row, 2),
+        "admit": call("slice_len", types=(a("term"),)) + call("repeat", (17,), (a("decoded"),))
+            + slice_index(a("term")) + call("decode") + branch(a("decoded"))
+            + index(a("decoded"), 17, mutable=True) + residual(a("admitted")),
+        "sum": call("repeat", (99,), (_U64,), 2) + index(a("decoded"), 17)
+            + call("term_add") + branch(unit) + call("finish") + residual(pair),
+        "decode": index(_U64, 3, 3) + call("triple_finite", count=3) + branch(a("finite"), 3) + residual(a("decoded"), 3),
+        "term_add": index(a("finite"), 3, 6) + call("magnitude", count=3) + call("negative", count=3)
+            + call("product") + call("triple_add", count=2),
+        "finish": call("compare", (99,)) + call("subtract", (99,), count=2),
+        "triple_finite": call("finite_from"),
+        "product": call("parts", count=3) + call("from_limbs", (1,)) + call("mul_word", (1,)) + index(_U64, 1)
+            + call("from_limbs", (2,)) + call("mul_word", (2,)) + index(_U64, 2, 2) + call("from_limbs", (3,))
+            + call("repeat", (99,), (_U64,)) + call("shifted_limb", (3,)) + index(_U64, 99, mutable=True),
+        "triple_add": call("overflowing_add", (99,)),
+        "finite_from": call("nonnegative_from") + call("parts"),
+        "nonnegative_from": [], "magnitude": [], "negative": [], "parts": [],
+    })
+    return {key: inventory[key] for key, spec in _schemas(ids).items() if spec["local"]}
+
+
+def _global_references(value):
+    _, _, delay, _ = _helpers()
+    references = []
+    for node in delay._walk(value):
+        if "Global" in node:
+            reference = node["Global"]
+            if (not isinstance(reference, dict) or set(reference) != {"id", "generics"}
+                    or type(reference["id"]) is not int):
+                raise ValueError("unreviewed polygon-traversal global reference")
+            references.append(reference)
+    return references
+
+
+def _place(place):
+    kind = place.get("kind")
+    if isinstance(kind, dict) and set(kind) == {"Local"} and type(kind["Local"]) is int:
+        return kind["Local"]
+    if isinstance(kind, dict) and set(kind) == {"Global"}:
+        reference = kind["Global"]
+        return ("global", reference["id"], reference["generics"])
+    if isinstance(kind, dict) and set(kind) == {"Projection"}:
+        base, projection = kind["Projection"]
+        if projection == "Deref":
+            return ("deref", _place(base))
+        if projection == "PtrMetadata":
+            return ("metadata", _place(base))
+        if isinstance(projection, dict) and set(projection) == {"Field"}:
+            owner, index = projection["Field"]
+            if isinstance(owner, dict) and set(owner) == {"Adt"}:
+                identity, variant = owner["Adt"]
+                return ("field", _place(base), identity, variant, index)
+            if isinstance(owner, dict) and set(owner) == {"Tuple"}:
+                return ("tuple", _place(base), index)
+    raise ValueError("unreviewed polygon-traversal place")
+
+
+def _operand(operand):
+    if not isinstance(operand, dict) or len(operand) != 1:
+        raise ValueError("unreviewed polygon-traversal operand")
+    kind, value = next(iter(operand.items()))
+    if kind in ("Copy", "Move"):
+        return (kind, _place(value))
+    if kind == "Const" and isinstance(value, dict) and set(value) == {"kind", "ty"}:
+        literal = value["kind"]
+        if isinstance(literal, dict) and set(literal) == {"Literal"}:
+            return ("const", literal, value["ty"])
+    raise ValueError("unreviewed polygon-traversal operand or function pointer")
+
+
+def _builtin_key(builtin):
+    if builtin == "ArrayRepeat":
+        return "repeat"
+    if builtin == "ArrayToSliceShared":
+        return "array_slice"
+    if builtin in ({"Index": {"is_array": True, "mutability": "Shared", "is_range": False}},
+            {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}},
+            {"Index": {"is_array": False, "mutability": "Shared", "is_range": False}}):
+        index = builtin["Index"]
+        return "slice_index" if not index["is_array"] else "index_shared" if index["mutability"] == "Shared" else "index_mut"
+    raise ValueError("unapproved polygon-traversal builtin")
+
+
+def _actions(block, function_keys):
+    """Retain every traversal action; discard only storage and FakeRead bookkeeping."""
+    if not isinstance(block, dict) or not isinstance(block.get("statements"), list):
+        raise ValueError("incomplete polygon-traversal block")
+    actions = []
+    for statement in block["statements"]:
+        kind = statement.get("kind")
+        if kind in ("Return", "UnwindResume"):
+            actions.append(kind)
+            continue
+        if not isinstance(kind, dict) or len(kind) != 1:
+            raise ValueError("unreviewed polygon-traversal structured effect")
+        tag, value = next(iter(kind.items()))
+        if tag in ("StorageLive", "StorageDead"):
+            if type(value) is not int:
+                raise ValueError("malformed polygon-traversal storage bookkeeping")
+            continue
+        if tag == "Borrowck" and isinstance(value, dict) and set(value) == {"FakeRead"}:
+            _place(value["FakeRead"])
+            continue
+        if tag == "Assign" and isinstance(value, list) and len(value) == 2:
+            destination, expression = value
+            if not isinstance(expression, dict) or len(expression) != 1:
+                raise ValueError("unreviewed polygon-traversal assignment")
+            operation, argument = next(iter(expression.items()))
+            if operation == "Use" and isinstance(argument, list) and len(argument) == 2 and argument[1] == "Yes":
+                expression_key = ("use", _operand(argument[0]))
+            elif operation == "Ref" and isinstance(argument, dict) and set(argument) == {"place", "kind", "ptr_metadata"}:
+                _, shared, _, _ = _helpers()
+                metadata = {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}
+                source = argument["place"]
+                if "Slice" in source.get("ty", {}):
+                    base, projection = source["kind"]["Projection"]
+                    if projection != "Deref":
+                        raise ValueError("changed polygon-traversal slice borrow")
+                    metadata = {"Copy": {"kind": {"Projection": [base, "PtrMetadata"]}, "ty": _USIZE}}
+                if argument["ptr_metadata"] != metadata:
+                    raise ValueError("changed polygon-traversal borrow metadata")
+                expression_key = ("ref", argument["kind"], _place(argument["place"]))
+            elif operation == "Aggregate" and isinstance(argument, list) and len(argument) == 2:
+                aggregate, operands = argument
+                if not isinstance(aggregate, dict) or len(aggregate) != 1 or next(iter(aggregate)) not in ("Adt", "Array"):
+                    raise ValueError("unreviewed polygon-traversal constructor")
+                if "Adt" in aggregate and (len(aggregate["Adt"]) != 3 or aggregate["Adt"][2] is not None):
+                    raise ValueError("unreviewed polygon-traversal union construction")
+                expression_key = ("aggregate", aggregate, tuple(_operand(arg) for arg in operands))
+            elif operation == "BinaryOp" and isinstance(argument, list) and len(argument) == 3:
+                expression_key = ("binary", argument[0], _operand(argument[1]), _operand(argument[2]))
+            else:
+                raise ValueError("unreviewed polygon-traversal assignment or effect")
+            actions.append(("assign", _place(destination), expression_key))
+        elif tag == "Call":
+            call = value["call"]
+            target = call["func"]["Regular"]["kind"]["Fun"]
+            if set(target) == {"Regular"} and target["Regular"] in function_keys:
+                callee = function_keys[target["Regular"]]
+            elif set(target) == {"Builtin"}:
+                callee = _builtin_key(target["Builtin"])
+            else:
+                raise ValueError("unreviewed polygon-traversal caller target")
+            actions.append(("call", callee, _place(call["dest"]), tuple(_operand(arg) for arg in call["args"]),
+                _actions(value["on_unwind"], function_keys)))
+        elif tag == "Switch" and isinstance(value, dict) and set(value) == {"Match"}:
+            place, branches, otherwise = value["Match"]
+            if otherwise is not None:
+                raise ValueError("changed polygon-traversal complete enum coverage")
+            actions.append(("match", _place(place), tuple((tuple(variants), _actions(body, function_keys))
+                for variants, body in branches)))
+        elif tag == "Switch" and isinstance(value, dict) and set(value) == {"If"}:
+            condition, yes, no = value["If"]
+            actions.append(("if", _operand(condition), _actions(yes, function_keys), _actions(no, function_keys)))
+        elif tag == "Loop":
+            actions.append(("loop", _actions(value, function_keys)))
+        elif tag in ("Break", "Continue") and type(value) is int:
+            actions.append((tag.lower(), value))
+        elif tag == "Abort":
+            actions.append(("abort", value))
+        else:
+            raise ValueError("unreviewed polygon-traversal caller effect: " + tag)
+    return actions
+
+
+def _root_local_types(ids, key):
+    _, shared, _, polygon = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    b = lambda region, ty, mut="Shared": {"Ref": [{"Body": region}, ty, mut]}
+    array = lambda ty, width: {"Array": [ty, shared._const(width)]}
+    unit = shared._tuple()
+    source = {"Slice": a("operand")}
+    result = lambda ty, error="error": shared._adt(ids["result"], (ty, a(error)))
+    row = lambda region: {"Adt": {**polygon._row(ids, 0)["Adt"], "generics": {
+        **polygon._row(ids, 0)["Adt"]["generics"], "regions": [{"Body": region}]}}}
+    control = shared._adt(ids["control"], (shared._adt(ids["result"], (a("infallible"), a("error"))), unit))
+    residual = shared._adt(ids["result"], (a("infallible"), a("error")))
+    if key == "slab_charge":
+        return [result(r(132)), b(1, source), b(2, source), array(_U64, 2), a("duration"), _USIZE,
+            r(99), control, result(unit), b(3, source), b(4, source), array(_U64, 2), a("duration"), _USIZE,
+            a("endpoint"), b(6, r(99), "Mut"), b(7, r(99), "Mut"), residual, residual, unit,
+            control, result(unit), b(8, source), b(9, source), array(_U64, 2), a("duration"), _USIZE,
+            a("endpoint"), b(10, r(99), "Mut"), b(11, r(99), "Mut"), residual, residual, unit,
+            r(132), b(13, r(99)), b(14, r(99))]
+    return [result(unit), b(1, source), b(2, source), array(_U64, 2), a("duration"), _USIZE,
+        a("endpoint"), b(4, r(99), "Mut"), _USIZE, b(5, source), b(6, source), _USIZE, _BOOL,
+        _USIZE, _USIZE, _USIZE, _BOOL, *[_USIZE] * 6, _BOOL, *[_USIZE] * 6, array(a("term"), 6), a("cell"),
+        _U64, a("operand"), _USIZE, _U64, a("operand"), _USIZE, array(_U64, 3),
+        _U64, a("operand"), _USIZE, _U64, a("operand"), _USIZE, _U64, a("operand"), _USIZE,
+        array(_U64, 2), _U64, a("duration"), row(8), result(row(10), "triple_error"),
+        b(12, {"Slice": a("term")}), b(14, array(a("term"), 6)), b(15, array(a("term"), 6)),
+        row(16), a("triple_error"), a("error"), _USIZE, a("endpoint"), _USIZE, a("triple_error"),
+        result(unit, "capacity"), b(17, r(99), "Mut"), b(20, row(21)), b(22, row(23)),
+        a("error"), _USIZE, a("endpoint"), _USIZE, a("triple_error"), _USIZE, unit,
+        *[{"Ref": ["Erased", ty, "Shared"]} for _ in range(5) for ty in (source, a("operand"))]]
+
+
+def _expected_actions(ids, globals_, key):
+    """The reviewed source transport, with generated locals kept explicit.
+
+    Loop arithmetic here describes indices and control flow, not the numerical
+    residual calculation, which remains the separate PolygonCharge proof seam.
+    """
+    _, shared, _, _ = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    unit = shared._tuple()
+    result = lambda ty: shared._adt(ids["result"], (ty, a("error")))
+    copy = lambda place: ("Copy", place)
+    move = lambda place: ("Move", place)
+    constant = lambda ty, number: ("const", {"Literal": {"Scalar": {"Unsigned": [ty, str(number)]}}},
+        _U64 if ty == "U64" else _USIZE)
+    boolean = lambda value: ("const", {"Literal": {"Bool": value}}, _BOOL)
+    deref = lambda place: ("deref", place)
+    field = lambda place, ty, variant, index=0: ("field", place, ids[ty], variant, index)
+    use = lambda dst, operand: ("assign", dst, ("use", operand))
+    ref = lambda dst, src, mut="Shared": ("assign", dst, ("ref", mut, src))
+    aggregate = lambda dst, ty, variant, operands: ("assign", dst,
+        ("aggregate", {"Adt": [ty["Adt"], variant, None]}, tuple(operands)))
+    call = lambda name, dst, args: ("call", name, dst, tuple(args),
+        [("abort", "UndefinedBehavior")] if name in ("slice_index", "array_slice", "repeat") else ["UnwindResume"])
+    match = lambda place, yes, no: ("match", place, (((0,), yes), ((1,), no)))
+    binary = lambda dst, operation, left, right: ("assign", dst, ("binary", operation, left, right))
+    global_ = lambda name, constants=(): ("global", globals_[name], {
+        "regions": [], "types": [], "const_generics": [shared._const(c) for c in constants], "trait_refs": []})
+    if key == "slab_charge":
+        finish = [use(32, copy(field(20, "control", 0))), ref(35, 6), ref(34, deref(35)),
+            call("align_charge", 33, (move(34),)), aggregate(0, result(r(132)), 0, (move(33),)), "Return"]
+        finish_error = [use(30, move(field(20, "control", 1))), use(31, move(30)), call("residual", 0, (move(31),))]
+        start_ok = [use(19, copy(field(7, "control", 0))), ref(22, deref(1)), ref(23, deref(2)),
+            use(24, copy(3)), use(25, copy(4)), use(26, copy(5)), aggregate(27, a("endpoint"), 1, ()),
+            ref(29, 6, "Mut"), ref(28, deref(29), "TwoPhaseMut"),
+            call("accumulate_endpoint", 21, tuple(move(i) for i in range(22, 29))), call("branch", 20, (move(21),)),
+            match(20, finish, finish_error)]
+        start_error = [use(17, move(field(7, "control", 1))), use(18, move(17)), call("residual", 0, (move(18),))]
+        return [use(6, copy(global_("register_zero", (99,)))), ref(9, deref(1)), ref(10, deref(2)),
+            use(11, copy(3)), use(12, copy(4)), use(13, copy(5)), aggregate(14, a("endpoint"), 0, ()),
+            ref(16, 6, "Mut"), ref(15, deref(16), "TwoPhaseMut"),
+            call("accumulate_endpoint", 8, tuple(move(i) for i in range(9, 16))), call("branch", 7, (move(8),)),
+            match(7, start_ok, start_error), "Return"]
+    if key == "accumulate_endpoint":
+        # previous wraps 0 to cells-1; next wraps cells-1 to 0.
+        indices = [use(17, copy(11)), binary(16, "Eq", move(17), constant("Usize", 0)),
+            ("if", move(16), [use(18, copy(8)), binary(19, {"Sub": "Panic"}, copy(18), constant("Usize", 1)), use(15, move(19))],
+                [use(20, copy(11)), binary(21, {"Sub": "Panic"}, copy(20), constant("Usize", 1)), use(15, move(21))]),
+            use(25, copy(11)), binary(26, {"Add": "Panic"}, copy(25), constant("Usize", 1)), use(24, move(26)),
+            use(27, copy(8)), binary(23, "Eq", move(24), move(27)),
+            ("if", move(23), [use(22, constant("Usize", 0))], [use(28, copy(11)),
+                binary(29, {"Add": "Panic"}, copy(28), constant("Usize", 1)), use(22, move(29))])]
+        words = []
+        # Actual first/last words and previous/current/next words of the selected endpoint.
+        for source, index, index_local, slice_local, item_local, value_local, word_local in (
+                (1, 11, 34, 74, 75, 33, 32), (2, 11, 37, 76, 77, 36, 35),
+                (10, 15, 41, 78, 79, 40, 39), (10, 11, 44, 80, 81, 43, 42), (10, 22, 47, 82, 83, 46, 45)):
+            words += [use(index_local, copy(index)), ref(slice_local, deref(source)),
+                call("slice_index", item_local, (move(slice_local), copy(index_local))),
+                use(value_local, copy(deref(item_local))), call("operand_bits", word_local, (move(value_local),))]
+        words += [("assign", 38, ("aggregate", {"Array": [_U64, shared._const(3)]}, tuple(move(i) for i in (39, 42, 45)))),
+            aggregate(31, a("cell"), None, (move(32), move(35), move(38))), use(48, copy(3)), use(50, copy(4)),
+            call("duration_bits", 49, (move(50),)), call("residual_terms", 30, (move(31), move(48), move(49))),
+            ref(55, 30), ref(54, deref(55)), call("array_slice", 53, (move(54),)), call("triple_evaluate", 52, (move(53),))]
+        row_error = [use(57, copy(field(52, "result", 1))), use(59, copy(5)), use(60, copy(6)), use(61, copy(11)),
+            use(62, copy(57)), aggregate(58, a("error"), 4, tuple(move(i) for i in (59, 60, 61, 62))),
+            aggregate(0, result(unit), 1, (move(58),)), ("break", 0)]
+        add_error = [use(68, copy(5)), use(69, copy(6)), use(70, copy(11)), aggregate(71, a("triple_error"), 2, ()),
+            aggregate(67, a("error"), 4, tuple(move(i) for i in (68, 69, 70, 71))),
+            aggregate(0, result(unit), 1, (move(67),)), ("break", 0)]
+        loop = [use(13, copy(11)), use(14, copy(8)), binary(12, "Lt", move(13), move(14)),
+            ("if", move(12), indices + words + [match(52, [], row_error), use(56, move(field(52, "result", 0))),
+                use(51, move(56)), ref(64, deref(7), "TwoPhaseMut"), ref(66, 51), ref(65, deref(66)),
+                call("add_row", 63, (move(64), move(65))), match(63, [], add_error),
+                binary(72, {"Add": "Panic"}, copy(11), constant("Usize", 1)), use(11, move(72)), ("continue", 0)],
+                [aggregate(73, unit, None, ()), aggregate(0, result(unit), 0, (move(73),)), "Return"])]
+        return [ref(9, deref(1)), call("slice_len", 8, (move(9),)),
+            match(6, [use(10, copy(1))], [ref(10, deref(2))]), use(11, constant("Usize", 0)), ("loop", loop), "Return"]
+    if key in ("operand_bits", "duration_bits"):
+        owner = "operand" if key == "operand_bits" else "duration"
+        return [use(0, copy(field(1, owner, None))), "Return"]
+    if key == "register_zero":
+        return [call("repeat", 1, (constant("U64", 0),)), aggregate(0, r(("var", 0)), None, (move(1),)), "Return"]
+    if key == "decoded_zero":
+        return [call("repeat", 1, (copy(global_("finite_zero")),)),
+            aggregate(0, a("decoded"), None, (move(1), boolean(False))), "Return"]
+    if key == "finite_zero":
+        return [aggregate(1, a("nonnegative"), None, (constant("U64", 0), constant("Usize", 0))),
+            aggregate(0, a("finite"), None, (move(1), boolean(False))), "Return"]
+    if key == "residual_terms":
+        actions = [use(4, constant("U64", 4607182418800017408))]
+        for term, factors, words, source_field, subtract in (
+                (5, 6, (7, 8, 9), 1, False), (10, 11, (12, 13, 14), 0, True)):
+            actions += [use(words[0], copy(4)), use(words[1], copy(4)),
+                use(words[2], copy(field(1, "cell", None, source_field))),
+                ("assign", factors, ("aggregate", {"Array": [_U64, shared._const(3)]}, tuple(move(i) for i in words))),
+                aggregate(term, a("term"), None, (move(factors), boolean(subtract)))]
+        for term, factors, duration, rate, rate_index, at, at_index, rate_ref, at_ref, right, neighbor, subtract in (
+                (15, 16, 17, 18, 19, 20, 21, 43, 45, 0, 0, True),
+                (22, 23, 24, 25, 26, 27, 28, 47, 49, 0, 1, False),
+                (29, 30, 31, 32, 33, 34, 35, 51, 53, 1, 2, True),
+                (36, 37, 38, 39, 40, 41, 42, 55, 57, 1, 1, False)):
+            actions += [use(duration, copy(3)), use(rate_index, constant("Usize", right)), ref(rate_ref, 2),
+                ("call", "index_shared", rate_ref + 1, (move(rate_ref), copy(rate_index)), [("abort", "UndefinedBehavior")]),
+                use(rate, copy(deref(rate_ref + 1))), use(at_index, constant("Usize", neighbor)),
+                ref(at_ref, field(1, "cell", None, 2)),
+                ("call", "index_shared", at_ref + 1, (move(at_ref), copy(at_index)), [("abort", "UndefinedBehavior")]),
+                use(at, copy(deref(at_ref + 1))), ("assign", factors, ("aggregate", {"Array": [_U64, shared._const(3)]},
+                    tuple(move(i) for i in (duration, rate, at)))),
+                aggregate(term, a("term"), None, (move(factors), boolean(subtract)))]
+        return actions + [("assign", 0, ("aggregate", {"Array": [a("term"), shared._const(6)]},
+            tuple(move(i) for i in (5, 10, 15, 22, 29, 36)))), "Return"]
+    raise ValueError("unreviewed polygon-traversal wiring body")
+
+
+def _erase_regions(value):
+    """Compare stored shapes across signature/body alpha-renaming of lifetimes."""
+    if isinstance(value, list):
+        return [_erase_regions(child) for child in value]
+    if not isinstance(value, dict):
+        return value
+    if set(value) == {"Ref"}:
+        _, ty, mutability = value["Ref"]
+        return {"Ref": ["region", _erase_regions(ty), mutability]}
+    if set(value) == {"Adt"} and isinstance(value["Adt"], dict):
+        adt = value["Adt"]
+        generics = adt["generics"]
+        return {"Adt": {**adt, "generics": {**_erase_regions(generics),
+            "regions": ["region"] * len(generics["regions"])}}}
+    return {key: _erase_regions(child) for key, child in value.items()}
+
+
+def _substitute(value, generics):
+    if isinstance(value, list):
+        return [_substitute(child, generics) for child in value]
+    if not isinstance(value, dict):
+        return value
+    if set(value) == {"TypeVar"} and set(value["TypeVar"]) == {"Free"}:
+        return generics["types"][value["TypeVar"]["Free"]]
+    if set(value) == {"kind", "ty"} and value["kind"].get("Var", {}).get("Free") is not None:
+        return generics["const_generics"][value["kind"]["Var"]["Free"]]
+    if set(value) == {"Var"} and set(value["Var"]) == {"Free"}:
+        return generics["regions"][value["Var"]["Free"]]
+    return {key: _substitute(child, generics) for key, child in value.items()}
+
+
+def _check_locals(item, declarations, globals_by_id):
+    _, _, delay, _ = _helpers()
+    body = item["body"]["Structured"]
+    locals_ = body["locals"]["locals"]
+    regions = body.get("bound_body_regions")
+    if (type(regions) is not int or regions < 0 or [local.get("index") for local in locals_] != list(range(len(locals_)))
+            or len(locals_) < len(item["signature"]["inputs"]) + 1
+            or any(not isinstance(local.get("ty"), dict) for local in locals_)
+            or _erase_regions(locals_[0]["ty"]) != _erase_regions(item["signature"]["output"])):
+        raise ValueError("changed polygon-traversal generated local signature")
+    for local, expected in zip(locals_[1:], item["signature"]["inputs"]):
+        actual = local["ty"]
+        if (_erase_regions(actual) != _erase_regions(expected)
+                or "Ref" in expected and (not isinstance(actual["Ref"][0], dict)
+                    or set(actual["Ref"][0]) != {"Body"})):
+            raise ValueError("changed polygon-traversal generated input custody")
+    for node in delay._walk(body):
+        if set(node) == {"Body"} and (type(node["Body"]) is not int or not 0 <= node["Body"] < regions):
+            raise ValueError("changed polygon-traversal body lifetime binding")
+        if "Ref" in node and isinstance(node["Ref"], list):
+            region, _, mutability = node["Ref"]
+            if (mutability not in ("Shared", "Mut") or region != "Erased"
+                    and (not isinstance(region, dict) or set(region) != {"Body"})):
+                raise ValueError("changed polygon-traversal generated borrow signature")
+        if "Const" in node:
+            constant = node["Const"]
+            value = constant.get("kind", {}) if isinstance(constant, dict) else {}
+            if (not isinstance(value, dict) or len(value) != 1 or next(iter(value)) not in ("Literal", "Adt", "Var")
+                    or "Adt" in value and value["Adt"] != [None, []]
+                    or "Var" in value and (not isinstance(value["Var"], dict) or set(value["Var"]) != {"Free"}
+                        or type(value["Var"]["Free"]) is not int
+                        or not 0 <= value["Var"]["Free"] < len(item["generics"]["const_generics"]))):
+                raise ValueError("unreviewed polygon-traversal constant or function reference")
+        kind = node.get("kind")
+        if not isinstance(kind, dict):
+            continue
+        if set(kind) == {"Local"}:
+            identity = kind["Local"]
+            if type(identity) is not int or not 0 <= identity < len(locals_) or node.get("ty") != locals_[identity]["ty"]:
+                raise ValueError("changed polygon-traversal generated place signature")
+        elif set(kind) == {"Global"}:
+            reference = kind["Global"]
+            global_ = globals_by_id.get(reference["id"])
+            if global_ is None or node.get("ty") != _substitute(global_["ty"], reference["generics"]):
+                raise ValueError("changed polygon-traversal global place type")
+        elif set(kind) == {"Projection"}:
+            base, projection = kind["Projection"]
+            if projection == "Deref":
+                expected = base.get("ty", {}).get("Ref", [None, None, None])[1]
+            elif projection == "PtrMetadata":
+                if "Slice" not in base.get("ty", {}).get("Ref", [None, {}, None])[1]:
+                    raise ValueError("changed polygon-traversal slice metadata owner")
+                expected = _USIZE
+            elif isinstance(projection, dict) and set(projection) == {"Field"}:
+                owner, index = projection["Field"]
+                adt = base.get("ty", {}).get("Adt", {})
+                if type(index) is not int or index < 0:
+                    raise ValueError("malformed polygon-traversal field index")
+                if isinstance(owner, dict) and set(owner) == {"Tuple"}:
+                    if (adt.get("id") != "Tuple" or owner["Tuple"] != len(adt["generics"]["types"])
+                            or index >= len(adt["generics"]["types"])):
+                        raise ValueError("changed polygon-traversal tuple projection")
+                    expected = adt["generics"]["types"][index]
+                else:
+                    identity, variant = owner["Adt"]
+                    if adt.get("id") != {"Adt": identity} or identity not in declarations:
+                        raise ValueError("changed polygon-traversal field projection owner")
+                    shape = declarations[identity]["kind"]
+                    if (variant is not None and (type(variant) is not int or variant < 0
+                            or "Enum" not in shape or variant >= len(shape["Enum"]))):
+                        raise ValueError("malformed polygon-traversal variant index")
+                    fields = shape["Struct"] if variant is None else shape["Enum"][variant]["fields"]
+                    if index >= len(fields):
+                        raise ValueError("malformed polygon-traversal field index")
+                    expected = _substitute(fields[index]["ty"], adt["generics"])
+            else:
+                raise ValueError("unreviewed polygon-traversal projection or effect")
+            # Borrowing a Row alpha-renames its nested lifetime in the generated
+            # body. Exact actual-root locals and call lifetimes are checked below.
+            if _erase_regions(node.get("ty")) != _erase_regions(expected):
+                raise ValueError("changed polygon-traversal generated projection signature")
+
+
+def _global_boundaries(translated, functions, schemas):
+    history, _, delay, _ = _helpers()
+    items = delay._declarations(translated, "global_decls")
+    selected = {}
+    for key in ("register_zero", "decoded_zero", "finite_zero"):
+        function, spec = functions[key], schemas[key]
+        identity = function["is_global_initializer"]
+        global_ = next(item for item in items if item["def_id"] == identity)
+        meta = global_.get("item_meta", {})
+        generic_args = {"regions": [], "types": [], "const_generics": [
+            {"kind": {"Var": {"Free": i}}, "ty": _USIZE} for i in range(len(spec["consts"]))], "trait_refs": []}
+        expected_value = {"kind": {"Call": [{"kind": {"Fun": {"Regular": function["def_id"]}},
+            "generics": generic_args}, []]}, "ty": spec["signature"]["output"]}
+        if (meta.get("name") != function["item_meta"]["name"] or meta.get("is_local") is not True
+                or meta.get("opacity") != "Transparent" or meta.get("attr_info", {}).get("public") is not spec["public"]
+                or global_.get("ty") != spec["signature"]["output"] or global_.get("src") != "TopLevel"
+                or global_.get("global_kind") != "NamedConst" or global_.get("value") != expected_value):
+            raise ValueError("changed polygon-traversal immutable ZERO global or initializer")
+        delay._parameters(global_, consts=spec["consts"])
+        if spec["receiver"] is not None:
+            history._function_generics({"generics": meta["name"][-2]["Impl"]["Ty"]["params"]}, regions=0, consts=spec["consts"])
+        selected[key] = global_
+    return selected
+
+
+def _conversion_boundary(translated, functions, traits):
+    """The direct standard u64→u128 method owner, separate from emitted witnesses."""
+    history, shared, delay, _ = _helpers()
+    item = functions["u64_u128"]
+    identity = item["item_meta"]["name"][-2]["Impl"]["Trait"]
+    impls = {item["def_id"]: item for item in delay._declarations(translated, "trait_impls")}
+    impl = history._impl_by_id(impls, identity, "core.convert.num", traits["from"], [_U128, _U64])
+    meta = impl.get("item_meta", {})
+    empty = history._empty_generics()
+    if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+            or meta.get("attr_info", {}).get("public") is not False
+            or any(impl.get(k) != [] for k in ("consts", "types", "implied_trait_refs")) or impl.get("vtable") is not None
+            or impl.get("methods") != [{"params": impl["generics"], "kind": {"TraitMethod": [traits["from"], 0]},
+                "skip_binder": {"id": item["def_id"], "generics": empty}}]
+            or item.get("src") != {"TraitImpl": {"impl_ref": {"id": identity, "generics": empty},
+                "trait_ref": impl["impl_trait"], "item_id": {"Method": 0}, "reuses_default": True}}):
+        raise ValueError("changed polygon-traversal standard widening conversion owner or method")
+    delay._parameters(impl)
+    delay._parameters({"generics": impl["methods"][0]["params"]})
+    return identity
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    history, shared, delay, polygon = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete polygon-traversal source graph")
+    translated = expanded_types(data)["translated"]
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions, schemas = _select_functions(translated, ids)
+    keys = {item["def_id"]: key for key, item in functions.items()}
+    positions, recursive = delay._positions(translated)
+    globals_ = _global_boundaries(translated, functions, schemas)
+    global_ids = {key: item["def_id"] for key, item in globals_.items()}
+    globals_by_id = {item["def_id"]: item for item in globals_.values()}
+    type_by_id = {item["def_id"]: item for item in declarations.values()}
+    if (any(i not in positions["Fun"] for i in keys) or any(i not in positions["Type"] for i in ids.values())
+            or any(i not in positions["Global"] for i in global_ids.values())):
+        raise ValueError("discarded polygon-traversal selected/reachable declaration")
+    # Existing polygon schemas and clone/add/align arithmetic remain mandatory.
+    polygon.guard_data(data)
+    clone_refs, _, traits, owners, witnesses, witness_functions = delay._trait_boundaries(translated, functions, schemas, ids)
+    owners.append(_conversion_boundary(translated, functions, traits))
+    require_nonrecursive_functions(positions, recursive, {*keys, *witness_functions}, "polygon-traversal")
+    for witness, function, trait in zip(witnesses, witness_functions, (traits["clone"], traits["from"])):
+        if (trait not in positions["TraitDecl"] or function not in positions["Fun"] or witness not in positions["TraitImpl"]
+                or not positions["TraitDecl"][trait] < positions["Fun"][function] < positions["TraitImpl"][witness]):
+            raise ValueError("polygon-traversal generic witness missing or out of order")
+    for owner in owners:
+        if owner in positions["TraitImpl"]:
+            methods = next(item for item in translated["trait_impls"] if item and item["def_id"] == owner)["methods"]
+            for method in methods:
+                if method and method["skip_binder"]["id"] in keys and positions["TraitImpl"][owner] >= positions["Fun"][method["skip_binder"]["id"]]:
+                    raise ValueError("polygon-traversal emitted method owner out of order")
+    edges, global_edges, type_edges, witness_edges = [], [], [], []
+    inventory = _inventory(ids)
+    root_regions = {
+        "accumulate_endpoint": [[{"Body": 25}], *(["Erased"], []) * 5, [], [], ["Erased"], [{"Body": 28}],
+            [{"Body": 36}, {"Body": 37}, {"Body": 38}]],
+        "slab_charge": [[{"Body": 18}, {"Body": 19}, {"Body": 20}], [],
+            [{"Body": 24}, {"Body": 25}, {"Body": 26}], [], [{"Body": 28}], [], []],
+    }
+    for key, item in functions.items():
+        if not schemas[key]["local"]:
+            continue
+        _check_locals(item, type_by_id, globals_by_id)
+        delay._body_effects(item)
+        observed, lifetimes = [], []
+        for reference, call in shared._calls(item["body"]):
+            if "Regular" in reference:
+                target = reference["Regular"]
+                if target not in keys or positions["Fun"][target] >= positions["Fun"][item["def_id"]]:
+                    raise ValueError("polygon-traversal reaches missing, unreviewed or unordered callee")
+                callee = keys[target]
+                spec = schemas[callee]
+                regions, region_kind, arity = spec["regions"], "Body", len(spec["signature"]["inputs"])
+                edges.append((item["def_id"], target))
+            else:
+                callee = _builtin_key(reference["Builtin"])
+                regions, region_kind, arity = (0, "Body", 1) if callee == "repeat" else (1, "Erased", 1 if callee == "array_slice" else 2)
+            generics = call["func"]["Regular"]["generics"]
+            if (not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics", "trait_refs"}
+                    or len(generics["regions"]) != regions or len(call["args"]) != arity):
+                raise ValueError("changed polygon-traversal call arity or lifetime bindings")
+            for region in generics["regions"]:
+                if (region_kind == "Erased" and region != "Erased" or region_kind == "Body" and
+                        (not isinstance(region, dict) or set(region) != {"Body"} or type(region["Body"]) is not int
+                            or not 0 <= region["Body"] < item["body"]["Structured"]["bound_body_regions"])):
+                    raise ValueError("changed polygon-traversal call lifetime instantiation")
+            lifetimes.append(generics["regions"])
+            expected_refs = clone_refs if callee == "array_clone" else []
+            if callee == "residual":
+                value = generics["types"]
+                if len(value) != 3 or value[1] != value[2] or value[1] not in (shared._adt(ids["error"]), shared._adt(ids["triple_error"])):
+                    raise ValueError("changed polygon-traversal residual error conversion")
+                expected_refs = [delay._trait_ref("TraitImpl", witnesses[1], traits["from"], [value[1]] * 2, types=(value[1],))]
+            if generics["trait_refs"] != expected_refs:
+                raise ValueError("changed polygon-traversal generic trait witness or effect")
+            if expected_refs:
+                witness = expected_refs[0]["kind"]["TraitImpl"]["id"]
+                if positions["TraitImpl"][witness] >= positions["Fun"][item["def_id"]]:
+                    raise ValueError("polygon-traversal witness missing or unordered before caller")
+                witness_edges.append((item["def_id"], witness))
+            observed.append((callee, tuple(json.dumps(c, sort_keys=True) for c in generics["const_generics"]),
+                tuple(json.dumps(_erase_regions(t), sort_keys=True) for t in generics["types"])))
+        expected = [(callee, consts, tuple(json.dumps(_erase_regions(json.loads(t)), sort_keys=True) for t in types))
+            for callee, consts, types in inventory[key]]
+        if Counter(observed) != Counter(expected):
+            raise ValueError("changed polygon-traversal complete call inventory, types or widths: " + key)
+        if key in root_regions and lifetimes != root_regions[key]:
+            raise ValueError("changed polygon-traversal actual root lifetime bindings: " + key)
+        globals_expected = {"slab_charge": [("register_zero", (99,))], "finish": [("register_zero", (99,))],
+            "admit": [("decoded_zero", ())], "decoded_zero": [("finite_zero", ())]}.get(key, [])
+        expected_globals = [{"id": global_ids[name], "generics": {"regions": [], "types": [],
+            "const_generics": [shared._const(c) for c in consts], "trait_refs": []}} for name, consts in globals_expected]
+        references = _global_references(item["body"])
+        if references != expected_globals:
+            raise ValueError("changed polygon-traversal global inventory or ZERO width: " + key)
+        for reference in references:
+            target = reference["id"]
+            if positions["Global"][target] >= positions["Fun"][item["def_id"]]:
+                raise ValueError("polygon-traversal global missing or unordered before caller")
+            global_edges.append(("Fun", item["def_id"], target))
+    wired = ("accumulate_endpoint", "slab_charge", "residual_terms", "operand_bits", "duration_bits",
+             "register_zero", "decoded_zero", "finite_zero")
+    for key in wired:
+        body = functions[key]["body"]["Structured"]
+        if key in root_regions and (body["bound_body_regions"] != (39 if key == "accumulate_endpoint" else 29)
+                or [local["ty"] for local in body["locals"]["locals"]] != _root_local_types(ids, key)):
+            raise ValueError("changed polygon-traversal actual root locals, widths or custody: " + key)
+        if _actions(body["body"], keys) != _expected_actions(ids, global_ids, key):
+            raise ValueError("changed polygon-traversal actual phase, loop, word, sum or error wiring: " + key)
+    for kind, items in (("Fun", functions.values()), ("Global", globals_.values())):
+        for item in items:
+            for target in delay._type_references(item):
+                if target not in type_by_id or positions["Type"][target] >= positions[kind][item["def_id"]]:
+                    raise ValueError("polygon-traversal reachable type missing or out of order")
+                type_edges.append((kind, item["def_id"], target))
+    for item in declarations.values():
+        if _global_references(item):
+            raise ValueError("unreviewed polygon-traversal type global dependency")
+        for target in delay._type_references(item["kind"]):
+            if target not in type_by_id or positions["Type"][target] >= positions["Type"][item["def_id"]]:
+                raise ValueError("polygon-traversal field type missing or unordered")
+            type_edges.append(("Type", item["def_id"], target))
+    for key, global_ in globals_.items():
+        initializer = functions[key]["def_id"]
+        if positions["Fun"][initializer] >= positions["Global"][global_["def_id"]]:
+            raise ValueError("polygon-traversal ZERO initializer missing or unordered")
+        global_edges.append(("Global", global_["def_id"], initializer))
+    roots = [functions[key]["def_id"] for key in ("accumulate_endpoint", "slab_charge")]
+    visited, visited_globals = set(), set()
+    def visit(identity):
+        if identity in visited:
+            return
+        visited.add(identity)
+        for caller, callee in edges:
+            if caller == identity:
+                visit(callee)
+        for reference in _global_references(functions[keys[identity]]["body"]):
+            global_id = reference["id"]
+            visited_globals.add(global_id)
+            key = next(key for key, value in global_ids.items() if value == global_id)
+            visit(functions[key]["def_id"])
+    for root in roots:
+        visit(root)
+    if visited != set(keys) or visited_globals != set(global_ids.values()):
+        raise ValueError("polygon-traversal selected declarations outside the actual closure")
+    return {"selected_function_ids": roots, "reachable_function_ids": sorted(visited),
+        "reachable_local_function_ids": sorted(i for i in visited if schemas[keys[i]]["local"]),
+        "reachable_type_ids": sorted(ids.values()), "reachable_global_ids": sorted(visited_globals),
+        "reachable_trait_declaration_ids": sorted(traits.values()),
+        "reachable_trait_implementation_ids": sorted((*owners, *witnesses)),
+        "trait_witness_function_ids": sorted(witness_functions),
+        "intrinsic_trait_declaration_ids": sorted(i for i in traits.values() if i not in positions["TraitDecl"]),
+        "intrinsic_trait_implementation_ids": sorted(i for i in owners if i not in positions["TraitImpl"]),
+        "call_edges": [list(edge) for edge in sorted(set(edges))],
+        "global_edges": [list(edge) for edge in sorted(set(global_edges))],
+        "type_edges": [list(edge) for edge in sorted(set(type_edges))],
+        "trait_witness_edges": [list(edge) for edge in sorted(set(witness_edges))]}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete polygon-traversal LLBC graph") from error

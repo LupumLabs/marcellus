@@ -1,0 +1,244 @@
+"""Synthetic LLBC tests for the exact-observation source guard."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import observation_models as observation
+
+
+U64 = {"Literal": {"UInt": "U64"}}
+U32 = {"Literal": {"UInt": "U32"}}
+USIZE = {"Literal": {"UInt": "Usize"}}
+EMPTY_GENERICS = {"regions": [], "types": [], "const_generics": [], "trait_clauses": [],
+                  "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []}
+
+
+def path(*names: str) -> list[dict]:
+    return [{"Ident": [name, 0]} for name in names]
+
+
+def adt(identity: int, *, types: tuple[dict, ...] = (), const_generics: tuple[dict, ...] = (),
+        regions: tuple[dict, ...] = ()) -> dict:
+    return {"Adt": {"id": {"Adt": identity}, "generics": {
+        "regions": list(regions), "types": list(types),
+        "const_generics": list(const_generics), "trait_refs": []}}}
+
+
+def const_usize(value: int) -> dict:
+    return {"kind": {"Literal": {"Scalar": {"Unsigned": ["Usize", str(value)]}}},
+            "ty": USIZE}
+
+
+def type_decl(identity: int, names: tuple[str, ...], kind: dict, *, public: bool = True,
+              generics: dict | None = None) -> dict:
+    return {"def_id": identity, "item_meta": {"name": path(*names), "is_local": True,
+            "opacity": "Transparent", "attr_info": {"public": public}},
+            "generics": copy.deepcopy(generics if generics is not None else EMPTY_GENERICS), "kind": kind}
+
+
+def enum_kind(names: tuple[str, ...]) -> dict:
+    return {"Enum": [{"id": index, "name": name, "fields": [],
+            "attr_info": {"public": True},
+            "discriminant": {"Scalar": {"Signed": ["Isize", str(index)]}}}
+            for index, name in enumerate(names)]}
+
+
+def function(identity: int, names: list[dict], inputs: list[dict], output: dict,
+             *, regions: list[dict] | None = None) -> dict:
+    generics = copy.deepcopy(EMPTY_GENERICS)
+    generics["regions"] = list(regions or [])
+    return {"def_id": identity, "item_meta": {"name": names, "is_local": True,
+            "opacity": "Transparent"}, "generics": generics,
+            "signature": {"is_unsafe": False, "abi": "Rust", "is_variadic": False,
+                          "inputs": inputs, "output": output},
+            "body": {"Structured": {"locals": {"arg_count": len(inputs), "locals": []},
+                                      "body": {"Return": True}}}}
+
+
+def graph() -> dict:
+    threshold = adt(100)
+    finite = adt(103)
+    register = adt(104, const_generics=(const_usize(132),))
+    decision = adt(101)
+    error = adt(102)
+    result = adt(105, types=(threshold, error))
+    module = path(*observation.MODULE)
+    owner_impl = {"Impl": {"Ty": {"kind": "InherentImplBlock",
+        "params": {key: [] for key in ("regions", "types", "const_generics", "trait_clauses",
+            "regions_outlive", "types_outlive", "trait_type_constraints")}, "skip_binder": threshold}}}
+    methods = [
+        function(10, module + [owner_impl, {"Ident": ["from_bits", 0]}], [U64], result),
+        function(11, module + [copy.deepcopy(owner_impl), {"Ident": ["to_bits", 0]}], [threshold], U64),
+    ]
+    radius = {"Ref": [{"Var": {"Free": 0}}, register, "Shared"]}
+    region = {"index": 0, "name": None, "variance": "Covariant", "mutability": "Unknown"}
+    functions = methods + [
+        function(12, module + path("scaled_magnitude"), [finite], register),
+        function(13, module + path("classify"), [finite, radius, threshold], decision,
+                 regions=[region]),
+    ]
+    threshold_fields = [{"name": "bits", "ty": U64, "attr_info": {"public": False}},
+                        {"name": "decoded", "ty": finite, "attr_info": {"public": False}}]
+    types = [
+        type_decl(100, (*observation.MODULE, "Threshold"), {"Struct": threshold_fields}),
+        type_decl(101, (*observation.MODULE, "ThresholdDecision"),
+                  enum_kind(("Below", "AtOrAbove", "Unresolved"))),
+        type_decl(102, (*observation.MODULE, "ThresholdError"), enum_kind(("Nonfinite",))),
+        type_decl(103, ("navier", "binary64", "Finite"), {"Struct": []}),
+        type_decl(104, ("navier", "reference", "Register"), {"Struct": []}, generics={
+            **copy.deepcopy(EMPTY_GENERICS), "const_generics": [{"index": 0, "name": "LIMBS", "ty": USIZE}]}),
+        type_decl(105, ("core", "result", "Result"), enum_kind(("Ok", "Err"))),
+    ]
+    return {"has_errors": False, "translated": {"type_decls": types, "fun_decls": functions,
+        "ordered_decls": [{"Fun": {"NonRec": identity}} for identity in range(10, 14)]}}
+
+
+class ObservationModelTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.llbc = Path(self.temporary.name) / "source.llbc"
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def select(self, data: dict) -> list[int]:
+        self.llbc.write_text(json.dumps(data))
+        return observation.selected_observation_graph(self.llbc)
+
+    def test_selects_only_four_exact_observation_bodies(self):
+        self.assertEqual(self.select(graph()), [10, 11, 12, 13])
+
+    def test_rejects_missing_opaque_unsafe_or_unexpected_bodies(self):
+        mutations = []
+        mutations.append(("incomplete graph", lambda data: data.update(has_errors=True)))
+        mutations.append(("missing body", lambda data: data["translated"]["fun_decls"].pop(0)))
+        mutations.append(("opaque body", lambda data: data["translated"]["fun_decls"][0].update(body="Opaque")))
+        mutations.append(("incomplete structured body", lambda data: data["translated"]["fun_decls"][0].update(
+            body={"Structured": {"locals": {}}})))
+        mutations.append(("not in declaration order", lambda data: data["translated"]["ordered_decls"].pop()))
+        mutations.append(("unsafe body", lambda data: data["translated"]["fun_decls"][2]["signature"].update(
+            is_unsafe=True)))
+        def add_helper(data):
+            helper = copy.deepcopy(data["translated"]["fun_decls"][2])
+            helper["def_id"] = 14
+            helper["item_meta"]["name"] = path(*observation.MODULE, "helper")
+            data["translated"]["fun_decls"].append(helper)
+            data["translated"]["ordered_decls"].append({"Fun": {"NonRec": 14}})
+        mutations.append(("unexpected helper", add_helper))
+        for label, mutate in mutations:
+            with self.subTest(label=label):
+                data = graph()
+                mutate(data)
+                with self.assertRaises(ValueError):
+                    self.select(data)
+
+    def test_rejects_shape_changes_to_private_threshold_and_decisions(self):
+        def public_field(data):
+            data["translated"]["type_decls"][0]["kind"]["Struct"][0]["attr_info"]["public"] = True
+        def changed_field(data):
+            data["translated"]["type_decls"][0]["kind"]["Struct"][1]["ty"] = U64
+        def changed_error(data):
+            data["translated"]["type_decls"][2]["kind"]["Enum"][0]["name"] = "Invalid"
+        def changed_decision(data):
+            data["translated"]["type_decls"][1]["kind"]["Enum"].pop()
+        for label, mutate in (("public threshold field", public_field), ("wrong decoded field", changed_field),
+                              ("changed error variant", changed_error),
+                              ("missing decision variant", changed_decision)):
+            with self.subTest(label=label):
+                data = graph()
+                mutate(data)
+                with self.assertRaises(ValueError):
+                    self.select(data)
+
+    def test_rejects_changed_width_borrow_and_function_signatures(self):
+        def width_in_scaled_result(data):
+            data["translated"]["fun_decls"][2]["signature"]["output"]["Adt"]["generics"][
+                "const_generics"][0] = const_usize(131)
+        def width_in_radius(data):
+            data["translated"]["fun_decls"][3]["signature"]["inputs"][1]["Ref"][1]["Adt"][
+                "generics"]["const_generics"][0] = const_usize(131)
+        def mutable_radius(data):
+            data["translated"]["fun_decls"][3]["signature"]["inputs"][1]["Ref"][2] = "Mut"
+        def changed_to_bits(data):
+            data["translated"]["fun_decls"][1]["signature"]["output"] = U32
+        def changed_from_bits(data):
+            data["translated"]["fun_decls"][0]["signature"]["output"] = U64
+        def changed_classify_output(data):
+            data["translated"]["fun_decls"][3]["signature"]["output"] = U64
+        def borrowed_threshold(data):
+            data["translated"]["fun_decls"][3]["signature"]["inputs"][2] = {
+                "Ref": [{"Var": {"Free": 0}}, adt(100), "Shared"]}
+        def extra_classify_region(data):
+            data["translated"]["fun_decls"][3]["generics"]["regions"].append(
+                {"index": 1, "name": None})
+        for label, mutate in (("scaled width", width_in_scaled_result), ("radius width", width_in_radius),
+                              ("mutable radius", mutable_radius), ("to_bits output", changed_to_bits),
+                              ("from_bits output", changed_from_bits),
+                              ("classify output", changed_classify_output),
+                              ("borrowed threshold", borrowed_threshold),
+                              ("extra classify region", extra_classify_region)):
+            with self.subTest(label=label):
+                data = graph()
+                mutate(data)
+                with self.assertRaises(ValueError):
+                    self.select(data)
+
+
+    def test_known_child_modules_require_their_independent_guard(self):
+        for child in ("upper", "probe"):
+            with self.subTest(child=child):
+                data = graph()
+                helper = copy.deepcopy(data["translated"]["fun_decls"][2])
+                helper["def_id"] = 14
+                helper["item_meta"]["name"] = path(*observation.MODULE, child, "helper")
+                data["translated"]["fun_decls"].append(helper)
+                data["translated"]["ordered_decls"].append({"Fun": {"NonRec": 14}})
+                # The actual independent guard refuses this incomplete child.
+                with self.assertRaises(ValueError):
+                    self.select(data)
+                with patch("fixed_probe_models.guard_data", side_effect=ValueError("child sentinel")) as guard:
+                    with self.assertRaisesRegex(ValueError, "child sentinel"):
+                        self.select(data)
+                    guard.assert_called_once_with(data)
+
+    def test_only_guarded_named_children_are_excluded_from_parent_count(self):
+        data = graph()
+        helper = copy.deepcopy(data["translated"]["fun_decls"][2])
+        helper["def_id"] = 14
+        helper["item_meta"]["name"] = path(*observation.MODULE, "upper", "helper")
+        data["translated"]["fun_decls"].append(helper)
+        data["translated"]["ordered_decls"].append({"Fun": {"NonRec": 14}})
+        # This isolates the parent wiring. Mandatory real-child positive and
+        # mutation controls are in test_fixed_probe_models with actual LLBC.
+        with patch("fixed_probe_models.guard_data", return_value={}) as guard:
+            self.assertEqual(self.select(data), [10, 11, 12, 13])
+            guard.assert_called_once_with(data)
+        extra = copy.deepcopy(helper)
+        extra["def_id"] = 15
+        extra["item_meta"]["name"] = path(*observation.MODULE, "extra")
+        data["translated"]["fun_decls"].append(extra)
+        data["translated"]["ordered_decls"].append({"Fun": {"NonRec": 15}})
+        with patch("fixed_probe_models.guard_data", return_value={}):
+            with self.assertRaisesRegex(ValueError, "exactly four"):
+                self.select(data)
+
+    def test_unknown_child_module_functions_are_refused(self):
+        for child in ("unknown", "upper_extra", "probe_extra"):
+            with self.subTest(child=child):
+                data = graph()
+                helper = copy.deepcopy(data["translated"]["fun_decls"][2])
+                helper["def_id"] = 14
+                helper["item_meta"]["name"] = path(*observation.MODULE, child, "helper")
+                data["translated"]["fun_decls"].append(helper)
+                data["translated"]["ordered_decls"].append({"Fun": {"NonRec": 14}})
+                with self.assertRaises(ValueError):
+                    self.select(data)
+
+if __name__ == "__main__":
+    unittest.main()

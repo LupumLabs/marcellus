@@ -1,0 +1,296 @@
+"""Reject drift in the owned dispatcher, shared callees and selected method bodies."""
+
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import extract_release_caller as replay
+from audited_models import block
+from owned_release_models import DIRECTORY, EXTERNALS, LOCAL, NAMESPACE, PRELUDE, SHARED, bind_owned
+
+LANE = Path(__file__).parent
+CANONICAL = {name: (LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+
+
+def raw_owned():
+    declarations = [block(CANONICAL[module], name)[0] for module, names in SHARED.items() for name in names]
+    return {**EXTERNALS,
+        "Types.lean": f"import Aeneas\nimport {DIRECTORY.replace('/', '.')}.TypesExternal\n{PRELUDE}"
+        f"namespace {NAMESPACE}\n\n" + "\n\n".join([*declarations, *LOCAL.values()]) + f"\n\nend {NAMESPACE}\n",
+        "Funs.lean": f"namespace {NAMESPACE}\ndef actual_call := unchanged_body\nend {NAMESPACE}\n"}
+
+
+class OwnedBoundaryTests(unittest.TestCase):
+    def test_shared_owners_and_unchanged_functions(self):
+        raw = raw_owned()
+        bound = bind_owned(raw, CANONICAL)
+        context = ("\nvariable [NavierSource.PublicTypes] [NavierSource.PublicOperations] "
+                   "[NavierSource.ProgramOperations] [NavierReleaseCallerSource.Operations]\n")
+        self.assertEqual(bound["Funs.lean"].replace(context, ""), raw["Funs.lean"])
+        for module, names in SHARED.items():
+            for name in names:
+                self.assertIn(f"abbrev {name} := Navier{module}.{name}", bound["Types.lean"])
+        for declaration in LOCAL.values():
+            self.assertIn(declaration, bound["Types.lean"])
+
+    def test_external_callee_and_borrow_drift(self):
+        for file, old, new in (
+            ("TypesExternal_Template.lean", "#[0]", "#[]"),
+            ("TypesExternal_Template.lean", "periodic.TransformPlans", "periodic.OtherPlans"),
+            ("TypesExternal_Template.lean", '"alloc::collections::TryReserveError"', '"other::TryReserveError"'),
+            ("FunsExternal_Template.lean", "FnMut T0", "FnOnce T0"),
+            ("FunsExternal_Template.lean", "hybrid.Simulation → reference.release.audit.AuditBudget", "hybrid.State → reference.release.audit.AuditBudget"),
+            ("FunsExternal_Template.lean", "hybrid.audit.PreparedAuditedRelease.commit", "hybrid.audit.PreparedAuditedRelease.cancel"),
+            ("FunsExternal_Template.lean", "hybrid.audit.AuditedReleaseError →", "hybrid.audit.AuditedReleaseError ×"),
+        ):
+            raw = raw_owned()
+            self.assertIn(old, raw[file])
+            raw[file] = raw[file].replace(old, new)
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "external surface"):
+                bind_owned(raw, CANONICAL)
+
+    def test_shared_and_local_owner_drift(self):
+        for old, new in (("  length : F64", "  length : Bool"),
+                         ("  audit : reference.release.audit.AuditBudget", "  audit : Std.Usize"),
+                         ("  control : hybrid.program.Owner", "  control : hybrid.Simulation"),
+                         ("Source: 'src/hybrid/program/audited.rs'", "Source: 'src/other.rs'"),
+                         ("@[discriminant isize]", "@[discriminant u64]"),
+                         ("navier::hybrid::program::audited::AuditedOwner", "foreign::AuditedOwner")):
+            raw = raw_owned()
+            self.assertIn(old, raw["Types.lean"])
+            raw["Types.lean"] = raw["Types.lean"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bind_owned(raw, CANONICAL)
+
+    def test_only_source_coordinates_may_move(self):
+        raw = raw_owned()
+        raw["Types.lean"] = re.sub(r"lines \d+:\d+-\d+:\d+", "lines 999:0-999:1", raw["Types.lean"])
+        bind_owned(raw, CANONICAL)
+
+    def test_commands_duplicates_and_namespace_escape(self):
+        for file in ("Types.lean", *EXTERNALS):
+            raw = raw_owned()
+            raw[file] += "\naxiom unchecked : False\n"
+            with self.subTest(file=file), self.assertRaises(ValueError):
+                bind_owned(raw, CANONICAL)
+        for command in ("abbrev hidden := True", "set_option autoImplicit true", "namespace Other"):
+            raw = raw_owned()
+            raw["Types.lean"] = raw["Types.lean"].replace(f"namespace {NAMESPACE}\n", f"namespace {NAMESPACE}\n{command}\n")
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                bind_owned(raw, CANONICAL)
+        for duplicate in (True, False):
+            raw = raw_owned()
+            declaration = next(iter(LOCAL.values()))
+            if not duplicate:
+                raw["Types.lean"] = raw["Types.lean"].replace(declaration, "")
+            raw["Types.lean"] += declaration + "\n\n"
+            with self.subTest(duplicate=duplicate), self.assertRaises(ValueError):
+                bind_owned(raw, CANONICAL)
+        raw = raw_owned()
+        raw["Extra.lean"] = ""
+        with self.assertRaises(ValueError):
+            bind_owned(raw, CANONICAL)
+
+    def test_both_methods_require_exact_receiver_identity_and_selected_body(self):
+        def path(*names):
+            return [{"Ident": [name, 0]} for name in names]
+
+        module = ("navier", "hybrid", "program", "audited")
+        types, functions = [], []
+        for index, (receiver, method, borrow) in enumerate((
+                (("navier", "hybrid", "program", "Program"), "execute_then_audited_release", "Shared"),
+                ((*module, "AuditedOwner"), "release", "Mut"),
+                (("navier", "hybrid", "Simulation"), "release_audited", "Mut"))):
+            ty = {"Adt": {"id": {"Adt": index},
+                "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}}
+            implementation = {"Impl": {"Ty": {"kind": "InherentImplBlock", "params": {"types": []},
+                "skip_binder": {"Deduplicated": index + 100}}}}
+            types.append({"def_id": index, "item_meta": {"name": path(*receiver)}})
+            functions.append({"def_id": index, "body": {"Structured": {}},
+                "item_meta": {"name": path(*(("navier", "hybrid", "audit") if index == 2 else module)) + [implementation] + path(method)},
+                "signature": {"inputs": [{"Ref": ["Erased", {"HashConsedValue": [index + 100, ty]}, borrow]}]}})
+        base = {"has_errors": False, "translated": {"fun_decls": functions, "type_decls": types,
+            "ordered_decls": [{"Fun": {"NonRec": index}} for index in range(3)]}}
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "source.llbc"
+            destination.write_text(json.dumps(base))
+            self.assertEqual(replay.selected_owned_graph(destination), [0, 1, 2])
+            for index in range(3):
+                for change in ("errors", "missing", "opaque", "unordered", "duplicate", "foreign", "receiver",
+                               "trait", "borrow", "missing_type", "unresolved", "type_path"):
+                    data = json.loads(json.dumps(base))
+                    graph = data["translated"]
+                    method = graph["fun_decls"][index]
+                    if change == "errors":
+                        data["has_errors"] = True
+                    elif change == "missing":
+                        graph["fun_decls"].pop(index)
+                    elif change == "opaque":
+                        method["body"] = None
+                    elif change == "unordered":
+                        graph["ordered_decls"].pop(index)
+                    elif change == "duplicate":
+                        graph["fun_decls"].append(method)
+                    elif change == "foreign":
+                        method["item_meta"]["name"][3] = {"Ident": ["other", 0]}
+                    elif change == "receiver":
+                        method["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"] = {"Adt": {"id": {"Adt": 99}}}
+                    elif change == "trait":
+                        method["item_meta"]["name"][-2]["Impl"]["Ty"]["kind"] = "TraitImpl"
+                    elif change == "borrow":
+                        method["signature"]["inputs"][0]["Ref"][2] = "Mut" if index == 0 else "Shared"
+                    elif change == "missing_type":
+                        graph["type_decls"].pop(index)
+                    elif change == "type_path":
+                        graph["type_decls"][index]["item_meta"]["name"][1] = {"Ident": ["other", 0]}
+                    else:
+                        method["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"] = {"Deduplicated": 999}
+                    destination.write_text(json.dumps(data))
+                    with self.subTest(index=index, change=change), self.assertRaises(ValueError):
+                        replay.selected_owned_graph(destination)
+
+    def test_second_translation_failure_preserves_both_lanes(self):
+        for mode in ("check", "generate"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                for directory in (DIRECTORY, replay.DIRECTORY):
+                    (root / directory).mkdir(parents=True)
+                    for name in ("Types.lean", "Funs.lean"):
+                        (root / directory / name).write_text("retained source")
+                raw = root / "raw"
+                raw.mkdir()
+                with (patch.object(replay.extract, "LANE", root), patch.object(replay, "compiler", return_value=Path("aeneas")),
+                      patch.object(replay.extract, "tool_pins", return_value=(Path("canonical"), Path("charon"), {})),
+                      patch.object(replay, "dependencies"), patch.object(replay, "snapshot", return_value={}),
+                      patch.object(replay, "SHARED", {}), patch.object(replay, "translate", return_value=raw),
+                      patch.object(replay, "bind_caller", return_value={"Types.lean": "new", "Funs.lean": "new"}),
+                      patch.object(replay, "translate_owned", side_effect=RuntimeError("owned invariant failed"))):
+                    with self.assertRaisesRegex(RuntimeError, "owned invariant failed"):
+                        replay.verify(mode, root / "output", root / "compiler")
+                self.assertFalse((root / "output/report.json").exists())
+                for directory in (DIRECTORY, replay.DIRECTORY):
+                    self.assertTrue(all(p.read_text() == "retained source" for p in (root / directory).iterdir()))
+
+class PublicationTests(unittest.TestCase):
+    def fixture(self, root):
+        modules = {directory: {name: f"new {directory}/{name}" for name in ("Types.lean", "Funs.lean")}
+                   for directory in (DIRECTORY, replay.DIRECTORY)}
+        originals = {}
+        for directory, files in modules.items():
+            (root / directory).mkdir(parents=True)
+            for name in files:
+                target = root / directory / name
+                originals[target] = f"old {directory}/{name}"
+                target.write_text(originals[target])
+                target.chmod(0o640)
+        return modules, originals
+
+    def test_success_publishes_both_lanes_and_preserves_modes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            modules, originals = self.fixture(root)
+            with patch.object(replay.extract, "LANE", root):
+                replay.publish(modules)
+            for directory, files in modules.items():
+                for name, content in files.items():
+                    self.assertEqual((root / directory / name).read_text(), content)
+                    self.assertEqual((root / directory / name).stat().st_mode & 0o777, 0o640)
+            self.assertFalse(list(root.glob(".release-publication-*")))
+
+    def test_each_failed_replacement_restores_both_lanes(self):
+        for failure in range(1, 5):
+            for error_type in (OSError, KeyboardInterrupt):
+                with self.subTest(failure=failure, error=error_type), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    modules, originals = self.fixture(root)
+                    replace = replay.os.replace
+                    calls = 0
+
+                    def faulty(source, target):
+                        nonlocal calls
+                        calls += 1
+                        if calls == failure:
+                            raise error_type("publication interrupted")
+                        replace(source, target)
+
+                    with patch.object(replay.extract, "LANE", root), patch.object(replay.os, "replace", side_effect=faulty):
+                        with self.assertRaises(error_type):
+                            replay.publish(modules)
+                    self.assertEqual({path: path.read_text() for path in originals}, originals)
+                    self.assertTrue(all(path.stat().st_mode & 0o777 == 0o640 for path in originals))
+                    self.assertFalse(list(root.glob(".release-publication-*")))
+
+    def test_staging_failure_does_not_touch_sources(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            modules, originals = self.fixture(root)
+            write = Path.write_text
+
+            def faulty(path, text, *args, **kwargs):
+                if "new" in path.parts and path.name == "Funs.lean":
+                    raise OSError("staging full")
+                return write(path, text, *args, **kwargs)
+
+            with patch.object(replay.extract, "LANE", root), patch.object(Path, "write_text", new=faulty):
+                with self.assertRaisesRegex(OSError, "staging full"):
+                    replay.publish(modules)
+            self.assertEqual({path: path.read_text() for path in originals}, originals)
+            self.assertFalse(list(root.glob(".release-publication-*")))
+
+    def test_failed_rollback_retains_recovery_copies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            modules, originals = self.fixture(root)
+            replace = replay.os.replace
+            calls = 0
+
+            def faulty(source, target):
+                nonlocal calls
+                calls += 1
+                if calls >= 3:
+                    raise OSError("filesystem unavailable")
+                replace(source, target)
+
+            with patch.object(replay.extract, "LANE", root), patch.object(replay.os, "replace", side_effect=faulty):
+                with self.assertRaisesRegex(RuntimeError, "recovery files retained"):
+                    replay.publish(modules)
+            staging, = root.glob(".release-publication-*")
+            for path, content in originals.items():
+                self.assertEqual((staging / "old" / path.relative_to(root)).read_text(), content)
+
+    def test_handled_signals_roll_back_both_lanes_and_preserve_modes(self):
+        for sig in (replay.signal.SIGINT, replay.signal.SIGTERM):
+            with self.subTest(signal=sig), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                modules, originals = self.fixture(root)
+                replace = replay.os.replace
+                old_handler = replay.signal.getsignal(sig)
+                signalled = False
+
+                def handler(_signal, _frame):
+                    raise KeyboardInterrupt
+
+                def interrupt(source, target):
+                    nonlocal signalled
+                    replace(source, target)
+                    if not signalled:
+                        signalled = True
+                        replay.os.kill(replay.os.getpid(), sig)
+
+                replay.signal.signal(sig, handler)
+                try:
+                    with patch.object(replay.extract, "LANE", root), patch.object(replay.os, "replace", side_effect=interrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            replay.publish(modules)
+                finally:
+                    replay.signal.signal(sig, old_handler)
+                self.assertEqual({path: path.read_text() for path in originals}, originals)
+                self.assertTrue(all(path.stat().st_mode & 0o777 == 0o640 for path in originals))
+                self.assertFalse(list(root.glob(".release-publication-*")))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,495 @@
+"""Retain the actual short-circuit endpoint pair over the affine scalar guard.
+
+The existing affine guard is mandatory and unchanged. This adds source identity,
+shared-radius custody, exact zero objects, refusal order and a closed extraction
+graph. Fresh PolygonEndpointGuard Lean proofs establish semantic correspondence;
+whole-path conversion, manifests, families and installation remain outside it.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+ROOTS = ("crate::reference::transport::periodic::audit::polygon::endpoints_below",)
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/PolygonEndpointGuard", "Arithmetic/PolygonEndpointGuardRegressions")
+_MODULE = "navier.reference.transport.periodic.audit.polygon"
+_BOOL = {"Literal": "Bool"}
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_U128 = {"Literal": {"UInt": "U128"}}
+
+
+def _helpers():
+    # extract loads selector constants before its shared helpers finish loading.
+    import affine_guard_models as affine
+    import history_models as history
+    import history_delay_models as delay
+    import polygon_traversal_models as traversal
+    import release_time_models as shared
+    return affine, history, delay, traversal, shared
+
+
+def _check_types(declarations, ids):
+    affine, _, delay, _, _ = _helpers()
+    affine._check_types(declarations, ids)
+    for key in ("register", "finite", "nonnegative", "sum", "capacity"):
+        item = declarations[key]
+        if (set(item.get("kind", {})) != {"Struct"} or item.get("src") != "TopLevel"
+                or item["item_meta"]["attr_info"].get("public") is not (key == "register")):
+            raise ValueError("changed endpoint guard concrete type ownership: " + key)
+        delay._parameters(item, consts=("LIMBS",) if key == "register" else ())
+    v = lambda index: {"TypeVar": {"Free": index}}
+    enums = {
+        "result": (("T", "E"), "Isize", (("Ok", (v(0),), 0), ("Err", (v(1),), 1))),
+        "ordering": ((), "I8", (("Less", (), -1), ("Equal", (), 0), ("Greater", (), 1))),
+        "control": (("B", "C"), "Isize", (("Continue", (v(1),), 0), ("Break", (v(0),), 1))),
+        "infallible": ((), "Isize", ()),
+    }
+    for key, (parameters, scalar, variants) in enums.items():
+        item, meta = declarations[key], declarations[key].get("item_meta", {})
+        actual = item.get("kind", {}).get("Enum")
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not True or item.get("src") != "TopLevel"
+                or set(item.get("kind", {})) != {"Enum"} or not isinstance(actual, list)
+                or len(actual) != len(variants)):
+            raise ValueError("changed endpoint guard standard enum ownership: " + key)
+        delay._parameters(item, types=parameters)
+        for index, (variant, (name, fields, discriminant)) in enumerate(zip(actual, variants)):
+            if (variant.get("id") != index or variant.get("name") != name
+                    or variant.get("attr_info", {}).get("public") is not True
+                    or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                        for field in variant.get("fields", [])] != [(None, ty, True) for ty in fields]
+                    or variant.get("discriminant") != {"Scalar": {"Signed": [scalar, str(discriminant)]}}):
+                raise ValueError("changed endpoint guard result, error or decision variants: " + key)
+
+
+def _signature(ids):
+    *_, shared = _helpers()
+    finite = shared._adt(ids["finite"])
+    register = shared._adt(ids["register"], constants=(shared._const(132),))
+    result = shared._adt(ids["result"], (_BOOL, shared._adt(ids["capacity"])))
+    return shared._signature([finite, finite, shared._ref(0, register), finite], result)
+
+
+def _local_types(ids):
+    *_, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    result = shared._adt(ids["result"], (_BOOL, a("capacity")))
+    residual = shared._adt(ids["result"], (a("infallible"), a("capacity")))
+    register = shared._adt(ids["register"], constants=(shared._const(132),))
+    b = lambda region: {"Ref": [{"Body": region}, register, "Shared"]}
+    return [result, a("finite"), a("finite"), b(1), a("finite"), _BOOL,
+        shared._adt(ids["control"], (residual, _BOOL)), result, a("finite"), a("nonnegative"), b(2),
+        a("finite"), residual, residual, _BOOL, a("finite"), a("nonnegative"), b(3), a("finite")]
+
+
+def _root_actions(ids, zero):
+    """Only caller transport and refusal control flow, without scalar arithmetic."""
+    *_, shared = _helpers()
+    empty = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+    z = ("Copy", ("global", zero, empty))
+    move = lambda local: ("Move", local)
+    use = lambda target, source: ("assign", target, ("use", source))
+    ref = lambda target: ("assign", target, ("ref", "Shared", ("deref", 3)))
+    call = lambda key, target, args: ("call", key, target, tuple(args), ["UnwindResume"])
+    result = shared._adt(ids["result"], (_BOOL, shared._adt(ids["capacity"])))
+    false = [("assign", 0, ("aggregate", {"Adt": [result["Adt"], 0, None]},
+        (("const", {"Literal": {"Bool": False}}, _BOOL),)))]
+    second = [use(15, ("Copy", 2)), call("magnitude", 16, (z,)), ref(17), use(18, ("Copy", 4)),
+        call("below", 0, (move(15), z, move(16), move(17), move(18))), "Return"]
+    first_ok = [use(14, ("Copy", ("field", 6, ids["control"], 0, 0))), use(5, ("Copy", 14)),
+        ("if", move(5), second, false)]
+    first_error = [use(12, ("Move", ("field", 6, ids["control"], 1, 0))), use(13, move(12)),
+        call("residual", 0, (move(13),))]
+    return [use(8, ("Copy", 1)), call("magnitude", 9, (z,)), ref(10), use(11, ("Copy", 4)),
+        call("below", 7, (move(8), z, move(9), move(10), move(11))), call("branch", 6, (move(7),)),
+        ("match", 6, (((0,), first_ok), ((1,), first_error))), "Return"]
+
+
+def _zero_actions(ids):
+    *_, shared = _helpers()
+    aggregate = lambda local, key, operands: ("assign", local, ("aggregate",
+        {"Adt": [shared._adt(ids[key])["Adt"], None, None]}, tuple(operands)))
+    scalar = lambda ty: ("const", {"Literal": {"Scalar": {"Unsigned": [ty, "0"]}}},
+        {"Literal": {"UInt": ty}})
+    return [aggregate(1, "nonnegative", (scalar("U64"), scalar("Usize"))),
+        aggregate(0, "finite", (("Move", 1), ("const", {"Literal": {"Bool": False}}, _BOOL))), "Return"]
+
+
+def _zero_boundary(translated, ids):
+    _, history, delay, _, shared = _helpers()
+    finite = shared._adt(ids["finite"])
+    matches = [item for item in delay._declarations(translated, "global_decls")
+        if shared._method(item, "navier.binary64", "ZERO", finite)]
+    if len(matches) != 1:
+        raise ValueError("missing unique endpoint guard Finite ZERO object")
+    zero = matches[0]
+    meta = zero.get("item_meta", {})
+    empty = history._empty_generics()
+    initializers = [item for item in delay._declarations(translated, "fun_decls")
+        if shared._method(item, "navier.binary64", "ZERO", finite)]
+    if len(initializers) != 1:
+        raise ValueError("missing unique endpoint guard ZERO initializer")
+    initializer = initializers[0]
+    value = {"kind": {"Call": [{"kind": {"Fun": {"Regular": initializer["def_id"]}}, "generics": empty}, []]}, "ty": finite}
+    if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+            or meta.get("attr_info", {}).get("public") is not False or zero.get("ty") != finite
+            or zero.get("value") != value or zero.get("src") != "TopLevel" or zero.get("global_kind") != "NamedConst"
+            or initializer.get("signature") != shared._signature([], finite)
+            or initializer.get("item_meta", {}).get("is_local") is not True
+            or initializer.get("item_meta", {}).get("opacity") != "Transparent"
+            or initializer.get("item_meta", {}).get("attr_info", {}).get("public") is not False
+            or initializer.get("src") != "TopLevel" or initializer.get("is_global_initializer") != zero["def_id"]):
+        raise ValueError("changed endpoint guard zero object, initializer ownership or effect")
+    for item in (zero, initializer):
+        delay._parameters(item)
+        delay._parameters({"generics": item["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]})
+    history._complete_local_body(initializer, 0)
+    return zero, initializer
+
+
+def _standard_boundaries(translated, functions, schemas, ids):
+    """Check the established direct From/Try owners and emitted error witness.
+
+    Try and FromResidual, and their direct standard method owners, are intrinsic
+    boundaries in the pinned compiler. They need no invented order entries.
+    The actual same-error From witness and its method remain emitted and ordered.
+    """
+    affine, history, delay, _, shared = _helpers()
+    refs = affine._residual_boundary(translated, functions, ids)
+    trait_items = delay._declarations(translated, "trait_decls")
+    impls = {item["def_id"]: item for item in delay._declarations(translated, "trait_impls")}
+    traits = {key: shared._named(trait_items, name) for key, name in (
+        ("from", "core.convert.From"), ("try", "core.ops.try_trait.Try"),
+        ("residual", "core.ops.try_trait.FromResidual"))}
+    t = {key: item["def_id"] for key, item in traits.items()}
+    v = lambda index: {"TypeVar": {"Free": index}}
+    empty = history._empty_generics()
+    associated = lambda index: {"TraitType": [{"kind": "SelfId", "trait_decl_ref": {
+        "regions": [], "skip_binder": {"id": t["try"], "generics": {**empty, "types": [v(0)]}}}}, index, empty]}
+    for key, parameters, slot, name, signature in (
+        ("from", ("Self", "T"), 0, "from", shared._signature([v(1)], v(0))),
+        ("try", ("Self",), 1, "branch", shared._signature([v(0)],
+            shared._adt(ids["control"], (associated(1), associated(0))))),
+        ("residual", ("Self", "R"), 0, "from_residual", shared._signature([v(1)], v(0))),
+    ):
+        item, meta = traits[key], traits[key].get("item_meta", {})
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not True
+                or item.get("consts") != [] or item.get("vtable") is not None):
+            raise ValueError("changed endpoint guard intrinsic trait ownership")
+        delay._parameters(item, types=parameters)
+        methods = item.get("methods", [])
+        method = methods[slot] if len(methods) == slot + 1 and isinstance(methods[slot], dict) else {}
+        declaration = method.get("skip_binder", {})
+        method_meta = declaration.get("item_meta", {})
+        if (method.get("kind") != {"TraitMethod": [t[key], slot]}
+                or declaration.get("name") != name or declaration.get("signature") != signature
+                or declaration.get("default") is not None
+                or method_meta.get("name") != meta["name"] + shared._path(name)
+                or method_meta.get("is_local") is not False or method_meta.get("opacity") != "Foreign"
+                or method_meta.get("attr_info", {}).get("public") is not True):
+            raise ValueError("changed endpoint guard intrinsic trait method identity or signature")
+        delay._parameters({"generics": method.get("params")})
+        associated_types = item.get("types", [])
+        expected_types = (("Output", False), ("Residual", False), ("Self_Clause1_TryType", True)) if key == "try" else ()
+        if len(associated_types) != len(expected_types):
+            raise ValueError("changed endpoint guard intrinsic associated type declarations")
+        for index, (associated_type, (name, public)) in enumerate(zip(associated_types, expected_types)):
+            details = associated_type.get("skip_binder", {})
+            if (associated_type.get("kind") != {"TraitType": [t[key], index]} or details.get("name") != name
+                    or details.get("default") is not None or details.get("implied_clauses") != []
+                    or details.get("attr_info", {}).get("public") is not public):
+                raise ValueError("changed endpoint guard intrinsic associated type identity")
+            delay._parameters({"generics": associated_type.get("params")})
+    owners = []
+    for key, owner, trait, arguments, slot in (
+        ("bool_u64", "core.convert.num", "from", [_U64, _BOOL], 0),
+        ("u64_u128", "core.convert.num", "from", [_U128, _U64], 0),
+        ("branch", "core.result", "try", [shared._adt(ids["result"], (v(0), v(1)))], 1),
+        ("residual", "core.result", "residual", [shared._adt(ids["result"], (v(0), v(2))),
+            shared._adt(ids["result"], (shared._adt(ids["infallible"]), v(1)))], 0),
+    ):
+        item, spec = functions[key], schemas[key]
+        identity = item["item_meta"]["name"][-2]["Impl"]["Trait"]
+        impl = history._impl_by_id(impls, identity, owner, t[trait], arguments)
+        meta = impl.get("item_meta", {})
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not False
+                or impl.get("consts") != [] or impl.get("vtable") is not None):
+            raise ValueError("changed endpoint guard intrinsic implementation ownership or effect")
+        delay._parameters(impl, types=spec["types"], extras=spec["extras"])
+        associated_types = impl.get("types", [])
+        expected_types = (v(0), shared._adt(ids["result"], (shared._adt(ids["infallible"]), v(1))),
+            shared._adt(ids["result"], (v(0), v(1)))) if key == "branch" else ()
+        if len(associated_types) != len(expected_types) or key != "branch" and impl.get("implied_trait_refs") != []:
+            raise ValueError("changed endpoint guard direct standard associated type bindings")
+        for index, (associated_type, value) in enumerate(zip(associated_types, expected_types)):
+            if (associated_type.get("kind") != {"TraitType": [t[trait], index]}
+                    or associated_type.get("skip_binder") != {"value": value, "implied_trait_refs": []}):
+                raise ValueError("changed endpoint guard direct standard associated type bindings")
+            delay._parameters({"generics": associated_type.get("params")})
+        clauses = []
+        if key == "residual":
+            bound = {"regions": [], "skip_binder": {"id": t["from"], "generics": {**empty, "types": [v(2), v(1)]}}}
+            clauses = [{"kind": {"Clause": {"Free": 0}}, "trait_decl_ref": bound}]
+            for declaration in (item, impl):
+                parameters = declaration["generics"]
+                expected_clause = {"clause_id": 0, "origin": "WhereClauseOnImpl", "trait_": bound}
+                if ([{key: clause.get(key) for key in expected_clause} for clause in parameters["trait_clauses"]]
+                        != [expected_clause] or any(parameters[key] for key in
+                            ("regions_outlive", "types_outlive", "trait_type_constraints"))):
+                    raise ValueError("changed endpoint guard same-error residual constraints")
+        bindings = {**empty, "types": [v(i) for i in range(len(spec["types"]))], "trait_refs": clauses}
+        expected_src = {"TraitImpl": {"impl_ref": {"id": identity, "generics": bindings},
+            "trait_ref": impl["impl_trait"], "item_id": {"Method": slot}, "reuses_default": True}}
+        methods = impl.get("methods", [])
+        method = methods[slot] if len(methods) > slot and isinstance(methods[slot], dict) else {}
+        if (item.get("src") != expected_src or method.get("kind") != {"TraitMethod": [t[trait], slot]}
+                or method.get("skip_binder") != {"id": item["def_id"], "generics": bindings}):
+            raise ValueError("changed endpoint guard direct trait owner, method or exact type bindings")
+        delay._parameters({"generics": method.get("params")})
+        owners.append(identity)
+    same = refs[0]["kind"]["TraitImpl"]["id"]
+    impl = impls[same]
+    meta = impl.get("item_meta", {})
+    if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+            or meta.get("attr_info", {}).get("public") is not False or impl.get("consts") != []
+            or impl.get("types") != [] or impl.get("implied_trait_refs") != [] or impl.get("vtable") is not None):
+        raise ValueError("changed endpoint guard emitted error witness effect")
+    delay._parameters(impl, types=("T",))
+    methods = impl.get("methods", [])
+    method = methods[0] if len(methods) == 1 and isinstance(methods[0], dict) else {}
+    target = method.get("skip_binder", {}).get("id")
+    by_id = {item["def_id"]: item for item in delay._declarations(translated, "fun_decls")}
+    if target not in by_id:
+        raise ValueError("missing endpoint guard same-error witness function")
+    item = by_id[target]
+    history._expect_target(item, name=shared._path("core.convert") + [{"Impl": {"Trait": same}}] + shared._path("from"),
+        signature=shared._signature([v(0)], v(0)), local=False, generic_spec=(0, ("T",), ()))
+    bindings = {**empty, "types": [v(0)]}
+    if (method.get("kind") != {"TraitMethod": [t["from"], 0]}
+            or method.get("skip_binder") != {"id": target, "generics": bindings}
+            or item.get("src") != {"TraitImpl": {"impl_ref": {"id": same, "generics": bindings},
+                "trait_ref": impl["impl_trait"], "item_id": {"Method": 0}, "reuses_default": True}}
+            or item.get("item_meta", {}).get("attr_info", {}).get("public") is not True
+            or item.get("is_global_initializer") is not None):
+        raise ValueError("changed endpoint guard emitted error witness method binding")
+    delay._parameters(item, types=("T",))
+    delay._parameters({"generics": method.get("params")})
+    return refs, t, owners, same, item
+
+
+def _effects(item):
+    _, _, delay, _, _ = _helpers()
+    delay._body_effects(item)
+    for node in delay._walk(item["body"]["Structured"]["body"]):
+        if "BinaryOp" in node:
+            operation = node["BinaryOp"][0]
+            if operation not in ("Eq", "Ne", "Lt", "Gt", "BitOr") and operation not in (
+                    {name: "Panic"} for name in ("Add", "Sub", "Mul", "Div", "Rem", "Shl", "Shr")):
+                raise ValueError("unreviewed endpoint guard scalar operation or effect")
+        if "UnaryOp" in node and node["UnaryOp"][0] != {"Cast": {"Scalar": [{"UInt": "U128"}, {"UInt": "U64"}]}}:
+            raise ValueError("unreviewed endpoint guard cast or effect")
+        for statement in node.get("statements", []):
+            kind = statement["kind"]
+            if isinstance(kind, dict) and "Abort" in kind and kind["Abort"] != "UndefinedBehavior":
+                raise ValueError("unreviewed endpoint guard abort effect")
+
+
+def _typed_call(reference, call, functions):
+    _, _, _, traversal, _ = _helpers()
+    generics = call["func"]["Regular"]["generics"]
+    if (not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics", "trait_refs"}
+            or any(not isinstance(value, list) for value in generics.values())):
+        raise ValueError("malformed endpoint guard call generics")
+    if "Regular" in reference:
+        signature = traversal._substitute(functions[reference["Regular"]]["signature"], generics)
+        inputs, output = signature["inputs"], signature["output"]
+    else:
+        if len(generics["types"]) != 1 or len(generics["const_generics"]) != 1 or generics["trait_refs"]:
+            raise ValueError("changed endpoint guard reviewed builtin type bindings")
+        if reference == {"Builtin": "ArrayRepeat"}:
+            if generics["regions"]:
+                raise ValueError("changed endpoint guard repeat lifetime bindings")
+            inputs, output = generics["types"], {"Array": [generics["types"][0], generics["const_generics"][0]]}
+        elif reference not in ({"Builtin": {"Index": {"is_array": True, "mutability": "Shared", "is_range": False}}},
+                {"Builtin": {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}}}):
+            raise ValueError("unreviewed endpoint guard builtin")
+        else:
+            if generics["regions"] != ["Erased"]:
+                raise ValueError("changed endpoint guard index lifetime bindings")
+            builtin = reference["Builtin"]["Index"]
+            element, width, mutability = generics["types"][0], generics["const_generics"][0], builtin["mutability"]
+            inputs = [{"Ref": ["Erased", {"Array": [element, width]}, mutability]}, _USIZE]
+            output = {"Ref": ["Erased", element, mutability]}
+    actual = []
+    for operand in call["args"]:
+        if not isinstance(operand, dict) or len(operand) != 1 or next(iter(operand)) not in ("Copy", "Move", "Const"):
+            raise ValueError("unreviewed endpoint guard call operand")
+        actual.append(next(iter(operand.values())).get("ty"))
+    if (traversal._erase_regions(actual) != traversal._erase_regions(inputs)
+            or traversal._erase_regions(call["dest"].get("ty")) != traversal._erase_regions(output)):
+        raise ValueError("changed endpoint guard generated call input or result signature")
+
+
+def guard_data(data: dict) -> dict:
+    from extract_grid3 import expanded_types
+    affine, history, delay, traversal, shared = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete polygon endpoint guard source graph")
+    translated = expanded_types(data)["translated"]
+    for table in ("type_decls", "fun_decls", "global_decls", "trait_decls", "trait_impls"):
+        delay._declarations(translated, table)
+    # This independent, already reviewed scalar boundary cannot be omitted.
+    scalar = affine.guard_data(data)
+    declarations, ids = affine._type_ids(translated)
+    _check_types(declarations, ids)
+    functions, schemas = affine._select_functions(translated, ids)
+    for key, item in functions.items():
+        spec = schemas[key]
+        delay._parameters(item, regions=spec["regions"], types=spec["types"],
+            consts=spec["consts"], extras=spec["extras"])
+        if not spec["trait"] and item.get("src") != "TopLevel":
+            raise ValueError("changed endpoint guard scalar declaration source")
+        if spec["receiver"] is not None:
+            delay._parameters({"generics": item["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]}, consts=spec["consts"])
+    root = shared._named(translated["fun_decls"], _MODULE + ".endpoints_below")
+    meta = root.get("item_meta", {})
+    if (root.get("signature") != _signature(ids) or meta.get("is_local") is not True
+            or meta.get("opacity") != "Transparent" or meta.get("attr_info", {}).get("public") is not False
+            or root.get("src") != "TopLevel" or root.get("is_global_initializer") is not None):
+        raise ValueError("changed endpoint guard private safe shared signature or effect")
+    delay._parameters(root, regions=1)
+    history._complete_local_body(root, 4)
+    zero, initializer = _zero_boundary(translated, ids)
+    refs, traits, owners, witness, witness_function = _standard_boundaries(translated, functions, schemas, ids)
+    functions.update(endpoints=root, zero_initializer=initializer)
+    by_id = {item["def_id"]: item for item in functions.values()}
+    keys = {item["def_id"]: key for key, item in functions.items()}
+    positions, recursive = delay._positions(translated)
+    require_nonrecursive_functions(positions, recursive,
+        {*by_id, witness_function["def_id"], *scalar["reachable_function_ids"]}, "endpoint guard")
+    for kind, table in (("Fun", "fun_decls"), ("Type", "type_decls"), ("Global", "global_decls"),
+            ("TraitDecl", "trait_decls"), ("TraitImpl", "trait_impls")):
+        if not set(positions[kind]).issubset(item["def_id"] for item in delay._declarations(translated, table)):
+            raise ValueError("endpoint guard ordered declaration has no retained definition")
+    if (any(identity not in positions["Fun"] for identity in (*by_id, witness_function["def_id"]))
+            or any(identity not in positions["Type"] for identity in ids.values())
+            or any(identity not in positions["Global"] for identity in (zero["def_id"], *scalar["reachable_global_ids"]))
+            or traits["from"] not in positions["TraitDecl"] or witness not in positions["TraitImpl"]):
+        raise ValueError("discarded endpoint guard actual or reachable function/type/global/witness declaration")
+    if not positions["TraitDecl"][traits["from"]] < positions["Fun"][witness_function["def_id"]] < positions["TraitImpl"][witness]:
+        raise ValueError("endpoint guard emitted error witness missing or out of order")
+    if not positions["Fun"][initializer["def_id"]] < positions["Global"][zero["def_id"]] < positions["Fun"][root["def_id"]]:
+        raise ValueError("endpoint guard ZERO declaration missing or out of order")
+    globals_ = {item["def_id"]: item for item in delay._declarations(translated, "global_decls")}
+    local_types = {item["def_id"]: item for item in declarations.values()}
+    type_edges, witness_edges, edges = [], [], set(tuple(edge) for edge in scalar["call_edges"])
+    for key, item in functions.items():
+        if item["item_meta"]["is_local"]:
+            traversal._check_locals(item, local_types, globals_)
+            _effects(item)
+        for reference, call in shared._calls(item["body"]) if item["item_meta"]["is_local"] else ():
+            if "Regular" in reference:
+                target = reference["Regular"]
+                if target not in by_id or positions["Fun"][target] >= positions["Fun"][item["def_id"]]:
+                    raise ValueError("endpoint guard callee missing, unreviewed or out of order")
+                edges.add((item["def_id"], target))
+            _typed_call(reference, call, by_id)
+            if call["func"]["Regular"]["generics"]["trait_refs"]:
+                if (call["func"]["Regular"]["generics"]["trait_refs"] != refs
+                        or positions["TraitImpl"][witness] >= positions["Fun"][item["def_id"]]):
+                    raise ValueError("endpoint guard same-error witness missing, changed or out of order")
+                witness_edges.append((item["def_id"], witness))
+        dependencies = delay._type_references(item)
+        if not dependencies.issubset(ids.values()):
+            raise ValueError("unreviewed endpoint guard reachable type")
+        for target in dependencies:
+            if positions["Type"][target] >= positions["Fun"][item["def_id"]]:
+                raise ValueError("endpoint guard reachable function type missing or out of order")
+            type_edges.append(("Fun", item["def_id"], target))
+    # Intrinsic owners usually have no standalone emitted order entry. If one is
+    # present, validate it rather than treating it as an unordered exception.
+    for key, trait in (("bool_u64", "from"), ("u64_u128", "from"), ("branch", "try"), ("residual", "residual")):
+        item = functions[key]
+        identity = item["item_meta"]["name"][-2]["Impl"]["Trait"]
+        if traits[trait] in positions["TraitDecl"] and positions["TraitDecl"][traits[trait]] >= positions["Fun"][item["def_id"]]:
+            raise ValueError("endpoint guard emitted standard trait missing or out of order")
+        if identity in positions["TraitImpl"] and (positions["Fun"][item["def_id"]] >= positions["TraitImpl"][identity]
+                or any(positions["TraitImpl"][identity] >= positions["Fun"][caller] for caller, target in edges if target == item["def_id"])):
+            raise ValueError("endpoint guard emitted standard owner missing or out of order")
+    empty = history._empty_generics()
+    body = root["body"]["Structured"]
+    if body.get("bound_body_regions") != 8 or [local.get("ty") for local in body["locals"]["locals"]] != _local_types(ids):
+        raise ValueError("changed endpoint guard generated locals, common radius or lifetime signature")
+    calls = shared._calls(root["body"])
+    expected = [empty, {**empty, "regions": [{"Body": 5}]}, {**empty, "types": [_BOOL, shared._adt(ids["capacity"])]},
+        empty, {**empty, "regions": [{"Body": 7}]},
+        {**empty, "types": [_BOOL, shared._adt(ids["capacity"]), shared._adt(ids["capacity"])], "trait_refs": refs}]
+    if (len(calls) != 6 or [reference for reference, _ in calls] != [
+            {"Regular": functions[key]["def_id"]} for key in ("magnitude", "below", "branch", "magnitude", "below", "residual")]
+            or [call["func"]["Regular"]["generics"] for _, call in calls] != expected):
+        raise ValueError("changed endpoint guard exact call order, generics or error conversion")
+    if traversal._actions(body["body"], keys) != _root_actions(ids, zero["def_id"]):
+        raise ValueError("changed endpoint guard endpoint order, common radius, zero inputs, refusal or result wiring")
+    zero_body = initializer["body"]["Structured"]
+    magnitude = functions["magnitude"]["body"]["Structured"]
+    if (zero_body.get("bound_body_regions") != 0
+            or [local.get("ty") for local in zero_body["locals"]["locals"]] != [shared._adt(ids[key]) for key in ("finite", "nonnegative")]
+            or traversal._actions(zero_body["body"], keys) != _zero_actions(ids)
+            or magnitude.get("bound_body_regions") != 0
+            or [local.get("ty") for local in magnitude["locals"]["locals"]] != [shared._adt(ids[key]) for key in ("nonnegative", "finite")]
+            or traversal._actions(magnitude["body"], keys) != [
+                ("assign", 0, ("use", ("Copy", ("field", 1, ids["finite"], None, 0)))), "Return"]):
+        raise ValueError("changed endpoint guard exact zero object or actual magnitude accessor")
+    if (affine._globals(root["body"]) != [{"id": zero["def_id"], "generics": empty}] * 4
+            or affine._globals(initializer["body"])):
+        raise ValueError("unreviewed endpoint guard global dependency")
+    global_edges = {("Fun", caller, identity) for caller, identity, _ in scalar["global_edges"]}
+    global_edges.update(("Global", identity, target) for _, identity, target in scalar["global_edges"])
+    global_edges.update((("Fun", root["def_id"], zero["def_id"]), ("Global", zero["def_id"], initializer["def_id"])))
+    for kind, items in (("Type", declarations.values()), ("Global", (globals_[i] for i in (zero["def_id"], *scalar["reachable_global_ids"]))),
+            ("Fun", (witness_function,))):
+        for item in items:
+            value = item["kind"] if kind == "Type" else item
+            for target in delay._type_references(value):
+                if target not in local_types or positions["Type"][target] >= positions[kind][item["def_id"]]:
+                    raise ValueError("endpoint guard field/global/witness type missing or out of order")
+                type_edges.append((kind, item["def_id"], target))
+    seen, seen_globals = set(), set()
+    def visit(identity):
+        if identity in seen:
+            return
+        seen.add(identity)
+        for caller, target in edges:
+            if caller == identity:
+                visit(target)
+        for kind, caller, global_id in global_edges:
+            if kind == "Fun" and caller == identity:
+                seen_globals.add(global_id)
+                visit(next(target for owner, source, target in global_edges if owner == "Global" and source == global_id))
+    visit(root["def_id"])
+    if seen != set(by_id) or seen_globals != {zero["def_id"], *scalar["reachable_global_ids"]}:
+        raise ValueError("endpoint guard selected declarations outside the actual closed graph")
+    return {"selected_function_ids": [root["def_id"]], "reachable_function_ids": sorted(seen),
+        "reachable_local_function_ids": sorted(identity for identity in seen if by_id[identity]["item_meta"]["is_local"]),
+        "reachable_type_ids": sorted(ids.values()), "reachable_global_ids": sorted(seen_globals),
+        "reachable_trait_declaration_ids": sorted(traits.values()), "reachable_trait_implementation_ids": sorted((*owners, witness)),
+        "trait_witness_function_ids": [witness_function["def_id"]],
+        "intrinsic_trait_declaration_ids": sorted(identity for identity in traits.values() if identity not in positions["TraitDecl"]),
+        "intrinsic_trait_implementation_ids": sorted(identity for identity in owners if identity not in positions["TraitImpl"]),
+        "call_edges": [list(edge) for edge in sorted(edges)], "global_edges": [list(edge) for edge in sorted(global_edges)],
+        "type_edges": [list(edge) for edge in sorted(set(type_edges))],
+        "trait_witness_edges": [list(edge) for edge in sorted(set(witness_edges))]}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete polygon endpoint guard LLBC graph") from error

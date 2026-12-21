@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Diagnose native RHS lowering without publishing definitions or assurance."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import signal
+
+import extract
+from extract_release_caller import selected_methods
+from verify import snapshot
+
+NAMESPACE = "NavierNativeProbe"
+DIRECTORY = "Navier/NativeProbe"
+FIXTURE = """pub fn integer_vector(cells: usize) -> Vec<u64> { vec![0; cells] }
+pub fn float_vector(value: f64, cells: usize) -> Vec<f64> { vec![value; cells] }
+pub fn float_literal() -> f64 { 0.0 }
+pub fn float_product(left: f64, right: f64) -> f64 { left * right }
+pub fn float_difference(left: f64, right: f64) -> f64 { left - right }
+pub fn float_sum(left: f64, right: f64) -> f64 { left + right }
+pub fn float_bits(value: f64) -> u64 { value.to_bits() }
+"""
+FIXTURE_ROOTS = ("integer_vector", "float_vector", "float_literal", "float_product",
+                 "float_difference", "float_sum", "float_bits")
+
+
+def probe(output: Path, manifest: Path, path: tuple[str, ...], aeneas: Path, charon: Path) -> dict:
+    output.mkdir()
+    llbc = output / "source.llbc"
+    command = [str(charon), "cargo", "--preset=aeneas",
+        "--error-on-warnings", "--abort-on-error", "--start-from", "crate::" + "::".join(path[1:]),
+        "--dest-file", str(llbc), "--", "--manifest-path", str(manifest), "--locked",
+        "--lib", "--no-default-features"]
+    if manifest.resolve() == (extract.ROOT / "Cargo.toml").resolve():
+        command += ["--features", "simulation"]
+    extract.run(output, "charon", command, cwd=manifest.parent)
+    selected_methods(llbc, (), (path,))
+    result = {"selected_root": path, "llbc_sha256": hashlib.sha256(llbc.read_bytes()).hexdigest(),
+              "lean_checked": False, "native_assurance": False}
+    try:
+        extract.run(output, "aeneas", [str(aeneas), "-backend", "lean", "-split-files", "-sequential",
+            "-warnings-as-errors", "-abort-on-error", "-checks", "-no-progress-bar",
+            "-namespace", NAMESPACE, "-subdir", DIRECTORY, "-dest", str(output), str(llbc)])
+    except extract.CommandFailure as error:
+        if error.returncode < 0:
+            raise
+        return {**result, "translation": "failed", "error": str(error)}
+    generated = output / DIRECTORY
+    name = ".".join(path[1:])
+    if not re.search(r"(?m)^def " + re.escape(name) + r"(?:\s|\()", (generated / "Funs.lean").read_text()):
+        raise ValueError(f"missing emitted definition for selected root: {name}")
+    return {**result, "translation": "emitted",
+            "external_templates": sorted(p.name for p in generated.glob("*_Template.lean")),
+            "generated_files_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for p in sorted(generated.glob("*.lean"))}}
+
+
+def diagnose(output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=False)
+    aeneas, charon, pins = extract.tool_pins()
+    before = snapshot()
+    fixture = output / "fixture"
+    fixture.mkdir()
+    (fixture / "lib.rs").write_text(FIXTURE)
+    (fixture / "Cargo.toml").write_text('''[package]
+name = "navier-native-rhs-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+[lib]
+path = "lib.rs"
+[workspace]
+''')
+    (fixture / "Cargo.lock").write_text('''version = 4
+
+[[package]]
+name = "navier-native-rhs-probe"
+version = "0.0.0"
+''')
+    fixture_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in fixture.iterdir()}
+    results = {name: probe(output / name, fixture / "Cargo.toml",
+                          ("navier_native_rhs_probe", name), aeneas, charon) for name in FIXTURE_ROOTS}
+    results["native_assembly"] = probe(output / "native_assembly", extract.ROOT / "Cargo.toml",
+                                       ("navier", "periodic", "assemble_rhs"), aeneas, charon)
+    if extract.tool_pins() != (aeneas, charon, pins):
+        raise ValueError("translator pins changed during native RHS diagnosis")
+    if snapshot() != before or any(hashlib.sha256((fixture / name).read_bytes()).hexdigest() != digest
+                                   for name, digest in fixture_hashes.items()):
+        raise ValueError("inputs changed during native RHS diagnosis")
+    report = {"status": "diagnostic_complete", "native_assurance": False, "lean_checked": False,
+              "scope": "selected native assembly and isolated lowering probes; no Lean verification or publication",
+              "translator_invariant_checks": True, "translator_pins": pins,
+              "source_files_sha256": before, "fixture_files_sha256": fixture_hashes,
+              "results": results}
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    for name, result in results.items():
+        print(f"{name}: {result['translation']}")
+    print(f"Diagnostic report only, no native assurance: {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True, help="new directory for logs and diagnostic report")
+    args = parser.parse_args()
+    diagnose(args.output.resolve())
+
+
+if __name__ == "__main__":
+    main()

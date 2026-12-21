@@ -1,0 +1,33 @@
+"""Reuse the checked Vav record types and operations at the public source boundary."""
+
+import re
+
+TYPE_EXTERNALS = (
+    '@[rust_type "vav::assignment::Declaration"] axiom vav.assignment.Declaration : Type',
+    '@[rust_type "vav::assignment::Quotation"] axiom vav.assignment.Quotation : Type',
+    '@[rust_type "vav::record::continuation::Continuation"] axiom vav.record.continuation.Continuation : Type',
+    '@[rust_type "vav::record::Record"] axiom vav.record.Record (W : Type) : Type',
+    '@[rust_type "vav::record::Program"] axiom vav.record.Program : Type',
+)
+
+FUN_EXTERNALS = (
+    '@[rust_fun "vav::assignment::{vav::assignment::Quotation}::declaration"] axiom vav.assignment.Quotation.declaration : vav.assignment.Quotation → Result vav.assignment.Declaration',
+    '@[rust_fun "vav::assignment::{vav::assignment::Declaration<\'a>}::parameters"] axiom vav.assignment.Declaration.parameters : vav.assignment.Declaration → Result Std.Usize',
+    '@[rust_fun "vav::record::continuation::{vav::record::continuation::Continuation}::apply"] axiom vav.record.continuation.Continuation.apply {W : Type} : vav.record.continuation.Continuation → vav.record.Record W → Result Bool',
+    '@[rust_fun "vav::record::{vav::record::Program}::assignment"] axiom vav.record.Program.assignment : vav.record.Program → Result vav.assignment.Quotation',
+    '@[rust_fun "vav::record::{vav::record::Program}::bind"] axiom vav.record.Program.bind {W : Type} : vav.record.Program → W → Bool → Slice Bool → Result (core.result.Result (vav.record.Record W) vav.record.Error)',
+)
+
+def share_error(source: str, canonical: str) -> str:
+    pattern = (r'(?m)^/-- \[vav::record::Error\]\n'
+               r"    Source: '[^'\n]*vav/src/record\.rs', lines [0-9]+:[0-9]+-[0-9]+:[0-9]+\n"
+               r'    Name pattern: \[vav::record::Error\]\n    Visibility: public -/\n'
+               r'@\[discriminant isize, rust_type "vav::record::Error"\]\n'
+               r'(inductive vav\.record\.Error where\n(?:\| [^\n]+\n)+)\n')
+    blocks = list(re.finditer(pattern, source))
+    expected = re.findall(r'(?m)^inductive record\.Error where\n(?:\| [^\n]+\n)+', canonical)
+    if (len(blocks) != 1 or len(expected) != 1
+            or len(re.findall(r'(?m)^inductive vav\.record\.Error\b', source)) != 1
+            or blocks[0][1].replace('vav.record.', 'record.') != expected[0]):
+        raise ValueError("Vav record error declaration differs from its canonical source")
+    return source[:blocks[0].start()] + source[blocks[0].end():]

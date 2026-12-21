@@ -41,24 +41,24 @@ before creating the output or Cargo target.
 
 [source,sh]
 ----
-geometry_root=$SCRATCH_ROOT/scratch/alma-sea-integration/navier
+geometry_root=/Volumes/helio/scratch/alma-sea-integration/navier
 
 node proofs/Navier/FreeSurfaceGeometrySource/extract.mjs \
   --root "$geometry_root" \
-  --output $SCRATCH_ROOT/scratch/geometry-capture-NEW \
-  --target-dir $SCRATCH_ROOT/rs-tgt/navier-geometry-charon
+  --output /Volumes/helio/scratch/geometry-capture-NEW \
+  --target-dir /Volumes/helio/rs-tgt/navier-geometry-charon
 
 node proofs/Navier/FreeSurfaceGeometrySource/adopt.mjs \
   --root "$geometry_root" \
-  --capture $SCRATCH_ROOT/scratch/geometry-capture-NEW \
-  --output $SCRATCH_ROOT/scratch/geometry-adoption-NEW
+  --capture /Volumes/helio/scratch/geometry-capture-NEW \
+  --output /Volumes/helio/scratch/geometry-adoption-NEW
 
 node proofs/Navier/FreeSurfaceGeometrySource/qualify.mjs \
   --root "$geometry_root" \
-  --capture $SCRATCH_ROOT/scratch/geometry-capture-NEW \
-  --adoption $SCRATCH_ROOT/scratch/geometry-adoption-NEW \
-  --providers $SCRATCH_ROOT/lean-cache/alma-snapshot-a21e690f/packages \
-  --output $SCRATCH_ROOT/scratch/geometry-qualification-NEW
+  --capture /Volumes/helio/scratch/geometry-capture-NEW \
+  --adoption /Volumes/helio/scratch/geometry-adoption-NEW \
+  --providers /Volumes/helio/lean-cache/alma-snapshot-a21e690f/packages \
+  --output /Volumes/helio/scratch/geometry-qualification-NEW
 ----
 
 The genuine compiler control supplies a decoy Cargo on `PATH`, configured
@@ -70,7 +70,7 @@ raw Lean hashes. It keeps the logs and the capture in a fresh control directory.
 ----
 node proofs/Navier/FreeSurfaceGeometrySource/check-compiler-overrides.mjs \
   --root "$geometry_root" \
-  --output $SCRATCH_ROOT/scratch/geometry-compiler-control-NEW
+  --output /Volumes/helio/scratch/geometry-compiler-control-NEW
 ----
 
 Qualification accepts `--phase-provider` for a relocated provider with the exact pinned receipt,
@@ -146,13 +146,13 @@ theorems. No affected old object or development object is used.
 ----
 node proofs/Navier/FreeSurfaceGeometrySource/qualify-clearance.mjs \
   --root "$geometry_root" \
-  --baseline $SCRATCH_ROOT/scratch/alma-sea-integration/geometry-admission-qualified-02/complete.json \
-  --output $SCRATCH_ROOT/scratch/alma-sea-integration/surface-slope-clearance-NEW
+  --baseline /Volumes/helio/scratch/alma-sea-integration/geometry-admission-qualified-02/complete.json \
+  --output /Volumes/helio/scratch/alma-sea-integration/surface-slope-clearance-NEW
 
 node proofs/Navier/FreeSurfaceGeometrySource/clearance.test.mjs \
   --root "$geometry_root" \
-  --qualification $SCRATCH_ROOT/scratch/alma-sea-integration/surface-slope-clearance-NEW/complete.json \
-  --output $SCRATCH_ROOT/scratch/alma-sea-integration/surface-slope-clearance-controls-NEW
+  --qualification /Volumes/helio/scratch/alma-sea-integration/surface-slope-clearance-NEW/complete.json \
+  --output /Volumes/helio/scratch/alma-sea-integration/surface-slope-clearance-controls-NEW
 ----
 
 Every Lean process uses one worker, a 60-second deadline and a 4 GiB memory
@@ -190,7 +190,7 @@ there is no per-run skip or global Git configuration change.
 Eleven scratch-repository cases verify both canonical admission and refusal of
 other whitespace classes, nearby paths, ordinary source errors and conflict
 markers. The retained result is
-`$SCRATCH_ROOT/scratch/alma-sea-integration/geometry-generated-whitespace-01/verification.json`,
+`/Volumes/helio/scratch/alma-sea-integration/geometry-generated-whitespace-01/verification.json`,
 SHA-256 `bc3a53e54fae5c9230a4fd5f4dcd4bcbfae795e7e946cd19a2b840125866449a`.
 The proof sources, generated image hashes and frozen qualification inputs remain
 unchanged by this source policy.

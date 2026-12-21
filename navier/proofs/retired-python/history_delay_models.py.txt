@@ -1,0 +1,803 @@
+"""Guard the actual, closed AmountRadius and ElapsedTime delay source boundary.
+
+This checks extraction identity, ownership, wiring and declaration coverage.
+Fresh HistoryDelay Lean proofs establish the numerical correspondence; this
+guard does not reproduce or prove the production arithmetic.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+import json
+from pathlib import Path
+
+from source_declaration_order import declaration_order, require_nonrecursive_functions
+
+ROOTS = (
+    "crate::reference::history::AmountRadius::after_delay",
+    "crate::reference::history::ElapsedTime::after_delay",
+)
+# Rust resolves inherent methods through the parent types, while the pinned
+# Charon order pass matches the physical impl module. Retention cannot replace
+# either mandatory actual body below.
+ROOTS_IF_EXISTS = ("crate::reference::history::delay::_::after_delay",)
+PROOFS = ("Arithmetic/HistoryDelay", "Arithmetic/HistoryDelayRegressions")
+_MODULE = "navier.reference.history.delay"
+_ROOT_KEYS = ("amount_delay", "elapsed_delay")
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_U32 = {"Literal": {"UInt": "U32"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _helpers():
+    # extract imports ROOTS before extract_grid3/history have finished loading.
+    import history_models as history
+    import release_time_models as shared
+    return history, shared
+
+
+def _declarations(translated, table):
+    items = [item for item in translated[table] if item]
+    if (len({item.get("def_id") for item in items}) != len(items)
+            or any(type(item.get("def_id")) is not int for item in items)):
+        raise ValueError("duplicate or malformed history-delay " + table + " identity")
+    return items
+
+
+def _type_ids(translated):
+    _, shared = _helpers()
+    names = {
+        "register": "navier.reference.Register", "position": "navier.reference.BitPosition",
+        "duration": "navier.reference.duration.Duration", "nonnegative": "navier.binary64.Nonnegative",
+        "amount": "navier.reference.history.AmountRadius", "elapsed": "navier.reference.history.ElapsedTime",
+        "quantity": "navier.reference.history.HistoryQuantity", "error": "navier.reference.history.HistoryError",
+        "result": "core.result.Result", "option": "core.option.Option",
+        "control": "core.ops.control_flow.ControlFlow", "infallible": "core.convert.Infallible",
+    }
+    items = _declarations(translated, "type_decls")
+    declarations = {key: shared._named(items, name) for key, name in names.items()}
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _parameters(item, *, regions=0, types=(), consts=(), extras=False):
+    history, _ = _helpers()
+    generics = item.get("generics")
+    if (not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics",
+            "trait_clauses", "regions_outlive", "types_outlive", "trait_type_constraints"}
+            or any(not isinstance(value, list) for value in generics.values())):
+        raise ValueError("malformed history-delay generic bindings")
+    history._function_generics(item, regions=regions, types=types, consts=consts, allow_extras=extras)
+
+
+def _check_types(declarations, ids):
+    _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    structs = {
+        "register": (True, ("LIMBS",), (("limbs", {"Array": [_U64, shared._const(("var", 0))]}),)),
+        "position": (True, (), (("limb", _USIZE), ("bit", _U32))),
+        "duration": (True, (), (("bits", _U64), ("decoded", a("nonnegative")))),
+        "nonnegative": (False, (), (("significand", _U64), ("shift", _USIZE))),
+        "amount": (True, (), ((None, r(132)),)), "elapsed": (True, (), ((None, r(34)),)),
+    }
+    for key, (public, consts, fields) in structs.items():
+        item, meta = declarations[key], declarations[key].get("item_meta", {})
+        actual = item.get("kind", {}).get("Struct")
+        if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or meta.get("attr_info", {}).get("public") is not public
+                or not isinstance(actual, list) or set(item.get("kind", {})) != {"Struct"}
+                or [(f.get("name"), f.get("ty"), f.get("attr_info", {}).get("public")) for f in actual]
+                != [(name, ty, False) for name, ty in fields]):
+            raise ValueError("changed history-delay private fields, visibility or storage width: " + key)
+        _parameters(item, consts=consts)
+    v = lambda index: {"TypeVar": {"Free": index}}
+    enums = {
+        "quantity": (True, (), tuple((name, ()) for name in ("FieldAmount", "Position", "ElapsedTime",
+            "Circumference", "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition"))),
+        "error": (True, (), (("Nonfinite", (("quantity", a("quantity")),)),
+            ("Negative", (("quantity", a("quantity")),)), ("ZeroCircumference", ()),
+            ("OutsideCircle", (("quantity", a("quantity")),)), ("CellCount", (("actual", _USIZE),)),
+            ("Capacity", (("quantity", a("quantity")),)))),
+        "result": (False, ("T", "E"), (("Ok", ((None, v(0)),)), ("Err", ((None, v(1)),)))),
+        "option": (False, ("T",), (("None", ()), ("Some", ((None, v(0)),)))),
+        "control": (False, ("B", "C"), (("Continue", ((None, v(1)),)), ("Break", ((None, v(0)),)))),
+        "infallible": (False, (), ()),
+    }
+    for key, (local, types, variants) in enums.items():
+        item, meta = declarations[key], declarations[key].get("item_meta", {})
+        actual = item.get("kind", {}).get("Enum")
+        if (meta.get("is_local") is not local or meta.get("opacity") != ("Transparent" if local else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not True
+                or set(item.get("kind", {})) != {"Enum"} or not isinstance(actual, list)
+                or len(actual) != len(variants)):
+            raise ValueError("changed history-delay enum ownership or variants: " + key)
+        _parameters(item, types=types)
+        for index, (variant, (name, fields)) in enumerate(zip(actual, variants)):
+            if (variant.get("id") != index or variant.get("name") != name
+                    or variant.get("attr_info", {}).get("public") is not True
+                    or [(f.get("name"), f.get("ty"), f.get("attr_info", {}).get("public"))
+                        for f in variant.get("fields", [])] != [(name, ty, True) for name, ty in fields]
+                    or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}):
+                raise ValueError("changed history-delay enum variants: " + key)
+
+
+def _schemas(ids):
+    """The two actual methods and their reviewed arithmetic/standard seams."""
+    _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    result = lambda value: shared._adt(ids["result"], (value, a("error")))
+    v = lambda index: {"TypeVar": {"Free": index}}
+    schemas = {}
+    def add(key, owner, name, inputs, output, *, receiver=None, regions=0, consts=(),
+            types=(), local=True, public=False, trait=False, extras=False):
+        schemas[key] = {"owner": owner, "name": name, "receiver": receiver, "regions": regions,
+            "consts": consts, "types": types, "local": local, "public": public, "trait": trait,
+            "extras": extras, "signature": shared._signature(inputs, output)}
+    add("amount_delay", _MODULE, "after_delay", [shared._ref(0, a("amount")), shared._ref(1, r(132))],
+        result(a("amount")), receiver=a("amount"), regions=2)
+    add("elapsed_delay", _MODULE, "after_delay", [shared._ref(0, a("elapsed")), a("duration")],
+        result(a("elapsed")), receiver=a("elapsed"), regions=1)
+    add("magnitude", "navier.reference.duration", "magnitude", [a("duration")], a("nonnegative"),
+        receiver=a("duration"))
+    add("parts", "navier.binary64", "parts", [a("nonnegative")], shared._tuple(_U64, _USIZE),
+        receiver=a("nonnegative"))
+    add("decoded", "navier.reference.history", "decoded", [a("nonnegative"), a("quantity")],
+        result(r(("var", 0))), consts=("TARGET",))
+    add("place", "navier.reference.history", "place", [shared._ref(0, r(("var", 0))), _USIZE, a("quantity")],
+        result(r(("var", 1))), regions=1, consts=("SOURCE", "TARGET"))
+    add("sum", "navier.reference.history", "checked_sum", [shared._ref(i, r(("var", 0))) for i in range(2)] +
+        [a("quantity")], result(r(("var", 0))), regions=2, consts=("LIMBS",))
+    register = r(("var", 0))
+    for key, inputs, output, regions in (
+        ("from_limbs", [{"Array": [_U64, shared._const(("var", 0))]}], register, 0),
+        ("highest_bit", [shared._ref(0, register)], shared._adt(ids["option"], (a("position"),)), 1),
+        ("shifted_limb", [shared._ref(0, register), _USIZE, _USIZE], _U64, 1),
+        ("overflowing_add", [shared._ref(0, register, "Mut"), shared._ref(1, register)], _BOOL, 2),
+    ):
+        add(key, "navier.reference", key, inputs, output, receiver=register, regions=regions,
+            consts=("LIMBS",), public=True)
+    add("clone", "navier.reference", "clone", [shared._ref(0, register)], register,
+        regions=1, consts=("LIMBS",), public=True, trait=True)
+    for key, output in (("limb", _USIZE), ("bit", _U32)):
+        add(key, "navier.reference", key, [a("position")], output, receiver=a("position"), public=True)
+    for key, word, inputs, output in (
+        ("leading_zeros", _U64, [_U64], _U32),
+        ("checked_add", _USIZE, [_USIZE, _USIZE], shared._adt(ids["option"], (_USIZE,))),
+        ("add_word", _U64, [_U64, _U64], shared._tuple(_U64, _BOOL)),
+    ):
+        name = "overflowing_add" if key == "add_word" else key
+        add(key, "core.num", name, inputs, output, receiver=word, local=False, public=True)
+    add("bool_u64", "core.convert.num", "from", [_BOOL], _U64, local=False, public=True, trait=True)
+    array = {"Array": [v(0), shared._const(("var", 0))]}
+    add("array_clone", "core.array", "clone", [shared._ref(0, array)], array, regions=1,
+        consts=("N",), types=("T",), local=False, public=True, trait=True, extras=True)
+    add("branch", "core.result", "branch", [shared._adt(ids["result"], (v(0), v(1)))],
+        shared._adt(ids["control"], (shared._adt(ids["result"], (a("infallible"), v(1))), v(0))),
+        types=("T", "E"), local=False, public=True, trait=True)
+    add("residual", "core.result", "from_residual", [shared._adt(ids["result"], (a("infallible"), v(1)))],
+        shared._adt(ids["result"], (v(0), v(2))), types=("T", "E", "F"), local=False,
+        public=True, trait=True, extras=True)
+    return schemas
+
+
+def _select_functions(translated, ids):
+    history, shared = _helpers()
+    functions, selected, schemas = _declarations(translated, "fun_decls"), {}, _schemas(ids)
+    for item in functions:
+        if item.get("item_meta", {}).get("is_local") is True:
+            history._complete_local_body(item)
+    for key, spec in schemas.items():
+        def matches(item):
+            if spec["receiver"] is not None:
+                return shared._method(item, spec["owner"], spec["name"], spec["receiver"])
+            name = item.get("item_meta", {}).get("name", [])
+            if spec["trait"]:
+                return (len(name) == len(shared._path(spec["owner"])) + 2
+                    and name[:-2] == shared._path(spec["owner"]) and name[-1:] == shared._path(spec["name"])
+                    and type(name[-2].get("Impl", {}).get("Trait")) is int
+                    and item.get("signature") == spec["signature"])
+            return name == shared._path(spec["owner"] + "." + spec["name"])
+        candidates = [item for item in functions if matches(item)]
+        if len(candidates) != 1:
+            raise ValueError("missing unique selected history-delay function: " + key)
+        item, meta = candidates[0], candidates[0].get("item_meta", {})
+        if (item.get("signature") != spec["signature"] or meta.get("is_local") is not spec["local"]
+                or meta.get("opacity") != ("Transparent" if spec["local"] else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not spec["public"]
+                or item.get("is_global_initializer") is not None
+                or not spec["trait"] and item.get("src") != "TopLevel"):
+            raise ValueError("changed history-delay signature, visibility, ownership or effect: " + key)
+        _parameters(item, regions=spec["regions"], types=spec["types"], consts=spec["consts"], extras=spec["extras"])
+        if spec["receiver"] is not None:
+            _parameters({"generics": meta["name"][-2]["Impl"]["Ty"]["params"]}, consts=spec["consts"])
+        if spec["local"]:
+            history._complete_local_body(item, len(spec["signature"]["inputs"]))
+            _local_signature(item)
+        elif item.get("body") != "Opaque":
+            raise ValueError("changed history-delay reviewed standard boundary: " + key)
+        selected[key] = item
+    actual_delays = [item["def_id"] for item in functions
+        if item.get("item_meta", {}).get("name", [])[:3] == shared._path("navier.reference.history")
+        and item["item_meta"]["name"][-1:] == shared._path("after_delay")]
+    if set(actual_delays) != {selected[key]["def_id"] for key in _ROOT_KEYS} or len(actual_delays) != 2:
+        raise ValueError("unreviewed history-delay method or extra PositionRadius delay import")
+    return selected, schemas
+
+
+def _walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child)
+
+
+def _local_signature(item):
+    """Require generated input/result locals to agree with the safe signature."""
+    body, signature = item["body"]["Structured"], item["signature"]
+    locals_ = body["locals"]["locals"]
+    regions = body.get("bound_body_regions")
+    if (type(regions) is not int or regions < 0 or len(locals_) <= len(signature["inputs"])
+            or [local.get("index") for local in locals_] != list(range(len(locals_)))
+            or any(not isinstance(local.get("ty"), dict) for local in locals_)
+            or locals_[0]["ty"] != signature["output"]):
+        raise ValueError("changed history-delay generated local signature")
+    def erase_region(value):
+        if isinstance(value, dict):
+            if set(value) == {"Body"}:
+                if type(value["Body"]) is not int or not 0 <= value["Body"] < regions:
+                    raise ValueError("changed history-delay body lifetime binding")
+                return "region"
+            if set(value) == {"Ref"}:
+                region, ty, mutability = value["Ref"]
+                if not (isinstance(region, dict) and set(region) in ({"Body"}, {"Var"})):
+                    raise ValueError("changed history-delay generated input lifetime")
+                if "Body" in region:
+                    erase_region(region)
+                elif set(region["Var"]) != {"Free"} or type(region["Var"]["Free"]) is not int:
+                    raise ValueError("changed history-delay generated input lifetime")
+                return {"Ref": ["region", erase_region(ty), mutability]}
+            return {key: erase_region(child) for key, child in value.items()}
+        if isinstance(value, list):
+            return [erase_region(child) for child in value]
+        return value
+    for local, expected in zip(locals_[1:], signature["inputs"]):
+        actual = local["ty"]
+        if ("Ref" in expected and ("Ref" not in actual or not isinstance(actual["Ref"][0], dict)
+                or set(actual["Ref"][0]) != {"Body"}) or erase_region(actual) != erase_region(expected)):
+            raise ValueError("changed history-delay generated input local signature")
+    for node in _walk(body):
+        if set(node) == {"Body"} and (type(node["Body"]) is not int or not 0 <= node["Body"] < regions):
+            raise ValueError("changed history-delay body lifetime binding")
+    for node in _walk(body["body"]):
+        kind = node.get("kind")
+        if isinstance(kind, dict) and set(kind) == {"Local"}:
+            identity = kind["Local"]
+            if type(identity) is not int or not 0 <= identity < len(locals_) or node.get("ty") != locals_[identity]["ty"]:
+                raise ValueError("changed history-delay generated place signature")
+
+
+def _body_effects(item):
+    """Only the structured effects already used by these arithmetic seams."""
+    allowed = {"StorageLive", "StorageDead", "Assign", "Call", "Switch", "Loop", "Break", "Continue", "Borrowck", "Abort"}
+    for node in _walk(item["body"]["Structured"]["body"]):
+        if "statements" not in node:
+            continue
+        if not isinstance(node["statements"], list):
+            raise ValueError("incomplete history-delay structured block")
+        for statement in node["statements"]:
+            kind = statement.get("kind")
+            if kind in ("Return", "UnwindResume"):
+                continue
+            if not isinstance(kind, dict) or len(kind) != 1 or next(iter(kind)) not in allowed:
+                raise ValueError("unreviewed history-delay generated body effect")
+            if "Borrowck" in kind and (not isinstance(kind["Borrowck"], dict) or set(kind["Borrowck"]) != {"FakeRead"}):
+                raise ValueError("unreviewed history-delay borrow effect")
+            if "Assign" in kind:
+                assignment = kind["Assign"]
+                if (not isinstance(assignment, list) or len(assignment) != 2
+                        or not isinstance(assignment[1], dict) or len(assignment[1]) != 1
+                        or next(iter(assignment[1])) not in ("Use", "Ref", "Aggregate", "BinaryOp", "UnaryOp")):
+                    raise ValueError("unreviewed history-delay generated assignment effect")
+
+
+def _inventory(ids):
+    _, shared = _helpers()
+    inventory = shared._inventory(ids)
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    def call(key, constants=(), types=(), count=1):
+        return [(key, tuple(json.dumps(shared._const(c), sort_keys=True) for c in constants),
+            tuple(json.dumps(t, sort_keys=True) for t in types))] * count
+    inventory["amount_delay"] = call("sum", (132,)) + call("branch", types=(r(132), a("error"))) + \
+        call("residual", types=(a("amount"), a("error"), a("error")))
+    inventory["elapsed_delay"] = call("magnitude") + call("decoded", (34,)) + call("sum", (34,)) + \
+        call("branch", types=(r(34), a("error")), count=2) + \
+        call("residual", types=(a("elapsed"), a("error"), a("error")), count=2)
+    inventory["magnitude"] = []
+    return {key: inventory[key] for key, spec in _schemas(ids).items() if spec["local"]}
+
+
+def _root_local_types(ids, key):
+    """Pinned generated locals for the small callers, including shared reborrows."""
+    _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    width, parent = (132, "amount") if key == "amount_delay" else (34, "elapsed")
+    register = shared._adt(ids["register"], constants=(shared._const(width),))
+    ref = lambda region, ty: {"Ref": [{"Body": region}, ty, "Shared"]}
+    result = lambda ty: shared._adt(ids["result"], (ty, a("error")))
+    residual = result(a("infallible"))
+    control = shared._adt(ids["control"], (residual, register))
+    if key == "amount_delay":
+        return [result(a(parent)), ref(1, a(parent)), ref(3, register), register, control, result(register),
+            ref(4, register), ref(5, register), ref(6, register), a("quantity"), residual, residual,
+            register, a(parent), register]
+    return [result(a(parent)), ref(1, a(parent)), a("duration"), register, control, result(register),
+        a("nonnegative"), a("duration"), a("quantity"), residual, residual, register, register,
+        control, result(register), ref(3, register), ref(4, register), ref(5, register), ref(6, register),
+        a("quantity"), residual, residual, register, a(parent), register]
+
+
+def _place_key(place):
+    kind = place.get("kind")
+    if isinstance(kind, dict) and set(kind) == {"Local"} and type(kind["Local"]) is int:
+        return kind["Local"]
+    if isinstance(kind, dict) and set(kind) == {"Projection"}:
+        base, projection = kind["Projection"]
+        if projection == "Deref":
+            return ("deref", _place_key(base))
+        if isinstance(projection, dict) and set(projection) == {"Field"}:
+            field_kind, index = projection["Field"]
+            if isinstance(field_kind, dict) and set(field_kind) == {"Adt"}:
+                identity, variant = field_kind["Adt"]
+                return ("field", _place_key(base), identity, variant, index)
+    raise ValueError("unreviewed history-delay caller place or effect")
+
+
+def _operand_key(operand):
+    if isinstance(operand, dict) and set(operand) in ({"Copy"}, {"Move"}):
+        kind = next(iter(operand))
+        return (kind, _place_key(operand[kind]))
+    raise ValueError("unreviewed history-delay caller operand")
+
+
+def _actions(block, function_keys):
+    """Review caller wiring and control flow, ignoring only bookkeeping nodes."""
+    if not isinstance(block, dict) or not isinstance(block.get("statements"), list):
+        raise ValueError("incomplete history-delay caller block")
+    actions = []
+    for statement in block["statements"]:
+        kind = statement.get("kind")
+        if kind in ("Return", "UnwindResume"):
+            actions.append(kind)
+            continue
+        if not isinstance(kind, dict) or len(kind) != 1:
+            raise ValueError("unreviewed history-delay caller effect")
+        tag, value = next(iter(kind.items()))
+        if tag in ("StorageLive", "StorageDead"):
+            if type(value) is not int:
+                raise ValueError("malformed history-delay storage bookkeeping")
+            continue
+        if tag == "Borrowck" and isinstance(value, dict) and set(value) == {"FakeRead"}:
+            _place_key(value["FakeRead"])
+            continue
+        if tag == "Assign" and isinstance(value, list) and len(value) == 2:
+            destination, expression = value
+            if not isinstance(expression, dict) or len(expression) != 1:
+                raise ValueError("unreviewed history-delay caller assignment")
+            operation, argument = next(iter(expression.items()))
+            if operation == "Use" and isinstance(argument, list) and len(argument) == 2 and argument[1] == "Yes":
+                expression_key = ("use", _operand_key(argument[0]))
+            elif operation == "Ref" and isinstance(argument, dict) and set(argument) == {"place", "kind", "ptr_metadata"}:
+                _, shared = _helpers()
+                if argument["ptr_metadata"] != {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}:
+                    raise ValueError("changed history-delay borrow metadata")
+                expression_key = ("ref", argument["kind"], _place_key(argument["place"]))
+            elif operation == "Aggregate" and isinstance(argument, list) and len(argument) == 2:
+                aggregate, operands = argument
+                if not isinstance(aggregate, dict) or set(aggregate) != {"Adt"} or len(aggregate["Adt"]) != 3:
+                    raise ValueError("unreviewed history-delay caller constructor")
+                ty, variant, union_field = aggregate["Adt"]
+                if union_field is not None:
+                    raise ValueError("unreviewed history-delay union effect")
+                expression_key = ("aggregate", ty, variant, tuple(_operand_key(arg) for arg in operands))
+            else:
+                raise ValueError("unreviewed history-delay caller assignment or effect")
+            actions.append(("assign", _place_key(destination), expression_key))
+        elif tag == "Call":
+            # The graph inventory separately checks static targets, full generic
+            # bindings, arity and lifetimes, including calls in unwind blocks.
+            call = value["call"]
+            target = call["func"]["Regular"]["kind"]["Fun"]
+            if set(target) != {"Regular"} or target["Regular"] not in function_keys:
+                raise ValueError("unreviewed history-delay caller callee")
+            if _actions(value["on_unwind"], function_keys) != ["UnwindResume"]:
+                raise ValueError("changed history-delay caller unwind effect")
+            actions.append(("call", function_keys[target["Regular"]], _place_key(call["dest"]),
+                tuple(_operand_key(arg) for arg in call["args"])))
+        elif tag == "Switch" and isinstance(value, dict) and set(value) == {"Match"}:
+            place, branches, otherwise = value["Match"]
+            if otherwise is not None:
+                raise ValueError("changed history-delay Result branch coverage")
+            actions.append(("match", _place_key(place), tuple((tuple(variants), _actions(body, function_keys))
+                for variants, body in branches)))
+        else:
+            raise ValueError("unreviewed history-delay caller effect: " + tag)
+    return actions
+
+
+def _expected_actions(ids, key):
+    """Source transport only: sum/decode, Result propagation and tuple wrapping."""
+    _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])["Adt"]
+    move = lambda place: ("Move", place)
+    field = lambda place, key, variant, index: ("field", place, ids[key], variant, index)
+    deref = lambda place: ("deref", place)
+    use = lambda dst, src: ("assign", dst, ("use", move(src)))
+    ref = lambda dst, src: ("assign", dst, ("ref", "Shared", src))
+    aggregate = lambda dst, ty, variant, args: ("assign", dst, ("aggregate", ty, variant, tuple(move(x) for x in args)))
+    call = lambda name, dst, args: ("call", name, dst, tuple(move(x) for x in args))
+    tag = lambda dst, variant: aggregate(dst, a("quantity"), variant, ())
+    parent = "amount" if key == "amount_delay" else "elapsed"
+    result = shared._adt(ids["result"], (shared._adt(ids[parent]), shared._adt(ids["error"])))["Adt"]
+    if key == "amount_delay":
+        return [ref(7, field(deref(1), "amount", None, 0)), ref(6, deref(7)), ref(8, deref(2)), tag(9, 0),
+            call("sum", 5, (6, 8, 9)), call("branch", 4, (5,)),
+            ("match", 4, (((0,), []), ((1,), [use(10, field(4, "control", 1, 0)), use(11, 10),
+                call("residual", 0, (11,)), "Return"]))),
+            use(12, field(4, "control", 0, 0)), use(3, 12), use(14, 3),
+            aggregate(13, a("amount"), None, (14,)), aggregate(0, result, 0, (13,)), "Return"]
+    return [("assign", 7, ("use", ("Copy", 2))), call("magnitude", 6, (7,)), tag(8, 2),
+        call("decoded", 5, (6, 8)), call("branch", 4, (5,)),
+        ("match", 4, (((0,), [use(11, field(4, "control", 0, 0)), use(3, 11),
+            ref(16, field(deref(1), "elapsed", None, 0)), ref(15, deref(16)), ref(18, 3), ref(17, deref(18)), tag(19, 2),
+            call("sum", 14, (15, 17, 19)), call("branch", 13, (14,)),
+            ("match", 13, (((0,), [use(22, field(13, "control", 0, 0)), use(12, 22), use(24, 12),
+                aggregate(23, a("elapsed"), None, (24,)), aggregate(0, result, 0, (23,)), "Return"]),
+                ((1,), [use(20, field(13, "control", 1, 0)), use(21, 20), call("residual", 0, (21,))])))]),
+            ((1,), [use(9, field(4, "control", 1, 0)), use(10, 9), call("residual", 0, (10,))]))), "Return"]
+
+
+def _check_caller_bodies(functions, ids):
+    _, shared = _helpers()
+    keys = {item["def_id"]: key for key, item in functions.items()}
+    for key in _ROOT_KEYS:
+        body = functions[key]["body"]["Structured"]
+        if (body["bound_body_regions"] != 11
+                or [local["ty"] for local in body["locals"]["locals"]] != _root_local_types(ids, key)):
+            raise ValueError("changed history-delay generated caller locals, widths or shared inputs: " + key)
+        if _actions(body["body"], keys) != _expected_actions(ids, key):
+            raise ValueError("changed history-delay caller wiring, quantity tag, duration input or effect: " + key)
+    # Duration's actual accessor must read its already admitted decoded value.
+    magnitude = functions["magnitude"]["body"]["Structured"]
+    expected = [("assign", 0, ("use", ("Copy", ("field", 1, ids["duration"], None, 1)))), "Return"]
+    if (magnitude["bound_body_regions"] != 0
+            or [local["ty"] for local in magnitude["locals"]["locals"]] != [shared._adt(ids["nonnegative"]), shared._adt(ids["duration"])]
+            or _actions(magnitude["body"], keys) != expected):
+        raise ValueError("changed history-delay actual Duration magnitude accessor")
+    for key in (*_ROOT_KEYS, "magnitude"):
+        for node in _walk(functions[key]["body"]["Structured"]["body"]):
+            kind = node.get("kind")
+            if not isinstance(kind, dict) or set(kind) != {"Projection"}:
+                continue
+            base, projection = kind["Projection"]
+            if projection == "Deref":
+                expected = base.get("ty", {}).get("Ref", [None, None, None])[1]
+            else:
+                owner, variant = projection["Field"][0]["Adt"]
+                index = projection["Field"][1]
+                base_type = base.get("ty", {}).get("Adt", {})
+                if base_type.get("id") != {"Adt": owner} or index != 0 and owner != ids["duration"]:
+                    raise ValueError("changed history-delay generated field projection signature")
+                if owner == ids["control"]:
+                    expected = base_type["generics"]["types"][1 if variant == 0 else 0]
+                elif owner in (ids["amount"], ids["elapsed"]):
+                    expected = shared._adt(ids["register"], constants=(shared._const(132 if owner == ids["amount"] else 34),))
+                elif owner == ids["duration"] and index == 1:
+                    expected = shared._adt(ids["nonnegative"])
+                else:
+                    raise ValueError("unreviewed history-delay generated field projection")
+            if node.get("ty") != expected:
+                raise ValueError("changed history-delay generated projection signature")
+
+
+def _trait_ref(kind, identity, trait, arguments, *, types=()):
+    return {"kind": {kind: {"id": identity, "generics": {
+        "regions": [], "types": list(types), "const_generics": [], "trait_refs": []}}},
+        "trait_decl_ref": {"regions": [], "skip_binder": {"id": trait, "generics": {
+            "regions": [], "types": arguments, "const_generics": [], "trait_refs": []}}}}
+
+
+def _trait_boundaries(translated, functions, schemas, ids):
+    """Retain the established Clone and Result/Try/From standard proof seams.
+
+    The pinned compiler emits function declarations and actual generic witnesses.
+    It intrinsically models several standard method-owner traits/impls without
+    standalone order entries; their exact identities and bindings remain checked.
+    """
+    import polygon_models as polygon
+    history, shared = _helpers()
+    trait_items = _declarations(translated, "trait_decls")
+    impls = {item["def_id"]: item for item in _declarations(translated, "trait_impls")}
+    traits = {key: shared._named(trait_items, name) for key, name in (
+        ("clone", "core.clone.Clone"), ("from", "core.convert.From"),
+        ("try", "core.ops.try_trait.Try"), ("residual", "core.ops.try_trait.FromResidual"))}
+    t = {key: item["def_id"] for key, item in traits.items()}
+    variable = lambda index: {"TypeVar": {"Free": index}}
+    for key, types in (("clone", ("Self",)), ("from", ("Self", "T")),
+            ("try", ("Self",)), ("residual", ("Self", "R"))):
+        meta = traits[key].get("item_meta", {})
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not True):
+            raise ValueError("changed history-delay standard trait declaration ownership")
+        _parameters(traits[key], types=types)
+    empty = history._empty_generics()
+    associated = lambda index: {"TraitType": [{"kind": "SelfId", "trait_decl_ref": {
+        "regions": [], "skip_binder": {"id": t["try"], "generics": {
+            "regions": [], "types": [variable(0)], "const_generics": [], "trait_refs": []}}}}, index, empty]}
+    method_specs = {
+        "clone": (0, "clone", 1, shared._signature(
+            [{"Ref": [{"Var": {"Bound": [0, 0]}}, variable(0), "Shared"]}], variable(0))),
+        "from": (0, "from", 0, shared._signature([variable(1)], variable(0))),
+        "try": (1, "branch", 0, shared._signature([variable(0)],
+            shared._adt(ids["control"], (associated(1), associated(0))))),
+        "residual": (0, "from_residual", 0, shared._signature([variable(1)], variable(0))),
+    }
+    for key, (slot, name, regions, signature) in method_specs.items():
+        methods = traits[key].get("methods", [])
+        if len(methods) <= slot or not isinstance(methods[slot], dict):
+            raise ValueError("missing history-delay standard trait method")
+        method = methods[slot]
+        declaration = method.get("skip_binder", {})
+        meta = declaration.get("item_meta", {})
+        if (method.get("kind") != {"TraitMethod": [t[key], slot]}
+                or declaration.get("name") != name or declaration.get("signature") != signature
+                or declaration.get("default") is not None
+                or meta.get("name") != traits[key]["item_meta"]["name"] + shared._path(name)
+                or meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not True):
+            raise ValueError("changed history-delay standard trait method identity or signature")
+        _parameters({"generics": method.get("params")}, regions=regions)
+    clone_refs = polygon._clone_boundary(translated, functions, ids)
+    register = shared._adt(ids["register"], constants=(shared._const(("var", 0)),))
+    array = {"Array": [variable(0), shared._const(("var", 0))]}
+    boundaries = {
+        "clone": ("navier.reference", "clone", [register], 0),
+        "array_clone": ("core.array", "clone", [array], 0),
+        "bool_u64": ("core.convert.num", "from", [_U64, _BOOL], 0),
+        "branch": ("core.result", "try", [shared._adt(ids["result"], (variable(0), variable(1)))], 1),
+        "residual": ("core.result", "residual", [shared._adt(ids["result"], (variable(0), variable(2))),
+            shared._adt(ids["result"], (shared._adt(ids["infallible"]), variable(1)))], 0),
+    }
+    owner_ids = []
+    for key, (owner, trait_key, arguments, slot) in boundaries.items():
+        spec, item = schemas[key], functions[key]
+        identity = item["item_meta"]["name"][-2]["Impl"]["Trait"]
+        impl = history._impl_by_id(impls, identity, owner, t[trait_key], arguments)
+        meta = impl.get("item_meta", {})
+        if (meta.get("is_local") is not spec["local"] or meta.get("opacity") != ("Transparent" if spec["local"] else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not False
+                or impl.get("consts") != [] or impl.get("vtable") is not None):
+            raise ValueError("changed history-delay trait implementation ownership or effect")
+        _parameters(impl, types=spec["types"], consts=spec["consts"], extras=spec["extras"])
+        clause_refs = []
+        if key in ("array_clone", "residual"):
+            trait, clause_types = (t["clone"], [variable(0)]) if key == "array_clone" else (t["from"], [variable(2), variable(1)])
+            bound = {"regions": [], "skip_binder": {"id": trait, "generics": {
+                "regions": [], "types": clause_types, "const_generics": [], "trait_refs": []}}}
+            clause_refs = [{"kind": {"Clause": {"Free": 0}}, "trait_decl_ref": bound}]
+            for declaration in (item, impl):
+                generics = declaration["generics"]
+                clauses = generics["trait_clauses"]
+                if (len(clauses) != 1 or clauses[0].get("clause_id") != 0
+                        or clauses[0].get("origin") != "WhereClauseOnImpl" or clauses[0].get("trait_") != bound
+                        or generics["regions_outlive"] or generics["trait_type_constraints"]
+                        or generics["types_outlive"] != ([{"regions": [], "skip_binder": [variable(0), {"Var": {"Free": 0}}]}]
+                            if key == "array_clone" and declaration is item else [])):
+                    raise ValueError("changed history-delay Clone or residual trait constraint")
+        instantiation = {"regions": [], "types": [variable(i) for i in range(len(spec["types"]))],
+            "const_generics": [shared._const(("var", i)) for i in range(len(spec["consts"]))], "trait_refs": clause_refs}
+        expected_src = {"TraitImpl": {"impl_ref": {"id": identity, "generics": instantiation},
+            "trait_ref": impl["impl_trait"], "item_id": {"Method": slot}, "reuses_default": True}}
+        methods = impl.get("methods", [])
+        if len(methods) <= slot or not isinstance(methods[slot], dict):
+            raise ValueError("missing history-delay trait implementation method")
+        method = methods[slot]
+        _parameters({"generics": method.get("params")}, regions=spec["regions"])
+        bound_instantiation = {**instantiation, "regions": [{"Var": {"Bound": [0, i]}} for i in range(spec["regions"])]}
+        if (item.get("src") != expected_src or method.get("kind") != {"TraitMethod": [t[trait_key], slot]}
+                or method.get("skip_binder") != {"id": item["def_id"], "generics": bound_instantiation}):
+            raise ValueError("changed history-delay function/trait implementation identity or bindings")
+        owner_ids.append(identity)
+    same = [impl for impl in impls.values() if impl.get("item_meta", {}).get("name", [])[:-1] == shared._path("core.convert")
+        and impl.get("impl_trait", {}).get("id") == t["from"]
+        and impl.get("impl_trait", {}).get("generics", {}).get("types") == [variable(0), variable(0)]]
+    if len(same) != 1:
+        raise ValueError("missing history-delay same-error residual conversion")
+    same_id = same[0]["def_id"]
+    history._impl_by_id(impls, same_id, "core.convert", t["from"], [variable(0), variable(0)])
+    residual_refs = [_trait_ref("TraitImpl", same_id, t["from"], [shared._adt(ids["error"])] * 2,
+        types=(shared._adt(ids["error"]),))]
+    witness_ids = (clone_refs[0]["kind"]["TraitImpl"]["id"], same_id)
+    by_id = {item["def_id"]: item for item in _declarations(translated, "fun_decls")}
+    witness_functions = []
+    for identity, trait_key, owner, types, inputs, output, regions in (
+        (witness_ids[0], "clone", "core.clone.impls", (), [shared._ref(0, _U64)], _U64, 1),
+        (same_id, "from", "core.convert", ("T",), [variable(0)], variable(0), 0),
+    ):
+        impl = impls[identity]
+        meta = impl.get("item_meta", {})
+        if (meta.get("is_local") is not False or meta.get("opacity") != "Foreign"
+                or meta.get("attr_info", {}).get("public") is not False or impl.get("consts") != []
+                or impl.get("types") != [] or impl.get("implied_trait_refs") != [] or impl.get("vtable") is not None):
+            raise ValueError("changed history-delay generic trait witness effect")
+        _parameters(impl, types=types)
+        methods = impl.get("methods", [])
+        method = methods[0] if methods and isinstance(methods[0], dict) else {}
+        target = method.get("skip_binder", {}).get("id")
+        item = by_id.get(target)
+        if not item:
+            raise ValueError("missing history-delay generic trait witness function")
+        name = "clone" if trait_key == "clone" else "from"
+        history._expect_target(item, name=shared._path(owner) + [{"Impl": {"Trait": identity}}] + shared._path(name),
+            signature=shared._signature(inputs, output), local=False, generic_spec=(regions, types, ()))
+        _parameters(item, regions=regions, types=types)
+        _parameters({"generics": method.get("params")}, regions=regions)
+        generics = {"regions": [], "types": [variable(i) for i in range(len(types))], "const_generics": [], "trait_refs": []}
+        if (method.get("kind") != {"TraitMethod": [t[trait_key], 0]}
+                or method.get("skip_binder") != {"id": target, "generics": {**generics,
+                    "regions": [{"Var": {"Bound": [0, i]}} for i in range(regions)]}}
+                or item.get("src") != {"TraitImpl": {"impl_ref": {"id": identity, "generics": generics},
+                    "trait_ref": impl["impl_trait"], "item_id": {"Method": 0}, "reuses_default": True}}
+                or item.get("item_meta", {}).get("attr_info", {}).get("public") is not True
+                or item.get("is_global_initializer") is not None):
+            raise ValueError("changed history-delay generic trait witness method binding")
+        witness_functions.append(target)
+    return clone_refs, residual_refs, t, owner_ids, witness_ids, witness_functions
+
+
+def _positions(translated):
+    return declaration_order(translated)
+
+
+def _type_references(value):
+    references = set()
+    for node in _walk(value):
+        adt = node.get("Adt")
+        if isinstance(adt, dict) and "id" in adt:
+            identity = adt["id"]
+            if isinstance(identity, dict) and set(identity) == {"Adt"} and type(identity["Adt"]) is int:
+                references.add(identity["Adt"])
+            elif identity != "Tuple":
+                raise ValueError("unreviewed history-delay builtin type")
+        elif isinstance(adt, list) and len(adt) == 2 and type(adt[0]) is int:
+            references.add(adt[0])  # Field projections also carry their owner.
+    return references
+
+
+def guard_data(data) -> dict:
+    from extract_grid3 import expanded_types
+    from affine_guard_models import _globals
+    history, shared = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete history-delay source graph")
+    translated = expanded_types(data)["translated"]
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions, schemas = _select_functions(translated, ids)
+    keys = {item["def_id"]: key for key, item in functions.items()}
+    positions, recursive = _positions(translated)
+    _declarations(translated, "global_decls")
+    if (any(identity not in positions["Fun"] for identity in keys)
+            or any(identity not in positions["Type"] for identity in ids.values())):
+        raise ValueError("discarded history-delay selected or reachable function/type declaration")
+    clone_refs, residual_refs, traits, owners, witnesses, witness_functions = _trait_boundaries(translated, functions, schemas, ids)
+    require_nonrecursive_functions(positions, recursive, {*keys, *witness_functions}, "history-delay")
+    for trait in (traits["clone"], traits["from"]):
+        if trait not in positions["TraitDecl"]:
+            raise ValueError("discarded history-delay generic witness trait declaration")
+    for witness, function, trait in zip(witnesses, witness_functions, (traits["clone"], traits["from"])):
+        if witness not in positions["TraitImpl"] or function not in positions["Fun"]:
+            raise ValueError("discarded history-delay generic trait witness declaration")
+        if not positions["TraitDecl"][trait] < positions["Fun"][function] < positions["TraitImpl"][witness]:
+            raise ValueError("history-delay generic trait witness missing or out of order")
+    edges, type_edges, witness_edges = [], [], []
+    for key, inventory in _inventory(ids).items():
+        item, observed = functions[key], []
+        for reference, call in shared._calls(item["body"]):
+            if "Regular" in reference:
+                identity = reference["Regular"]
+                if identity not in keys:
+                    raise ValueError("history-delay reaches a missing or unreviewed callee")
+                callee = keys[identity]
+                regions, region_kind = schemas[callee]["regions"], "Body"
+                arity = len(schemas[callee]["signature"]["inputs"])
+                if positions["Fun"][identity] >= positions["Fun"][item["def_id"]]:
+                    raise ValueError("history-delay callee missing or out of order")
+                edges.append((item["def_id"], identity))
+            else:
+                builtin = reference["Builtin"]
+                if builtin == "ArrayRepeat":
+                    callee, regions, region_kind, arity = "repeat", 0, "Body", 1
+                elif builtin in ({"Index": {"is_array": True, "mutability": "Shared", "is_range": False}},
+                                  {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}}):
+                    callee = "index_shared" if builtin["Index"]["mutability"] == "Shared" else "index_mut"
+                    regions, region_kind, arity = 1, "Erased", 2
+                else:
+                    raise ValueError("unapproved history-delay builtin or effect")
+            generics = call["func"]["Regular"]["generics"]
+            if (not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics", "trait_refs"}
+                    or len(generics["regions"]) != regions or len(call["args"]) != arity):
+                raise ValueError("changed history-delay call arity or lifetimes")
+            for region in generics["regions"]:
+                if (region_kind == "Erased" and region != "Erased" or region_kind == "Body" and
+                        (not isinstance(region, dict) or set(region) != {"Body"} or type(region["Body"]) is not int
+                         or not 0 <= region["Body"] < item["body"]["Structured"]["bound_body_regions"])):
+                    raise ValueError("changed history-delay call lifetime instantiation")
+            expected_refs = clone_refs if callee == "array_clone" else residual_refs if callee == "residual" else []
+            if generics["trait_refs"] != expected_refs:
+                raise ValueError("changed history-delay Clone/residual conversion or trait effect")
+            if expected_refs:
+                witness = expected_refs[0]["kind"]["TraitImpl"]["id"]
+                if positions["TraitImpl"][witness] >= positions["Fun"][item["def_id"]]:
+                    raise ValueError("history-delay generic trait witness missing or out of order")
+                witness_edges.append((item["def_id"], witness))
+            observed.append((callee, tuple(json.dumps(c, sort_keys=True) for c in generics["const_generics"]),
+                tuple(json.dumps(t, sort_keys=True) for t in generics["types"])))
+        if Counter(observed) != Counter(inventory):
+            raise ValueError("changed history-delay call inventory, types or widths: " + key)
+    # Also replay the independently reviewed checked_sum clone/add boundary.
+    history.guard_data(data)
+    _check_caller_bodies(functions, ids)
+    for key, item in functions.items():
+        if _globals({"Structured": {"body": item}}):
+            raise ValueError("unreviewed history-delay global dependency or effect")
+        if schemas[key]["local"]:
+            _body_effects(item)
+        dependencies = _type_references(item)
+        if not dependencies.issubset(ids.values()):
+            raise ValueError("unreviewed history-delay reachable type")
+        for identity in dependencies:
+            if positions["Type"][identity] >= positions["Fun"][item["def_id"]]:
+                raise ValueError("history-delay input/body type missing or out of order")
+            type_edges.append(("Fun", item["def_id"], identity))
+    for item in declarations.values():
+        if _globals({"Structured": {"body": item}}):
+            raise ValueError("unreviewed history-delay type global dependency")
+        for identity in _type_references(item["kind"]):
+            if identity not in ids.values() or positions["Type"][identity] >= positions["Type"][item["def_id"]]:
+                raise ValueError("history-delay field type missing or out of order")
+            type_edges.append(("Type", item["def_id"], identity))
+    roots = [functions[key]["def_id"] for key in _ROOT_KEYS]
+    visited = set()
+    def visit(identity):
+        if identity not in visited:
+            visited.add(identity)
+            for caller, callee in edges:
+                if caller == identity:
+                    visit(callee)
+    for identity in roots:
+        visit(identity)
+    if visited != set(keys):
+        raise ValueError("history-delay selected declarations are outside the actual call closure")
+    return {"selected_function_ids": roots, "reachable_function_ids": sorted(visited),
+        "reachable_local_function_ids": sorted(identity for identity in visited if schemas[keys[identity]]["local"]),
+        "reachable_type_ids": sorted(ids.values()), "reachable_global_ids": [],
+        "reachable_trait_declaration_ids": sorted(traits.values()), "reachable_trait_implementation_ids": sorted((*owners, *witnesses)),
+        "trait_witness_function_ids": sorted(witness_functions),
+        "intrinsic_trait_declaration_ids": sorted(identity for identity in traits.values() if identity not in positions["TraitDecl"]),
+        "intrinsic_trait_implementation_ids": sorted(identity for identity in owners if identity not in positions["TraitImpl"]),
+        "call_edges": [list(edge) for edge in sorted(set(edges))], "global_edges": [],
+        "type_edges": [list(edge) for edge in sorted(set(type_edges))],
+        "trait_witness_edges": [list(edge) for edge in sorted(set(witness_edges))]}
+
+
+def guard_llbc(path: Path) -> dict:
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
+        raise ValueError("could not read a complete history-delay LLBC graph") from error

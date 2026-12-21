@@ -1,0 +1,359 @@
+"""Guard the closed source graph for the three pure polygon charge helpers."""
+
+from __future__ import annotations
+
+from collections import Counter
+import json
+from pathlib import Path
+
+_MODULE = "navier.reference.transport.periodic.audit.polygon"
+ROOTS = tuple("crate::reference::transport::periodic::audit::polygon::" + name
+              for name in ("residual_terms", "add_row", "align_charge"))
+ROOTS_IF_EXISTS = ()
+PROOFS = ("Arithmetic/PolygonCharge",)
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_BOOL = {"Literal": "Bool"}
+
+
+def _helpers():
+    # extract imports boundary constants before its own helper definitions load.
+    import history_models as history
+    import release_time_models as shared
+    return history, shared
+
+
+def _type_ids(translated):
+    _, shared = _helpers()
+    names = {"register": "navier.reference.Register", "cell": _MODULE + ".CellWords",
+        "term": "navier.reference.triple.Term", "row": "navier.reference.triple.Row",
+        "capacity": "navier.reference.signed.Capacity", "result": "core.result.Result"}
+    items = [item for item in translated["type_decls"] if item]
+    if (len({item.get("def_id") for item in items}) != len(items)
+            or any(not isinstance(item.get("def_id"), int) for item in items)):
+        raise ValueError("duplicate or malformed polygon type identity")
+    declarations = {key: shared._named(items, name) for key, name in names.items()}
+    return declarations, {key: item["def_id"] for key, item in declarations.items()}
+
+
+def _row(ids, region):
+    _, shared = _helpers()
+    result = shared._adt(ids["row"])
+    result["Adt"]["generics"]["regions"] = [{"Var": {"Free": region}}]
+    return result
+
+
+def _check_types(declarations, ids):
+    history, shared = _helpers()
+    array = lambda width: {"Array": [_U64, shared._const(width)]}
+    register = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    expected = {
+        "register": (True, 0, ("LIMBS",), (("limbs", array(("var", 0)), False),)),
+        "cell": (False, 0, (), (("first", _U64, False), ("last", _U64, False), ("at", array(3), False))),
+        "term": (True, 0, (), (("factors", array(3), True), ("subtract", _BOOL, True))),
+        "row": (True, 1, (), (("terms", shared._ref(0, {"Slice": shared._adt(ids["term"])}), False),
+            ("negative", _BOOL, False), ("numerator", register(99), False))),
+        "capacity": (False, 0, (), ()),
+    }
+    for key, (public, regions, consts, fields) in expected.items():
+        item = declarations[key]
+        meta = item.get("item_meta", {})
+        actual = item.get("kind", {}).get("Struct")
+        if (meta.get("is_local") is not True or meta.get("opacity") != "Transparent"
+                or meta.get("attr_info", {}).get("public") is not public or not isinstance(actual, list)
+                or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                    for field in actual] != list(fields)):
+            raise ValueError("changed polygon fields, visibility or storage width: " + key)
+        history._function_generics(item, regions=regions, consts=consts)
+    result = declarations["result"]
+    if (result.get("item_meta", {}).get("is_local") is not False
+            or result.get("item_meta", {}).get("opacity") != "Foreign"
+            or result.get("item_meta", {}).get("attr_info", {}).get("public") is not True):
+        raise ValueError("changed polygon standard Result ownership")
+    history._function_generics(result, regions=0, types=("T", "E"))
+    variants = result.get("kind", {}).get("Enum")
+    if not isinstance(variants, list) or len(variants) != 2:
+        raise ValueError("changed polygon standard Result variants")
+    for index, (variant, name) in enumerate(zip(variants, ("Ok", "Err"))):
+        if (variant.get("id") != index or variant.get("name") != name
+                or [(field.get("name"), field.get("ty"), field.get("attr_info", {}).get("public"))
+                    for field in variant.get("fields", [])] != [(None, {"TypeVar": {"Free": index}}, True)]
+                or variant.get("discriminant") != {"Scalar": {"Signed": ["Isize", str(index)]}}):
+            raise ValueError("changed polygon standard Result variants")
+
+
+def _schemas(ids):
+    """Reviewed declarations; numerical correspondence is proved in fresh Lean."""
+    _, shared = _helpers()
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    array = lambda ty, width: {"Array": [ty, shared._const(width)]}
+    v = {"TypeVar": {"Free": 0}}
+    schemas = {}
+    def add(key, owner, name, inputs, output, *, receiver=None, regions=0, consts=(),
+            types=(), local=True, public=False, trait=False, extras=False, outlives=()):
+        schemas[key] = {"owner": owner, "name": name, "receiver": receiver, "trait": trait,
+            "signature": shared._signature(inputs, output), "regions": regions, "consts": consts,
+            "types": types, "local": local, "public": public, "extras": extras, "outlives": outlives}
+    add("residual_terms", _MODULE, "residual_terms", [a("cell"), array(_U64, 2), _U64], array(a("term"), 6))
+    add("add_row", _MODULE, "add_row", [shared._ref(0, r(99), "Mut"), shared._ref(1, _row(ids, 2))],
+        shared._adt(ids["result"], (shared._tuple(), a("capacity"))), regions=3, extras=True, outlives=((2, 1),))
+    add("align_charge", _MODULE, "align_charge", [shared._ref(0, r(99))], r(132), regions=1)
+    add("numerator", "navier.reference.triple", "numerator", [shared._ref(1, _row(ids, 0))],
+        shared._ref(1, r(99)), receiver=_row(ids, 0), regions=2, public=True, extras=True, outlives=((0, 1),))
+    register = r(("var", 0))
+    add("clone", "navier.reference", "clone", [shared._ref(0, register)], register,
+        regions=1, consts=("LIMBS",), public=True, trait=True)
+    for key, inputs, output, regions in (
+        ("from_limbs", [array(_U64, ("var", 0))], register, 0),
+        ("overflowing_add", [shared._ref(0, register, "Mut"), shared._ref(1, register)], _BOOL, 2),
+        ("shifted_limb", [shared._ref(0, register), _USIZE, _USIZE], _U64, 1),
+    ):
+        add(key, "navier.reference", key, inputs, output, receiver=register,
+            regions=regions, consts=("LIMBS",), public=True)
+    add("add_word", "core.num", "overflowing_add", [_U64, _U64], shared._tuple(_U64, _BOOL),
+        receiver=_U64, local=False, public=True)
+    add("bool_u64", "core.convert.num", "from", [_BOOL], _U64, local=False, public=True, trait=True)
+    add("array_clone", "core.array", "clone", [shared._ref(0, array(v, ("var", 0)))], array(v, ("var", 0)),
+        regions=1, consts=("N",), types=("T",), local=False, public=True, trait=True, extras=True)
+    return schemas
+
+
+def _select_functions(translated, ids):
+    history, shared = _helpers()
+    functions = [item for item in translated["fun_decls"] if item]
+    if (len({item.get("def_id") for item in functions}) != len(functions)
+            or any(not isinstance(item.get("def_id"), int) for item in functions)):
+        raise ValueError("duplicate or malformed polygon function identity")
+    for item in functions:
+        if item.get("item_meta", {}).get("is_local") is True:
+            history._complete_local_body(item)
+    schemas, selected = _schemas(ids), {}
+    for key, spec in schemas.items():
+        def matches(item):
+            if spec["receiver"] is not None:
+                # A Row impl has a lifetime binder, unlike the lifetime-free shared matcher.
+                if key == "numerator":
+                    name = item.get("item_meta", {}).get("name", [])
+                    binder = name[-2].get("Impl", {}).get("Ty", {}) if len(name) >= 2 else {}
+                    row = _row(ids, 0)
+                    row["Adt"]["generics"]["regions"] = [{"Var": {"Bound": [0, 0]}}]
+                    return (name[:-2] == shared._path(spec["owner"]) and name[-1:] == shared._path(spec["name"])
+                        and binder.get("skip_binder") == row and binder.get("kind") == "InherentImplBlock")
+                return shared._method(item, spec["owner"], spec["name"], spec["receiver"])
+            name = item.get("item_meta", {}).get("name", [])
+            if spec["trait"]:
+                return (name[:-2] == shared._path(spec["owner"]) and name[-1:] == shared._path(spec["name"])
+                    and len(name) == len(shared._path(spec["owner"])) + 2
+                    and isinstance(name[-2].get("Impl", {}).get("Trait"), int)
+                    and item.get("signature") == spec["signature"])
+            return name == shared._path(spec["owner"] + "." + spec["name"])
+        candidates = [item for item in functions if matches(item)]
+        if len(candidates) != 1:
+            raise ValueError("missing unique selected polygon function: " + key)
+        item = candidates[0]
+        meta = item.get("item_meta", {})
+        if (item.get("signature") != spec["signature"] or meta.get("is_local") is not spec["local"]
+                or meta.get("opacity") != ("Transparent" if spec["local"] else "Foreign")
+                or meta.get("attr_info", {}).get("public") is not spec["public"]
+                or item.get("is_global_initializer") is not None):
+            raise ValueError("changed polygon signature, ownership, visibility or effect: " + key)
+        history._function_generics(item, regions=spec["regions"], types=spec["types"],
+            consts=spec["consts"], allow_extras=spec["extras"])
+        if spec["outlives"]:
+            expected = [{"regions": [], "skip_binder": [{"Var": {"Free": a}}, {"Var": {"Free": b}}]}
+                        for a, b in spec["outlives"]]
+            generics = item["generics"]
+            if (generics.get("regions_outlive") != expected or any(generics.get(name) for name in
+                    ("trait_clauses", "types_outlive", "trait_type_constraints"))):
+                raise ValueError("changed polygon borrowed-row lifetime boundary: " + key)
+        if spec["receiver"] is not None:
+            history._function_generics({"generics": meta["name"][-2]["Impl"]["Ty"]["params"]},
+                regions=1 if key == "numerator" else 0, consts=spec["consts"])
+        if spec["local"]:
+            history._complete_local_body(item, len(spec["signature"]["inputs"]))
+        elif item.get("body") != "Opaque":
+            raise ValueError("changed reviewed polygon standard boundary: " + key)
+        selected[key] = item
+    return selected, schemas
+
+
+def _inventory(ids):
+    _, shared = _helpers()
+    def call(key, constants=(), types=(), count=1):
+        return [(key, tuple(json.dumps(shared._const(c), sort_keys=True) for c in constants),
+                 tuple(json.dumps(t, sort_keys=True) for t in types))] * count
+    index = lambda width, count=1: call("index_shared", (width,), (_U64,), count)
+    update = lambda width: call("index_mut", (width,), (_U64,))
+    var = ("var", 0)
+    return {
+        "residual_terms": index(2, 4) + index(3, 4),
+        "add_row": call("clone", (99,)) + call("numerator") + call("overflowing_add", (99,)),
+        "align_charge": call("repeat", (132,), (_U64,)) + call("shifted_limb", (99,)) +
+            update(132) + call("from_limbs", (132,)),
+        "clone": call("array_clone", (var,), (_U64,)), "numerator": [], "from_limbs": [],
+        "overflowing_add": index(var, 2) + update(var) + call("add_word", count=2) + call("bool_u64"),
+        "shifted_limb": index(var, 2),
+    }
+
+
+def _clone_boundary(translated, functions, ids):
+    history, shared = _helpers()
+    traits = [item for item in translated.get("trait_decls", []) if item]
+    implementations = [item for item in translated.get("trait_impls", []) if item]
+    impls = {item.get("def_id"): item for item in implementations}
+    if (len(impls) != len(implementations) or len({item.get("def_id") for item in traits}) != len(traits)
+            or any(not isinstance(item.get("def_id"), int) for item in (*traits, *implementations))):
+        raise ValueError("duplicate or malformed polygon trait identity")
+    clone_trait = shared._named(traits, "core.clone.Clone")["def_id"]
+    from_trait = shared._named(traits, "core.convert.From")["def_id"]
+    register = shared._adt(ids["register"], constants=(shared._const(("var", 0)),))
+    array = {"Array": [{"TypeVar": {"Free": 0}}, shared._const(("var", 0))]}
+    for key, owner, trait, arguments in (("clone", "navier.reference", clone_trait, [register]),
+            ("array_clone", "core.array", clone_trait, [array]),
+            ("bool_u64", "core.convert.num", from_trait, [_U64, _BOOL])):
+        identity = functions[key]["item_meta"]["name"][-2]["Impl"]["Trait"]
+        history._impl_by_id(impls, identity, owner, trait, arguments)
+    u64 = [item for item in impls.values() if item.get("item_meta", {}).get("name", [])[:-1]
+        == shared._path("core.clone.impls") and item.get("impl_trait", {}).get("id") == clone_trait
+        and item.get("impl_trait", {}).get("generics", {}).get("types") == [_U64]]
+    if len(u64) != 1:
+        raise ValueError("missing unique polygon u64 Clone implementation")
+    history._impl_by_id(impls, u64[0]["def_id"], "core.clone.impls", clone_trait, [_U64])
+    generics = functions["array_clone"]["generics"]
+    expected = {"regions": [], "skip_binder": {"id": clone_trait, "generics": {
+        "regions": [], "types": [{"TypeVar": {"Free": 0}}], "const_generics": [], "trait_refs": []}}}
+    clauses = generics.get("trait_clauses", [])
+    if (len(clauses) != 1 or clauses[0].get("origin") != "WhereClauseOnImpl"
+            or clauses[0].get("trait_") != expected or generics.get("regions_outlive") != []
+            or generics.get("types_outlive") != [{"regions": [], "skip_binder": [
+                {"TypeVar": {"Free": 0}}, {"Var": {"Free": 0}}]}]
+            or generics.get("trait_type_constraints") != []):
+        raise ValueError("changed polygon standard array Clone constraint")
+    return [{"kind": {"TraitImpl": {"id": u64[0]["def_id"], "generics": history._empty_generics()}},
+        "trait_decl_ref": {"regions": [], "skip_binder": {"id": clone_trait, "generics": {
+            "regions": [], "types": [_U64], "const_generics": [], "trait_refs": []}}}}]
+
+
+def _globals(body):
+    from affine_guard_models import _globals as references
+    return references(body)
+
+
+def _term_signs(body, term_id):
+    signs = []
+    for statement in body["Structured"]["body"]["statements"]:
+        kind = statement.get("kind", {})
+        assignment = kind.get("Assign") if isinstance(kind, dict) else None
+        if not isinstance(assignment, list) or len(assignment) != 2:
+            continue
+        aggregate = assignment[1].get("Aggregate")
+        if (isinstance(aggregate, list) and len(aggregate) == 2
+                and aggregate[0].get("Adt", [{}])[0].get("id") == {"Adt": term_id}):
+            if len(aggregate[1]) != 2:
+                raise ValueError("changed polygon term assembly")
+            signs.append(aggregate[1][1].get("Const", {}).get("kind", {}).get("Literal", {}).get("Bool"))
+    return signs
+
+
+def guard_data(data):
+    from extract_grid3 import expanded_types
+    history, shared = _helpers()
+    if data.get("has_errors") is not False:
+        raise ValueError("incomplete polygon source graph")
+    translated = expanded_types(data)["translated"]
+    declarations, ids = _type_ids(translated)
+    _check_types(declarations, ids)
+    functions, schemas = _select_functions(translated, ids)
+    by_id = {item["def_id"]: key for key, item in functions.items()}
+    positions = {"Fun": {}, "Type": {}, "Global": {}}
+    for position, entry in enumerate(translated.get("ordered_decls", [])):
+        if isinstance(entry, dict) and len(entry) == 1 and next(iter(entry)) in positions:
+            kind, declaration = next(iter(entry.items()))
+            if isinstance(declaration, dict) and set(declaration) == {"NonRec"}:
+                identity = declaration["NonRec"]
+                if identity in positions[kind]:
+                    raise ValueError("duplicated polygon declaration order")
+                positions[kind][identity] = position
+    if (any(identity not in positions["Fun"] for identity in by_id)
+            or any(identity not in positions["Type"] for identity in ids.values())):
+        raise ValueError("discarded polygon reachable declaration")
+    globals_ = [item for item in translated.get("global_decls", []) if item]
+    if (len({item.get("def_id") for item in globals_}) != len(globals_)
+            or any(not isinstance(item.get("def_id"), int) for item in globals_)):
+        raise ValueError("duplicate or malformed polygon global identity")
+    clone_refs = _clone_boundary(translated, functions, ids)
+    edges = []
+    for key, inventory in _inventory(ids).items():
+        item, observed = functions[key], []
+        for reference, call in shared._calls(item["body"]):
+            if "Regular" in reference:
+                identity = reference["Regular"]
+                if identity not in by_id:
+                    raise ValueError("polygon reaches a missing or unreviewed callee")
+                callee = by_id[identity]
+                regions, region_kind = schemas[callee]["regions"], "Body"
+                arity = len(schemas[callee]["signature"]["inputs"])
+                if positions["Fun"][identity] >= positions["Fun"][item["def_id"]]:
+                    raise ValueError("polygon callee missing or out of order")
+                edges.append((item["def_id"], identity))
+            else:
+                builtin = reference["Builtin"]
+                if builtin == "ArrayRepeat":
+                    callee, regions, region_kind, arity = "repeat", 0, "Body", 1
+                elif builtin in ({"Index": {"is_array": True, "mutability": "Shared", "is_range": False}},
+                                  {"Index": {"is_array": True, "mutability": "Mut", "is_range": False}}):
+                    callee = "index_shared" if builtin["Index"]["mutability"] == "Shared" else "index_mut"
+                    regions, region_kind, arity = 1, "Erased", 2
+                else:
+                    raise ValueError("unapproved polygon builtin")
+            generics = call["func"]["Regular"]["generics"]
+            if (not isinstance(generics, dict) or set(generics) != {"regions", "types", "const_generics", "trait_refs"}
+                    or len(generics["regions"]) != regions or len(call["args"]) != arity):
+                raise ValueError("changed polygon call arity or lifetimes")
+            for region in generics["regions"]:
+                if (region_kind == "Erased" and region != "Erased" or region_kind == "Body" and
+                        (not isinstance(region, dict) or set(region) != {"Body"} or not isinstance(region["Body"], int))):
+                    raise ValueError("changed polygon call lifetime instantiation")
+            if generics["trait_refs"] != (clone_refs if callee == "array_clone" else []):
+                raise ValueError("changed polygon Clone conversion or effect")
+            observed.append((callee, tuple(json.dumps(c, sort_keys=True) for c in generics["const_generics"]),
+                tuple(json.dumps(t, sort_keys=True) for t in generics["types"])))
+        if Counter(observed) != Counter(inventory):
+            raise ValueError("changed polygon call inventory, types or widths: " + key)
+        if _globals(item["body"]):
+            raise ValueError("unreviewed polygon global dependency")
+    constants = lambda values: Counter(json.dumps(value, sort_keys=True) for value in values)
+    if shared._runtime_constants(functions["residual_terms"]["body"]) != constants(
+            [{"Unsigned": ["U64", "4607182418800017408"]}] + [{"Unsigned": ["Usize", "0"]}] * 3
+            + [{"Unsigned": ["Usize", "1"]}] * 4 + [{"Unsigned": ["Usize", "2"]}]):
+        raise ValueError("changed polygon exact ONE or neighbor index literals")
+    if _term_signs(functions["residual_terms"]["body"], ids["term"]) != [False, True, True, False, True, False]:
+        raise ValueError("changed polygon six-term subtraction assembly")
+    if shared._runtime_constants(functions["align_charge"]["body"]) != constants([
+            {"Unsigned": ["U64", "0"]}, {"Unsigned": ["Usize", "0"]}, {"Unsigned": ["Usize", "132"]},
+            {"Unsigned": ["Usize", "1074"]}, {"Unsigned": ["Usize", "1"]}]):
+        raise ValueError("changed polygon charge alignment, width or zero initialization")
+    roots = [functions[name]["def_id"] for name in ("residual_terms", "add_row", "align_charge")]
+    visited = set()
+    def visit(identity):
+        if identity not in visited:
+            visited.add(identity)
+            for caller, callee in edges:
+                if caller == identity:
+                    visit(callee)
+    for identity in roots:
+        visit(identity)
+    if visited != set(by_id):
+        raise ValueError("polygon selected declarations are outside the actual call closure")
+    return {"selected_function_ids": roots, "reachable_function_ids": sorted(visited),
+        "reachable_local_function_ids": sorted(identity for identity in visited if schemas[by_id[identity]]["local"]),
+        "reachable_type_ids": sorted(ids.values()), "reachable_global_ids": [],
+        "call_edges": sorted(set(edges)), "global_edges": []}
+
+
+def guard_llbc(path: Path):
+    try:
+        return guard_data(json.loads(path.read_text()))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        raise ValueError("could not read a complete polygon LLBC graph") from error

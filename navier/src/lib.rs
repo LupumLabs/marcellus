@@ -70,7 +70,7 @@ pub use navier_arith::unit_sign;
 #[cfg(feature = "surface")]
 mod binary64;
 
-#[cfg(feature = "simulation")]
+#[cfg(feature = "tube")]
 pub mod barrier;
 #[cfg(feature = "simulation")]
 pub mod cartesian;

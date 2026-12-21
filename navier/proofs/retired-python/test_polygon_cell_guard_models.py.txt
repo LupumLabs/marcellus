@@ -1,0 +1,1458 @@
+"""Portable typed custody/order mutations for the actual polygon cell guard.
+
+The prior complete affine fixture supplies shared leaf declarations. The nine
+polygon bodies below independently describe their additional typed transport;
+fixture construction never reads retained LLBC or production body schemas.
+"""
+
+import copy
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import affine_cell_guard_models as caller
+import history_delay_models as delay
+import polygon_cell_guard_models as models
+import release_time_models as shared
+from extract_grid3 import expanded_types
+from test_affine_cell_guard_models import fixture as caller_fixture, _order_fixture, statement, block
+from test_source_declaration_order import mark_recursive, add_unrelated_recursive_function
+
+VARIABLE = "NAVIER_POLYGON_CELL_GUARD_LLBC"
+_USIZE = {"Literal": {"UInt": "Usize"}}
+_U64 = {"Literal": {"UInt": "U64"}}
+_BOOL = {"Literal": "Bool"}
+METHODS = ("check_cell_guard", "bound", "cell", "threshold", "conclusion", "unresolved_slab",
+    "cell_guard_decision", "slab_cell_below", "cell_guard_from")
+MODULE = "navier.reference.transport.periodic.audit.polygon"
+CLOSURE_COUNTS = {"selected_function_ids": 6, "reachable_function_ids": 43,
+    "reachable_local_function_ids": 34, "recursive_function_ids": 1, "reachable_type_ids": 25,
+    "reachable_global_ids": 2, "reachable_trait_declaration_ids": 4, "reachable_trait_implementation_ids": 7,
+    "trait_witness_function_ids": 2, "intrinsic_trait_declaration_ids": 3, "intrinsic_trait_implementation_ids": 5,
+    "standard_inherent_function_ids": 2, "standard_owner_method_declaration_ids": 1,
+    "intrinsic_owner_method_declaration_ids": 1, "call_edges": 51, "global_edges": 4, "type_edges": 151,
+    "trait_witness_edges": 7, "trait_dependency_edges": 19}
+
+
+def _context(ids):
+    def a(key, *types, regions=(), constants=()):
+        ty = shared._adt(ids[key], types, constants)
+        return {"Adt": {**ty["Adt"], "generics": {**ty["Adt"]["generics"], "regions": list(regions)}}}
+    ref = lambda region, ty, mut="Shared": {"Ref": [region, ty, mut]}
+    array = lambda ty, width: {"Array": [ty, shared._const(width)]}
+    return a, lambda i: {"Body": i}, lambda i: {"Var": {"Free": i}}, ref, array, shared._const, shared._tuple()
+
+
+def project(base, projection, ty):
+    return {"kind": {"Projection": [base, projection]}, "ty": ty}
+
+
+def move(place):
+    return {"Move": place}
+
+
+def copy_(place):
+    return {"Copy": place}
+
+
+def use(operand):
+    return {"Use": [operand, "Yes"]}
+
+
+def borrow(place, kind):
+    metadata = {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}
+    if "Slice" in place["ty"]:
+        metadata = copy_(project(place["kind"]["Projection"][0], "PtrMetadata", _USIZE))
+    return {"Ref": {"place": place, "kind": kind, "ptr_metadata": metadata}}
+
+
+def binary(op, first, last):
+    return {"BinaryOp": [op, first, last]}
+
+
+def aggregate(ty, variant, operands):
+    return {"Aggregate": [{"Adt": [ty["Adt"], variant, None]}, operands]}
+
+
+def choose(condition, yes, no):
+    return statement({"Switch": {"If": [condition, yes, no]}})
+
+
+def match_(place, branches):
+    return statement({"Switch": {"Match": [place, [[variants, body] for variants, body in branches], None]}})
+
+
+def _builder(types, functions):
+    p = lambda index: {"kind": {"Local": index}, "ty": types[index]}
+    assign = lambda index, value: statement({"Assign": [p(index), value]})
+    def invoke(callee, index, args, generics, unwind):
+        target = {"Regular": functions[callee]["def_id"]} if isinstance(callee, str) else {"Builtin": callee}
+        return statement({"Call": {"call": {"func": {"Regular": {"kind": {"Fun": target}, "generics": generics}},
+            "args": args, "dest": p(index)}, "on_unwind": unwind}})
+    return p, assign, invoke
+
+
+@lru_cache(maxsize=1)
+def _fixture():
+    data = caller_fixture()
+    graph = data["translated"]
+    _, ids = caller._type_ids(graph)
+    names = {"operand": "navier.reference.operations.FiniteBinary64", "elapsed": "navier.reference.history.ElapsedTime",
+        "polygon_bound": MODULE + ".PolygonBound", "slab": MODULE + ".PolygonSlab", "polygon_report": MODULE + ".PolygonCellGuard"}
+    existing = {json.dumps(item["item_meta"]["name"]): item for item in graph["type_decls"]}
+    next_type = max(item["def_id"] for item in graph["type_decls"]) + 1
+    missing = []
+    for key, name in names.items():
+        declaration = existing.get(json.dumps(shared._path(name)))
+        if declaration is None:
+            ids[key] = next_type
+            next_type += 1
+            missing.append(key)
+        else:
+            ids[key] = declaration["def_id"]
+    for key, item in _fixture_types(ids).items():
+        if key in missing:
+            graph["type_decls"].append({"def_id": ids[key], **item})
+    functions = caller._select_functions(graph, ids)[0]
+    functions["endpoints"] = shared._named(graph["fun_decls"], MODULE + ".endpoints_below")
+    next_function = max(item["def_id"] for item in graph["fun_decls"]) + 1
+    for key, item in (("operand_bits", _fixture_operand(ids)), ("is_none", _fixture_option(ids))):
+        item["def_id"] = next_function
+        next_function += 1
+        functions[key] = item
+        graph["fun_decls"].append(item)
+    for method in METHODS:
+        functions[method] = {"def_id": next_function}
+        next_function += 1
+    from_trait = shared._named(graph["trait_decls"], "core.convert.From")["def_id"]
+    same = next(item["def_id"] for item in graph["trait_impls"] if item["item_meta"]["name"][:-1] == shared._path("core.convert")
+        and item["impl_trait"]["generics"]["types"] == [{"TypeVar": {"Free": 0}}] * 2)
+    capacity = next(item["def_id"] for item in graph["trait_impls"] if item["item_meta"]["name"][:-1] == shared._path(caller._MODULE)
+        and item["impl_trait"]["generics"]["types"] == [shared._adt(ids["error"]), shared._adt(ids["capacity"])])
+    for method, item in _fixture_declarations(ids, functions, {"same": same, "capacity": capacity}, {"from": from_trait}).items():
+        item["def_id"] = functions[method]["def_id"]
+        graph["fun_decls"].append(item)
+    _order_fixture(graph)
+    mark_recursive(data, functions["cell_guard_from"]["def_id"])
+    return data
+
+
+def fixture():
+    return copy.deepcopy(_fixture())
+
+
+def methods(data):
+    graph = data["translated"]
+    return {name: next(item for item in graph["fun_decls"] if item["item_meta"]["name"][-1:] == shared._path(name)
+        and item["item_meta"]["name"][:6] == shared._path(MODULE)) for name in METHODS}
+
+
+def assignments(item, index=None):
+    return [node["Assign"] for node in delay._walk(item["body"]) if "Assign" in node and
+        (index is None or node["Assign"][0]["kind"] == {"Local": index})]
+
+
+def call(data, method, callee, occurrence=0):
+    items = methods(data)
+    names = {item["def_id"]: item["item_meta"]["name"][-1:] for item in data["translated"]["fun_decls"]}
+    return [value for target, value in shared._calls(items[method]["body"])
+        if "Regular" in target and names[target["Regular"]] == shared._path(callee)][occurrence]
+
+
+def configured_report():
+    value = os.environ.get(VARIABLE)
+    if value is None:
+        raise unittest.SkipTest(VARIABLE + " is unset; optional real artifact replay")
+    path = Path(value)
+    if not value or not path.is_file():
+        raise ValueError("configured polygon-cell LLBC must be an existing nonempty file path")
+    return models.guard_llbc(path)
+
+
+def actual_typed_methods(graph):
+    """Independent expected identities from declared names, owners and types.
+
+    Function numbers are assigned by each extraction. These expectations use
+    neither the production selector nor any identity returned by the guard.
+    """
+    names = {"polygon_bound": MODULE + ".PolygonBound", "polygon_report": MODULE + ".PolygonCellGuard",
+        "operand": "navier.reference.operations.FiniteBinary64", "finite": "navier.binary64.Finite",
+        "option": "core.option.Option", "result": "core.result.Result",
+        "threshold": "navier.reference.observation.Threshold"}
+    affine = "navier.reference.transport.periodic.audit.affine.time.guard."
+    names.update({key: affine + name for key, name in (("budget", "CellGuardBudget"),
+        ("error", "CellGuardError"), ("conclusion", "CellGuardConclusion"))})
+    ids = {}
+    for key, name in names.items():
+        matches = [item for item in graph["type_decls"] if item is not None
+            and item["item_meta"]["name"] == shared._path(name)]
+        if len(matches) != 1 or type(matches[0]["def_id"]) is not int:
+            raise AssertionError("missing unique expected polygon-cell type: " + name)
+        ids[key] = matches[0]["def_id"]
+    a, _, f, ref, _, _, _ = _context(ids)
+    def parameters(regions, outlives=()):
+        return {"regions": [{"index": index, "name": name, "variance": variance, "mutability": "Unknown"}
+                for index, (name, variance) in enumerate(regions)],
+            "types": [], "const_generics": [], "trait_clauses": [],
+            "regions_outlive": [{"regions": [], "skip_binder": [f(first), f(last)]} for first, last in outlives],
+            "types_outlive": [], "trait_type_constraints": []}
+    bound_regions = [(name, "Unknown") for name in ("'s", "'p", "'r")]
+    report_regions = [(name, "Unknown") for name in ("'b", "'s", "'p", "'r")]
+    bound_receiver = ref(f(3), a("polygon_bound", regions=(f(0), f(1), f(2))))
+    report_receiver = ref(f(4), a("polygon_report", regions=(f(0), f(1), f(2), f(3))))
+    outputs = {"bound": ref(f(4), a("polygon_bound", regions=(f(1), f(2), f(3)))), "cell": _USIZE,
+        "threshold": a("threshold"), "conclusion": a("conclusion"), "unresolved_slab": a("option", _USIZE)}
+    expected = {}
+    for method in (*METHODS[:6], "cell_guard_from"):
+        observer = method in outputs
+        owner = "polygon_report" if observer else "polygon_bound"
+        owner_regions = report_regions if observer else bound_regions
+        impl = {"Impl": {"Ty": {"params": parameters(owner_regions),
+            "skip_binder": a(owner, regions=tuple({"Var": {"Bound": [0, i]}} for i in range(len(owner_regions)))),
+            "kind": "InherentImplBlock"}}}
+        name = shared._path(MODULE) + [impl] + shared._path(method)
+        matches = [item for item in graph["fun_decls"] if item is not None and item["item_meta"]["name"] == name]
+        if len(matches) != 1:
+            raise AssertionError("missing unique expected typed polygon-cell method: " + method)
+        item = matches[0]
+        if observer:
+            inputs, output = [report_receiver], outputs[method]
+            generics = parameters(report_regions + [(None, "Invariant" if method == "bound" else "Covariant")],
+                ((1, 0), (2, 0), (3, 0), (0, 4), (1, 4), (2, 4), (3, 4)))
+        elif method == "check_cell_guard":
+            inputs = [bound_receiver, _USIZE, a("threshold"), ref(f(4), a("budget"), "Mut")]
+            output = a("result", a("polygon_report", regions=(f(3), f(0), f(1), f(2))), a("error"))
+            generics = parameters(bound_regions + [("'b", "Invariant"), (None, "Covariant")], ((0, 3), (1, 3), (2, 3)))
+        else:
+            inputs = [bound_receiver, _USIZE, a("operand"), _USIZE, a("finite")]
+            output = a("result", a("option", _USIZE), a("error"))
+            generics = parameters(bound_regions + [(None, "Covariant")], ((0, 3), (1, 3), (2, 3)))
+        signature = {"is_unsafe": False, "abi": "Rust", "is_variadic": False, "inputs": inputs, "output": output}
+        if item["signature"] != signature or item["generics"] != generics:
+            raise AssertionError("changed independently expected polygon-cell typed signature/lifetimes: " + method)
+        meta = item["item_meta"]
+        if (type(item["def_id"]) is not int or meta["is_local"] is not True or meta["opacity"] != "Transparent"
+                or meta["attr_info"]["public"] is not (method != "cell_guard_from") or item["src"] != "TopLevel"
+                or item["is_global_initializer"] is not None or set(item["body"]) != {"Structured"}):
+            raise AssertionError("changed independently expected polygon-cell declaration: " + method)
+        expected[method] = item
+    return expected
+
+
+def renumber_functions(data):
+    """Test-only bijection over function declarations and their references."""
+    identities = sorted(item["def_id"] for item in data["translated"]["fun_decls"] if item is not None)
+    mapping = {identity: max(identities) + 100 + len(identities) - index for index, identity in enumerate(identities)}
+    def transform(value):
+        if isinstance(value, list):
+            return [transform(child) for child in value]
+        if not isinstance(value, dict):
+            return value
+        return {key: mapping[child] if key == "Regular" and type(child) is int else transform(child)
+            for key, child in value.items()}
+    result = transform(data)
+    graph = result["translated"]
+    for item in graph["fun_decls"]:
+        if item is not None:
+            item["def_id"] = mapping[item["def_id"]]
+    for entry in graph["ordered_decls"]:
+        if "Fun" in entry:
+            kind, members = next(iter(entry["Fun"].items()))
+            entry["Fun"][kind] = [mapping[member] for member in members] if kind == "Rec" else mapping[members]
+    for item in graph["trait_impls"]:
+        if item is not None:
+            for method in item["methods"]:
+                if method is not None:
+                    method["skip_binder"]["id"] = mapping[method["skip_binder"]["id"]]
+    for item in graph["trait_decls"]:
+        if item is not None:
+            for method in item["methods"]:
+                if method is not None and method["skip_binder"]["default"] is not None:
+                    method["skip_binder"]["default"] = mapping[method["skip_binder"]["default"]]
+    for item in graph.get("item_names", []):
+        if "Fun" in item["key"]:
+            item["key"]["Fun"] = mapping[item["key"]["Fun"]]
+    return result, mapping
+
+
+def _fixture_declarations(ids, functions, witnesses, traits):
+    a, b, f, ref, array, c, unit = _context(ids)
+    result = {}
+    # check_cell_guard
+    types = [
+        a('result', a('polygon_report', regions=(b(8), b(9), b(10), b(11))), a('error')),
+        ref(b(19), a('polygon_bound', regions=(b(20), b(21), b(22)))),
+        _USIZE,
+        a('threshold'),
+        ref(b(24), a('budget'), 'Mut'),
+        a('control', a('result', a('infallible'), a('error')), unit),
+        a('result', unit, a('error')),
+        ref(b(25), a('budget'), 'Mut'),
+        a('result', a('infallible'), a('error')),
+        a('result', a('infallible'), a('error')),
+        unit,
+        a('option', _USIZE),
+        a('control', a('result', a('infallible'), a('error')), a('option', _USIZE)),
+        a('result', a('option', _USIZE), a('error')),
+        ref(b(26), a('polygon_bound', regions=(b(27), b(28), b(29)))),
+        _USIZE,
+        a('threshold'),
+        a('result', a('infallible'), a('error')),
+        a('result', a('infallible'), a('error')),
+        a('option', _USIZE),
+        a('polygon_report', regions=(b(30), b(31), b(32), b(33))),
+        ref(b(34), a('polygon_bound', regions=(b(35), b(36), b(37)))),
+        _USIZE,
+        a('threshold'),
+        a('option', _USIZE),
+        a('conclusion'),
+        _BOOL,
+        ref(b(39), a('option', _USIZE)),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['check_cell_guard'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_bound', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['check_cell_guard', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(3), a('polygon_bound', regions=(f(0), f(1), f(2)))), _USIZE, a('threshold'), ref(f(4), a('budget'), 'Mut')], 'output': a('result', a('polygon_report', regions=(f(3), f(0), f(1), f(2))), a('error'))}, 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'b", 'variance': 'Invariant', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(0), f(3)]}, {'regions': [], 'skip_binder': [f(1), f(3)]}, {'regions': [], 'skip_binder': [f(2), f(3)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['check_cell_guard']["body"] = {"Structured": {"bound_body_regions": 79,
+        "locals": {"arg_count": 4, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(7, borrow(project(p(4), 'Deref', a('budget')), 'TwoPhaseMut')),
+            invoke('charge', 6, [move(p(7))], {'regions': [b(41)], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            invoke('branch', 5, [move(p(6))], {'regions': [], 'types': [unit, a('error')], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            match_(p(5), [([0], block()), ([1], block(
+                assign(8, use(move(project(p(5), {'Field': [{"Adt": [ids['control'], 1]}, 0]}, a('result', a('infallible'), a('error')))))),
+                assign(9, use(move(p(8)))),
+                invoke('residual', 0, [move(p(9))], {'regions': [], 'types': [a('polygon_report', regions=(b(54), b(55), b(56), b(57))), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}, block(
+                    statement('UnwindResume'),
+                )),
+                statement('Return'),
+            ))]),
+            assign(10, use(copy_(project(p(5), {'Field': [{"Adt": [ids['control'], 0]}, 0]}, unit)))),
+            assign(14, borrow(project(p(1), 'Deref', a('polygon_bound', regions=(b(42), b(43), b(44)))), 'Shared')),
+            assign(15, use(copy_(p(2)))),
+            assign(16, use(copy_(p(3)))),
+            invoke('cell_guard_decision', 13, [move(p(14)), move(p(15)), move(p(16))], {'regions': [b(45), b(46), b(47), b(49)], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            invoke('branch', 12, [move(p(13))], {'regions': [], 'types': [a('option', _USIZE), a('error')], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            match_(p(12), [([0], block()), ([1], block(
+                assign(17, use(move(project(p(12), {'Field': [{"Adt": [ids['control'], 1]}, 0]}, a('result', a('infallible'), a('error')))))),
+                assign(18, use(move(p(17)))),
+                invoke('residual', 0, [move(p(18))], {'regions': [], 'types': [a('polygon_report', regions=(b(67), b(68), b(69), b(70))), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}, block(
+                    statement('UnwindResume'),
+                )),
+                statement('Return'),
+            ))]),
+            assign(19, use(copy_(project(p(12), {'Field': [{"Adt": [ids['control'], 0]}, 0]}, a('option', _USIZE))))),
+            assign(11, use(copy_(p(19)))),
+            statement({"Borrowck": {"FakeRead": p(11)}}),
+            assign(21, borrow(project(p(1), 'Deref', a('polygon_bound', regions=(b(58), b(59), b(60)))), 'Shared')),
+            assign(22, use(copy_(p(2)))),
+            assign(23, use(copy_(p(3)))),
+            assign(24, use(copy_(p(11)))),
+            assign(27, borrow(p(11), 'Shared')),
+            invoke('is_none', 26, [move(p(27))], {'regions': [b(62)], 'types': [_USIZE], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            choose(move(p(26)), block(
+                assign(25, aggregate(a('conclusion'), 0, [])),
+            ), block(
+                assign(25, aggregate(a('conclusion'), 1, [])),
+            )),
+            assign(20, aggregate(a('polygon_report', regions=(b(71), b(72), b(73), b(74))), None, [move(p(21)), move(p(22)), move(p(23)), move(p(25)), move(p(24))])),
+            assign(0, aggregate(a('result', a('polygon_report', regions=(b(75), b(76), b(77), b(78))), a('error')), 0, [move(p(20))])),
+            statement('Return'),
+        )}}
+    # bound
+    types = [
+        ref(b(7), a('polygon_bound', regions=(b(8), b(9), b(10)))),
+        ref(b(20), a('polygon_report', regions=(b(21), b(22), b(23), b(24)))),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['bound'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['bound', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': ref(f(4), a('polygon_bound', regions=(f(1), f(2), f(3))))}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Invariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['bound']["body"] = {"Structured": {"bound_body_regions": 36,
+        "locals": {"arg_count": 1, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(0, borrow(project(project(project(p(1), 'Deref', a('polygon_report', regions=(b(25), b(26), b(27), b(28)))), {'Field': [{"Adt": [ids['polygon_report'], None]}, 0]}, ref(b(29), a('polygon_bound', regions=(b(30), b(31), b(32))))), 'Deref', a('polygon_bound', regions=(b(33), b(34), b(35)))), 'Shared')),
+            statement('Return'),
+        )}}
+    # cell
+    types = [
+        _USIZE,
+        ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['cell'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['cell', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': _USIZE}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['cell']["body"] = {"Structured": {"bound_body_regions": 18,
+        "locals": {"arg_count": 1, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(0, use(copy_(project(project(p(1), 'Deref', a('polygon_report', regions=(b(14), b(15), b(16), b(17)))), {'Field': [{"Adt": [ids['polygon_report'], None]}, 1]}, _USIZE)))),
+            statement('Return'),
+        )}}
+    # threshold
+    types = [
+        a('threshold'),
+        ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['threshold'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['threshold', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': a('threshold')}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['threshold']["body"] = {"Structured": {"bound_body_regions": 18,
+        "locals": {"arg_count": 1, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(0, use(copy_(project(project(p(1), 'Deref', a('polygon_report', regions=(b(14), b(15), b(16), b(17)))), {'Field': [{"Adt": [ids['polygon_report'], None]}, 2]}, a('threshold'))))),
+            statement('Return'),
+        )}}
+    # conclusion
+    types = [
+        a('conclusion'),
+        ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['conclusion'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['conclusion', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': a('conclusion')}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['conclusion']["body"] = {"Structured": {"bound_body_regions": 18,
+        "locals": {"arg_count": 1, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(0, use(copy_(project(project(p(1), 'Deref', a('polygon_report', regions=(b(14), b(15), b(16), b(17)))), {'Field': [{"Adt": [ids['polygon_report'], None]}, 3]}, a('conclusion'))))),
+            statement('Return'),
+        )}}
+    # unresolved_slab
+    types = [
+        a('option', _USIZE),
+        ref(b(9), a('polygon_report', regions=(b(10), b(11), b(12), b(13)))),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['unresolved_slab'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_report', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}}, {'Var': {'Bound': [0, 3]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['unresolved_slab', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(4), a('polygon_report', regions=(f(0), f(1), f(2), f(3))))], 'output': a('option', _USIZE)}, 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 4, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(0), f(4)]}, {'regions': [], 'skip_binder': [f(1), f(4)]}, {'regions': [], 'skip_binder': [f(2), f(4)]}, {'regions': [], 'skip_binder': [f(3), f(4)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['unresolved_slab']["body"] = {"Structured": {"bound_body_regions": 18,
+        "locals": {"arg_count": 1, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(0, use(copy_(project(project(p(1), 'Deref', a('polygon_report', regions=(b(14), b(15), b(16), b(17)))), {'Field': [{"Adt": [ids['polygon_report'], None]}, 4]}, a('option', _USIZE))))),
+            statement('Return'),
+        )}}
+    # cell_guard_decision
+    types = [
+        a('result', a('option', _USIZE), a('error')),
+        ref(b(7), a('polygon_bound', regions=(b(8), b(9), b(10)))),
+        _USIZE,
+        a('threshold'),
+        _BOOL,
+        _USIZE,
+        _USIZE,
+        ref(b(12), {'Slice': a('operand')}),
+        a('error'),
+        _USIZE,
+        _USIZE,
+        ref(b(13), {'Slice': a('operand')}),
+        a('finite'),
+        a('control', a('result', a('infallible'), a('error')), a('finite')),
+        a('result', a('finite'), a('error')),
+        _U64,
+        a('threshold'),
+        a('field'),
+        _USIZE,
+        a('result', a('infallible'), a('error')),
+        a('result', a('infallible'), a('error')),
+        a('finite'),
+        ref(b(14), a('polygon_bound', regions=(b(15), b(16), b(17)))),
+        a('operand'),
+        _USIZE,
+        _USIZE,
+        a('finite'),
+        ref('Erased', {'Slice': a('operand')}),
+        ref('Erased', a('operand')),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['cell_guard_decision'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_bound', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['cell_guard_decision', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': False}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(3), a('polygon_bound', regions=(f(0), f(1), f(2)))), _USIZE, a('threshold')], 'output': a('result', a('option', _USIZE), a('error'))}, 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(0), f(3)]}, {'regions': [], 'skip_binder': [f(1), f(3)]}, {'regions': [], 'skip_binder': [f(2), f(3)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['cell_guard_decision']["body"] = {"Structured": {"bound_body_regions": 46,
+        "locals": {"arg_count": 3, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(5, use(copy_(p(2)))),
+            assign(7, borrow(project(project(project(p(1), 'Deref', a('polygon_bound', regions=(b(18), b(19), b(20)))), {'Field': [{"Adt": [ids['polygon_bound'], None]}, 0]}, ref(b(21), {'Slice': a('operand')})), 'Deref', {'Slice': a('operand')}), 'Shared')),
+            invoke('slice_len', 6, [move(p(7))], {'regions': [b(23)], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            assign(4, binary('Ge', move(p(5)), move(p(6)))),
+            choose(move(p(4)), block(), block(
+                assign(16, use(copy_(p(3)))),
+                invoke('threshold_bits', 15, [move(p(16))], {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                assign(17, aggregate(a('field'), 2, [])),
+                assign(18, use(copy_(p(2)))),
+                invoke('finite', 14, [move(p(15)), move(p(17)), move(p(18))], {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                invoke('branch', 13, [move(p(14))], {'regions': [], 'types': [a('finite'), a('error')], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                match_(p(13), [([0], block()), ([1], block(
+                    assign(19, use(move(project(p(13), {'Field': [{"Adt": [ids['control'], 1]}, 0]}, a('result', a('infallible'), a('error')))))),
+                    assign(20, use(move(p(19)))),
+                    invoke('residual', 0, [move(p(20))], {'regions': [], 'types': [a('option', _USIZE), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}, block(
+                        statement('UnwindResume'),
+                    )),
+                    statement('Return'),
+                ))]),
+                assign(21, use(copy_(project(p(13), {'Field': [{"Adt": [ids['control'], 0]}, 0]}, a('finite'))))),
+                assign(12, use(copy_(p(21)))),
+                statement({"Borrowck": {"FakeRead": p(12)}}),
+                assign(22, borrow(project(p(1), 'Deref', a('polygon_bound', regions=(b(30), b(31), b(32)))), 'Shared')),
+                assign(24, use(copy_(p(2)))),
+                assign(27, borrow(project(project(project(p(1), 'Deref', a('polygon_bound', regions=(b(37), b(38), b(39)))), {'Field': [{"Adt": [ids['polygon_bound'], None]}, 0]}, ref(b(40), {'Slice': a('operand')})), 'Deref', {'Slice': a('operand')}), 'Shared')),
+                invoke({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, 28, [move(p(27)), copy_(p(24))], {'regions': ['Erased'], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}, block(
+                    statement({'Abort': 'UndefinedBehavior'}),
+                )),
+                assign(23, use(copy_(project(p(28), 'Deref', a('operand'))))),
+                assign(25, use(copy_(p(2)))),
+                assign(26, use(copy_(p(12)))),
+                invoke('cell_guard_from', 0, [move(p(22)), {'Const': c(0)}, move(p(23)), move(p(25)), move(p(26))], {'regions': [b(41), b(42), b(43), b(45)], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                statement('Return'),
+            )),
+            assign(9, use(copy_(p(2)))),
+            assign(11, borrow(project(project(project(p(1), 'Deref', a('polygon_bound', regions=(b(24), b(25), b(26)))), {'Field': [{"Adt": [ids['polygon_bound'], None]}, 0]}, ref(b(27), {'Slice': a('operand')})), 'Deref', {'Slice': a('operand')}), 'Shared')),
+            invoke('slice_len', 10, [move(p(11))], {'regions': [b(29)], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            assign(8, aggregate(a('error'), 1, [move(p(9)), move(p(10))])),
+            assign(0, aggregate(a('result', a('option', _USIZE), a('error')), 1, [move(p(8))])),
+            statement('Return'),
+        )}}
+    # slab_cell_below
+    types = [
+        a('result', _BOOL, a('error')),
+        a('operand'),
+        ref(b(1), {'Slice': a('operand')}),
+        ref(b(3), array(a('amount'), 8)),
+        _USIZE,
+        _USIZE,
+        a('finite'),
+        a('finite'),
+        a('control', a('result', a('infallible'), a('error')), a('finite')),
+        a('result', a('finite'), a('error')),
+        _U64,
+        a('operand'),
+        a('field'),
+        _USIZE,
+        a('result', a('infallible'), a('error')),
+        a('result', a('infallible'), a('error')),
+        a('finite'),
+        a('finite'),
+        a('control', a('result', a('infallible'), a('error')), a('finite')),
+        a('result', a('finite'), a('error')),
+        _U64,
+        a('operand'),
+        _USIZE,
+        a('field'),
+        _USIZE,
+        a('result', a('infallible'), a('error')),
+        a('result', a('infallible'), a('error')),
+        a('finite'),
+        ref(b(5), a('register', constants=(c(132),))),
+        ref(b(7), a('amount')),
+        _USIZE,
+        _BOOL,
+        a('control', a('result', a('infallible'), a('capacity')), _BOOL),
+        a('result', _BOOL, a('capacity')),
+        a('finite'),
+        a('finite'),
+        ref(b(8), a('register', constants=(c(132),))),
+        a('finite'),
+        a('result', a('infallible'), a('capacity')),
+        a('result', a('infallible'), a('capacity')),
+        _BOOL,
+        ref('Erased', array(a('amount'), 8)),
+        ref('Erased', a('amount')),
+        ref('Erased', {'Slice': a('operand')}),
+        ref('Erased', a('operand')),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['slab_cell_below'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Ident': ['slab_cell_below', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': False}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [a('operand'), ref(f(0), {'Slice': a('operand')}), ref(f(1), array(a('amount'), 8)), _USIZE, _USIZE, a('finite')], 'output': a('result', _BOOL, a('error'))}, 'generics': {'regions': [{'index': 0, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}, {'index': 1, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['slab_cell_below']["body"] = {"Structured": {"bound_body_regions": 13,
+        "locals": {"arg_count": 6, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(11, use(copy_(p(1)))),
+            invoke('operand_bits', 10, [move(p(11))], {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            assign(12, aggregate(a('field'), 0, [])),
+            assign(13, use(copy_(p(5)))),
+            invoke('finite', 9, [move(p(10)), move(p(12)), move(p(13))], {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            invoke('branch', 8, [move(p(9))], {'regions': [], 'types': [a('finite'), a('error')], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            match_(p(8), [([0], block(
+                assign(16, use(copy_(project(p(8), {'Field': [{"Adt": [ids['control'], 0]}, 0]}, a('finite'))))),
+                assign(7, use(copy_(p(16)))),
+                statement({"Borrowck": {"FakeRead": p(7)}}),
+                assign(22, use(copy_(p(5)))),
+                assign(43, borrow(project(p(2), 'Deref', {'Slice': a('operand')}), 'Shared')),
+                invoke({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, 44, [move(p(43)), copy_(p(22))], {'regions': ['Erased'], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}, block(
+                    statement({'Abort': 'UndefinedBehavior'}),
+                )),
+                assign(21, use(copy_(project(p(44), 'Deref', a('operand'))))),
+                invoke('operand_bits', 20, [move(p(21))], {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                assign(23, aggregate(a('field'), 0, [])),
+                assign(24, use(copy_(p(5)))),
+                invoke('finite', 19, [move(p(20)), move(p(23)), move(p(24))], {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                invoke('branch', 18, [move(p(19))], {'regions': [], 'types': [a('finite'), a('error')], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                match_(p(18), [([0], block(
+                    assign(27, use(copy_(project(p(18), {'Field': [{"Adt": [ids['control'], 0]}, 0]}, a('finite'))))),
+                    assign(17, use(copy_(p(27)))),
+                    statement({"Borrowck": {"FakeRead": p(17)}}),
+                    assign(30, use(copy_(p(4)))),
+                    statement({"Borrowck": {"FakeRead": project(p(3), 'Deref', array(a('amount'), 8))}}),
+                    assign(41, borrow(project(p(3), 'Deref', array(a('amount'), 8)), 'Shared')),
+                    invoke({'Index': {'is_array': True, 'mutability': 'Shared', 'is_range': False}}, 42, [move(p(41)), copy_(p(30))], {'regions': ['Erased'], 'types': [a('amount')], 'const_generics': [c(8)], 'trait_refs': []}, block(
+                        statement({'Abort': 'UndefinedBehavior'}),
+                    )),
+                    assign(29, borrow(project(p(42), 'Deref', a('amount')), 'Shared')),
+                    invoke('amount_numerator', 28, [move(p(29))], {'regions': [b(10)], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                        statement('UnwindResume'),
+                    )),
+                    statement({"Borrowck": {"FakeRead": p(28)}}),
+                    assign(34, use(copy_(p(7)))),
+                    assign(35, use(copy_(p(17)))),
+                    assign(36, borrow(project(p(28), 'Deref', a('register', constants=(c(132),))), 'Shared')),
+                    assign(37, use(copy_(p(6)))),
+                    invoke('endpoints', 33, [move(p(34)), move(p(35)), move(p(36)), move(p(37))], {'regions': [b(12)], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                        statement('UnwindResume'),
+                    )),
+                    invoke('branch', 32, [move(p(33))], {'regions': [], 'types': [_BOOL, a('capacity')], 'const_generics': [], 'trait_refs': []}, block(
+                        statement('UnwindResume'),
+                    )),
+                    match_(p(32), [([0], block(
+                        assign(40, use(copy_(project(p(32), {'Field': [{"Adt": [ids['control'], 0]}, 0]}, _BOOL)))),
+                        assign(31, use(copy_(p(40)))),
+                        assign(0, aggregate(a('result', _BOOL, a('error')), 0, [move(p(31))])),
+                        statement('Return'),
+                    )), ([1], block(
+                        assign(38, use(move(project(p(32), {'Field': [{"Adt": [ids['control'], 1]}, 0]}, a('result', a('infallible'), a('capacity')))))),
+                        assign(39, use(move(p(38)))),
+                        invoke('residual', 0, [move(p(39))], {'regions': [], 'types': [_BOOL, a('capacity'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['capacity'], 'generics': {'regions': [], 'types': [], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('capacity')], 'const_generics': [], 'trait_refs': []}}}}]}, block(
+                            statement('UnwindResume'),
+                        )),
+                    ))]),
+                )), ([1], block(
+                    assign(25, use(move(project(p(18), {'Field': [{"Adt": [ids['control'], 1]}, 0]}, a('result', a('infallible'), a('error')))))),
+                    assign(26, use(move(p(25)))),
+                    invoke('residual', 0, [move(p(26))], {'regions': [], 'types': [_BOOL, a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}, block(
+                        statement('UnwindResume'),
+                    )),
+                ))]),
+            )), ([1], block(
+                assign(14, use(move(project(p(8), {'Field': [{"Adt": [ids['control'], 1]}, 0]}, a('result', a('infallible'), a('error')))))),
+                assign(15, use(move(p(14)))),
+                invoke('residual', 0, [move(p(15))], {'regions': [], 'types': [_BOOL, a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}, block(
+                    statement('UnwindResume'),
+                )),
+            ))]),
+            statement('Return'),
+        )}}
+    # cell_guard_from
+    types = [
+        a('result', a('option', _USIZE), a('error')),
+        ref(b(7), a('polygon_bound', regions=(b(8), b(9), b(10)))),
+        _USIZE,
+        a('operand'),
+        _USIZE,
+        a('finite'),
+        _BOOL,
+        _USIZE,
+        _USIZE,
+        ref(b(15), {'Slice': a('slab', regions=(b(16),))}),
+        a('option', _USIZE),
+        ref(b(18), {'Slice': a('operand')}),
+        _USIZE,
+        _BOOL,
+        a('control', a('result', a('infallible'), a('error')), _BOOL),
+        a('result', _BOOL, a('error')),
+        a('operand'),
+        ref(b(21), {'Slice': a('operand')}),
+        ref(b(23), array(a('amount'), 8)),
+        ref(b(24), array(a('amount'), 8)),
+        _USIZE,
+        _USIZE,
+        a('finite'),
+        a('result', a('infallible'), a('error')),
+        a('result', a('infallible'), a('error')),
+        _BOOL,
+        ref(b(25), a('polygon_bound', regions=(b(26), b(27), b(28)))),
+        _USIZE,
+        _USIZE,
+        _USIZE,
+        a('operand'),
+        _USIZE,
+        _USIZE,
+        a('finite'),
+        a('option', _USIZE),
+        _USIZE,
+        ref('Erased', {'Slice': a('operand')}),
+        ref('Erased', a('operand')),
+        ref('Erased', {'Slice': a('slab', regions=(b(50),))}),
+        ref('Erased', a('slab', regions=(b(50),))),
+    ]
+    p, assign, invoke = _builder(types, functions)
+    result['cell_guard_from'] = {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Impl': {'Ty': {'params': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('polygon_bound', regions=({'Var': {'Bound': [0, 0]}}, {'Var': {'Bound': [0, 1]}}, {'Var': {'Bound': [0, 2]}})), 'kind': 'InherentImplBlock'}}}, {'Ident': ['cell_guard_from', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': False}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(3), a('polygon_bound', regions=(f(0), f(1), f(2)))), _USIZE, a('operand'), _USIZE, a('finite')], 'output': a('result', a('option', _USIZE), a('error'))}, 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 1, 'name': "'p", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 2, 'name': "'r", 'variance': 'Unknown', 'mutability': 'Unknown'}, {'index': 3, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(0), f(3)]}, {'regions': [], 'skip_binder': [f(1), f(3)]}, {'regions': [], 'skip_binder': [f(2), f(3)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None}
+    result['cell_guard_from']["body"] = {"Structured": {"bound_body_regions": 68,
+        "locals": {"arg_count": 5, "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+        "body": block(
+            assign(7, use(copy_(p(2)))),
+            assign(9, borrow(project(project(project(p(1), 'Deref', a('polygon_bound', regions=(b(29), b(30), b(31)))), {'Field': [{"Adt": [ids['polygon_bound'], None]}, 2]}, ref(b(32), {'Slice': a('slab', regions=(b(33),))})), 'Deref', {'Slice': a('slab', regions=(b(34),))}), 'Shared')),
+            invoke('slice_len', 8, [move(p(9))], {'regions': [b(38)], 'types': [a('slab', regions=(b(36),))], 'const_generics': [], 'trait_refs': []}, block(
+                statement('UnwindResume'),
+            )),
+            assign(6, binary('Ge', move(p(7)), move(p(8)))),
+            choose(move(p(6)), block(), block(
+                assign(12, use(copy_(p(2)))),
+                assign(38, borrow(project(project(project(p(1), 'Deref', a('polygon_bound', regions=(b(45), b(46), b(47)))), {'Field': [{"Adt": [ids['polygon_bound'], None]}, 2]}, ref(b(48), {'Slice': a('slab', regions=(b(49),))})), 'Deref', {'Slice': a('slab', regions=(b(50),))}), 'Shared')),
+                invoke({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, 39, [move(p(38)), copy_(p(12))], {'regions': ['Erased'], 'types': [a('slab', regions=(b(50),))], 'const_generics': [], 'trait_refs': []}, block(
+                    statement({'Abort': 'UndefinedBehavior'}),
+                )),
+                assign(11, use(copy_(project(project(p(39), 'Deref', a('slab', regions=(b(50),))), {'Field': [{"Adt": [ids['slab'], None]}, 1]}, ref(b(52), {'Slice': a('operand')}))))),
+                statement({"Borrowck": {"FakeRead": p(11)}}),
+                assign(16, use(copy_(p(3)))),
+                assign(17, borrow(project(p(11), 'Deref', {'Slice': a('operand')}), 'Shared')),
+                assign(19, borrow(project(project(p(1), 'Deref', a('polygon_bound', regions=(b(53), b(54), b(55)))), {'Field': [{"Adt": [ids['polygon_bound'], None]}, 5]}, array(a('amount'), 8)), 'Shared')),
+                assign(18, borrow(project(p(19), 'Deref', array(a('amount'), 8)), 'Shared')),
+                assign(20, use(copy_(p(2)))),
+                assign(21, use(copy_(p(4)))),
+                assign(22, use(copy_(p(5)))),
+                invoke('slab_cell_below', 15, [move(p(16)), move(p(17)), move(p(18)), move(p(20)), move(p(21)), move(p(22))], {'regions': [b(58), b(59)], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                invoke('branch', 14, [move(p(15))], {'regions': [], 'types': [_BOOL, a('error')], 'const_generics': [], 'trait_refs': []}, block(
+                    statement('UnwindResume'),
+                )),
+                match_(p(14), [([0], block()), ([1], block(
+                    assign(23, use(move(project(p(14), {'Field': [{"Adt": [ids['control'], 1]}, 0]}, a('result', a('infallible'), a('error')))))),
+                    assign(24, use(move(p(23)))),
+                    invoke('residual', 0, [move(p(24))], {'regions': [], 'types': [a('option', _USIZE), a('error'), a('error')], 'const_generics': [], 'trait_refs': [{'kind': {'TraitImpl': {'id': witnesses['same'], 'generics': {'regions': [], 'types': [a('error')], 'const_generics': [], 'trait_refs': []}}}, 'trait_decl_ref': {'regions': [], 'skip_binder': {'id': traits["from"], 'generics': {'regions': [], 'types': [a('error'), a('error')], 'const_generics': [], 'trait_refs': []}}}}]}, block(
+                        statement('UnwindResume'),
+                    )),
+                    statement('Return'),
+                ))]),
+                assign(25, use(copy_(project(p(14), {'Field': [{"Adt": [ids['control'], 0]}, 0]}, _BOOL)))),
+                assign(13, use(copy_(p(25)))),
+                choose(move(p(13)), block(
+                    assign(26, borrow(project(p(1), 'Deref', a('polygon_bound', regions=(b(60), b(61), b(62)))), 'Shared')),
+                    assign(28, use(copy_(p(2)))),
+                    assign(29, binary({'Add': 'Panic'}, copy_(p(28)), {'Const': c(1)})),
+                    assign(27, use(move(p(29)))),
+                    assign(31, use(copy_(p(4)))),
+                    assign(36, borrow(project(p(11), 'Deref', {'Slice': a('operand')}), 'Shared')),
+                    invoke({'Index': {'is_array': False, 'mutability': 'Shared', 'is_range': False}}, 37, [move(p(36)), copy_(p(31))], {'regions': ['Erased'], 'types': [a('operand')], 'const_generics': [], 'trait_refs': []}, block(
+                        statement({'Abort': 'UndefinedBehavior'}),
+                    )),
+                    assign(30, use(copy_(project(p(37), 'Deref', a('operand'))))),
+                    assign(32, use(copy_(p(4)))),
+                    assign(33, use(copy_(p(5)))),
+                    invoke('cell_guard_from', 0, [move(p(26)), move(p(27)), move(p(30)), move(p(32)), move(p(33))], {'regions': [b(63), b(64), b(65), b(67)], 'types': [], 'const_generics': [], 'trait_refs': []}, block(
+                        statement('UnwindResume'),
+                    )),
+                ), block(
+                    assign(35, use(copy_(p(2)))),
+                    assign(34, aggregate(a('option', _USIZE), 1, [move(p(35))])),
+                    assign(0, aggregate(a('result', a('option', _USIZE), a('error')), 0, [move(p(34))])),
+                )),
+                statement('Return'),
+            )),
+            assign(10, aggregate(a('option', _USIZE), 0, [])),
+            assign(0, aggregate(a('result', a('option', _USIZE), a('error')), 0, [move(p(10))])),
+            statement('Return'),
+        )}}
+    return result
+
+
+def _fixture_types(ids):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {
+        'operand': {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['operations', 0]}, {'Ident': ['FiniteBinary64', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'generics': {'regions': [], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'kind': {'Struct': [{'name': 'bits', 'ty': _U64, 'attr_info': {'public': False}}, {'name': 'decoded', 'ty': a('finite'), 'attr_info': {'public': False}}]}},
+        'elapsed': {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['history', 0]}, {'Ident': ['ElapsedTime', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'generics': {'regions': [], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'kind': {'Struct': [{'name': None, 'ty': a('register', constants=(c(34),)), 'attr_info': {'public': False}}]}},
+        'polygon_bound': {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Ident': ['PolygonBound', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'generics': {'regions': [{'index': 0, 'name': "'s", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 1, 'name': "'p", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 2, 'name': "'r", 'variance': 'Covariant', 'mutability': 'Shared'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(1)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'kind': {'Struct': [{'name': 'source', 'ty': ref(f(0), {'Slice': a('operand')}), 'attr_info': {'public': False}}, {'name': 'rates', 'ty': array(_U64, 2), 'attr_info': {'public': False}}, {'name': 'slabs', 'ty': ref(f(1), {'Slice': a('slab', regions=(f(1),))}), 'attr_info': {'public': False}}, {'name': 'inherited', 'ty': ref(f(2), a('amount')), 'attr_info': {'public': False}}, {'name': 'charges', 'ty': array(a('register', constants=(c(132),)), 8), 'attr_info': {'public': False}}, {'name': 'radii', 'ty': array(a('amount'), 8), 'attr_info': {'public': False}}, {'name': 'cuts', 'ty': array(a('elapsed'), 8), 'attr_info': {'public': False}}]}},
+        'slab': {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Ident': ['PolygonSlab', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'generics': {'regions': [{'index': 0, 'name': "'a", 'variance': 'Covariant', 'mutability': 'Shared'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'kind': {'Struct': [{'name': 'duration', 'ty': a('duration'), 'attr_info': {'public': False}}, {'name': 'endpoint', 'ty': ref(f(0), {'Slice': a('operand')}), 'attr_info': {'public': False}}]}},
+        'polygon_report': {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['transport', 0]}, {'Ident': ['periodic', 0]}, {'Ident': ['audit', 0]}, {'Ident': ['polygon', 0]}, {'Ident': ['PolygonCellGuard', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'generics': {'regions': [{'index': 0, 'name': "'b", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 1, 'name': "'s", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 2, 'name': "'p", 'variance': 'Covariant', 'mutability': 'Shared'}, {'index': 3, 'name': "'r", 'variance': 'Covariant', 'mutability': 'Shared'}], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [{'regions': [], 'skip_binder': [f(1), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(0)]}, {'regions': [], 'skip_binder': [f(3), f(0)]}, {'regions': [], 'skip_binder': [f(2), f(2)]}], 'types_outlive': [], 'trait_type_constraints': []}, 'kind': {'Struct': [{'name': 'bound', 'ty': ref(f(0), a('polygon_bound', regions=(f(1), f(2), f(3)))), 'attr_info': {'public': False}}, {'name': 'cell', 'ty': _USIZE, 'attr_info': {'public': False}}, {'name': 'threshold', 'ty': a('threshold'), 'attr_info': {'public': False}}, {'name': 'conclusion', 'ty': a('conclusion'), 'attr_info': {'public': False}}, {'name': 'unresolved', 'ty': a('option', _USIZE), 'attr_info': {'public': False}}]}},
+    }
+
+
+def _fixture_option(ids):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {'item_meta': {'name': [{'Ident': ['core', 0]}, {'Ident': ['option', 0]}, {'Impl': {'Ty': {'params': {'regions': [], 'types': [{'index': 0, 'name': 'T', 'variance': 'Unknown'}], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('option', {'TypeVar': {'Bound': [0, 0]}}), 'kind': 'InherentImplBlock'}}}, {'Ident': ['is_none', 0]}], 'is_local': False, 'opacity': 'Foreign', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [ref(f(0), a('option', {'TypeVar': {'Free': 0}}))], 'output': _BOOL}, 'generics': {'regions': [{'index': 0, 'name': None, 'variance': 'Covariant', 'mutability': 'Unknown'}], 'types': [{'index': 0, 'name': 'T', 'variance': 'Unknown'}], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [{'regions': [], 'skip_binder': [{'TypeVar': {'Free': 0}}, f(0)]}], 'trait_type_constraints': []}, 'is_global_initializer': None, 'body': 'Opaque'}
+
+
+def _fixture_operand(ids):
+    a, b, f, ref, array, c, unit = _context(ids)
+    return {'item_meta': {'name': [{'Ident': ['navier', 0]}, {'Ident': ['reference', 0]}, {'Ident': ['operations', 0]}, {'Impl': {'Ty': {'params': {'regions': [], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'skip_binder': a('operand'), 'kind': 'InherentImplBlock'}}}, {'Ident': ['to_bits', 0]}], 'is_local': True, 'opacity': 'Transparent', 'attr_info': {'public': True}}, 'src': 'TopLevel', 'signature': {'is_unsafe': False, 'abi': 'Rust', 'is_variadic': False, 'inputs': [a('operand')], 'output': _U64}, 'generics': {'regions': [], 'types': [], 'const_generics': [], 'trait_clauses': [], 'regions_outlive': [], 'types_outlive': [], 'trait_type_constraints': []}, 'is_global_initializer': None, 'body': {'Structured': {'bound_body_regions': 0, 'locals': {'arg_count': 1, 'locals': [{'index': 0, 'name': None, 'ty': _U64}, {'index': 1, 'name': 'self', 'ty': a('operand')}]}, 'body': {'id': 478, 'statements': [{'id': 2480, 'kind': {'StorageLive': 0}, 'comments_before': []}, {'id': 2481, 'kind': {'Assign': [{'kind': {'Local': 0}, 'ty': _U64}, {'Use': [{'Copy': {'kind': {'Projection': [{'kind': {'Local': 1}, 'ty': a('operand')}, {'Field': [{"Adt": [ids['operand'], None]}, 0]}]}, 'ty': _U64}}, 'Yes']}]}, 'comments_before': []}, {'id': 2482, 'kind': {'StorageDead': 1}, 'comments_before': []}, {'id': 2483, 'kind': 'Return', 'comments_before': []}]}}}}
+
+
+def remove_order(data, kind, identity):
+    data["translated"]["ordered_decls"] = [entry for entry in data["translated"]["ordered_decls"]
+        if entry != {kind: {"NonRec": identity}} and entry != {kind: {"Rec": [identity]}}]
+
+
+def call_statement(data, method, callee, occurrence=0):
+    target = call(data, method, callee, occurrence)
+    return next(node for node in delay._walk(methods(data)[method]["body"]) if node.get("call") is target)
+
+
+class PolygonCellGuardTests(unittest.TestCase):
+    def assert_closed_graph(self, report, declarations, graph):
+        recursive = declarations["cell_guard_from"]["def_id"]
+        self.assertEqual(report["selected_function_ids"], [declarations[name]["def_id"] for name in METHODS[:6]])
+        self.assertEqual(report["recursive_function_ids"], [recursive])
+        for key, count in CLOSURE_COUNTS.items():
+            self.assertEqual(len(report[key]), count, key)
+        self.assertEqual(graph["ordered_decls"].count({"Fun": {"Rec": [recursive]}}), 1)
+        self.assertEqual(report["call_edges"].count([recursive, recursive]), 1)
+        self.assertEqual(sum(reference == {"Regular": recursive}
+            for reference, _ in shared._calls(declarations["cell_guard_from"]["body"])), 1)
+        self.assertTrue(set(report["intrinsic_owner_method_declaration_ids"]).isdisjoint(report["reachable_function_ids"]))
+
+    def reject(self, mutate, expression=None):
+        data = fixture()
+        mutate(data)
+        if expression is None:
+            with self.assertRaises(ValueError):
+                models.guard_data(data)
+        else:
+            with self.assertRaisesRegex(ValueError, expression):
+                models.guard_data(data)
+
+    def test_selectors_cover_actual_public_caller_and_five_observers(self):
+        self.assertEqual(models.ROOTS, tuple("crate::reference::transport::periodic::audit::polygon::_::" + name
+            for name in METHODS[:6]))
+        self.assertEqual(models.ROOTS_IF_EXISTS, ())
+        self.assertEqual(models.PROOFS, ("Arithmetic/PolygonCellGuard", "Arithmetic/PolygonCellGuardRegressions"))
+
+    def test_closed_portable_graph_retains_recursion_and_intrinsic_boundaries_separately(self):
+        data = fixture()
+        report = models.guard_data(data)
+        self.assert_closed_graph(report, actual_typed_methods(data["translated"]), data["translated"])
+
+    def test_independent_expected_helper_identity_requires_typed_owner_signature_and_lifetimes(self):
+        for change in ("owner", "signature", "lifetimes"):
+            data = fixture()
+            item = methods(data)["cell_guard_from"]
+            if change == "owner":
+                item["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["id"]["Adt"] = 0
+            elif change == "signature":
+                item["signature"]["inputs"][0]["Ref"][2] = "Mut"
+            else:
+                item["generics"]["regions_outlive"].pop()
+            with self.subTest(change=change), self.assertRaisesRegex(AssertionError, "expected.*typed"):
+                actual_typed_methods(data["translated"])
+
+    def test_consistent_function_renumbering_preserves_exact_closed_graph_and_singleton_recursion(self):
+        data = fixture()
+        baseline = models.guard_data(data)
+        renumbered, mapping = renumber_functions(data)
+        self.assertTrue(set(mapping).isdisjoint(mapping.values()))
+        identities = sorted(mapping)
+        self.assertEqual([mapping[identity] for identity in identities], sorted(mapping.values(), reverse=True))
+        expected = copy.deepcopy(baseline)
+        sorted_lists = {"reachable_function_ids", "reachable_local_function_ids", "trait_witness_function_ids"}
+        for key in ("selected_function_ids", "reachable_function_ids", "reachable_local_function_ids",
+                "recursive_function_ids", "trait_witness_function_ids", "standard_inherent_function_ids",
+                "standard_owner_method_declaration_ids", "intrinsic_owner_method_declaration_ids"):
+            values = [mapping[identity] for identity in baseline[key]]
+            expected[key] = sorted(values) if key in sorted_lists else values
+        expected["call_edges"] = sorted([mapping[source], mapping[target]] for source, target in baseline["call_edges"])
+        expected["global_edges"] = sorted([kind, mapping[source] if kind == "Fun" else source,
+            target if kind == "Fun" else mapping[target]] for kind, source, target in baseline["global_edges"])
+        expected["type_edges"] = sorted([kind, mapping[source] if kind == "Fun" else source, target]
+            for kind, source, target in baseline["type_edges"])
+        expected["trait_witness_edges"] = sorted([mapping[source], target] for source, target in baseline["trait_witness_edges"])
+        report = models.guard_data(renumbered)
+        self.assertEqual(report, expected)
+        graph = renumbered["translated"]
+        self.assert_closed_graph(report, actual_typed_methods(graph), graph)
+
+    def test_valid_unrelated_recursive_singleton_is_outside_the_reviewed_closure(self):
+        data = fixture()
+        baseline = models.guard_data(data)
+        unrelated = add_unrelated_recursive_function(data)
+        self.assertEqual(models.guard_data(data), baseline)
+        self.assertNotIn(unrelated, baseline["reachable_function_ids"])
+
+    def test_each_actual_public_or_private_method_is_mandatory(self):
+        for method in METHODS:
+            with self.subTest(method=method):
+                self.reject(lambda data: data["translated"]["fun_decls"].remove(methods(data)[method]))
+
+    def test_each_actual_selected_body_must_be_ordered(self):
+        for method in METHODS:
+            with self.subTest(method=method):
+                self.reject(lambda data: remove_order(data, "Fun", methods(data)[method]["def_id"]))
+
+    def test_each_actual_body_is_complete_local_and_transparent(self):
+        for method in METHODS:
+            for change in ("body", "foreign", "opacity", "initializer"):
+                def mutate(data):
+                    item = methods(data)[method]
+                    if change == "body":
+                        item["body"] = "Opaque"
+                    elif change == "foreign":
+                        item["item_meta"]["is_local"] = False
+                    elif change == "opacity":
+                        item["item_meta"]["opacity"] = "Foreign"
+                    else:
+                        item["is_global_initializer"] = 0
+                with self.subTest(method=method, change=change):
+                    self.reject(mutate, "transparent|effect")
+
+    def test_duplicate_actual_declaration_identity_is_rejected(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].append(copy.deepcopy(methods(data)["check_cell_guard"])), "duplicate")
+
+    def test_receiver_qualified_identity_cannot_be_replaced_by_named_mirror(self):
+        self.reject(lambda data: methods(data)["check_cell_guard"]["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["id"].__setitem__("Adt", 0), "receiver|impl")
+
+    def test_impl_three_bound_and_four_report_lifetimes_are_exact(self):
+        for method in ("check_cell_guard", "bound"):
+            with self.subTest(method=method):
+                self.reject(lambda data: methods(data)[method]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]["regions"].pop(), "binder|lifetime")
+
+    def test_public_safe_rust_signature_cannot_gain_foreign_or_variadic_effects(self):
+        for key, value in (("is_unsafe", True), ("abi", "C"), ("is_variadic", True)):
+            with self.subTest(key=key):
+                self.reject(lambda data: methods(data)["check_cell_guard"]["signature"].__setitem__(key, value), "signature")
+
+    def test_public_bound_is_shared_and_budget_is_mutable_in_exact_signature(self):
+        for index, mutability in ((0, "Mut"), (3, "Shared")):
+            with self.subTest(index=index):
+                self.reject(lambda data: methods(data)["check_cell_guard"]["signature"]["inputs"][index]["Ref"].__setitem__(2, mutability), "signature")
+
+    def test_recursive_root_requires_its_actual_singleton_scc(self):
+        def mutate(data):
+            identity = methods(data)["cell_guard_from"]["def_id"]
+            entries = data["translated"]["ordered_decls"]
+            entries[entries.index({"Fun": {"Rec": [identity]}})] = {"Fun": {"NonRec": identity}}
+        self.reject(mutate, "singleton recursive SCC")
+
+    def test_recursive_group_cannot_include_another_method(self):
+        def mutate(data):
+            ids = [methods(data)[name]["def_id"] for name in ("cell_guard_from", "cell_guard_decision")]
+            remove_order(data, "Fun", ids[0])
+            data["translated"]["ordered_decls"].append({"Fun": {"Rec": ids}})
+        self.reject(mutate, "recursive source declaration group")
+
+    def test_all_other_reachable_callees_witnesses_and_initializers_stay_nonrecursive(self):
+        report = models.guard_data(fixture())
+        for identity in sorted(set(report["reachable_function_ids"]) - set(report["recursive_function_ids"])):
+            with self.subTest(identity=identity):
+                self.reject(lambda data: mark_recursive(data, identity))
+
+    def test_charge_cannot_be_removed_or_delayed_until_after_validation(self):
+        for remove in (True, False):
+            def mutate(data):
+                target = call(data, "check_cell_guard", "charge")
+                statements = methods(data)["check_cell_guard"]["body"]["Structured"]["body"]["statements"]
+                index = next(i for i, item in enumerate(statements) if item["kind"].get("Call", {}).get("call") is target)
+                item = statements.pop(index)
+                if not remove:
+                    statements.append(item)
+            with self.subTest(remove=remove):
+                self.reject(mutate, "check_cell_guard")
+
+    def test_budget_is_the_original_mutable_receiver(self):
+        self.reject(lambda data: assignments(methods(data)["check_cell_guard"], 7)[0][1]["Ref"].__setitem__("kind", "Shared"))
+
+    def test_domain_refusal_cannot_refund_the_paid_credit(self):
+        def mutate(data):
+            item = methods(data)["check_cell_guard"]
+            budget = item["body"]["Structured"]["locals"]["locals"][4]["ty"]["Ref"][1]
+            receiver = {"kind": {"Local": 4}, "ty": item["body"]["Structured"]["locals"]["locals"][4]["ty"]}
+            place = project(project(receiver, "Deref", budget), {"Field": [{"Adt": [budget["Adt"]["id"]["Adt"], None]}, 0]}, _USIZE)
+            match = next(node["Match"] for node in delay._walk(item["body"]) if "Match" in node)
+            match[1][1][1]["statements"].insert(0, statement({"Assign": [place, use({"Const": shared._const(1)})]}))
+        self.reject(mutate, "check_cell_guard")
+
+    def test_charge_and_decision_residuals_cannot_return_success(self):
+        for match_index in (0, 1):
+            def mutate(data):
+                branches = [node["Match"] for node in delay._walk(methods(data)["check_cell_guard"]["body"]) if "Match" in node]
+                branches[match_index][1][1][0] = [0]
+            with self.subTest(match_index=match_index):
+                self.reject(mutate)
+
+    def test_bounds_uses_source_cell_length_and_precedes_threshold(self):
+        self.reject(lambda data: assignments(methods(data)["cell_guard_decision"], 4)[0][1]["BinaryOp"].__setitem__(0, "Gt"))
+
+    def test_bounds_error_preserves_cell_and_cells_payloads(self):
+        def mutate(data):
+            value = assignments(methods(data)["cell_guard_decision"], 8)[0][1]["Aggregate"][1]
+            value[0], value[1] = value[1], value[0]
+        self.reject(mutate)
+
+    def test_threshold_admission_keeps_threshold_field_and_original_cell(self):
+        for index in (17, 18):
+            def mutate(data):
+                value = assignments(methods(data)["cell_guard_decision"], index)[0][1]
+                if index == 17:
+                    value["Aggregate"][0]["Adt"][1] = 0
+                else:
+                    value["Use"][0] = {"Const": shared._const(0)}
+            with self.subTest(index=index):
+                self.reject(mutate)
+
+    def test_initial_recursive_slab_is_zero(self):
+        self.reject(lambda data: call(data, "cell_guard_decision", "cell_guard_from")["args"].__setitem__(1, {"Const": shared._const(1)}))
+
+    def test_initial_first_cell_is_copied_from_original_source(self):
+        self.reject(lambda data: assignments(methods(data)["cell_guard_decision"], 24)[0][1]["Use"].__setitem__(0, {"Const": shared._const(0)}))
+
+    def test_recursive_terminal_comparison_covers_final_slab(self):
+        self.reject(lambda data: assignments(methods(data)["cell_guard_from"], 6)[0][1]["BinaryOp"].__setitem__(0, "Gt"))
+
+    def test_recursive_terminal_length_is_the_bound_slab_slice(self):
+        def mutate(data):
+            projection = next(node for node in delay._walk(assignments(methods(data)["cell_guard_from"], 9)[0]) if "Field" in node)
+            projection["Field"][1] = 0
+        self.reject(mutate)
+
+    def test_last_endpoint_and_radius_are_bound_to_same_absolute_slab(self):
+        for index, replacement in ((12, 4), (20, 4)):
+            with self.subTest(index=index):
+                self.reject(lambda data: assignments(methods(data)["cell_guard_from"], index)[0][1]["Use"][0]["Copy"]["kind"].__setitem__("Local", replacement))
+
+    def test_radius_borrow_uses_absolute_radii_field(self):
+        def mutate(data):
+            projection = next(node for node in delay._walk(assignments(methods(data)["cell_guard_from"], 19)[0]) if "Field" in node)
+            projection["Field"][1] = 4
+        self.reject(mutate)
+
+    def test_per_slab_radius_index_is_slab_not_cell(self):
+        self.reject(lambda data: assignments(methods(data)["slab_cell_below"], 30)[0][1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 5))
+
+    def test_first_admission_precedes_last_cell_index_and_radius(self):
+        def mutate(data):
+            first = call(data, "slab_cell_below", "finite", 0)
+            last = call(data, "slab_cell_below", "finite", 1)
+            first["args"], last["args"] = last["args"], first["args"]
+        self.reject(mutate, "slot|advancement|output|reading")
+
+    def test_first_and_last_finite_errors_keep_source_field_and_cell(self):
+        for index in (12, 23):
+            with self.subTest(index=index):
+                self.reject(lambda data: assignments(methods(data)["slab_cell_below"], index)[0][1]["Aggregate"][0]["Adt"].__setitem__(1, 1))
+
+    def test_endpoint_pair_uses_first_last_radius_threshold_in_order(self):
+        def mutate(data):
+            args = call(data, "slab_cell_below", "endpoints_below")["args"]
+            args[0], args[1] = args[1], args[0]
+        self.reject(mutate)
+
+    def test_endpoint_capacity_refusal_keeps_actual_from_capacity_witness(self):
+        def mutate(data):
+            refs = call(data, "slab_cell_below", "from_residual", 0)["func"]["Regular"]["generics"]["trait_refs"]
+            same = call(data, "check_cell_guard", "from_residual")["func"]["Regular"]["generics"]["trait_refs"]
+            refs[:] = copy.deepcopy(same)
+        self.reject(mutate, "callee|generics|witness")
+
+    def test_true_only_recursion_preserves_early_stop(self):
+        def mutate(data):
+            switches = [node["If"] for node in delay._walk(methods(data)["cell_guard_from"]["body"]) if "If" in node]
+            switches[1][1], switches[1][2] = switches[1][2], switches[1][1]
+        self.reject(mutate, "earliest stop|advancement")
+
+    def test_recursive_advance_is_exactly_slab_plus_one(self):
+        self.reject(lambda data: assignments(methods(data)["cell_guard_from"], 29)[0][1]["BinaryOp"].__setitem__(2, {"Const": shared._const(2)}))
+
+    def test_recursive_advance_uses_current_last_cell_not_old_first(self):
+        self.reject(lambda data: assignments(methods(data)["cell_guard_from"], 30)[0][1]["Use"].__setitem__(0, {"Copy": {"kind": {"Local": 3}, "ty": methods(data)["cell_guard_from"]["body"]["Structured"]["locals"]["locals"][3]["ty"]}}))
+
+    def test_recursive_call_keeps_original_receiver_cell_and_threshold(self):
+        for index, local in ((1, 2), (3, 2)):
+            def mutate(data):
+                args = call(data, "cell_guard_from", "cell_guard_from")["args"]
+                args[index] = {"Copy": {"kind": {"Local": local}, "ty": _USIZE}}
+            with self.subTest(index=index):
+                self.reject(mutate)
+
+    def test_unresolved_result_returns_earliest_absolute_slab(self):
+        self.reject(lambda data: assignments(methods(data)["cell_guard_from"], 35)[0][1]["Use"][0]["Copy"]["kind"].__setitem__("Local", 4))
+
+    def test_terminal_and_unresolved_option_variants_remain_distinct(self):
+        for index, variant in ((10, 1), (34, 0)):
+            with self.subTest(index=index):
+                self.reject(lambda data: assignments(methods(data)["cell_guard_from"], index)[0][1]["Aggregate"][0]["Adt"].__setitem__(1, variant))
+
+    def test_success_report_retains_original_bound_and_unresolved_value(self):
+        for index in (21, 24):
+            def mutate(data):
+                value = assignments(methods(data)["check_cell_guard"], index)[0][1]
+                if index == 21:
+                    value["Ref"]["kind"] = "Mut"
+                else:
+                    value["Use"][0]["Copy"]["kind"]["Local"] = 19
+            with self.subTest(index=index):
+                self.reject(mutate)
+
+    def test_success_report_conclusion_follows_exact_unresolved_option(self):
+        def mutate(data):
+            switch = next(node["If"] for node in delay._walk(methods(data)["check_cell_guard"]["body"]) if "If" in node)
+            switch[1], switch[2] = switch[2], switch[1]
+        self.reject(mutate)
+
+    def test_each_observer_reads_the_original_report_field(self):
+        for method in METHODS[1:6]:
+            def mutate(data):
+                projection = next(node for node in delay._walk(methods(data)[method]["body"]) if "Field" in node)
+                projection["Field"][1] = (projection["Field"][1] + 1) % 5
+            with self.subTest(method=method):
+                self.reject(mutate)
+
+    def test_report_bound_observer_returns_shared_original_bound_lifetimes(self):
+        self.reject(lambda data: methods(data)["bound"]["signature"]["output"]["Ref"].__setitem__(2, "Mut"), "signature|lifetime")
+
+    def test_public_budget_borrow_cannot_escape_in_output(self):
+        self.reject(lambda data: methods(data)["check_cell_guard"]["signature"]["output"]["Adt"]["generics"]["types"][0]["Adt"]["generics"]["regions"].__setitem__(0, {"Var": {"Free": 4}}), "signature|lifetime")
+
+    def test_record_radii_slots_and_register_widths_are_declared_exactly(self):
+        for field in (4, 5, 6):
+            def mutate(data):
+                _, ids = models._type_ids(data["translated"])
+                bound = next(item for item in data["translated"]["type_decls"] if item["def_id"] == ids["polygon_bound"])
+                bound["kind"]["Struct"][field]["ty"]["Array"][1] = shared._const(7)
+            with self.subTest(field=field):
+                self.reject(mutate, "layout")
+
+    def test_report_record_field_privacy_reference_and_lifetime_outlives_are_exact(self):
+        for change in ("privacy", "reference", "outlives"):
+            def mutate(data):
+                _, ids = models._type_ids(data["translated"])
+                report = next(item for item in data["translated"]["type_decls"] if item["def_id"] == ids["polygon_report"])
+                if change == "privacy":
+                    report["kind"]["Struct"][0]["attr_info"]["public"] = True
+                elif change == "reference":
+                    report["kind"]["Struct"][0]["ty"]["Ref"][2] = "Mut"
+                else:
+                    report["generics"]["regions_outlive"].pop()
+            with self.subTest(change=change):
+                self.reject(mutate, "lifetime|layout")
+
+    def test_operand_bits_are_owned_word_bytes_not_normalized_decoded_value(self):
+        def mutate(data):
+            _, ids = models._type_ids(data["translated"])
+            item = models._operand_bits_boundary(data["translated"], ids)
+            projection = next(node for node in delay._walk(item["body"]) if "Field" in node)
+            projection["Field"][1] = 1
+        self.reject(mutate, "stored-word")
+
+    def test_operand_accessor_cannot_hide_an_effect_or_global_in_fake_read(self):
+        def mutate(data):
+            _, ids = models._type_ids(data["translated"])
+            item = models._operand_bits_boundary(data["translated"], ids)
+            global_ = data["translated"]["global_decls"][0]
+            place = {"kind": {"Global": {"id": global_["def_id"], "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}}, "ty": global_["ty"]}
+            item["body"]["Structured"]["body"]["statements"].insert(0, statement({"Borrowck": {"FakeRead": place}}))
+        self.reject(mutate, "global|dependency")
+
+    def test_standard_option_is_none_owner_signature_and_outlives_are_exact(self):
+        for change in ("owner", "mutability", "outlives", "body"):
+            def mutate(data):
+                item = next(item for item in data["translated"]["fun_decls"] if item["item_meta"]["name"][-1:] == shared._path("is_none"))
+                if change == "owner":
+                    item["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"]["Adt"]["id"]["Adt"] = 0
+                elif change == "mutability":
+                    item["signature"]["inputs"][0]["Ref"][2] = "Mut"
+                elif change == "outlives":
+                    item["generics"]["types_outlive"] = []
+                else:
+                    item["body"] = {"Structured": {}}
+            with self.subTest(change=change):
+                self.reject(mutate, "Option is_none")
+
+    def test_intrinsic_named_owner_methods_still_require_exact_typed_metadata(self):
+        def mutate(data):
+            item = next(item for item in data["translated"]["fun_decls"] if item["item_meta"]["name"][-1:] == shared._path("from_output"))
+            item["signature"]["output"] = _USIZE
+        self.reject(mutate)
+
+    def test_emitted_standard_owner_method_cannot_enter_an_unreviewed_scc(self):
+        def mutate(data):
+            method = next(item for item in data["translated"]["fun_decls"] if item["item_meta"]["name"][-1:] == shared._path("from_output"))
+            data["translated"]["ordered_decls"].append({"Fun": {"Rec": [method["def_id"]]}})
+        self.reject(mutate, "recursive.*emitted owner method")
+
+    def test_slice_index_builtin_cannot_be_mutable_or_use_another_element_type(self):
+        for change in ("mutability", "element"):
+            def mutate(data):
+                target = next(call for reference, call in shared._calls(methods(data)["cell_guard_from"]["body"]) if "Builtin" in reference)
+                if change == "mutability":
+                    target["func"]["Regular"]["kind"]["Fun"]["Builtin"]["Index"]["mutability"] = "Mut"
+                else:
+                    target["func"]["Regular"]["generics"]["types"] = [_U64]
+            with self.subTest(change=change):
+                self.reject(mutate)
+
+    def test_dynamic_or_malformed_call_is_rejected_at_the_call_boundary(self):
+        for function in ({"Move": {}}, {}, None, {"Regular": {"kind": {"Fun": {"Regular": True}}, "generics": {}}}):
+            with self.subTest(function=function):
+                self.reject(lambda data: call(data, "check_cell_guard", "charge").__setitem__("func", function), "polygon cell static call")
+
+    def test_malformed_call_operands_bindings_destination_and_unwind_have_context(self):
+        for change in ("operand", "bindings", "destination", "unwind"):
+            def mutate(data):
+                target = call(data, "check_cell_guard", "charge")
+                if change == "operand":
+                    target["args"] = [None]
+                elif change == "bindings":
+                    target["func"]["Regular"]["generics"] = []
+                elif change == "destination":
+                    target["dest"] = None
+                else:
+                    call_statement(data, "check_cell_guard", "charge")["on_unwind"] = None
+            with self.subTest(change=change):
+                self.reject(mutate, "polygon cell static call")
+
+    def test_new_effect_or_extra_opaque_call_cannot_be_admitted(self):
+        for effect in ({"Drop": {}}, {"Deinit": {}}, {"Call": {"call": {"func": {"Regular": {"kind": {"Fun": {"Regular": 99999}}, "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}}, "args": [], "dest": {"kind": {"Local": 0}, "ty": _USIZE}}, "on_unwind": block(statement("UnwindResume"))}}):
+            with self.subTest(effect=effect):
+                self.reject(lambda data: methods(data)["cell_guard_from"]["body"]["Structured"]["body"]["statements"].append(statement(effect)))
+
+    def test_malformed_or_incomplete_structured_body_is_rejected_contextually(self):
+        for body in (None, {}, {"statements": [None]}, {"statements": {}}):
+            with self.subTest(body=body):
+                self.reject(lambda data: methods(data)["cell_guard_from"]["body"]["Structured"].__setitem__("body", body), "polygon cell structured")
+
+    def test_generated_local_types_arity_and_region_indices_are_exact(self):
+        for change in ("types", "arity", "regions", "boolean", "locals"):
+            def mutate(data):
+                body = methods(data)["cell_guard_from"]["body"]["Structured"]
+                if change == "types":
+                    body["locals"]["locals"][3]["ty"] = _USIZE
+                elif change == "arity":
+                    body["locals"]["arg_count"] = 4
+                elif change == "regions":
+                    body["bound_body_regions"] -= 1
+                elif change == "boolean":
+                    region = next(node for node in delay._walk(body) if set(node) == {"Body"})
+                    region["Body"] = True
+                else:
+                    body["locals"] = None
+            with self.subTest(change=change):
+                self.reject(mutate)
+
+    def test_every_reachable_function_type_global_and_concrete_witness_is_retained_and_ordered(self):
+        baseline = models.guard_data(fixture())
+        for kind, table, key in (("Fun", "fun_decls", "reachable_function_ids"), ("Type", "type_decls", "reachable_type_ids"),
+                ("Global", "global_decls", "reachable_global_ids"), ("TraitImpl", "trait_impls", "trait_witness_edges")):
+            identities = baseline[key] if kind != "TraitImpl" else sorted({edge[1] for edge in baseline[key]})
+            for identity in identities:
+                with self.subTest(kind=kind, identity=identity, change="order"):
+                    self.reject(lambda data: remove_order(data, kind, identity))
+            for identity in identities[:1]:
+                with self.subTest(kind=kind, identity=identity, change="definition"):
+                    self.reject(lambda data: data["translated"].__setitem__(table, [item for item in data["translated"][table] if item["def_id"] != identity]))
+
+    def test_recursive_dependency_and_type_declaration_cannot_follow_the_scc(self):
+        for kind, key in (("Fun", "slab_cell_below"), ("Type", "polygon_bound")):
+            def mutate(data):
+                identity = methods(data)[key]["def_id"] if kind == "Fun" else models._type_ids(data["translated"])[1][key]
+                remove_order(data, kind, identity)
+                data["translated"]["ordered_decls"].append({kind: {"NonRec": identity}})
+            with self.subTest(kind=kind):
+                self.reject(mutate, "out of order")
+
+    def test_standard_witness_identity_and_generic_bindings_cannot_be_substituted(self):
+        def mutate(data):
+            witness = call(data, "cell_guard_from", "from_residual")["func"]["Regular"]["generics"]["trait_refs"][0]
+            witness["kind"]["TraitImpl"]["generics"]["types"] = [_USIZE]
+        self.reject(mutate, "witness|generics")
+
+    def test_incomplete_llbc_and_missing_retained_tables_are_rejected(self):
+        for table in ("fun_decls", "type_decls", "global_decls", "trait_decls", "trait_impls", "ordered_decls"):
+            with self.subTest(table=table):
+                self.reject(lambda data: data["translated"].pop(table))
+        self.reject(lambda data: data.__setitem__("has_errors", True), "incomplete")
+
+    def test_configured_actual_artifact_closes_the_same_typed_graph(self):
+        report = configured_report()
+        graph = expanded_types(json.loads(Path(os.environ[VARIABLE]).read_text()))["translated"]
+        self.assert_closed_graph(report, actual_typed_methods(graph), graph)
+
+    def test_unset_configuration_is_the_only_optional_skip(self):
+        with patch.dict(os.environ, {}, clear=True), self.assertRaises(unittest.SkipTest):
+            configured_report()
+
+    def test_configured_empty_setting_is_an_error(self):
+        with patch.dict(os.environ, {VARIABLE: ""}), self.assertRaises(ValueError):
+            configured_report()
+
+    def test_configured_missing_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {VARIABLE: str(Path(directory) / "missing.llbc")}), self.assertRaises(ValueError):
+            configured_report()
+
+    def test_configured_directory_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {VARIABLE: directory}), self.assertRaises(ValueError):
+            configured_report()
+
+    def test_configured_malformed_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "malformed.llbc"
+            path.write_text("{broken")
+            with patch.dict(os.environ, {VARIABLE: str(path)}), self.assertRaises(ValueError):
+                configured_report()
+
+    def test_configured_empty_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "empty.llbc"
+            path.write_text("")
+            with patch.dict(os.environ, {VARIABLE: str(path)}), self.assertRaises(ValueError):
+                configured_report()
+
+    def test_configured_empty_graph_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "incomplete.llbc"
+            path.write_text("{}")
+            with patch.dict(os.environ, {VARIABLE: str(path)}), self.assertRaises(ValueError):
+                configured_report()
+
+class PolygonCellReceiverSelectionTests(unittest.TestCase):
+    """Exercise only receiver selection; existing full body guards stay mandatory."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sources = {"portable": fixture()["translated"]}
+        value = os.environ.get(VARIABLE)
+        if value is not None:
+            path = Path(value)
+            if not value or not path.is_file() or path.stat().st_size == 0:
+                raise ValueError("configured polygon-cell LLBC must be an existing nonempty file path")
+            # Retain read-only fixture inputs; every mutation below uses a fresh copy.
+            cls.sources["actual"] = expanded_types(json.loads(path.read_text()))["translated"]
+
+    def copies(self):
+        for source, graph in self.sources.items():
+            yield source, copy.deepcopy(graph)
+
+    @staticmethod
+    def select(graph):
+        _, ids = models._type_ids(graph)
+        return models._select_functions(graph, ids)
+
+    @staticmethod
+    def add_method(graph, donor, name, *, first=False):
+        item = copy.deepcopy(donor)
+        item["def_id"] = 1 + max(declaration["def_id"] for declaration in graph["fun_decls"]
+            if declaration is not None)
+        item["item_meta"]["name"][-1] = shared._path(name)[0]
+        if first:
+            graph["fun_decls"].insert(0, item)
+        else:
+            graph["fun_decls"].append(item)
+        graph["ordered_decls"].append({"Fun": {"NonRec": item["def_id"]}})
+        return item
+
+    def test_legacy_receiver_selection_matches_declared_roots(self):
+        for source, graph in self.copies():
+            with self.subTest(source=source):
+                concrete = dict(graph, fun_decls=[item for item in graph["fun_decls"] if item is not None])
+                expected = methods({"translated": concrete})
+                selected = self.select(graph)
+                self.assertEqual({name: item["def_id"] for name, item in selected.items()},
+                    {name: item["def_id"] for name, item in expected.items()})
+                independent = actual_typed_methods(graph)
+                for name, item in independent.items():
+                    self.assertEqual(selected[name]["def_id"], item["def_id"])
+
+    def test_unrelated_same_spelling_inherent_methods_are_ignored_in_either_order(self):
+        for source, original in self.sources.items():
+            for first in (False, True):
+                with self.subTest(source=source, first=first):
+                    graph = copy.deepcopy(original)
+                    selected = self.select(graph)
+                    expected = {name: item["def_id"] for name, item in selected.items()}
+                    for name in METHODS:
+                        if name == "slab_cell_below":
+                            continue
+                        donor = selected["bound"] if name in (
+                            "check_cell_guard", "cell_guard_decision", "cell_guard_from") else selected["check_cell_guard"]
+                        self.add_method(graph, donor, name, first=first)
+                    self.assertEqual({name: item["def_id"] for name, item in self.select(graph).items()}, expected)
+
+    def test_unrelated_same_spelling_method_cannot_replace_missing_expected_receiver(self):
+        for source, graph in self.copies():
+            with self.subTest(source=source):
+                selected = self.select(graph)
+                graph["fun_decls"].remove(selected["check_cell_guard"])
+                self.add_method(graph, selected["bound"], "check_cell_guard", first=True)
+                with self.assertRaisesRegex(ValueError, "receiver|impl"):
+                    self.select(graph)
+
+    def test_duplicate_exact_method_identity_is_rejected_even_with_changed_signature(self):
+        for source, original in self.sources.items():
+            for name in ("check_cell_guard", "slab_cell_below"):
+                for changed in (False, True):
+                    with self.subTest(source=source, method=name, changed_signature=changed):
+                        graph = copy.deepcopy(original)
+                        selected = self.select(graph)
+                        duplicate = self.add_method(graph, selected[name], name)
+                        if changed:
+                            duplicate["signature"]["output"] = _BOOL
+                        with self.assertRaisesRegex(ValueError, "unique"):
+                            self.select(graph)
+
+    def test_changed_selected_signature_is_not_hidden_by_an_unrelated_method(self):
+        for source, original in self.sources.items():
+            for change in ("unsafe", "receiver", "output"):
+                with self.subTest(source=source, change=change):
+                    graph = copy.deepcopy(original)
+                    selected = self.select(graph)
+                    self.add_method(graph, selected["bound"], "check_cell_guard", first=True)
+                    signature = selected["check_cell_guard"]["signature"]
+                    if change == "unsafe":
+                        signature["is_unsafe"] = True
+                    elif change == "receiver":
+                        signature["inputs"][0]["Ref"][2] = "Mut"
+                    else:
+                        signature["output"] = _BOOL
+                    with self.assertRaisesRegex(ValueError, "signature"):
+                        self.select(graph)
+
+    def test_changed_selected_generics_remain_rejected_with_an_unrelated_method(self):
+        for source, graph in self.copies():
+            with self.subTest(source=source):
+                selected = self.select(graph)
+                self.add_method(graph, selected["bound"], "check_cell_guard")
+                selected["check_cell_guard"]["generics"]["regions"].pop()
+                with self.assertRaisesRegex(ValueError, "lifetime|binder"):
+                    self.select(graph)
+
+    def test_changed_expected_inherent_binder_is_rejected(self):
+        for source, graph in self.copies():
+            with self.subTest(source=source):
+                selected = self.select(graph)
+                selected["check_cell_guard"]["item_meta"]["name"][-2]["Impl"]["Ty"]["params"]["regions"].pop()
+                with self.assertRaisesRegex(ValueError, "receiver|impl|binder"):
+                    self.select(graph)
+
+    def test_opaque_selected_body_is_not_rescued_by_an_unrelated_method(self):
+        for source, graph in self.copies():
+            with self.subTest(source=source):
+                selected = self.select(graph)
+                self.add_method(graph, selected["bound"], "check_cell_guard", first=True)
+                selected["check_cell_guard"]["body"] = "Opaque"
+                with self.assertRaisesRegex(ValueError, "transparent|effect"):
+                    self.select(graph)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

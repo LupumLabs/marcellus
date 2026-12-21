@@ -143,7 +143,7 @@ elab_rules : command
       ("contacts", toJson (contacts.map Name.toString)),
       ("boundary", toJson "Explicit finite R>=1, actual s=2 source budgets and interval dissipation; fixed hits and original mass. No optimized 3/4 theorem, moving-hit geometry, or nonlinear pixel theorem.")]
     if let some path ← liftIO (IO.getEnv "NAVIER_TEMPORAL_AUDIT") then
-      unless path.startsWith "/" do throwError "temporal audit output path must be absolute"
+      unless path.startsWith "/Volumes/helio/" do throwError "temporal audit output must be on Helio"
       liftIO <| IO.FS.writeFile path report.pretty
 
 #audit_free_surface_temporal

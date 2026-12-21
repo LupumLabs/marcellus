@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Replay native endpoint ownership and its linked canonical integer assessment."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+
+import extract
+from arithmetic_models import share_word_types
+from observation_models import selected_observation_graph
+from history_models import guard_llbc as history_addition_graph
+from endpoint_caller_models import DIRECTORY, NAMESPACE, SHARED, bind_caller
+from extract_release_caller import selected_methods, publish
+from verify import dependencies, snapshot
+
+# Rebuilt reviewed source; the older release-caller executable pin remains unchanged.
+COMPILER_COMMIT = "eea4f7e0ab47fe1e6518efa69aaeaecd34d0ac94"
+COMPILER_SHA256 = "70570ca437e03bf19b1abe54b3a9227c1c2948d5e130ae49f3f1e14bb1283df9"
+ROOTS = ("crate::hybrid::_::advance_until_audited", "crate::hybrid::_::prepare_until_audited", "crate::hybrid::endpoint::_::commit",
+         "crate::hybrid::endpoint::_::candidate", "crate::hybrid::endpoint::_::assessment")
+OPAQUE = ("crate::periodic::TransformPlans", "crate::hybrid::interval::duration_between",
+          "crate::hybrid::delay::_::build", "crate::reference::transport::periodic::_::assess_endpoint")
+PROOFS = ("Verification/AuditedEvolution", "Endpoint/Progress")
+
+
+def compiler(root: Path) -> Path:
+    if extract.capture(root, "git", "rev-parse", "HEAD") != COMPILER_COMMIT:
+        raise ValueError("endpoint caller requires the reviewed compiler source")
+    if extract.capture(root, "git", "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("reviewed endpoint compiler source is dirty")
+    binary = root / "src/_build/default/main.exe"
+    if hashlib.sha256(binary.read_bytes()).hexdigest() != COMPILER_SHA256:
+        raise ValueError("endpoint compiler executable differs from its explicit build pin")
+    return binary
+
+
+def selected_graph(llbc: Path) -> list[int]:
+    return selected_methods(llbc, (
+        (("navier", "hybrid", "Simulation"), ("navier", "hybrid"), "prepare_until_audited", "Mut"),
+        (("navier", "hybrid", "Simulation"), ("navier", "hybrid"), "advance_until_audited", "Mut"),
+        (("navier", "periodic", "PeriodicTransport"), ("navier", "periodic"), "assess_endpoint", "Shared")),
+        (("navier", "hybrid", "endpoint", "assess_prepared"),
+         ("navier", "periodic", "endpoint", "assess"),
+         ("navier", "periodic", "endpoint", "capture"),
+         ("navier", "periodic", "endpoint", "finite")))
+
+
+def selected_reference(llbc: Path) -> list[int]:
+    return selected_methods(llbc, (
+        (("navier", "reference", "transport", "periodic", "Periodic"),
+         ("navier", "reference", "transport", "periodic"), "assess_endpoint", "Shared"),),
+        (("navier", "reference", "transport", "periodic", "audit", "endpoint", "assess"),), region_parameters=1)
+
+
+def verify(mode: str, output: Path, compiler_root: Path) -> None:
+    output.mkdir(parents=True, exist_ok=False)
+    binary = compiler(compiler_root)
+    canonical_compiler, charon, pins = extract.tool_pins()
+    dependencies()
+    before = snapshot()
+    arithmetic = extract.translate(output / "arithmetic", extract.ARITHMETIC_ROOTS, canonical_compiler, charon,
+        namespace="NavierArithmeticSource", subdir=extract.ARITHMETIC_DIRECTORY,
+        roots_if_exists=extract.ARITHMETIC_ROOTS_IF_EXISTS)
+    observation_selected = selected_observation_graph(output / "arithmetic/source.llbc")
+    history_selected = history_addition_graph(output / "arithmetic/source.llbc")
+    release_time_selected = extract.release_time.guard_llbc(output / "arithmetic/source.llbc")
+    affine_guard_selected = extract.affine_guard.guard_llbc(output / "arithmetic/source.llbc")
+    polygon_selected = extract.polygon.guard_llbc(output / "arithmetic/source.llbc")
+    history_delay_selected = extract.history_delay.guard_llbc(output / "arithmetic/source.llbc")
+    polygon_traversal_selected = extract.polygon_traversal.guard_llbc(output / "arithmetic/source.llbc")
+    polygon_slab_update_selected = extract.polygon_slab_update.guard_llbc(output / "arithmetic/source.llbc")
+    polygon_endpoint_guard_selected = extract.polygon_endpoint_guard.guard_llbc(output / "arithmetic/source.llbc")
+    affine_finite_guard_selected = extract.affine_finite_guard.guard_llbc(output / "arithmetic/source.llbc")
+    guard_budget_selected = extract.guard_budget.guard_llbc(output / "arithmetic/source.llbc")
+    affine_cell_guard_selected = extract.affine_cell_guard.guard_llbc(output / "arithmetic/source.llbc")
+    affine_cell_guard_public_selected = extract.affine_cell_guard_public.guard_llbc(output / "arithmetic/source.llbc")
+    polygon_cell_guard_selected = extract.polygon_cell_guard.guard_llbc(output / "arithmetic/source.llbc")
+    polygon_construction_selected = extract.polygon_construction.guard_llbc(output / "arithmetic/source.llbc")
+    manifest_guard_selected = extract.manifest_guard.guard_llbc(output / "arithmetic/source.llbc")
+    guarded_interval_selected = extract.guarded_interval.guard_llbc(output / "arithmetic/source.llbc")
+    fixed_probe_selected = extract.fixed_probe.guard_llbc(output / "arithmetic/source.llbc")
+    fixed_probe_operator_selected = extract.fixed_probe_operator.guard_llbc(output / "arithmetic/source.llbc")
+    fixed_probe_cohort_selected = extract.fixed_probe_cohort.guard_llbc(output / "arithmetic/source.llbc")
+    fixed_probe_exposure_selected = extract.fixed_probe_exposure.guard_llbc(output / "arithmetic/source.llbc")
+    selected_reference(output / "arithmetic/source.llbc")
+    if {path.name for path in arithmetic.iterdir()} != set(extract.GENERATED):
+        raise ValueError("unexpected integer assessment files or external templates")
+    arithmetic_files = {path.name: path.read_text() for path in arithmetic.iterdir()}
+    arithmetic_files["Types.lean"] = share_word_types(arithmetic_files["Types.lean"],
+        (extract.LANE / "Navier/Source/Types.lean").read_text(),
+        stored_float=(extract.LANE / "Navier/Source/TypesExternal.lean").read_text())
+    raw = extract.translate(output / "raw", ROOTS, binary, charon,
+        namespace=NAMESPACE, subdir=DIRECTORY, opaque=OPAQUE)
+    selected_graph(output / "raw/source.llbc")
+    raw_files = {path.name: path.read_text() for path in raw.iterdir()}
+    for name in ("hybrid.Simulation.advance_until_audited", "hybrid.Simulation.prepare_until_audited", "hybrid.endpoint.PreparedAuditedDelay.commit",
+                 "hybrid.endpoint.PreparedAuditedDelay.candidate", "hybrid.endpoint.PreparedAuditedDelay.impl.assessment"):
+        if not re.search(r"(?m)^def " + re.escape(name) + r"\s", raw_files["Funs.lean"]):
+            raise ValueError(f"missing actual generated endpoint body: {name}")
+    canonical = {name: (extract.LANE / "Navier" / name / "Types.lean").read_text() for name in SHARED}
+    canonical["ArithmeticSource"] = arithmetic_files["Types.lean"]
+    bound = bind_caller(raw_files, canonical)
+    bound_modules = {extract.ARITHMETIC_DIRECTORY: arithmetic_files, DIRECTORY: bound}
+    if mode == "check":
+        for directory, files in bound_modules.items():
+            for name, content in files.items():
+                if content.encode() != (extract.LANE / directory / name).read_bytes():
+                    raise ValueError(f"stale {directory}/{name}; run generate")
+    extract.boundary_tests(output, "model-boundary", ["test_run_boundary_tests.py", "test_endpoint_caller_models.py",
+        "test_audited_models.py", "test_rhs_caller_models.py", "test_release_caller_models.py",
+        "test_observation_models.py", "test_fixed_probe_models.py", "test_fixed_probe_operator_models.py", "test_fixed_probe_cohort_models.py", "test_fixed_probe_exposure_models.py", "test_history_models.py", "test_release_time_models.py", "test_affine_guard_models.py", "test_polygon_models.py", "test_history_delay_models.py", "test_polygon_traversal_models.py", "test_polygon_slab_update_models.py", "test_polygon_endpoint_guard_models.py", "test_affine_finite_guard_models.py", "test_guard_budget_models.py", "test_affine_cell_guard_models.py", "test_affine_cell_guard_public_models.py", "test_source_declaration_order.py", "test_polygon_cell_guard_models.py", "test_polygon_construction_models.py", "test_manifest_guard_models.py", "test_guarded_interval_models.py", "test_mutation_source_copy.py", "test_type_expansion_scope.py", "test_extract.py"])
+    ordered, seen = [], set()
+
+    def visit(module: str) -> None:
+        if module in seen:
+            return
+        seen.add(module)
+        source = extract.LANE / (module.replace(".", "/") + ".lean")
+        for path in extract.capture(extract.LANE, "lake", "env", "lean", "--src-deps", str(source)).splitlines():
+            try:
+                relative = Path(path).resolve().relative_to(extract.LANE)
+            except ValueError:
+                continue
+            if relative.parts[0] == "Navier" or relative == Path("Navier.lean"):
+                visit(str(relative.with_suffix("")).replace("/", "."))
+        ordered.append(module)
+
+    for name in (*extract.ARITHMETIC_PROOFS, *PROOFS):
+        visit("Navier." + name.replace("/", "."))
+    fresh = output / "fresh"
+    for module in ordered:
+        relative = Path(module.replace(".", "/") + ".lean")
+        destination = fresh / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(extract.LANE / relative, destination)
+    for directory, files in bound_modules.items():
+        for name, content in files.items():
+            (fresh / directory / name).write_text(content)
+    paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_PATH").split(os.pathsep)
+    owned_cache = (extract.LANE / ".lake/build/lib/lean").resolve()
+    paths = [str(Path(path).resolve()) for path in paths if Path(path).resolve() != owned_cache]
+    environment = dict(os.environ, LEAN_PATH=os.pathsep.join([str(fresh), *paths]))
+    lean = extract.capture(extract.LANE, "lake", "env", "which", "lean")
+    for module in ordered:
+        source = fresh / (module.replace(".", "/") + ".lean")
+        extract.run(output, module.replace(".", "-"), [lean, "-M8192", "-DwarningAsError=true",
+            "--root=" + str(fresh), "-o", str(source.with_suffix(".olean")), str(source)],
+            cwd=extract.LANE, environment=environment)
+        if "sorryAx" in (output / (module.replace(".", "-") + ".log")).read_text():
+            raise ValueError(f"proof hole in {module}")
+    if snapshot() != before:
+        raise ValueError("endpoint assessment inputs changed during verification")
+    if extract.tool_pins() != (canonical_compiler, charon, pins):
+        raise ValueError("canonical translator paths or pins changed during verification")
+    compiler(compiler_root)
+    dependencies()
+    report = {"status": "passed", "mode": mode, "canonical_renewal": False,
+        "scope": "actual native prepared delay linked to fresh canonical integer endpoint assessment",
+        "compiler_commit": COMPILER_COMMIT, "compiler_sha256": COMPILER_SHA256,
+        "canonical_pins": pins, "invariant_checks": True, "owned_cache_excluded": True,
+        "selected_function_ids": selected_graph(output / "raw/source.llbc"), "opaque": OPAQUE,
+        "reference_function_ids": selected_reference(output / "arithmetic/source.llbc"),
+        "observation_function_ids": observation_selected,
+        "history_addition_selected_id": history_selected,
+        "release_time_retention_patterns": extract.release_time.ROOTS_IF_EXISTS,
+        "release_time_graph": release_time_selected,
+        "affine_guard_roots": extract.affine_guard.ROOTS,
+        "affine_guard_graph": affine_guard_selected,
+        "polygon_roots": extract.polygon.ROOTS,
+        "polygon_graph": polygon_selected,
+        "history_delay_roots": extract.history_delay.ROOTS,
+        "history_delay_retention_patterns": extract.history_delay.ROOTS_IF_EXISTS,
+        "history_delay_graph": history_delay_selected,
+        "polygon_traversal_roots": extract.polygon_traversal.ROOTS,
+        "polygon_traversal_graph": polygon_traversal_selected,
+        "polygon_slab_update_roots": extract.polygon_slab_update.ROOTS,
+        "polygon_slab_update_graph": polygon_slab_update_selected,
+        "polygon_endpoint_guard_roots": extract.polygon_endpoint_guard.ROOTS,
+        "polygon_endpoint_guard_graph": polygon_endpoint_guard_selected,
+        "affine_finite_guard_roots": extract.affine_finite_guard.ROOTS,
+        "affine_finite_guard_graph": affine_finite_guard_selected,
+        "guard_budget_roots": extract.guard_budget.ROOTS,
+        "guard_budget_graph": guard_budget_selected,
+        "affine_cell_guard_roots": extract.affine_cell_guard.ROOTS,
+        "affine_cell_guard_graph": affine_cell_guard_selected,
+        "affine_cell_guard_public_roots": extract.affine_cell_guard_public.ROOTS,
+        "affine_cell_guard_public_graph": affine_cell_guard_public_selected,
+        "polygon_cell_guard_roots": extract.polygon_cell_guard.ROOTS,
+        "polygon_cell_guard_graph": polygon_cell_guard_selected,
+        "polygon_construction_roots": extract.polygon_construction.ROOTS,
+        "polygon_construction_retention_patterns": extract.polygon_construction.ROOTS_IF_EXISTS,
+        "polygon_construction_graph": polygon_construction_selected,
+        "manifest_guard_roots": extract.manifest_guard.ROOTS,
+        "manifest_guard_retention_patterns": extract.manifest_guard.ROOTS_IF_EXISTS,
+        "manifest_guard_graph": manifest_guard_selected,
+        "guarded_interval_roots": extract.guarded_interval.ROOTS,
+        "guarded_interval_retention_patterns": extract.guarded_interval.ROOTS_IF_EXISTS,
+        "guarded_interval_graph": guarded_interval_selected,
+        "fixed_probe_roots": extract.fixed_probe.ROOTS,
+        "fixed_probe_retention_patterns": extract.fixed_probe.ROOTS_IF_EXISTS,
+        "fixed_probe_graph": fixed_probe_selected,
+        "fixed_probe_operator_graph": fixed_probe_operator_selected,
+        "fixed_probe_cohort_graph": fixed_probe_cohort_selected,
+        "fixed_probe_exposure_graph": fixed_probe_exposure_selected,
+        "llbc_sha256": {name: hashlib.sha256((output / name / "source.llbc").read_bytes()).hexdigest()
+                        for name in ("raw", "arithmetic")},
+        "modules": ordered, "source_files_sha256": before,
+        "raw_files_sha256": {name: hashlib.sha256(value.encode()).hexdigest() for name, value in raw_files.items()},
+        "bound_files_sha256": {directory: {name: hashlib.sha256(value.encode()).hexdigest()
+            for name, value in files.items()} for directory, files in bound_modules.items()},
+        "limits": ["Native evolution and stored-bit correspondence remain external.",
+                   "Complete original-manifest checking, same-staged construction, backward continuation and retained-candidate commit are checked after staging; public staging producer, valid allowance/next-ledger admission and physical-family/cut association remain external.",
+                   "The estimate targets the exact ODE at stored rates and stored duration, not a continuum PDE.",
+                   "A conclusion does not change the existing measured commit policy.",
+                   "Canonical compiler publication and pin migration are not performed.",
+                   "External dependency objects are reused; all owned proof modules are fresh."]}
+    if mode == "generate":
+        publish(bound_modules)
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Endpoint caller {mode} passed: {len(ordered)} fresh modules; {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "generate"))
+    parser.add_argument("--compiler-root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    verify(args.mode, args.output.resolve(), args.compiler_root.resolve())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Renew concrete episode preparation, guard checking and commit together."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+
+import extract
+import extract_audited
+import episode_producer_graph as graph
+from episode_producer_models import DIRECTORY, NAMESPACE, SHARED, bind_producer
+from extract_release_caller import publish
+from verify import dependencies, snapshot
+
+PROOFS = ("Navier.Verification.EpisodeProducer", "Navier.Verification.EpisodeProducerRegressions",
+          "Navier.Verification.GuardedContinuation", "Navier.Verification.GuardedContinuationRegressions",
+          "Navier.Verification.OwnedPolygonBridge", "Navier.Verification.OwnedAnalysis",
+          "Navier.Verification.OwnedAnalysisRegressions", "Navier.Verification.OwnedManifest",
+          "Navier.Verification.OwnedManifestRegressions",
+          "Navier.Verification.GuardedContinuationInvariant",
+          "Navier.Verification.GuardedContinuationInvariantRegressions",
+          "Navier.Verification.GuardedReadyAbsence",
+          "Navier.Verification.GuardedReadyAbsenceRegressions",
+          "Navier.Verification.GuardedReadyWitness",
+          "Navier.Verification.EpisodeEndpoint",
+          "Navier.Verification.GuardedReadyInstallation",
+          "Navier.Verification.GuardedReadyInstallationRegressions",
+          "Navier.Verification.GuardedReadyRun",
+          "Navier.Verification.GuardedReadyRunRegressions",
+          "Navier.Verification.EpisodeCancellation",
+          "Navier.Verification.GuardedExecution",
+          "Navier.Verification.GuardedExecutionRegressions",
+          "Navier.Verification.EpisodeRefusal",
+          "Navier.Verification.EpisodeRefusalRegressions",
+          "Navier.Verification.GuardedRun", "Navier.Verification.GuardedRunRegressions",
+          "Navier.Verification.GuardedRunInputs", "Navier.Verification.GuardedRunInputsRegressions",
+          "Navier.Verification.GuardedRunReplacementTotality", "Navier.Verification.GuardedRunReplacementTotalityRegressions",
+          "Navier.Verification.GuardedRunSlabInputs", "Navier.Verification.GuardedRunSlabInputsRegressions",
+          "Navier.Verification.GuardedRunHistory", "Navier.Verification.GuardedRunHistoryRegressions",
+          "Navier.Verification.GuardedRunWorkAccounting", "Navier.Verification.GuardedRunAccounting",
+          "Navier.Verification.GuardedRunAccountingRegressions")
+ARITHMETIC_VARIABLES = (
+    "NAVIER_HISTORY_DELAY_LLBC", "NAVIER_POLYGON_TRAVERSAL_LLBC",
+    "NAVIER_POLYGON_SLAB_UPDATE_LLBC", "NAVIER_POLYGON_ENDPOINT_GUARD_LLBC",
+    "NAVIER_AFFINE_FINITE_GUARD_LLBC", "NAVIER_GUARD_BUDGET_LLBC",
+    "NAVIER_AFFINE_CELL_GUARD_LLBC", "NAVIER_AFFINE_CELL_GUARD_PUBLIC_LLBC",
+    "NAVIER_POLYGON_CELL_GUARD_LLBC", "NAVIER_POLYGON_CONSTRUCTION_LLBC",
+    "NAVIER_MANIFEST_GUARD_LLBC", "NAVIER_GUARDED_INTERVAL_LLBC",
+)
+
+
+@contextmanager
+def configured_inputs(values: dict[str, str]):
+    """Bind this invocation's actual mutation inputs, retaining the caller's environment."""
+    previous = {name: os.environ.get(name) for name in values}
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def target_snapshot() -> dict[str, str | None]:
+    result = {}
+    for directory in (extract.ARITHMETIC_DIRECTORY, DIRECTORY):
+        for name in extract.GENERATED:
+            target = extract.LANE / directory / name
+            result[f"{directory}/{name}"] = (
+                hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else None)
+    return result
+
+
+def binding_fixture(output: Path, raw: dict[str, str], canonical: dict[str, str]) -> Path:
+    fixture = output / "binding-inputs"
+    for name, content in raw.items():
+        target = fixture / "raw" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+    for name, content in canonical.items():
+        target = fixture / "canonical" / (name + ".lean")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+    return fixture
+
+
+def fresh_proofs(output: Path, bound_modules: dict[str, dict[str, str]]) -> dict:
+    """Resolve and compile the complete owned closure with fresh generated inputs."""
+    fresh = output / "fresh"
+    for source in (extract.LANE / "Navier").rglob("*.lean"):
+        target = fresh / source.relative_to(extract.LANE)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    for directory, files in bound_modules.items():
+        for name, content in files.items():
+            target = fresh / directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+    paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_PATH").split(os.pathsep)
+    owned_cache = (extract.LANE / ".lake/build/lib/lean").resolve()
+    paths = [str(Path(path).resolve()) for path in paths if Path(path).resolve() != owned_cache]
+    source_paths = extract.capture(extract.LANE, "lake", "env", "printenv", "LEAN_SRC_PATH").split(os.pathsep)
+    source_paths = [str(Path(path).resolve()) for path in source_paths
+                    if Path(path).resolve() not in (extract.LANE.resolve(), owned_cache)]
+    environment = dict(os.environ, LEAN_PATH=os.pathsep.join([str(fresh), *paths]),
+                       LEAN_SRC_PATH=os.pathsep.join([str(fresh), *source_paths]))
+    lean = extract.capture(extract.LANE, "lake", "env", "which", "lean")
+    ordered, visiting, seen = [], set(), set()
+
+    def visit(module: str) -> None:
+        if module in seen:
+            return
+        if module in visiting:
+            raise ValueError(f"cyclic owned producer proof imports: {module}")
+        visiting.add(module)
+        source = fresh / (module.replace(".", "/") + ".lean")
+        imports = subprocess.check_output([lean, "--src-deps", str(source)],
+            cwd=fresh, env=environment, text=True, timeout=60)
+        for path in imports.splitlines():
+            try:
+                relative = Path(path).resolve().relative_to(fresh)
+            except ValueError:
+                continue
+            if relative.parts[0] == "Navier":
+                visit(str(relative.with_suffix("")).replace("/", "."))
+        visiting.remove(module)
+        seen.add(module)
+        ordered.append(module)
+
+    for module in PROOFS:
+        visit(module)
+    source_hashes = {}
+    for module in ordered:
+        source = fresh / (module.replace(".", "/") + ".lean")
+        source_hashes[module] = hashlib.sha256(source.read_bytes()).hexdigest()
+        extract.run(output, module.replace(".", "-"), [lean, "-M8192",
+            "-DwarningAsError=true", "-DautoImplicit=false", "--root=" + str(fresh),
+            "-o", str(source.with_suffix(".olean")), str(source)],
+            cwd=fresh, environment=environment)
+        if "sorryAx" in (output / (module.replace(".", "-") + ".log")).read_text():
+            raise ValueError(f"proof hole in {module}")
+    return {"modules": ordered, "source_files_sha256": source_hashes,
+        "owned_cache_excluded": True, "warning_as_error": True, "auto_implicit": False}
+
+
+def verify(mode: str, output: Path) -> None:
+    if mode not in ("check", "generate"):
+        raise ValueError("select check or generate")
+    output.mkdir(parents=True, exist_ok=False)
+    tools = extract.tool_pins()
+    aeneas, charon, pins = tools
+    dependencies()
+    before = snapshot()
+    retained = target_snapshot()
+    arithmetic_output = output / "arithmetic"
+    arithmetic_llbc = arithmetic_output / "raw/source.llbc"
+    with configured_inputs({name: str(arithmetic_llbc) for name in ARITHMETIC_VARIABLES}):
+        arithmetic = extract_audited.verify("generate", arithmetic_output,
+            arithmetic=True, publish_result=False)
+    raw_directory = extract.translate(output / "raw", graph.ROOTS, aeneas, charon,
+        include=graph.INCLUDE, opaque=graph.OPAQUE, namespace=NAMESPACE, subdir=DIRECTORY)
+    llbc = output / "raw/source.llbc"
+    selected = graph.selected_graph(llbc)
+    raw = {path.name: path.read_text() for path in raw_directory.iterdir()}
+    canonical = {name: (extract.LANE / "Navier" / name / "Types.lean").read_text()
+                 for name in SHARED if name != "ArithmeticSource"}
+    canonical["ArithmeticSource"] = arithmetic["Types.lean"]
+    bound = bind_producer(raw, canonical)
+    bound_modules = {extract.ARITHMETIC_DIRECTORY: arithmetic, DIRECTORY: bound}
+    if mode == "check":
+        for directory, files in bound_modules.items():
+            for name, content in files.items():
+                target = extract.LANE / directory / name
+                if not target.is_file() or target.read_bytes() != content.encode():
+                    raise ValueError(f"stale {directory}/{name}; run generate")
+    fixture = binding_fixture(output, raw, canonical)
+    with configured_inputs({"NAVIER_EPISODE_PRODUCER_BOUNDARY_DIR": str(fixture),
+                            "NAVIER_EPISODE_PRODUCER_LLBC": str(llbc)}):
+        extract.boundary_tests(output, "model-boundary", ["test_run_boundary_tests.py",
+            "test_episode_producer_models.py", "test_episode_producer_graph.py",
+            "test_episode_producer_extraction.py"])
+    proof_receipt = fresh_proofs(output, bound_modules)
+    if snapshot() != before:
+        raise ValueError("episode producer inputs changed during verification")
+    if extract.tool_pins() != tools:
+        raise ValueError("canonical translator paths or pins changed during verification")
+    dependencies()
+    if target_snapshot() != retained:
+        raise ValueError("episode producer publication targets changed during verification")
+    report = {"status": "passed", "mode": mode,
+        "scope": "actual episode staging, factory-derived owned analysis, finite continuation histories, "
+                 "ordered paid-prefix preservation across resumes, total admitted resume, "
+                 "complete Ready coverage, retained-candidate guarded commit, runner factory custody, fuel debit "
+                 "and consuming cancellation restoration",
+        "translator_pins": pins, "translator_invariant_checks": True,
+        "roots": graph.ROOTS, "include": graph.INCLUDE, "opaque": graph.OPAQUE,
+        "selected_function_ids": selected,
+        "llbc_sha256": hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        "arithmetic_report": str(arithmetic_output / "report.json"),
+        "arithmetic_report_sha256": hashlib.sha256((arithmetic_output / "report.json").read_bytes()).hexdigest(),
+        "source_files_sha256": before, "proofs": proof_receipt,
+        "raw_files_sha256": {name: hashlib.sha256(content.encode()).hexdigest() for name, content in raw.items()},
+        "bound_files_sha256": {directory: {name: hashlib.sha256(content.encode()).hexdigest()
+            for name, content in files.items()} for directory, files in bound_modules.items()},
+        "published": mode == "generate",
+        "limits": ["Native duration and candidate generation retain the existing effect contracts.",
+                   "Returned captures prove bounded prefix shape; public view admission and static gate provenance remain external.",
+                   "Continuation histories begin at the actual private factory and admitted manifest; erased arbitrary checkpoints are not certified.",
+                   "Physical-family coverage, stored-bit/FFT semantics and native allocation/Drop remain external.",
+                   "Runner evidence covers its actual private factory, Fuel::charge and cancellation value restoration; native disposal, begin, batch admission and execution remain unverified.",
+                   "Full public-owner renewal remains a separate canonical invariant-check boundary."]}
+    receipt = (output / "report.json", json.dumps(report, indent=2) + "\n")
+    if mode == "generate":
+        publish(bound_modules, receipt=receipt)
+    else:
+        receipt[0].write_text(receipt[1])
+    print(f"Episode producer {mode} passed: {len(proof_receipt['modules'])} fresh modules; {output / 'report.json'}")
+
+
+def main() -> None:
+    def interrupted(_signal: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "generate"))
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    verify(args.mode, args.output.resolve())
+
+
+if __name__ == "__main__":
+    main()

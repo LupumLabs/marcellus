@@ -6,8 +6,17 @@ use num_bigint::{BigInt, BigUint, Sign};
 use proptest::prelude::*;
 use std::process::Command;
 
+mod branch;
+#[path = "ensemble.rs"]
+mod ensemble;
 #[path = "galerkin.rs"]
 mod galerkin;
+#[path = "launch_work.rs"]
+mod launch_work;
+#[path = "panel.rs"]
+mod panel;
+#[path = "reachable.rs"]
+mod reachable;
 
 #[derive(Clone, Copy)]
 struct Margin {
@@ -391,6 +400,35 @@ fn outward_rounding_is_needed_on_both_sides_of_the_sign_change() {
     );
 }
 
+// Work is in thousandths and the missed gradient in millionths.
+// Include the passive reoptimization fee before comparing to half the price.
+fn tail_margins(work: u64, gradient: u64) -> [Margin; 2] {
+    [
+        Margin {
+            num: u128::from(work) * 768 + 2_000_000,
+            den: 1000 * 768 * 625,
+            units: 96,
+            scale: 1000,
+        },
+        Margin {
+            num: u128::from(gradient).pow(2),
+            den: 1_000_000_000_000,
+            units: 4 * 96 * 5,
+            scale: 1_000_000,
+        },
+    ]
+}
+
+#[test]
+fn launch_tail_margins_are_sharp_to_one_tick() {
+    for row in tail_margins(57_395, 43_817) {
+        assert_eq!(row.check(), HomStatus::Ok);
+    }
+    for row in tail_margins(57_396, 43_818) {
+        assert_eq!(row.check(), HomStatus::BracketFailed);
+    }
+}
+
 // The weights are calibrated by the squared linear gains. Each operand
 // uses the endpoint least favorable to the requested strict inequality.
 fn transverse_margins(second: PeakBox, mixed: PeakBox, gain: PeakBox) -> [Margin; 4] {
@@ -557,6 +595,10 @@ fn lean_uses_the_reconstructed_terms_and_gate_operands() {
         ))
         .chain(column_margins(330, 24_355))
         .chain(galerkin::margins())
+        .chain(galerkin::modulus::margins())
+        .chain(tail_margins(57_395, 43_817))
+        .chain(launch_work::margins())
+        .chain(galerkin::neighborhood::margins())
         .chain(
             [1290, 1291, 10_000_000]
                 .into_iter()
@@ -566,5 +608,109 @@ fn lean_uses_the_reconstructed_terms_and_gate_operands() {
         let row = format!("{num} {den} {units} {scale}");
         assert_eq!(lines.next(), Some(row.as_str()));
     }
+    branch::compare_export(&mut lines);
+    panel::compare_export(&mut lines);
+    branch::ellipse::compare_export(&mut lines);
+    ensemble::compare_export(&mut lines);
+    reachable::compare_export(&mut lines);
     assert_eq!(lines.next(), None);
+}
+
+// Coefficients i^(j-k) times the perpendicular wavevector on a rectangular
+// packet and their conjugates. Only differences of carriers can feed (1,z).
+// Return N² times the quadratic velocity reading per unit launch energy.
+fn packet_return(
+    origin: super::Wave,
+    width: i32,
+    height: i32,
+    cutoff: i32,
+) -> [(super::Q, super::Q); 2] {
+    use super::{Q, Wave, dot, ratio};
+    use navier_arith::hom_poly::jet::plane_symbol;
+
+    // Bound both components before taking i32 dot products and heat rates.
+    assert!(origin.0 > 1 && origin.1 >= 0 && (3..=16_384).contains(&cutoff));
+    assert!((1..=16_384 - origin.0).contains(&width));
+    assert!((1..=16_384 - origin.1).contains(&height));
+    let waves = (0..width).flat_map(|j| (0..height).map(move |k| (j, k)));
+    let mass: i64 = waves
+        .clone()
+        .map(|(j, k)| {
+            let rate = origin.plus(Wave(j, k)).rate();
+            assert!(rate > cutoff.pow(2));
+            i64::from(rate)
+        })
+        .sum();
+    let scale = Q::new(cutoff.pow(2).into(), mass.into());
+    let [lo, hi] = FINE.decay.map(|x| Q::new(x.into(), FINE.scale.into()));
+    // H(2,R) = (q² - q^R)/(R-2), R > 2N², q = exp(-T).
+    let transient = &hi * &hi / ratio(2 * cutoff.pow(2) - 2, 1);
+
+    [0_i16, 2].map(|z| {
+        let receiver = plane_symbol(1, z);
+        // The relative phases are i and -i in the two channels.
+        let phase = 1 - i64::from(z);
+        let dz = i32::from(z);
+        let mut lower = 0_i128;
+        let mut upper = 0_i128;
+        // Round each positive weight outwards to avoid accumulating the
+        // product of thousands of unrelated heat denominators.
+        const GRID: i128 = 1_000_000_000_000;
+        for (j, k) in waves.clone().filter(|&(j, k)| j >= 1 && k >= dz) {
+            let p = origin.plus(Wave(j, k));
+            let prev = origin.plus(Wave(j - 1, k - dz));
+            let a = p.transverse();
+            let b = prev.transverse();
+            let convection = |axis: usize| {
+                i64::from(dot(a, prev.vector())) * i64::from(b[axis])
+                    - i64::from(dot(b, p.vector())) * i64::from(a[axis])
+            };
+            let vertical = phase * (receiver.yz * convection(1) + receiver.zz * convection(2));
+            let rate = i64::from(p.rate()) + i64::from(prev.rate());
+            assert!(vertical > 0);
+            let numerator = 6 * i128::from(vertical) * GRID;
+            let denominator = i128::from(receiver.rate * (rate - receiver.rate));
+            lower += numerator / denominator;
+            upper += (numerator + denominator - 1) / denominator;
+        }
+        let (min_heat, max_heat) = if z == 0 {
+            (&lo - &hi * &hi, &hi - &lo * &lo)
+        } else {
+            (
+                (&lo * &lo - hi.pow(5)) / ratio(3, 1),
+                (&hi * &hi - lo.pow(5)) / ratio(3, 1),
+            )
+        };
+        let weight = |n: i128| Q::new(n.into(), GRID.into()) * &scale;
+        assert!(min_heat > transient);
+        (
+            weight(lower) * (min_heat - &transient),
+            weight(upper) * max_heat,
+        )
+    })
+}
+
+#[test]
+fn launch_tail_packet_beats_the_pair_at_equal_energy() {
+    use super::{Wave, ratio};
+    let packet = |length| packet_return(Wave(985, 985), length, 1, 1392);
+    let [pair, _] = packet(2);
+    let [many, _] = packet(32);
+    assert!(pair.0 > ratio(37, 100) && pair.1 < ratio(38, 100));
+    assert!(many.0 > ratio(71, 100) && many.1 < ratio(72, 100));
+}
+
+#[test]
+fn coherent_packet_exceeds_the_single_channel_ceiling() {
+    use super::{Wave, ratio};
+    let cutoff = 12_806;
+    let [first, second] = packet_return(Wave(10_000, 8000), 96, 96, cutoff);
+    // q - q² ≤ 1/4 for the (1,0) detector heat kernel.
+    let n2 = cutoff.pow(2);
+    let single_channel = ratio(6 * n2, 4 * (2 * n2 - 1));
+    assert!(single_channel < ratio(886, 1000));
+    assert!(first.0 > ratio(715, 1000) && first.1 < ratio(716, 1000));
+    assert!(second.0 > ratio(170, 1000) && second.1 < ratio(171, 1000));
+    assert!(first.0 + second.0 > ratio(886, 1000));
+    assert!(first.1 + second.1 < ratio(887, 1000));
 }

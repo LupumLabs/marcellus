@@ -1,0 +1,614 @@
+"""Tamper regressions for actual shared-input history delay extraction."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import history_delay_models as models
+import release_time_models as shared
+
+
+REAL_PROBE_VARIABLE = "NAVIER_HISTORY_DELAY_LLBC"
+
+
+def fixture():
+    """Small typed call graph; actual arithmetic is replayed in fresh Lean."""
+    ids = dict(zip(("register", "quantity", "result", "error", "position", "duration", "nonnegative",
+        "elapsed", "amount", "option", "control", "infallible"), range(12)))
+    a = lambda key: shared._adt(ids[key])
+    r = lambda width: shared._adt(ids["register"], constants=(shared._const(width),))
+    v = lambda index: {"TypeVar": {"Free": index}}
+    result = lambda ty: shared._adt(ids["result"], (ty, a("error")))
+    residual = result(a("infallible"))
+    control = lambda width: shared._adt(ids["control"], (residual, r(width)))
+    bref = lambda region, ty: {"Ref": [{"Body": region}, ty, "Shared"]}
+    def parameters(regions=0, types=(), consts=()):
+        return {"regions": [{"index": i} for i in range(regions)],
+            "types": [{"index": i, "name": name} for i, name in enumerate(types)],
+            "const_generics": [{"index": i, "name": name, "ty": models._USIZE} for i, name in enumerate(consts)],
+            "trait_clauses": [], "regions_outlive": [], "types_outlive": [], "trait_type_constraints": []}
+    def meta(name, local=True, public=False):
+        return {"name": shared._path(name) if isinstance(name, str) else name,
+            "is_local": local, "opacity": "Transparent" if local else "Foreign", "attr_info": {"public": public}}
+    def field(name, ty, public=False):
+        return {"name": name, "ty": ty, "attr_info": {"public": public}}
+    declarations = []
+    for key, name, public, consts, fields in (
+        ("register", "navier.reference.Register", True, ("LIMBS",), [field("limbs", {"Array": [models._U64, shared._const(("var", 0))]})]),
+        ("position", "navier.reference.BitPosition", True, (), [field("limb", models._USIZE), field("bit", models._U32)]),
+        ("nonnegative", "navier.binary64.Nonnegative", False, (), [field("significand", models._U64), field("shift", models._USIZE)]),
+        ("duration", "navier.reference.duration.Duration", True, (), [field("bits", models._U64), field("decoded", a("nonnegative"))]),
+        ("amount", "navier.reference.history.AmountRadius", True, (), [field(None, r(132))]),
+        ("elapsed", "navier.reference.history.ElapsedTime", True, (), [field(None, r(34))]),
+    ):
+        declarations.append({"def_id": ids[key], "item_meta": meta(name, public=public),
+            "generics": parameters(consts=consts), "kind": {"Struct": fields}})
+    for key, name, local, types, variants in (
+        ("quantity", "navier.reference.history.HistoryQuantity", True, (), [(name, ()) for name in
+            ("FieldAmount", "Position", "ElapsedTime", "Circumference", "CarrierVelocity", "PacketStock", "SourcePosition", "CandidatePosition")]),
+        ("error", "navier.reference.history.HistoryError", True, (), [("Nonfinite", (("quantity", a("quantity")),)),
+            ("Negative", (("quantity", a("quantity")),)), ("ZeroCircumference", ()),
+            ("OutsideCircle", (("quantity", a("quantity")),)), ("CellCount", (("actual", models._USIZE),)),
+            ("Capacity", (("quantity", a("quantity")),))]),
+        ("result", "core.result.Result", False, ("T", "E"), [("Ok", ((None, v(0)),)), ("Err", ((None, v(1)),))]),
+        ("option", "core.option.Option", False, ("T",), [("None", ()), ("Some", ((None, v(0)),))]),
+        ("control", "core.ops.control_flow.ControlFlow", False, ("B", "C"), [("Continue", ((None, v(1)),)), ("Break", ((None, v(0)),))]),
+        ("infallible", "core.convert.Infallible", False, (), []),
+    ):
+        declarations.append({"def_id": ids[key], "item_meta": meta(name, local, True), "generics": parameters(types=types),
+            "kind": {"Enum": [{"id": i, "name": name, "attr_info": {"public": True},
+                "fields": [field(name, ty, True) for name, ty in fields],
+                "discriminant": {"Scalar": {"Signed": ["Isize", str(i)]}}} for i, (name, fields) in enumerate(variants)]}})
+    trait_ids = {"from": 30, "clone": 31, "try": 32, "residual": 33}
+    trait_names = {"from": "core.convert.From", "clone": "core.clone.Clone", "try": "core.ops.try_trait.Try",
+        "residual": "core.ops.try_trait.FromResidual"}
+    empty = {"regions": [], "types": [], "const_generics": [], "trait_refs": []}
+    associated = lambda index: {"TraitType": [{"kind": "SelfId", "trait_decl_ref": {"regions": [], "skip_binder": {
+        "id": trait_ids["try"], "generics": {**empty, "types": [v(0)]}}}}, index, empty]}
+    traits = []
+    for key, types, slot, name, regions, signature in (
+        ("from", ("Self", "T"), 0, "from", 0, shared._signature([v(1)], v(0))),
+        ("clone", ("Self",), 0, "clone", 1, shared._signature([{"Ref": [{"Var": {"Bound": [0, 0]}}, v(0), "Shared"]}], v(0))),
+        ("try", ("Self",), 1, "branch", 0, shared._signature([v(0)], shared._adt(ids["control"], (associated(1), associated(0))))),
+        ("residual", ("Self", "R"), 0, "from_residual", 0, shared._signature([v(1)], v(0))),
+    ):
+        method = {"params": parameters(regions), "kind": {"TraitMethod": [trait_ids[key], slot]},
+            "skip_binder": {"name": name, "item_meta": meta(trait_names[key] + "." + name, False, True),
+                "signature": signature, "default": None}}
+        traits.append({"def_id": trait_ids[key], "item_meta": meta(trait_names[key], False, True),
+            "generics": parameters(types=types), "methods": [None] * slot + [method]})
+    schemas = models._schemas(ids)
+    function_ids = {key: i for i, key in enumerate(schemas)}
+    impl_ids = {"bool_u64": 40, "clone": 41, "array_clone": 42, "branch": 43, "residual": 44,
+        "u64_clone": 45, "same_error": 46}
+    trait_arguments = {
+        "clone": ("clone", [r(("var", 0))], 0),
+        "array_clone": ("clone", [{"Array": [v(0), shared._const(("var", 0))]}], 0),
+        "bool_u64": ("from", [models._U64, models._BOOL], 0),
+        "branch": ("try", [shared._adt(ids["result"], (v(0), v(1)))], 1),
+        "residual": ("residual", [shared._adt(ids["result"], (v(0), v(2))), shared._adt(ids["result"], (a("infallible"), v(1)))], 0),
+    }
+    functions, implementations = {}, []
+    def bind(value):
+        if isinstance(value, dict):
+            if set(value) == {"Var"} and set(value["Var"]) == {"Free"}:
+                return {"Var": {"Bound": [0, value["Var"]["Free"]]}}
+            return {key: bind(child) for key, child in value.items()}
+        if isinstance(value, list):
+            return [bind(child) for child in value]
+        return value
+    for key, spec in schemas.items():
+        name = shared._path(spec["owner"])
+        if spec["trait"]:
+            name += [{"Impl": {"Trait": impl_ids[key]}}]
+        elif spec["receiver"] is not None:
+            name += [{"Impl": {"Ty": {"params": parameters(consts=spec["consts"]),
+                "skip_binder": bind(spec["receiver"]), "kind": "InherentImplBlock"}}}]
+        name += shared._path(spec["name"])
+        item = {"def_id": function_ids[key], "item_meta": meta(name, spec["local"], spec["public"]),
+            "signature": copy.deepcopy(spec["signature"]), "generics": parameters(spec["regions"], spec["types"], spec["consts"]),
+            "src": "TopLevel", "is_global_initializer": None, "body": "Opaque"}
+        functions[key] = item
+        if spec["trait"]:
+            trait_key, arguments, slot = trait_arguments[key]
+            clauses = []
+            if key in ("array_clone", "residual"):
+                clause_trait, args = ("clone", [v(0)]) if key == "array_clone" else ("from", [v(2), v(1)])
+                bound = {"regions": [], "skip_binder": {"id": trait_ids[clause_trait], "generics": {**empty, "types": args}}}
+                item["generics"]["trait_clauses"] = [{"clause_id": 0, "origin": "WhereClauseOnImpl", "trait_": bound}]
+                clauses = [{"kind": {"Clause": {"Free": 0}}, "trait_decl_ref": bound}]
+            if key == "array_clone":
+                item["generics"]["types_outlive"] = [{"regions": [], "skip_binder": [v(0), {"Var": {"Free": 0}}]}]
+            impl_generics = parameters(types=spec["types"], consts=spec["consts"])
+            impl_generics["trait_clauses"] = copy.deepcopy(item["generics"]["trait_clauses"])
+            instantiation = {**empty, "types": [v(i) for i in range(len(spec["types"]))],
+                "const_generics": [shared._const(("var", i)) for i in range(len(spec["consts"]))], "trait_refs": clauses}
+            impl_trait = {"id": trait_ids[trait_key], "generics": {**empty, "types": arguments}}
+            method = {"params": parameters(spec["regions"]), "kind": {"TraitMethod": [trait_ids[trait_key], slot]},
+                "skip_binder": {"id": item["def_id"], "generics": {**instantiation,
+                    "regions": [{"Var": {"Bound": [0, i]}} for i in range(spec["regions"])]}}}
+            implementations.append({"def_id": impl_ids[key], "item_meta": meta(shared._path(spec["owner"]) +
+                [{"Impl": {"Trait": impl_ids[key]}}], spec["local"]), "generics": impl_generics,
+                "impl_trait": impl_trait, "methods": [None] * slot + [method], "consts": [], "types": [],
+                "implied_trait_refs": [], "vtable": None})
+            item["src"] = {"TraitImpl": {"impl_ref": {"id": impl_ids[key], "generics": instantiation},
+                "trait_ref": impl_trait, "item_id": {"Method": slot}, "reuses_default": True}}
+    for key, owner, trait_key, types, arguments, inputs, output, regions in (
+        ("u64_clone", "core.clone.impls", "clone", (), [models._U64], [shared._ref(0, models._U64)], models._U64, 1),
+        ("same_error", "core.convert", "from", ("T",), [v(0), v(0)], [v(0)], v(0), 0),
+    ):
+        identity, target = impl_ids[key], len(functions)
+        generics = {**empty, "types": [v(i) for i in range(len(types))]}
+        impl_trait = {"id": trait_ids[trait_key], "generics": {**empty, "types": arguments}}
+        name = "clone" if trait_key == "clone" else "from"
+        functions[key] = {"def_id": target, "item_meta": meta(shared._path(owner) + [{"Impl": {"Trait": identity}}] + shared._path(name), False, True),
+            "signature": shared._signature(inputs, output), "generics": parameters(regions, types), "body": "Opaque",
+            "is_global_initializer": None, "src": {"TraitImpl": {"impl_ref": {"id": identity, "generics": generics},
+                "trait_ref": impl_trait, "item_id": {"Method": 0}, "reuses_default": True}}}
+        implementations.append({"def_id": identity, "item_meta": meta(shared._path(owner) + [{"Impl": {"Trait": identity}}], False),
+            "generics": parameters(types=types), "impl_trait": impl_trait, "consts": [], "types": [], "implied_trait_refs": [], "vtable": None,
+            "methods": [{"params": parameters(regions), "kind": {"TraitMethod": [trait_ids[trait_key], 0]},
+                "skip_binder": {"id": target, "generics": {**generics, "regions": [{"Var": {"Bound": [0, i]}} for i in range(regions)]}}}]})
+    clone_refs = [models._trait_ref("TraitImpl", impl_ids["u64_clone"], trait_ids["clone"], [models._U64])]
+    residual_refs = [models._trait_ref("TraitImpl", impl_ids["same_error"], trait_ids["from"], [a("error")] * 2, types=(a("error"),))]
+    def substitute(value, generics, body=False):
+        if isinstance(value, dict):
+            if set(value) == {"TypeVar"}:
+                return generics["types"][value["TypeVar"]["Free"]]
+            if set(value) == {"kind", "ty"} and value["kind"].get("Var", {}).get("Free") is not None:
+                return generics["const_generics"][value["kind"]["Var"]["Free"]]
+            if set(value) == {"Ref"}:
+                region, ty, mutability = value["Ref"]
+                index = region["Var"]["Free"]
+                return {"Ref": [generics["regions"][index], substitute(ty, generics, body), mutability]}
+            return {key: substitute(child, generics, body) for key, child in value.items()}
+        if isinstance(value, list):
+            return [substitute(child, generics, body) for child in value]
+        return value
+    for key, inventory in models._inventory(ids).items():
+        if key in models._ROOT_KEYS or key == "magnitude":
+            continue
+        spec = schemas[key]
+        own = {**empty, "regions": [{"Body": i} for i in range(spec["regions"])],
+            "types": [v(i) for i in range(len(spec["types"]))], "const_generics": [shared._const(("var", i)) for i in range(len(spec["consts"]))]}
+        types = [spec["signature"]["output"]] + [substitute(ty, own) for ty in spec["signature"]["inputs"]]
+        statements = []
+        def allocate(ty):
+            index = len(types)
+            types.append(ty)
+            return {"kind": {"Local": index}, "ty": ty}
+        for callee, constants, arguments in inventory:
+            generics = {**empty, "types": [json.loads(t) for t in arguments], "const_generics": [json.loads(c) for c in constants]}
+            if callee == "repeat":
+                reference = {"Builtin": "ArrayRepeat"}
+                inputs, output = [generics["types"][0]], {"Array": [generics["types"][0], generics["const_generics"][0]]}
+            elif callee in ("index_shared", "index_mut"):
+                mutability = "Shared" if callee == "index_shared" else "Mut"
+                reference = {"Builtin": {"Index": {"is_array": True, "mutability": mutability, "is_range": False}}}
+                generics["regions"] = ["Erased"]
+                inputs = [{"Ref": ["Erased", {"Array": [generics["types"][0], generics["const_generics"][0]]}, mutability]}, models._USIZE]
+                output = {"Ref": ["Erased", generics["types"][0], mutability]}
+            else:
+                reference = {"Regular": functions[callee]["def_id"]}
+                generics["regions"] = [{"Body": i} for i in range(schemas[callee]["regions"])]
+                generics["trait_refs"] = clone_refs if callee == "array_clone" else residual_refs if callee == "residual" else []
+                signature = substitute(schemas[callee]["signature"], generics)
+                inputs, output = signature["inputs"], signature["output"]
+            args = [{"Move": allocate(ty)} for ty in inputs]
+            dest = allocate(output)
+            statements.append({"kind": {"Call": {"call": {"func": {"Regular": {"kind": {"Fun": reference}, "generics": generics}},
+                "args": args, "dest": dest}, "on_unwind": {"statements": [{"kind": "UnwindResume"}]}}}})
+        functions[key]["body"] = {"Structured": {"bound_body_regions": 32, "locals": {"arg_count": len(spec["signature"]["inputs"]),
+            "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]}, "body": {"statements": statements or [{"kind": "Return"}]}}}
+    # Caller bodies are independent of the guard's expected-action builder.
+    for key, types in (
+        ("amount_delay", [result(a("amount")), bref(1, a("amount")), bref(3, r(132)), r(132), control(132), result(r(132)),
+            bref(4, r(132)), bref(5, r(132)), bref(6, r(132)), a("quantity"), residual, residual, r(132), a("amount"), r(132)]),
+        ("elapsed_delay", [result(a("elapsed")), bref(1, a("elapsed")), a("duration"), r(34), control(34), result(r(34)),
+            a("nonnegative"), a("duration"), a("quantity"), residual, residual, r(34), r(34), control(34), result(r(34)),
+            bref(3, r(34)), bref(4, r(34)), bref(5, r(34)), bref(6, r(34)), a("quantity"), residual, residual, r(34), a("elapsed"), r(34)]),
+        ("magnitude", [a("nonnegative"), a("duration")]),
+    ):
+        local = lambda index: {"kind": {"Local": index}, "ty": types[index]}
+        move = lambda place: {"Move": local(place) if isinstance(place, int) else place}
+        def projection(place, kind, ty):
+            return {"kind": {"Projection": [local(place) if isinstance(place, int) else place, kind]}, "ty": ty}
+        def deref(place):
+            value = local(place) if isinstance(place, int) else place
+            return projection(value, "Deref", value["ty"]["Ref"][1])
+        def member(place, owner, variant, index, ty):
+            return projection(place, {"Field": [{"Adt": [ids[owner], variant]}, index]}, ty)
+        assign = lambda index, value: {"kind": {"Assign": [local(index), value]}}
+        use = lambda index, place: assign(index, {"Use": [move(place), "Yes"]})
+        ref = lambda index, place: assign(index, {"Ref": {"kind": "Shared", "place": local(place) if isinstance(place, int) else place,
+            "ptr_metadata": {"Const": {"kind": {"Adt": [None, []]}, "ty": shared._tuple()}}}})
+        aggregate = lambda index, variant, args: assign(index, {"Aggregate": [{"Adt": [types[index]["Adt"], variant, None]}, [move(arg) for arg in args]]})
+        def call(callee, dest, args, constants=(), arguments=(), regions=()):
+            generics = {"regions": [{"Body": i} for i in regions], "types": list(arguments),
+                "const_generics": [shared._const(c) for c in constants], "trait_refs": residual_refs if callee == "residual" else []}
+            return {"kind": {"Call": {"call": {"func": {"Regular": {"kind": {"Fun": {"Regular": functions[callee]["def_id"]}}, "generics": generics}},
+                "args": [move(arg) for arg in args], "dest": local(dest)}, "on_unwind": {"statements": [{"kind": "UnwindResume"}]}}}}
+        def match(index, success, failure):
+            return {"kind": {"Switch": {"Match": [local(index), [[[0], {"statements": success}], [[1], {"statements": failure}]], None]}}}
+        if key == "amount_delay":
+            statements = [ref(7, member(deref(1), "amount", None, 0, r(132))), ref(6, deref(7)), ref(8, deref(2)), aggregate(9, 0, ()),
+                call("sum", 5, (6, 8, 9), (132,), regions=(9, 10)), call("branch", 4, (5,), arguments=(r(132), a("error"))),
+                match(4, [], [use(10, member(4, "control", 1, 0, residual)), use(11, 10),
+                    call("residual", 0, (11,), arguments=(a("amount"), a("error"), a("error"))), {"kind": "Return"}]),
+                use(12, member(4, "control", 0, 0, r(132))), use(3, 12), use(14, 3), aggregate(13, None, (14,)), aggregate(0, 0, (13,)), {"kind": "Return"}]
+        elif key == "elapsed_delay":
+            success = [use(11, member(4, "control", 0, 0, r(34))), use(3, 11), ref(16, member(deref(1), "elapsed", None, 0, r(34))),
+                ref(15, deref(16)), ref(18, 3), ref(17, deref(18)), aggregate(19, 2, ()), call("sum", 14, (15, 17, 19), (34,), regions=(9, 10)),
+                call("branch", 13, (14,), arguments=(r(34), a("error"))), match(13,
+                    [use(22, member(13, "control", 0, 0, r(34))), use(12, 22), use(24, 12), aggregate(23, None, (24,)), aggregate(0, 0, (23,)), {"kind": "Return"}],
+                    [use(20, member(13, "control", 1, 0, residual)), use(21, 20), call("residual", 0, (21,), arguments=(a("elapsed"), a("error"), a("error")))])]
+            statements = [assign(7, {"Use": [{"Copy": local(2)}, "Yes"]}), call("magnitude", 6, (7,)), aggregate(8, 2, ()),
+                call("decoded", 5, (6, 8), (34,)), call("branch", 4, (5,), arguments=(r(34), a("error"))), match(4, success,
+                    [use(9, member(4, "control", 1, 0, residual)), use(10, 9), call("residual", 0, (10,), arguments=(a("elapsed"), a("error"), a("error")))]), {"kind": "Return"}]
+        else:
+            statements = [assign(0, {"Use": [{"Copy": member(1, "duration", None, 1, a("nonnegative"))}, "Yes"]}), {"kind": "Return"}]
+        functions[key]["body"] = {"Structured": {"bound_body_regions": 0 if key == "magnitude" else 11,
+            "locals": {"arg_count": len(schemas[key]["signature"]["inputs"]), "locals": [{"index": i, "ty": ty} for i, ty in enumerate(types)]},
+            "body": {"statements": statements}}}
+    graph = {"type_decls": declarations, "fun_decls": list(functions.values()), "global_decls": [],
+        "trait_decls": traits, "trait_impls": implementations, "options": {"start_from": list(models.ROOTS),
+            "start_from_if_exists": list(models.ROOTS_IF_EXISTS)}, "ordered_decls": []}
+    ordered = graph["ordered_decls"]
+    seen = set()
+    def visit_type(identity):
+        if identity in seen:
+            return
+        seen.add(identity)
+        item = next(item for item in declarations if item["def_id"] == identity)
+        for dependency in models._type_references(item["kind"]):
+            visit_type(dependency)
+        ordered.append({"Type": {"NonRec": identity}})
+    for identity in ids.values():
+        visit_type(identity)
+    ordered += [{"TraitDecl": {"NonRec": trait_ids[key]}} for key in ("clone", "from")]
+    for key in ("u64_clone", "same_error"):
+        ordered += [{"Fun": {"NonRec": functions[key]["def_id"]}}, {"TraitImpl": {"NonRec": impl_ids[key]}}]
+    seen.clear()
+    def visit_function(key):
+        if key in seen:
+            return
+        seen.add(key)
+        item = functions[key]
+        if isinstance(item["body"], dict):
+            for reference, _ in shared._calls(item["body"]):
+                if "Regular" in reference:
+                    visit_function(next(key for key, value in functions.items() if value["def_id"] == reference["Regular"]))
+        ordered.append({"Fun": {"NonRec": item["def_id"]}})
+    for key in models._ROOT_KEYS:
+        visit_function(key)
+    return {"has_errors": False, "translated": graph}
+
+
+class HistoryDelayBoundaryTests(unittest.TestCase):
+    def function(self, data, key):
+        graph = data["translated"]
+        identity = list(models._schemas(models._type_ids(graph)[1])).index(key)
+        return next(item for item in graph["fun_decls"] if item["def_id"] == identity)
+
+    def call(self, data, caller, callee):
+        target = self.function(data, callee)["def_id"]
+        return next(call for reference, call in shared._calls(self.function(data, caller)["body"]) if reference == {"Regular": target})
+
+    def reject(self, change, message=".+"):
+        data = copy.deepcopy(fixture())
+        change(data)
+        with self.assertRaisesRegex(ValueError, message):
+            models.guard_data(data)
+
+    def test_both_actual_methods_have_the_complete_reviewed_closure(self):
+        report = models.guard_data(fixture())
+        self.assertEqual(len(report["selected_function_ids"]), 2)
+        self.assertEqual(len(report["reachable_function_ids"]), 21)
+        self.assertEqual(len(report["reachable_local_function_ids"]), 14)
+        self.assertEqual(len(report["reachable_type_ids"]), 12)
+        self.assertEqual(report["reachable_global_ids"], [])
+        self.assertEqual(len(report["trait_witness_function_ids"]), 2)
+        self.assertEqual(models.ROOTS, ("crate::reference::history::AmountRadius::after_delay", "crate::reference::history::ElapsedTime::after_delay"))
+        self.assertEqual(models.ROOTS_IF_EXISTS, ("crate::reference::history::delay::_::after_delay",))
+        self.assertEqual(models.PROOFS, ("Arithmetic/HistoryDelay", "Arithmetic/HistoryDelayRegressions"))
+
+    def test_amount_root_omission_is_rejected_with_optional_retention_present(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].remove(self.function(data, "amount_delay")), "missing unique selected")
+
+    def test_elapsed_root_omission_is_rejected_with_optional_retention_present(self):
+        self.reject(lambda data: data["translated"]["fun_decls"].remove(self.function(data, "elapsed_delay")), "missing unique selected")
+
+    def test_amount_root_body_is_mandatory_even_when_selected_but_unordered(self):
+        self.reject(lambda data: data["translated"]["ordered_decls"].remove({"Fun": {"NonRec": self.function(data, "amount_delay")["def_id"]}}), "discarded")
+
+    def test_elapsed_root_body_is_mandatory_even_when_selected_but_unordered(self):
+        self.reject(lambda data: data["translated"]["ordered_decls"].remove({"Fun": {"NonRec": self.function(data, "elapsed_delay")["def_id"]}}), "discarded")
+
+    def test_shared_amount_receiver_cannot_become_mutable(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["signature"]["inputs"][0]["Ref"].__setitem__(2, "Mut"), "signature")
+
+    def test_shared_elapsed_receiver_cannot_become_mutable(self):
+        self.reject(lambda data: self.function(data, "elapsed_delay")["signature"]["inputs"][0]["Ref"].__setitem__(2, "Mut"), "signature")
+
+    def test_shared_local_amount_input_cannot_become_mutable(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["signature"]["inputs"][1]["Ref"].__setitem__(2, "Mut"), "signature")
+
+    def test_amount_input_width_132_is_required(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["signature"]["inputs"][1]["Ref"][1]["Adt"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "131"), "signature")
+
+    def test_private_elapsed_storage_width_34_is_required(self):
+        self.reject(lambda data: models._type_ids(data["translated"])[0]["elapsed"]["kind"]["Struct"][0]["ty"]["Adt"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "33"), "storage width")
+
+    def test_private_amount_storage_width_132_is_required(self):
+        self.reject(lambda data: models._type_ids(data["translated"])[0]["amount"]["kind"]["Struct"][0]["ty"]["Adt"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "131"), "storage width")
+
+    def test_private_parent_tuple_fields_cannot_become_public(self):
+        for key in ("amount", "elapsed"):
+            self.reject(lambda data, key=key: models._type_ids(data["translated"])[0][key]["kind"]["Struct"][0]["attr_info"].__setitem__("public", True), "private fields")
+
+    def test_both_checked_sum_instantiations_are_required(self):
+        for key in models._ROOT_KEYS:
+            self.reject(lambda data, key=key: self.call(data, key, "sum")["func"]["Regular"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "66"), "widths")
+
+    def test_field_amount_tag_cannot_be_swapped_for_elapsed_time(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["body"]["Structured"]["body"]["statements"][3]["kind"]["Assign"][1]["Aggregate"][0]["Adt"].__setitem__(1, 2), "quantity tag")
+
+    def test_elapsed_time_tag_cannot_be_swapped_for_field_amount(self):
+        self.reject(lambda data: self.function(data, "elapsed_delay")["body"]["Structured"]["body"]["statements"][2]["kind"]["Assign"][1]["Aggregate"][0]["Adt"].__setitem__(1, 0), "quantity tag")
+
+    def test_elapsed_sum_tag_is_independently_required_after_decoding(self):
+        def change(data):
+            body = self.function(data, "elapsed_delay")["body"]["Structured"]["body"]
+            success = body["statements"][5]["kind"]["Switch"]["Match"][1][0][1]["statements"]
+            success[6]["kind"]["Assign"][1]["Aggregate"][0]["Adt"][1] = 0
+        self.reject(change, "quantity tag")
+
+    def test_decoded_target_width_34_is_required(self):
+        self.reject(lambda data: self.call(data, "elapsed_delay", "decoded")["func"]["Regular"]["generics"]["const_generics"][0]["kind"]["Literal"]["Scalar"]["Unsigned"].__setitem__(1, "33"), "widths")
+
+    def test_duration_is_passed_by_value(self):
+        self.reject(lambda data: self.function(data, "elapsed_delay")["signature"]["inputs"].__setitem__(1, shared._ref(1, self.function(data, "magnitude")["signature"]["inputs"][0])), "signature")
+
+    def test_actual_duration_operand_cannot_be_replaced(self):
+        def change(data):
+            body = self.function(data, "elapsed_delay")["body"]["Structured"]["body"]
+            body["statements"][0]["kind"]["Assign"][1]["Use"][0]["Copy"]["kind"]["Local"] = 7
+        self.reject(change, "duration input")
+
+    def test_decoded_magnitude_operand_cannot_be_replaced_by_quantity(self):
+        def change(data):
+            call = self.call(data, "elapsed_delay", "decoded")
+            call["args"][0] = copy.deepcopy(call["args"][1])
+        self.reject(change, "duration input")
+
+    def test_duration_magnitude_accessor_must_read_admitted_decoded_field(self):
+        self.reject(lambda data: self.function(data, "magnitude")["body"]["Structured"]["body"]["statements"][0]["kind"]["Assign"][1]["Use"][0]["Copy"]["kind"]["Projection"][1]["Field"].__setitem__(1, 0), "magnitude accessor")
+
+    def test_exact_function_generic_and_lifetime_bindings_are_required(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["generics"]["regions"][1].__setitem__("index", 0), "generics")
+        self.reject(lambda data: self.function(data, "decoded")["generics"]["const_generics"][0].__setitem__("name", "SOURCE"), "generics")
+        self.reject(lambda data: self.call(data, "amount_delay", "sum")["func"]["Regular"]["generics"]["regions"][0].__setitem__("Body", 11), "lifetime")
+
+    def test_methods_must_belong_to_the_actual_physical_delay_module(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["item_meta"]["name"].pop(3), "missing unique selected")
+
+    def test_unsafe_variadic_or_foreign_root_signatures_are_rejected(self):
+        for key, value in (("is_unsafe", True), ("is_variadic", True), ("abi", "C")):
+            self.reject(lambda data, key=key, value=value: self.function(data, "elapsed_delay")["signature"].__setitem__(key, value), "signature")
+
+    def test_both_root_bodies_and_reachable_local_bodies_must_be_complete(self):
+        for key in (*models._ROOT_KEYS, "decoded", "place", "sum", "magnitude", "clone"):
+            self.reject(lambda data, key=key: self.function(data, key).__setitem__("body", "Opaque"), "opaque")
+        self.reject(lambda data: self.function(data, "elapsed_delay")["body"]["Structured"]["body"]["statements"].clear(), "incomplete")
+        self.reject(lambda data: data.__setitem__("has_errors", True), "incomplete")
+
+    def test_missing_actual_callees_are_rejected(self):
+        for key in ("decoded", "magnitude", "branch", "array_clone", "checked_add"):
+            self.reject(lambda data, key=key: data["translated"]["fun_decls"].remove(self.function(data, key)), "missing unique selected")
+
+    def test_unknown_missing_or_foreign_callee_ids_cannot_enter_the_graph(self):
+        self.reject(lambda data: self.call(data, "amount_delay", "sum")["func"]["Regular"]["kind"]["Fun"].__setitem__("Regular", 999), "callee")
+        def foreign(data):
+            item = copy.deepcopy(self.function(data, "checked_add"))
+            item["def_id"] = 999
+            item["item_meta"]["name"] = shared._path("foreign.unreviewed")
+            data["translated"]["fun_decls"].append(item)
+            self.call(data, "amount_delay", "sum")["func"]["Regular"]["kind"]["Fun"]["Regular"] = 999
+        self.reject(foreign, "missing unique selected|unreviewed callee")
+
+    def test_dynamic_and_unscoped_function_references_are_rejected(self):
+        self.reject(lambda data: self.call(data, "elapsed_delay", "decoded").__setitem__("func", {"Pointer": "dynamic"}), "dynamic")
+        def reference(data):
+            item = self.function(data, "parts")
+            item["body"]["Structured"]["body"]["statements"].append({"kind": {"Assign": [
+                {"kind": {"Local": 0}, "ty": item["signature"]["output"]}, {"Fun": {"Regular": 999}}]}})
+        self.reject(reference, "unscoped")
+
+    def test_unreviewed_builtin_calls_are_rejected(self):
+        self.reject(lambda data: self.call(data, "amount_delay", "sum")["func"]["Regular"]["kind"].__setitem__("Fun", {"Builtin": "Unknown"}), "builtin")
+
+    def test_source_inputs_cannot_be_mutably_borrowed_or_written(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["body"]["Structured"]["body"]["statements"][0]["kind"]["Assign"][1]["Ref"].__setitem__("kind", "Mut"), "effect")
+        def write(data):
+            item = self.function(data, "amount_delay")
+            statements = item["body"]["Structured"]["body"]["statements"]
+            statements[0]["kind"]["Assign"][0] = copy.deepcopy(statements[0]["kind"]["Assign"][1]["Ref"]["place"])
+        self.reject(write, "effect")
+
+    def test_generated_input_local_mutability_changes_are_rejected(self):
+        for key, index in (("amount_delay", 1), ("amount_delay", 2), ("elapsed_delay", 1)):
+            self.reject(lambda data, key=key, index=index: self.function(data, key)["body"]["Structured"]["locals"]["locals"][index]["ty"]["Ref"].__setitem__(2, "Mut"), "local signature")
+
+    def test_generated_input_lifetime_must_use_a_bound_body_region(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["body"]["Structured"]["locals"]["locals"][1]["ty"]["Ref"].__setitem__(0, {"Var": {"Free": 0}}), "local signature")
+
+    def test_generated_return_and_temporary_local_signatures_are_required(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["body"]["Structured"]["locals"]["locals"][0].__setitem__("ty", models._BOOL), "local signature")
+        self.reject(lambda data: self.function(data, "elapsed_delay")["body"]["Structured"]["locals"]["locals"][18]["ty"]["Ref"].__setitem__(2, "Mut"), "place signature|caller locals")
+
+    def test_generated_projection_signatures_must_match_shared_storage(self):
+        def change(data):
+            body = self.function(data, "amount_delay")["body"]["Structured"]["body"]
+            body["statements"][0]["kind"]["Assign"][1]["Ref"]["place"]["ty"] = models._BOOL
+        self.reject(change, "projection signature")
+
+    def test_dependency_bodies_cannot_gain_unreviewed_generated_effects(self):
+        for key in ("parts", "sum", "place", "overflowing_add"):
+            self.reject(lambda data, key=key: self.function(data, key)["body"]["Structured"]["body"]["statements"].append(
+                {"kind": {"Drop": 1}}), "body effect")
+
+    def test_new_generated_effects_global_initializers_and_unwind_work_are_rejected(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["body"]["Structured"]["body"]["statements"].append({"kind": {"Drop": 1}}), "effect")
+        self.reject(lambda data: self.function(data, "elapsed_delay").__setitem__("is_global_initializer", 0), "effect")
+        def unwind(data):
+            target = self.call(data, "amount_delay", "sum")
+            for node in models._walk(self.function(data, "amount_delay")["body"]):
+                if node.get("call") is target:
+                    node["on_unwind"]["statements"].insert(0, {"kind": "Return"})
+                    return
+        self.reject(unwind, "unwind effect")
+
+    def test_result_success_and_residual_branches_cannot_be_swapped(self):
+        self.reject(lambda data: self.function(data, "amount_delay")["body"]["Structured"]["body"]["statements"][6]["kind"]["Switch"]["Match"][1].reverse(), "wiring")
+        self.reject(lambda data: self.call(data, "elapsed_delay", "residual")["func"]["Regular"]["generics"]["types"].reverse(), "inventory")
+
+    def test_trait_implementation_and_function_source_identities_must_agree(self):
+        for key in ("clone", "array_clone", "branch", "residual", "bool_u64"):
+            self.reject(lambda data, key=key: self.function(data, key)["src"]["TraitImpl"]["impl_ref"].__setitem__("id", 999), "identity")
+        self.reject(lambda data: data["translated"]["trait_impls"][0]["impl_trait"].__setitem__("id", 999), "trait implementation")
+
+    def test_trait_method_bindings_and_standard_constraints_are_required(self):
+        def method(data):
+            identity = self.function(data, "branch")["src"]["TraitImpl"]["impl_ref"]["id"]
+            impl = next(item for item in data["translated"]["trait_impls"] if item["def_id"] == identity)
+            impl["methods"][1]["skip_binder"]["id"] = 999
+        self.reject(method, "identity")
+        self.reject(lambda data: self.function(data, "array_clone")["generics"]["trait_clauses"].clear(), "Clone constraint|trait constraint")
+        self.reject(lambda data: self.function(data, "residual")["generics"]["trait_clauses"][0]["trait_"]["skip_binder"]["generics"]["types"].reverse(), "trait constraint")
+
+    def test_intrinsic_standard_owner_declarations_are_mandatory(self):
+        for name in ("Try", "FromResidual"):
+            self.reject(lambda data, name=name: data["translated"]["trait_decls"].remove(next(item for item in data["translated"]["trait_decls"]
+                if item["item_meta"]["name"][-1] == {"Ident": [name, 0]})), "missing unique")
+        self.reject(lambda data: data["translated"]["trait_decls"][0]["methods"][0]["skip_binder"]["signature"].__setitem__("is_unsafe", True), "trait method")
+
+    def test_clone_and_same_error_trait_witnesses_are_fixed(self):
+        self.reject(lambda data: self.call(data, "clone", "array_clone")["func"]["Regular"]["generics"]["trait_refs"][0]["kind"]["TraitImpl"].__setitem__("id", 999), "conversion|trait")
+        self.reject(lambda data: self.call(data, "amount_delay", "residual")["func"]["Regular"]["generics"]["trait_refs"].clear(), "conversion")
+
+    def test_every_reachable_function_declaration_is_mandatory(self):
+        for key in models._schemas(models._type_ids(fixture()["translated"])[1]):
+            self.reject(lambda data, key=key: data["translated"]["ordered_decls"].remove({"Fun": {"NonRec": self.function(data, key)["def_id"]}}), "discarded")
+
+    def test_every_reachable_type_declaration_is_mandatory(self):
+        for identity in models._type_ids(fixture()["translated"])[1].values():
+            self.reject(lambda data, identity=identity: data["translated"]["ordered_decls"].remove({"Type": {"NonRec": identity}}), "discarded")
+
+    def test_missing_function_or_type_declarations_are_rejected(self):
+        self.reject(lambda data: data["translated"]["type_decls"].remove(models._type_ids(data["translated"])[0]["duration"]), "missing unique")
+        self.reject(lambda data: data["translated"]["fun_decls"].remove(self.function(data, "place")), "missing unique")
+
+    def test_callees_and_body_types_must_precede_their_callers(self):
+        def later(data, kind, identity):
+            order = data["translated"]["ordered_decls"]
+            entry = {kind: {"NonRec": identity}}
+            order.remove(entry)
+            order.append(entry)
+        self.reject(lambda data: later(data, "Fun", self.function(data, "magnitude")["def_id"]), "out of order")
+        self.reject(lambda data: later(data, "Type", models._type_ids(data["translated"])[1]["duration"]), "out of order")
+        self.reject(lambda data: later(data, "Type", models._type_ids(data["translated"])[1]["register"]), "out of order")
+
+    def test_generic_trait_witness_declarations_are_mandatory_and_ordered(self):
+        report = models.guard_data(fixture())
+        for identity in report["trait_witness_function_ids"]:
+            self.reject(lambda data, identity=identity: data["translated"]["ordered_decls"].remove({"Fun": {"NonRec": identity}}), "discarded")
+        for identity in (45, 46):
+            self.reject(lambda data, identity=identity: data["translated"]["ordered_decls"].remove({"TraitImpl": {"NonRec": identity}}), "discarded")
+        def reorder(data):
+            order = data["translated"]["ordered_decls"]
+            witness = {"TraitImpl": {"NonRec": 46}}
+            order.remove(witness)
+            order.append(witness)
+        self.reject(reorder, "out of order")
+
+    def test_extra_position_radius_delay_method_cannot_be_imported(self):
+        def extra(data):
+            item = copy.deepcopy(self.function(data, "amount_delay"))
+            item["def_id"] = 999
+            item["item_meta"]["name"][-2]["Impl"]["Ty"]["skip_binder"] = shared._adt(999)
+            data["translated"]["fun_decls"].append(item)
+        self.reject(extra, "extra PositionRadius")
+
+    def test_duplicate_identities_recursive_or_duplicate_order_are_rejected(self):
+        for table in ("fun_decls", "type_decls", "trait_decls", "trait_impls"):
+            self.reject(lambda data, table=table: data["translated"][table].append(copy.deepcopy(data["translated"][table][0])), "duplicate")
+        self.reject(lambda data: data["translated"]["global_decls"].extend([{"def_id": 0}, {"def_id": 0}]), "duplicate.*global_decls")
+        self.reject(lambda data: data["translated"]["ordered_decls"].append(copy.deepcopy(data["translated"]["ordered_decls"][0])), "duplicated")
+        self.reject(lambda data: data["translated"]["ordered_decls"].append({"Fun": {"Rec": [999]}}), "no retained definition")
+
+    def test_no_global_dependency_can_enter_the_closed_graph(self):
+        def reference(data):
+            item = self.function(data, "parts")
+            item["body"]["Structured"]["body"]["statements"].append({"kind": {"Assign": [
+                {"kind": {"Local": 0}, "ty": item["signature"]["output"]}, {"Global": {"id": 999,
+                    "generics": {"regions": [], "types": [], "const_generics": [], "trait_refs": []}}}]}})
+        self.reject(reference, "global dependency")
+
+    def test_llbc_io_accepts_fixture_and_wraps_incomplete_or_invalid_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.llbc"
+            path.write_text(json.dumps(fixture()))
+            self.assertEqual(len(models.guard_llbc(path)["selected_function_ids"]), 2)
+            for contents in ('{', '{"has_errors": false, "translated": {}}'):
+                path.write_text(contents)
+                with self.assertRaisesRegex(ValueError, "complete history-delay LLBC"):
+                    models.guard_llbc(path)
+            with self.assertRaisesRegex(ValueError, "complete history-delay LLBC"):
+                models.guard_llbc(Path(temporary) / "missing.llbc")
+
+    @unittest.skipUnless(REAL_PROBE_VARIABLE in os.environ, "configure NAVIER_HISTORY_DELAY_LLBC for actual-source replay")
+    def test_configured_actual_probe_has_both_roots_and_real_reviewed_inventory(self):
+        path = Path(os.environ[REAL_PROBE_VARIABLE]).expanduser()
+        self.assertTrue(path.is_file(), "configured actual-source LLBC probe must exist: " + str(path))
+        report = models.guard_llbc(path)
+        self.assertEqual(len(report["selected_function_ids"]), 2)
+        self.assertEqual(len(report["reachable_function_ids"]), 21)
+        self.assertEqual(len(report["reachable_local_function_ids"]), 14)
+        self.assertEqual(len(report["reachable_type_ids"]), 12)
+        self.assertEqual(len(report["call_edges"]), 23)
+        self.assertEqual(report["reachable_global_ids"], [])
+        self.assertEqual(len(report["intrinsic_trait_declaration_ids"]), 2)
+        self.assertEqual(len(report["intrinsic_trait_implementation_ids"]), 5)
+
+
+
+class ReviewedNonrecursiveOrderTests(unittest.TestCase):
+    def test_valid_unrelated_singleton_does_not_change_owned_closure(self):
+        from test_source_declaration_order import add_unrelated_recursive_function
+        import history_delay_models as owned_models
+        baseline = owned_models.guard_data(fixture())
+        data = fixture()
+        add_unrelated_recursive_function(data)
+        self.assertEqual(owned_models.guard_data(data), baseline)
+
+    def test_reviewed_roots_callees_emitted_witnesses_and_initializers_stay_nonrecursive(self):
+        from test_source_declaration_order import mark_recursive
+        import history_delay_models as owned_models
+        data = fixture()
+        report = owned_models.guard_data(data)
+        owned = ({item["def_id"] for item in data["translated"]["fun_decls"] if item}
+            if isinstance(report, int) else set(report["reachable_function_ids"]) |
+            set(report.get("trait_witness_function_ids", [])))
+        emitted = {entry["Fun"]["NonRec"] for entry in data["translated"]["ordered_decls"] if "Fun" in entry}
+        for identity in sorted(owned & emitted):
+            with self.subTest(identity=identity):
+                changed = fixture()
+                mark_recursive(changed, identity)
+                with self.assertRaisesRegex(ValueError, "recursive|discarded|complete private source body"):
+                    owned_models.guard_data(changed)
+
+if __name__ == "__main__":
+    unittest.main()

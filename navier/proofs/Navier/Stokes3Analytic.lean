@@ -137,6 +137,15 @@ import Navier.Stokes3Analytic.Observation.DegreeTwoFixtureNormal
 import Navier.Stokes3Analytic.Observation.DegreeTwoArchivedWords
 import Navier.Stokes3Analytic.Observation.DegreeTwoPrimaryComparison
 import Navier.Stokes3Analytic.PrescribedPressure
+import Navier.Stokes3Analytic.ExactCentre
+import Navier.Stokes3Analytic.KolmogorovGlobal
+import Navier.Stokes3Analytic.Beltrami
+import Navier.Stokes3Analytic.ABCGlobal
+import Navier.Stokes3Analytic.WeakStrongDefs
+import Navier.Stokes3Analytic.WeakStrong
+import Navier.Stokes3Analytic.WeakStrongFixture
+import Navier.Stokes3Analytic.ClassicalSolution
+import Navier.Stokes3Analytic.FixtureClassical
 
 /-! Analytic-class continuation lane for the three-dimensional periodic Stokes fixture:
 scalar closed-interval continuation, the analytic Fourier class and its completeness, the

@@ -102,9 +102,9 @@ in that private copy.
   set -eu
   ARCHIVE=c513488d18df4ce270fcd8163d0d1f6513084375
   MINERVA_REV=2dc23bc282902d39d17b546b6ade786cc97f5647
-  MINERVA=$SCRATCH_ROOT/worktrees/navier-minerva-$MINERVA_REV
-  NODE=$HOME/.nvm/versions/node/v20.10.0/bin/node
-  export CARGO_HOME=$HOME/.cargo
+  MINERVA=/Volumes/helio/worktrees/navier-minerva-$MINERVA_REV
+  NODE=/Users/alp/.nvm/versions/node/v20.10.0/bin/node
+  export CARGO_HOME=/Users/alp/.cargo
   OUT=$(mktemp -d "${TMPDIR:-/tmp}/navier-port.XXXXXXXX")
   OUT=$(cd "$OUT" && pwd -P)
   printf 'Port replay outputs: %s\n' "$OUT"
@@ -166,7 +166,7 @@ writes through them.
 == Pins and limits
 
 Tools, toolchain, bounded runner and limits equal the Mixed profile:
-`$SCRATCH_ROOT/verif/navier-toolchains/aeneas-673e3f68` (Charon 0.1.232,
+`/Volumes/helio/verif/navier-toolchains/aeneas-673e3f68` (Charon 0.1.232,
 Aeneas commit `673e3f68`), `nightly-2026-06-01`, 300 s and 4 GiB per stage.
 The archival recipe records the original checkout paths in `profile.json`
 and `recipe-source.json`. In the private copy, `tools/pins.py --move` checks
@@ -177,7 +177,7 @@ this root.
 
 Current capture (2026-11-12, combined `worktree-sea-wind-drift` source with
 the drift lane, the sharp drift rows and the three-term air law, single
-root): `$SCRATCH_ROOT/verif/navier-piecewise-port-20261111/charon-05` and
+root): `/Volumes/helio/verif/navier-piecewise-port-20261111/charon-05` and
 `aeneas-04`. Charon took 32 s, Aeneas 24 s (single measurements). The source
 pins equal the two refreshes below. The `pub(super)` change moved two source
 spans in `port.rs`, so the raw `Funs.lean` differs from `aeneas-03` in

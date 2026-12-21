@@ -1,0 +1,106 @@
+"""Actual-source mutations for the owned operator-exposure calculation."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import fixed_probe_exposure_models as exposure
+from test_fixed_probe_cohort_models import _walk, _scalar, _call_target
+
+
+def _root(data, name):
+    expected = ("navier", "hybrid", "reference_episode", "fixed_probe", "check", name)
+    matches = [item for item in data["translated"]["fun_decls"] if item is not None and tuple(
+        part["Ident"][0] for part in item["item_meta"]["name"] if "Ident" in part
+    ) == expected]
+    if len(matches) != 1:
+        raise AssertionError("missing actual method " + name)
+    return matches[0]
+
+
+class ExposureSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        configured = os.environ.get("NAVIER_FIXED_PROBE_EXPOSURE_LLBC")
+        if not configured:
+            raise AssertionError("NAVIER_FIXED_PROBE_EXPOSURE_LLBC must name the actual checked source graph")
+        cls.source = json.loads(Path(configured).read_text())
+        cls.receipt = exposure.guard_data(cls.source)
+
+    def refused(self, data):
+        with self.assertRaises(ValueError):
+            exposure.guard_data(data)
+
+    def test_actual_three_method_closure(self):
+        self.assertEqual(len(self.receipt["root_function_ids"]), 3)
+        self.assertEqual(self.receipt["closure_sha256"], exposure._EXPECTED_CLOSURE_SHA256)
+        self.assertEqual(self.receipt["order_sha256"], exposure._EXPECTED_ORDER_SHA256)
+
+    def test_every_root_is_required_with_actual_body(self):
+        for name in ("from_initial", "include_release", "charge"):
+            for defect in ("missing", "opaque", "body"):
+                with self.subTest(name=name, defect=defect):
+                    data = copy.deepcopy(self.source)
+                    item = _root(data, name)
+                    if defect == "missing":
+                        data["translated"]["fun_decls"][item["def_id"]] = None
+                    elif defect == "opaque":
+                        item["item_meta"]["opacity"] = "Opaque"
+                    else:
+                        item["body"] = None
+                    self.refused(data)
+
+    def test_charge_requires_the_factor_two(self):
+        data = copy.deepcopy(self.source)
+        scalars = [node for node in _walk(_root(data, "charge")["body"])
+                   if _scalar(node) == {"Unsigned": ["U64", "2"]}]
+        self.assertEqual(len(scalars), 1)
+        _scalar(scalars[0])["Unsigned"][1] = "1"
+        self.refused(data)
+
+    def test_each_executed_arithmetic_call_is_required(self):
+        for name in ("from_initial", "include_release", "charge"):
+            with self.subTest(name=name):
+                data = copy.deepcopy(self.source)
+                calls = [node for node in _walk(_root(data, name)["body"])
+                         if _call_target(node) is not None]
+                self.assertTrue(calls)
+                # Substitute another existing root; a valid declaration ID
+                # cannot conceal a changed arithmetic dependency.
+                replacement = _root(data, "uniform")["def_id"]
+                node = calls[-1]
+                variant = node.get("kind", {}).get("Call", node.get("Call"))
+                variant["call"]["func"]["Regular"]["kind"]["Fun"]["Regular"] = replacement
+                self.refused(data)
+
+    def test_private_accumulator_storage_is_pinned(self):
+        data = copy.deepcopy(self.source)
+        items = [item for item in data["translated"]["type_decls"] if item is not None and
+                 any(part.get("Ident", [None])[0] == "OperatorExposure" for part in item["item_meta"]["name"])]
+        self.assertEqual(len(items), 1)
+        items[0]["kind"]["Struct"][0]["name"] = "different_subject"
+        self.refused(data)
+
+    def test_each_root_must_retain_original_declaration_order(self):
+        for identity in self.receipt["root_function_ids"]:
+            with self.subTest(identity=identity):
+                data = copy.deepcopy(self.source)
+                ordered = data["translated"]["ordered_decls"]
+                matches = [entry for entry in ordered if entry == {"Fun": {"NonRec": identity}}]
+                self.assertEqual(len(matches), 1)
+                ordered.remove(matches[0])
+                self.refused(data)
+
+    def test_prior_cohort_guard_is_mandatory(self):
+        with patch.object(exposure.cohort, "guard_data", side_effect=ValueError("prior cohort refused")):
+            with self.assertRaisesRegex(ValueError, "prior cohort refused"):
+                exposure.guard_data(self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()

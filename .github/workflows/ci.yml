@@ -34,3 +34,9 @@ jobs:
 
       - name: Workspace tests
         run: cargo test --workspace --lib
+
+      - name: MHD doctests
+        run: cargo test -p mhd --doc
+
+      - name: MHD RLVR integration, corpus, and rollout checks
+        run: cargo test -p mhd --test rlvr_cli --test rlvr_corpus --example rlvr_rollout

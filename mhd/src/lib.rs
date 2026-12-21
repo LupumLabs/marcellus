@@ -53,6 +53,7 @@ mod energy;
 mod error;
 pub(crate) mod exact_limbs;
 mod periodic;
+pub(crate) mod sha256;
 mod transfer;
 mod transfer_kernel;
 
@@ -60,6 +61,7 @@ pub mod certs;
 pub mod hall_ct;
 pub mod outward_log;
 pub mod replay;
+pub mod rlvr;
 pub mod signed_current_replay;
 pub mod simplicial_helicity;
 
@@ -71,8 +73,9 @@ pub use navier::cartesian::{
     Stokes3Quantity,
 };
 pub use periodic::{
-    CouplingError, CouplingWorkspace, MAX_COUPLING_DEPTH, MhdState, PeriodicMhd3, StepBudget,
-    StepLimits, StepReceipt,
+    CheckpointError, CouplingError, CouplingWorkspace, MAX_COUPLING_DEPTH, MhdCheckpoint, MhdState,
+    OwnedMhdState, OwnedStepReceipt, PeriodicMhd3, ReplayStepError, StepBudget, StepLimits,
+    StepReceipt,
 };
 pub use transfer::TransverseTransfer;
 

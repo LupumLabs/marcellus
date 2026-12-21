@@ -24,7 +24,7 @@ commitments:
 | --- | --- | --- |
 | [`max/`](max/) | `max`, `max-arith` | Zero-dependency conservative electromagnetic currents, steady heat certificates, and exact mesh transfers |
 | [`navier/`](navier/) | `navier`, `stokes`, `navier-*` | Conservative transport, incompressible Stokes flow, and event-driven physical simulation (with Python & TypeScript bindings) |
-| [`mhd/`](mhd/) | `mhd` | Periodic quasi-static magnetohydrodynamics coupling staggered Stokes flow, steady currents, and implicit Hall induction |
+| [`mhd/`](mhd/) | `mhd` | Periodic quasi-static MHD (Stokes + steady currents), implicit Hall induction, formal certificates, and a five-family verifiable RLVR environment (`mhd::rlvr`, `mhd_rlvr` CLI/JSONL server) |
 
 Companion repositories:
 - [**`LupumLabs/lupum`**](https://github.com/LupumLabs/lupum) — Permissive
@@ -37,7 +37,16 @@ Companion repositories:
 ```sh
 cargo test -p max --all-features
 cargo test -p navier --lib
-cargo test -p mhd --lib
+cargo test -p mhd --lib --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
+cargo test -p mhd --doc
+```
+
+Run the five-family verifiable MHD RLVR showcase or parallel split-safe baseline benchmark:
+
+```sh
+cargo run --release -p mhd --example rlvr_rollout
+cargo run --release -p mhd --bin mhd_rlvr -- benchmark --split test --difficulty easy --episodes 2 --threads 4
+cargo run --release -p mhd --bin mhd_rlvr -- verify-batch --jsonl --threads 4 -
 ```
 
 Each component defines declarative verification suites in its

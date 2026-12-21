@@ -11,7 +11,7 @@ mod electromagnetic;
 /// Binary64 energy and work measurements for an accepted step, all in joules.
 /// Navier applies density, cell volume and any timestep factor to its exact
 /// discrete Stokes sums before rounding each physical channel to nearest-even.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnergyLedger {
     /// Kinetic energy of the source velocity.
     pub kinetic_before: f64,
@@ -54,7 +54,7 @@ pub(crate) fn account(
     fluid: &Stokes3EnergyMeasurement,
     limit: f64,
     budget: &mut StepBudget,
-) -> Result<(EnergyLedger, Vec<f64>), Error> {
+) -> Result<(EnergyLedger, f64, Vec<f64>), Error> {
     let energy = |value| finite(value, ArithmeticStage::Energy);
     let timestep = fluid.timestep();
     let circuit =
@@ -97,7 +97,7 @@ pub(crate) fn account(
         momentum_residual_work: energy(fluid.residual_joules)?,
         balance: balance.joules,
     };
-    Ok((ledger, cell_heat))
+    Ok((ledger, balance.magnitude_ceiling, cell_heat))
 }
 
 /// Round h/2 times the sum of all six incident face-power words once per cell.

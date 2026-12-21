@@ -27,10 +27,11 @@ use super::{
     HallCtBudget, HallCtControl, HallCtError, HallCtModel, HallCtStage,
     arith::{ScaledPairErr, ScaledVal, exact_mul_pair, midpoint_exact},
     certify::{
-        DirectionalCertificate, DirectionalError, FrozenCertificate, FrozenCriterion, FrozenError,
-        LayerCertificate, LayerError, LayerWitness, MaterialCertificate, MaterialError,
-        TemporalCertificate, TemporalError, TemporalInput, TemporalScratch, check_directional,
-        check_frozen, check_layered, check_material,
+        CertifyError, DirectionalCertificate, DirectionalError, FrozenCertificate, FrozenCriterion,
+        FrozenError, LayerCertificate, LayerError, LayerWitness, MaterialCertificate,
+        MaterialError, ResistiveCoercivityCertificate, TemporalCertificate, TemporalError,
+        TemporalInput, TemporalScratch, check_directional, check_frozen, check_layered,
+        check_material, check_resistive_coercivity,
     },
     check_finite,
     energy_replay::{EnergyCheck, TrialEnergy},
@@ -303,6 +304,27 @@ impl<'s, 'w> PreparedHallStep<'s, 'w> {
         Ok((self, certificate))
     }
 
+    /// Certify mesh-uniform nonsingularity and inverse-norm bounds of the
+    /// resistive Hall midpoint Jacobian before commit.
+    ///
+    /// Applies to both unforced and externally forced steps with `resistivity > 0`
+    /// because step-constant external EMF drops out of `dF(m)`. Reuses the exact
+    /// midpoint current already assembled during preparation with zero heap
+    /// allocation, billing one grid pass when `hall_coeff_sup > 0`. Refusal drops
+    /// the candidate while retaining billed credits.
+    pub fn certify_resistive_coercivity(
+        self,
+        budget: &mut HallCtBudget,
+    ) -> Result<(Self, ResistiveCoercivityCertificate), CertifyError> {
+        let certificate = check_resistive_coercivity(
+            &self.state.model,
+            self.current,
+            self.receipt.duration,
+            budget,
+        )?;
+        Ok((self, certificate))
+    }
+
     /// Atomically install the prepared flux (by O(1) buffer swap), time, step counter, and divergence.
     ///
     /// In the split `prepare` / `commit` flow, the caller owns any final
@@ -422,6 +444,24 @@ impl HallCtState {
     pub(crate) const fn last_step_unforced(&self) -> bool {
         self.last_step_unforced
     }
+    pub(crate) fn restore_validated_in_place(
+        &mut self,
+        flux: &[[f64; 3]],
+        time: f64,
+        step: u64,
+        divergence: f64,
+    ) {
+        self.flux.copy_from_slice(flux);
+        self.has_previous_flux = false;
+        self.time = time;
+        self.step = step;
+        self.divergence = divergence;
+        // Mint a fresh run identity so restored branches cannot claim prior step provenance.
+        self.run_id = next_run_id();
+        self.last_step_duration = None;
+        self.last_step_unforced = false;
+    }
+
     pub(crate) fn from_validated(
         model: Arc<HallCtModel>,
         flux: Vec<[f64; 3]>,

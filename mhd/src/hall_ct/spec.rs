@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::sha256::Sha256;
+
 use super::{
     HallCtError, HallCtStage,
     arith::{ScaledPairErr, StackExactSum},
@@ -73,8 +75,26 @@ pub struct HallCtModel {
     hall_coefficient: Vec<f64>,
     hall_coeff_sup: f64,
     resistivity: f64,
+    fingerprint: [u8; 32],
     minus: Vec<[usize; 3]>,
     plus: Vec<[usize; 3]>,
+}
+
+pub(crate) fn spec_fingerprint(spec: &HallCtSpec) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"mhd::hall_ct::model::v1");
+    for &e in &spec.extents {
+        hasher.update_usize(e);
+    }
+    for &s in &spec.spacing {
+        hasher.update_f64(s);
+    }
+    hasher.update_usize(spec.hall_coefficient.len());
+    for &k in &spec.hall_coefficient {
+        hasher.update_f64(k);
+    }
+    hasher.update_f64(spec.resistivity);
+    hasher.finalize()
 }
 
 impl HallCtModel {
@@ -130,6 +150,7 @@ impl HallCtModel {
             }
         }
 
+        let fingerprint = spec_fingerprint(&spec);
         Ok(Self {
             extents: spec.extents,
             plane,
@@ -140,6 +161,7 @@ impl HallCtModel {
             hall_coefficient: spec.hall_coefficient,
             hall_coeff_sup,
             resistivity: spec.resistivity,
+            fingerprint,
             minus,
             plus,
         })
@@ -176,6 +198,10 @@ impl HallCtModel {
     /// Uniform magnetic resistivity `eta >= 0`.
     pub const fn resistivity(&self) -> f64 {
         self.resistivity
+    }
+    /// Canonical SHA-256 fingerprint of this model's extents, spacing, Hall coefficients, and resistivity.
+    pub const fn fingerprint(&self) -> [u8; 32] {
+        self.fingerprint
     }
     /// Export the declarative [`HallCtSpec`] corresponding to this compiled model.
     pub fn to_spec(&self) -> Result<HallCtSpec, HallCtError> {

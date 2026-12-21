@@ -1543,6 +1543,7 @@ proptest! {
 }
 
 mod directional;
+mod foundations;
 mod layer;
 mod newton;
 mod temporal;

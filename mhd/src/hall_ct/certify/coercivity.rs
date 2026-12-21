@@ -1,7 +1,7 @@
 //! Mesh-uniform resistive Hall midpoint coercivity certification.
 
 use super::super::{
-    HallCtModel,
+    HallCtBudget, HallCtModel,
     arith::{ScaledPairErr, ScaledVal},
     operator::{backward_curl_weighted_scaled, transverse_sum_exact},
 };
@@ -36,19 +36,11 @@ pub struct ResistiveCoercivityCertificate {
     pub euclidean_inverse_bound: f64,
 }
 
-/// Certify mesh-uniform nonsingularity and inverse-norm bounds of the resistive Hall
-/// midpoint Jacobian `dF(midpoint_flux)` in `O(N)` time.
-///
-/// Exploits exact skew-symmetry of the whistler linearization `M_1` in the discrete Hodge
-/// metric `<u, v>_W` (`<y, M_1 y> = 0`) and bounds the Hall shear linearization `M_2` by
-/// `|<y, M_2 y>| <= L ||K y||_2 ||y||_2` with
-/// `L = (1 / 4) max_q (|k_q| / V^2 * ||diag(h_x, h_y, h_z) (T_+ C^*(H_2 m))[q]||_2)`.
-/// When the sufficient deficit bound `(dt / 2) L^2 / (4 eta) < 1`, returns guaranteed outward
-/// bounds on `sigma_min`, `||(D_2 dF D_2^{-1})^{-1}||_2`, and `||dF^{-1}||_2`.
-pub fn certify_resistive_midpoint_coercivity(
+fn evaluate_coercivity_from_current(
     model: &HallCtModel,
-    midpoint_flux: &[[f64; 3]],
+    j_raw: &[[ScaledPairErr; 3]],
     timestep: f64,
+    mut budget: Option<&mut HallCtBudget>,
 ) -> Result<ResistiveCoercivityCertificate, CertifyError> {
     let eta = model.resistivity();
     if !(eta.is_finite() && eta > 0.0) {
@@ -57,8 +49,9 @@ pub fn certify_resistive_midpoint_coercivity(
     if !(timestep.is_finite() && timestep > 0.0) {
         return Err(CertifyError::InvalidTimestep);
     }
-    let sites = model.site_count();
-    validate_field(midpoint_flux, sites)?;
+    if let Some(b) = budget.as_deref_mut() {
+        b.check_cancellation()?;
+    }
 
     let spacing = model.spacing();
     let h_min = spacing[0].min(spacing[1]).min(spacing[2]);
@@ -76,20 +69,25 @@ pub fn certify_resistive_midpoint_coercivity(
         });
     }
 
-    let mut mid_scaled = alloc_buf(sites, [ScaledPairErr::ZERO; 3])?;
-    fill_scaled_field(midpoint_flux, &mut mid_scaled);
-    let mut j_raw = alloc_buf(sites, [ScaledPairErr::ZERO; 3])?;
-    backward_curl_weighted_scaled(model, &mid_scaled, &mut j_raw);
+    if let Some(b) = budget.as_deref_mut() {
+        b.charge(model.site_count() as u64)?;
+    }
 
     let h_sv = spacing.map(ScaledVal::from_f64);
     let coeff = model.hall_coefficient();
     let mut max_num_sq = ScaledVal::ZERO;
 
     for (site, &k_q) in coeff.iter().enumerate() {
+        if site != 0
+            && site.is_multiple_of(1024)
+            && let Some(b) = budget.as_deref()
+        {
+            b.check_cancellation()?;
+        }
         if k_q == 0.0 {
             continue;
         }
-        let j_cell = transverse_sum_exact(model, &j_raw, site, true);
+        let j_cell = transverse_sum_exact(model, j_raw, site, true);
         let mut norm_sq = ScaledVal::ZERO;
         for b in 0..3 {
             let comp = j_cell[b].abs_up().mul_abs_up(h_sv[b]);
@@ -98,6 +96,10 @@ pub fn certify_resistive_midpoint_coercivity(
         let k_sv = ScaledVal::from_f64(k_q);
         let k_sq = k_sv.mul_abs_up(k_sv);
         max_num_sq = max_num_sq.max_abs(k_sq.mul_abs_up(norm_sq));
+    }
+
+    if let Some(b) = budget {
+        b.check_cancellation()?;
     }
 
     // L^2 <= (1 / 16) * max_q (k_q^2 * ||diag(h) T_+ j_raw[q]||_2^2) / V^4.
@@ -133,4 +135,54 @@ pub fn certify_resistive_midpoint_coercivity(
         hodge_inverse_bound,
         euclidean_inverse_bound,
     })
+}
+
+/// Pre-commit resistive coercivity check reusing the exact midpoint current
+/// already assembled during [`crate::hall_ct::HallCtState::prepare`].
+///
+/// Works identically for unforced and externally forced steps because a
+/// step-constant external EMF drops out of the midpoint Jacobian `dF(m)`.
+pub(in crate::hall_ct) fn check_resistive_coercivity(
+    model: &HallCtModel,
+    current: &[[ScaledPairErr; 3]],
+    timestep: f64,
+    budget: &mut HallCtBudget,
+) -> Result<ResistiveCoercivityCertificate, CertifyError> {
+    evaluate_coercivity_from_current(model, current, timestep, Some(budget))
+}
+
+/// Certify mesh-uniform nonsingularity and inverse-norm bounds of the resistive Hall
+/// midpoint Jacobian `dF(midpoint_flux)` in `O(N)` time.
+///
+/// Exploits exact skew-symmetry of the whistler linearization `M_1` in the discrete Hodge
+/// metric `<u, v>_W` (`<y, M_1 y> = 0`) and bounds the Hall shear linearization `M_2` by
+/// `|<y, M_2 y>| <= L ||K y||_2 ||y||_2` with
+/// `L = (1 / 4) max_q (|k_q| / V^2 * ||diag(h_x, h_y, h_z) (T_+ C^*(H_2 m))[q]||_2)`.
+/// When the sufficient deficit bound `(dt / 2) L^2 / (4 eta) < 1`, returns guaranteed outward
+/// bounds on `sigma_min`, `||(D_2 dF D_2^{-1})^{-1}||_2`, and `||dF^{-1}||_2`.
+pub fn certify_resistive_midpoint_coercivity(
+    model: &HallCtModel,
+    midpoint_flux: &[[f64; 3]],
+    timestep: f64,
+) -> Result<ResistiveCoercivityCertificate, CertifyError> {
+    let eta = model.resistivity();
+    if !(eta.is_finite() && eta > 0.0) {
+        return Err(CertifyError::ZeroResistivity);
+    }
+    if !(timestep.is_finite() && timestep > 0.0) {
+        return Err(CertifyError::InvalidTimestep);
+    }
+    let sites = model.site_count();
+    validate_field(midpoint_flux, sites)?;
+
+    if model.hall_coeff_sup() == 0.0 {
+        return evaluate_coercivity_from_current(model, &[], timestep, None);
+    }
+
+    let mut mid_scaled = alloc_buf(sites, [ScaledPairErr::ZERO; 3])?;
+    fill_scaled_field(midpoint_flux, &mut mid_scaled);
+    let mut j_raw = alloc_buf(sites, [ScaledPairErr::ZERO; 3])?;
+    backward_curl_weighted_scaled(model, &mid_scaled, &mut j_raw);
+
+    evaluate_coercivity_from_current(model, &j_raw, timestep, None)
 }

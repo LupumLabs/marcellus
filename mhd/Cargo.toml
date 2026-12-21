@@ -3,14 +3,15 @@ name = "mhd"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
-description = "Periodic quasi-static magnetohydrodynamics for staggered Stokes flow and steady currents"
+default-run = "mhd"
+description = "Periodic quasi-static MHD, implicit Hall induction, formal certificates, and verifiable RLVR environments"
 license = "AGPL-3.0-only"
 repository = "https://github.com/LupumLabs/marcellus"
 documentation = "https://docs.rs/mhd"
 readme = "README.md"
-keywords = ["mhd", "stokes", "electromagnetics"]
+keywords = ["mhd", "stokes", "electromagnetics", "hall-mhd", "rlvr"]
 categories = ["science", "simulation"]
-include = ["/src/**", "/examples/hall_whistler.rs", "/examples/hall_stiff.rs", "/examples/hall_refinement.rs", "/examples/hall_inclusion.rs", "/examples/hall_temporal.rs", "/examples/rank_one_terminal_cover.rs", "/tests/**/*.rs", "/tests/fixtures/*.txt", "/README.md", "/LICENSE", "/Cargo.toml"]
+include = ["/src/**", "/examples/hall_whistler.rs", "/examples/hall_stiff.rs", "/examples/hall_refinement.rs", "/examples/hall_inclusion.rs", "/examples/hall_temporal.rs", "/examples/rank_one_terminal_cover.rs", "/examples/rlvr_rollout.rs", "/tests/**/*.rs", "/tests/fixtures/*.txt", "/README.md", "/LICENSE", "/Cargo.toml"]
 
 [dependencies]
 max = { path = "../max", version = "0.1.0" }
@@ -34,4 +35,9 @@ test = true
 [[example]]
 name = "rank_one_terminal_cover"
 path = "examples/rank_one_terminal_cover.rs"
+test = true
+
+[[example]]
+name = "rlvr_rollout"
+path = "examples/rlvr_rollout.rs"
 test = true

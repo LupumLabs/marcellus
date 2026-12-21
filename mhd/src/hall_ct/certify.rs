@@ -68,6 +68,7 @@ pub mod wave;
 pub use branch::{
     BranchCertification, BranchCertifyConfig, LiveBranchStep, certify_midpoint_branch,
 };
+pub(super) use coercivity::check_resistive_coercivity;
 pub use coercivity::{ResistiveCoercivityCertificate, certify_resistive_midpoint_coercivity};
 pub(super) use directional::check_directional;
 pub use directional::{DirectionalCertificate, DirectionalError};

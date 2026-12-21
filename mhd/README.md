@@ -161,6 +161,61 @@ survival from its exact rational offset. This requires exact masses and
 [window bounds](proofs/README.md#loss-from-a-partial-record) on the model,
 coupling and omitted survival. Keep the full state to continue the wave.
 
+## RLVR environment
+
+The [`rlvr`](src/rlvr.rs) module turns `mhd`'s Hall-CT and owned 3D periodic
+Stokes-MHD (`OwnedMhdState`) runtimes together with their formal certificates
+into a deterministic Reinforcement Learning with Verifiable Rewards (RLVR)
+environment with zero extra Cargo dependencies. Every transition separates hard
+soundness, certificate, safety, and budget gates (`GateReport`) from continuous
+task metrics (`ObjectiveScore`), and rolls back physical state atomically on any
+refusal while retaining billed logical work credits. Non-cancelled episodes on
+canonical seeded tasks export a version-2 SHA-256 `Transcript` (`MHDRLVR\x02`,
+whose binary encoding requires finite action values) that replays hermetically
+via `replay_and_verify` and `replay_and_verify_parallel`.
+
+| Task family (`TaskKind`) | Backend | Control action | Formal / physical gate | Failure mode caught |
+| --- | --- | --- | --- | --- |
+| `AdaptiveWhistler` | Pure-Hall CT | Timestep, solver (`Picard` / `Anderson` / `Newton` / `NewtonBackground`), relaxation | `certify_temporal` + `certify_frozen` pre-commit | Temporal reward hacking (zero Faraday residual with large ODE error) |
+| `ResistiveControl` | Resistive Hall CT | Sinusoidal `CoilDrive` modes, timestep, solver | `certify_resistive_coercivity` + outward-rounded peak edge-current safety bound | Unstable Hall shear or over-current coil spikes |
+| `BranchWitnessSynthesis` | Pure-Hall CT | Continuation slab count + terminal point attachment | Tier-1 `certify_midpoint_branch` | Under-resolved continuation slabs or seam-radius failure |
+| `MaterialWaveDesign` | Layered Hall CT | Per-cell Hall coefficient profile + timestep | Multi-step `WaveRun` field and defect bounds | Mismatched material profiles failing wave reconstruction |
+| `StokesShearControl` | Periodic 3D Stokes-MHD | Per-step 3-axis imposed induction, timestep, Anderson depth | Exact `BigInt` coupled energy closure, exact cumulative Ohmic heat, per-cell thermal hotspot cap, optional Tier-1 `MidpointModel` binding | Thermal hotspots, work-balance violations, or unverified braking |
+
+Training, evaluation, and auditing primitives built into `mhd::rlvr`:
+
+- **Branching & dense codecs:** `VecEnv::fork_group` branches sibling rollouts sharing `Arc` models for deterministic parallel stepping; `Observation::to_feature_vector` and `decode_normalized_action` provide dense numeric tensor codecs; `BaselinePolicy` supplies `ZeroControl` and `HeuristicClosedLoop` references across all five families.
+- **Anti-reward-hacking scoring & GRPO/RLOO:** `RewardScheme` (`BinaryVerified`, `GatedEfficiency`, `ShapedWithStrictGap`) enforces a strict `>= 0.5` dominance gap between verified (`[1.0, 2.0]`) and unverified (`[0.0, 0.5]`) episodes; `score_group` computes standardized GRPO advantages, leave-one-out centered RLOO advantages, and bounded unbiased `pass_at_k`.
+- **Split-safe evaluation, curriculum, and A/B regression gating:** `EvalSplit::{Train, Validation, Test}` derives top-2-bit disjoint seeds via `derive_split_seed`; `BenchmarkSuite::evaluate_parallel` emits SHA-256 digest-bound `SuiteReport`s; `compare_suite_reports` checks paired gains, regressions, and jointly verified credit ratios; `CurriculumScheduler` tracks integer-exact `Easy -> Medium -> Hard` progression with hysteresis and transition generations.
+- **Zero-trust dataset auditing & JSONL stdio server:** `RolloutRecord` parses and stores JSONL rollout records (performing structural and header checks), while `audit_rollout_dataset_parallel` independently replays them to verify digests and reject forged verdicts; `RlvrSession` (protocol v2, 21 commands) and the `mhd_rlvr` binary expose bounded JSONL stdio serving plus standalone `verify`, `verify-batch`, and `benchmark` subcommands.
+
+### Reference baseline (`EvalSplit::Test`, 2 episodes per family)
+
+Reproduce with `cargo run --release --locked --bin mhd_rlvr -- benchmark --split test --difficulty <easy|medium|hard> --episodes 2 --policy <zero_control|heuristic_closed_loop> --threads 4`:
+
+| Difficulty | `zero_control` | `heuristic_closed_loop` | `zero_control` digest prefix | `heuristic_closed_loop` digest prefix |
+| --- | --- | --- | --- | --- |
+| `easy` | 5/10 (50%, 125,456 credits) | 10/10 (100%, 73,360 credits) | `71368cdee078a28e` | `55829dab4a5bc02b` |
+| `medium` | 4/10 (40%, 287,136 credits) | 10/10 (100%, 397,712 credits) | `0478961072c2a969` | `78be05f4e003db69` |
+| `hard` | 4/10 (40%, 554,912 credits) | 10/10 (100%, 963,456 credits) | `2c4c87f1816af5e2` | `9350f1d61c81cbfb` |
+
+### Quickstart commands
+
+```sh
+# End-to-end 5-family CSV rollout showcase + JSON SuiteReport on stderr
+cargo run --release --locked --example rlvr_rollout
+
+# Bounded JSONL stdio RLVR server (protocol v2)
+cargo run --release --locked --bin mhd_rlvr
+
+# Standalone hermetic transcript and JSONL dataset auditors
+cargo run --release --locked --bin mhd_rlvr -- verify --hex -
+cargo run --release --locked --bin mhd_rlvr -- verify-batch --jsonl --threads 4 -
+
+# Parallel split-safe baseline benchmark
+cargo run --release --locked --bin mhd_rlvr -- benchmark --split test --difficulty easy --episodes 2 --threads 4
+```
+
 ## Verification
 
 Run `cargo test --locked` for the Rust suite and the library doctest. The Rust suite checks periodic seams, force and work pairing, analytic shear damping, endpoint potential and heat, and rollback after refused steps.

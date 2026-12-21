@@ -7,7 +7,7 @@ use navier::cartesian::{
 
 use crate::{
     Axis3, Error, Grid3, SolveOptions, Stokes3Cancellation, Stokes3Limits, TransverseTransfer,
-    energy, filled, transfer,
+    energy, filled, sha256::Sha256, transfer,
 };
 
 /// Fixed geometry, conductivity and imposed induction for a periodic Stokes–MHD model.
@@ -16,10 +16,13 @@ pub struct PeriodicMhd3 {
     stokes: PeriodicStokes3,
     circuit: Circuit,
     induction: Vec<[f64; 3]>,
+    default_induction: [f64; 3],
     zero_inflow: Vec<f64>,
     density: f64,
     face_mass: transfer::FaceMass,
     transfer: TransverseTransfer,
+    base_fingerprint: [u8; 32],
+    fingerprint: [u8; 32],
 }
 
 /// Installed velocity, pressure and time for one trajectory borrowing a [`PeriodicMhd3`].
@@ -116,9 +119,49 @@ impl StepBudget {
 }
 
 mod acceleration;
+mod owned;
 mod receipt;
 pub use acceleration::{CouplingError, CouplingWorkspace, MAX_COUPLING_DEPTH};
+pub use owned::{CheckpointError, MhdCheckpoint, OwnedMhdState, OwnedStepReceipt, ReplayStepError};
 pub use receipt::StepReceipt;
+
+fn compute_base_fingerprint(
+    grid: &Grid3,
+    density: f64,
+    viscosity: f64,
+    conductivity: &[f64],
+    induction: [f64; 3],
+) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"mhd::periodic::model::v1");
+    for &n in &grid.shape() {
+        h.update_usize(n);
+    }
+    for &l in &grid.lengths() {
+        h.update_f64(l);
+    }
+    h.update_f64(density);
+    h.update_f64(viscosity);
+    h.update_usize(conductivity.len());
+    for &sigma in conductivity {
+        h.update_f64(sigma);
+    }
+    for &b in &induction {
+        h.update_f64(b);
+    }
+    h.finalize()
+}
+
+fn finalize_fingerprint(base: [u8; 32], transfer: TransverseTransfer) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"mhd::periodic::transfer::v1");
+    h.update(&base);
+    h.update_u8(match transfer {
+        TransverseTransfer::Midpoint => 0,
+        TransverseTransfer::OrientedQuadratic => 1,
+    });
+    h.finalize()
+}
 
 struct ElectricEndpoint<'a> {
     acceleration: FaceAcceleration3<'a>,
@@ -189,14 +232,21 @@ impl PeriodicMhd3 {
                 faces: face_count,
             },
         )?;
+        let transfer = TransverseTransfer::default();
+        let base_fingerprint =
+            compute_base_fingerprint(grid, density, viscosity, conductivity, induction);
+        let fingerprint = finalize_fingerprint(base_fingerprint, transfer);
         Ok(Self {
             stokes,
             circuit,
             induction: filled(face_count, induction)?,
+            default_induction: induction,
             zero_inflow: filled(cells, 0.0)?,
             density,
             face_mass,
-            transfer: TransverseTransfer::default(),
+            transfer,
+            base_fingerprint,
+            fingerprint,
         })
     }
 
@@ -205,12 +255,29 @@ impl PeriodicMhd3 {
     #[must_use]
     pub fn with_transverse_transfer(mut self, transfer: TransverseTransfer) -> Self {
         self.transfer = transfer;
+        self.fingerprint = finalize_fingerprint(self.base_fingerprint, transfer);
         self
     }
 
     /// The fixed transfer used by all states borrowing this model.
     pub fn transverse_transfer(&self) -> TransverseTransfer {
         self.transfer
+    }
+
+    /// Default uniform magnetic induction vector `[Bx, By, Bz]` in T.
+    pub const fn default_induction(&self) -> [f64; 3] {
+        self.default_induction
+    }
+
+    /// Constant fluid density in kg/m³.
+    pub const fn density(&self) -> f64 {
+        self.density
+    }
+
+    /// Canonical SHA-256 fingerprint of this model's geometry, material properties,
+    /// default induction, and transverse transfer rule.
+    pub const fn fingerprint(&self) -> [u8; 32] {
+        self.fingerprint
     }
 
     /// Source of the cell order and positively oriented face order.
@@ -253,28 +320,91 @@ impl PeriodicMhd3 {
         })
     }
 
+    /// Shared zero-allocation step preflight validating limits, induction override,
+    /// timestep/endpoint progression, cached source divergence, cancellation, and minimum trial work.
+    pub(super) fn preflight_step(
+        &self,
+        source_time: f64,
+        source_divergence: f64,
+        timestep: f64,
+        induction_override: Option<[f64; 3]>,
+        limits: StepLimits,
+        budget: &StepBudget,
+    ) -> Result<(u64, u64), Error> {
+        limits.validate()?;
+        if let Some(b) = induction_override
+            && !b.into_iter().all(f64::is_finite)
+        {
+            return Err(Error::Induction);
+        }
+        let endpoint_time = source_time + timestep;
+        if !timestep.is_finite()
+            || timestep <= 0.0
+            || !(1.0 / timestep).is_finite()
+            || !endpoint_time.is_finite()
+            || endpoint_time <= source_time
+        {
+            return Err(Stokes3Error::Time.into());
+        }
+        check_divergence(source_divergence, limits.fluid.divergence)?;
+        budget.check_cancellation()?;
+        let cells = u64::try_from(self.grid().cells()).map_err(|_| Stokes3Error::Work)?;
+        // The endpoint measures three faces and one divergence per cell and
+        // closes the balance against one deposit per cell.
+        let endpoint_work = cells.checked_mul(5).ok_or(Stokes3Error::Work)?;
+        let trial_work = self
+            .stokes
+            .prepare_work_credits()?
+            .checked_add(endpoint_work)
+            .ok_or(Stokes3Error::Work)?;
+        budget.require_work(trial_work)?;
+        Ok((endpoint_work, trial_work))
+    }
+
+    #[cfg(test)]
     fn electric(
         &self,
         native: &[f64],
         options: SolveOptions,
         budget: &StepBudget,
     ) -> Result<ElectricEndpoint<'_>, Error> {
+        self.electric_with_induction(native, &self.induction, options, budget)
+    }
+
+    fn electric_with_induction(
+        &self,
+        native: &[f64],
+        induction: &[[f64; 3]],
+        options: SolveOptions,
+        budget: &StepBudget,
+    ) -> Result<ElectricEndpoint<'_>, Error> {
         let velocity = transfer::reconstruct(self.grid(), self.transfer, native)?;
-        self.solve_and_scatter(&velocity, budget, |inputs| {
+        self.solve_and_scatter_with_induction(&velocity, induction, budget, |inputs| {
             self.circuit.solve_potential(inputs, options)
         })
     }
 
+    #[cfg(test)]
     fn solve_and_scatter<'a>(
         &'a self,
         velocity: &[[f64; 3]],
         budget: &StepBudget,
         solve: impl FnOnce(PotentialInputs<'_>) -> Result<PotentialSolution<'a>, max::SolveError>,
     ) -> Result<ElectricEndpoint<'a>, Error> {
+        self.solve_and_scatter_with_induction(velocity, &self.induction, budget, solve)
+    }
+
+    fn solve_and_scatter_with_induction<'a>(
+        &'a self,
+        velocity: &[[f64; 3]],
+        induction: &[[f64; 3]],
+        budget: &StepBudget,
+        solve: impl FnOnce(PotentialInputs<'_>) -> Result<PotentialSolution<'a>, max::SolveError>,
+    ) -> Result<ElectricEndpoint<'a>, Error> {
         let inputs = PotentialInputs {
             electrode_potential: &[],
             velocity,
-            magnetic_induction: &self.induction,
+            magnetic_induction: induction,
             boundary_inflow: &self.zero_inflow,
         };
         budget.check_cancellation()?;
@@ -335,7 +465,21 @@ impl<'a> MhdState<'a> {
         limits: StepLimits,
         budget: &mut StepBudget,
     ) -> Result<StepReceipt<'a>, Error> {
-        self.advance_inner(timestep, limits, budget, None)
+        self.advance_inner(timestep, None, limits, budget, None)
+    }
+
+    /// Advance one backward-Euler step using an explicit per-step uniform imposed
+    /// magnetic induction vector `[Bx, By, Bz]` in T instead of the model's default induction.
+    ///
+    /// Preserves all coupled fluid, electrical, and exact discrete energy balance checks.
+    pub fn advance_with_induction(
+        &mut self,
+        timestep: f64,
+        induction: [f64; 3],
+        limits: StepLimits,
+        budget: &mut StepBudget,
+    ) -> Result<StepReceipt<'a>, Error> {
+        self.advance_inner(timestep, Some(induction), limits, budget, None)
     }
 
     /// Accelerate the coupled load equation with restarted Anderson mixing.
@@ -358,40 +502,46 @@ impl<'a> MhdState<'a> {
         budget: &mut StepBudget,
     ) -> Result<StepReceipt<'a>, CouplingError> {
         workspace.check_size(self.velocity().len())?;
-        Ok(self.advance_inner(timestep, limits, budget, Some(workspace))?)
+        Ok(self.advance_inner(timestep, None, limits, budget, Some(workspace))?)
+    }
+
+    /// Accelerate a step with restarted Anderson mixing under an explicit per-step
+    /// uniform imposed magnetic induction vector `[Bx, By, Bz]` in T.
+    pub fn advance_with_anderson_with_induction(
+        &mut self,
+        timestep: f64,
+        induction: [f64; 3],
+        limits: StepLimits,
+        workspace: &mut CouplingWorkspace,
+        budget: &mut StepBudget,
+    ) -> Result<StepReceipt<'a>, CouplingError> {
+        workspace.check_size(self.velocity().len())?;
+        Ok(self.advance_inner(timestep, Some(induction), limits, budget, Some(workspace))?)
     }
 
     fn advance_inner(
         &mut self,
         timestep: f64,
+        induction_override: Option<[f64; 3]>,
         limits: StepLimits,
         budget: &mut StepBudget,
         mut mixer: Option<&mut CouplingWorkspace>,
     ) -> Result<StepReceipt<'a>, Error> {
-        limits.validate()?;
-        let source_time = self.time();
-        let endpoint_time = source_time + timestep;
-        if !timestep.is_finite()
-            || timestep <= 0.0
-            || !(1.0 / timestep).is_finite()
-            || !endpoint_time.is_finite()
-            || endpoint_time <= source_time
-        {
-            return Err(Stokes3Error::Time.into());
-        }
-        check_divergence(self.divergence, limits.fluid.divergence)?;
-        budget.check_cancellation()?;
         let model = self.model;
-        let cells = u64::try_from(model.grid().cells()).map_err(|_| Stokes3Error::Work)?;
-        // The endpoint measures three faces and one divergence per cell and
-        // closes the balance against one deposit per cell.
-        let endpoint_work = cells.checked_mul(5).ok_or(Stokes3Error::Work)?;
-        let trial_work = model
-            .stokes
-            .prepare_work_credits()?
-            .checked_add(endpoint_work)
-            .ok_or(Stokes3Error::Work)?;
-        budget.require_work(trial_work)?;
+        let source_time = self.time();
+        let (endpoint_work, trial_work) = model.preflight_step(
+            source_time,
+            self.divergence,
+            timestep,
+            induction_override,
+            limits,
+            budget,
+        )?;
+        let induction_owned = match induction_override {
+            Some(b) => Some(filled(model.grid().face_count(), b)?),
+            None => None,
+        };
+        let induction_slice: &[[f64; 3]] = induction_owned.as_deref().unwrap_or(&model.induction);
 
         let mut acceleration = if let Some(history) = &mut mixer {
             history.reset(self.velocity(), timestep);
@@ -400,7 +550,7 @@ impl<'a> MhdState<'a> {
                 .force(filled(model.grid().face_count(), 0.0)?)?
         } else {
             model
-                .electric(self.velocity(), limits.electric, budget)?
+                .electric_with_induction(self.velocity(), induction_slice, limits.electric, budget)?
                 .acceleration
         };
         let mut iteration = 0;
@@ -412,8 +562,12 @@ impl<'a> MhdState<'a> {
                     .prepare(acceleration, timestep, limits.fluid, &mut budget.fluid)?;
             budget.require_work(endpoint_work)?;
             let candidate = trial.candidate();
-            let endpoint =
-                model.electric(candidate.velocity().as_slice(), limits.electric, budget)?;
+            let endpoint = model.electric_with_induction(
+                candidate.velocity().as_slice(),
+                induction_slice,
+                limits.electric,
+                budget,
+            )?;
             budget.check_cancellation()?;
             let diagnostic = model.stokes.measure_for_energy(
                 trial.source().velocity(),
@@ -450,7 +604,7 @@ impl<'a> MhdState<'a> {
             };
 
             match approval {
-                Ok((energy, cell_ohmic_heat)) => {
+                Ok((energy, energy_balance_ceiling, cell_ohmic_heat)) => {
                     let receipt = StepReceipt {
                         source_time,
                         endpoint_time: candidate.time(),
@@ -460,6 +614,7 @@ impl<'a> MhdState<'a> {
                         max_divergence: diagnostic.maximum_divergence,
                         electric: endpoint.solution,
                         duration: timestep,
+                        energy_balance_ceiling,
                         energy,
                         cell_ohmic_heat,
                     };
@@ -504,7 +659,7 @@ impl<'a> MhdState<'a> {
 }
 
 impl StepLimits {
-    fn validate(self) -> Result<(), Error> {
+    pub(super) fn validate(self) -> Result<(), Error> {
         if [
             self.fluid.momentum,
             self.fluid.divergence,

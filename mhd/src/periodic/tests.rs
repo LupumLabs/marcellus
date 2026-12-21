@@ -121,7 +121,7 @@ fn density_scales_work_before_projecting_a_subnormal_native_force() {
         endpoint.solution.currents().power().mechanical_power(),
         -exact
     );
-    let (ledger, heat) = energy::account(
+    let (ledger, balance_ceiling, heat) = energy::account(
         model.grid(),
         &endpoint.solution,
         &native,
@@ -129,6 +129,7 @@ fn density_scales_work_before_projecting_a_subnormal_native_force() {
         &mut work_budget,
     )
     .unwrap();
+    assert_eq!(balance_ceiling, 0.0);
     assert_eq!(ledger.native_force_work, -exact);
     assert_eq!(ledger.lorentz_work, -exact);
     assert_eq!(ledger.kinetic_before, 2.25 * exact);
@@ -353,8 +354,9 @@ fn two_half_subnormal_face_deposits_make_one_cell_quantum() {
         )
         .unwrap();
     assert_eq!(native.maximum_momentum, 0.0);
-    let (ledger, heat) =
+    let (ledger, balance_ceiling, heat) =
         energy::account(model.grid(), &endpoint.solution, &native, 0.0, &mut budget).unwrap();
+    assert_eq!(balance_ceiling, 0.0);
     assert_eq!(heat, vec![f64::from_bits(1); 64]);
     assert_eq!(ledger.kinetic_before, f64::from_bits(200));
     assert_eq!(ledger.kinetic_after, f64::from_bits(128));
@@ -417,8 +419,9 @@ fn force_and_native_work_use_the_same_unrounded_subnormal_mass() {
         )
         .unwrap();
     assert_eq!(native.maximum_momentum, 0.0);
-    let (ledger, heat) =
+    let (ledger, balance_ceiling, heat) =
         energy::account(model.grid(), &endpoint.solution, &native, 0.0, &mut budget).unwrap();
+    assert_eq!(balance_ceiling, 0.0);
     assert_eq!(ledger.native_force_work, -384.0 * q);
     assert_eq!(ledger.lorentz_work, -384.0 * q);
     assert_eq!(ledger.circuit_heat, 384.0 * q);
@@ -490,8 +493,9 @@ fn circuit_work_integrates_face_powers_before_rounding_each_channel() {
         .unwrap();
     let projected = 24.0_f64.next_up();
     assert_eq!(native.force_joules, -projected);
-    let (ledger, heat) =
+    let (ledger, balance_ceiling, heat) =
         energy::account(grid, &endpoint.solution, &native, 0.0, &mut budget).unwrap();
+    assert_eq!(balance_ceiling, 0.0);
     assert!(
         heat.iter()
             .enumerate()
@@ -613,7 +617,8 @@ fn heat_phase_requires_credits_for_every_cell_after_endpoint_measurement() {
             assert!(matches!(result, Err(Error::Fluid(Stokes3Error::Work))));
             assert_eq!(budget.remaining(), heat_credits);
         } else {
-            let (ledger, heat) = result.unwrap();
+            let (ledger, balance_ceiling, heat) = result.unwrap();
+            assert_eq!(balance_ceiling, 0.0);
             assert_eq!(heat, vec![1.0; grid.cells()]);
             assert_eq!(ledger.balance, 0.0);
             assert_eq!(budget.remaining(), heat_credits - cells);
@@ -779,4 +784,195 @@ fn nonfinite_load_extrapolation_and_residual_allow_measured_load_fallback() {
             .unwrap(),
         pulse(1.0)
     );
+}
+
+#[test]
+fn imposed_induction_control_owned_state_checkpoints_and_midpoint_binding() {
+    use std::sync::Arc;
+
+    use crate::{
+        CheckpointError, OwnedMhdState, ReplayStepError, TransverseTransfer,
+        signed_current_replay::ReplayLimits,
+    };
+
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<PeriodicMhd3>();
+    assert_send_sync::<OwnedMhdState>();
+
+    let grid = Grid3::new(
+        [4; 3],
+        [4.0, 8.0, 12.0],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    let base_model =
+        PeriodicMhd3::new(grid.clone(), 2.0, 0.15, &[3.0; 192], [0.0, 0.25, 0.0]).unwrap();
+    let quad_model = PeriodicMhd3::new(grid.clone(), 2.0, 0.15, &[3.0; 192], [0.0, 0.25, 0.0])
+        .unwrap()
+        .with_transverse_transfer(TransverseTransfer::OrientedQuadratic);
+    assert_ne!(base_model.fingerprint(), quad_model.fingerprint());
+
+    let model = Arc::new(base_model);
+    let initial: Vec<f64> = model
+        .grid()
+        .faces()
+        .map(|face| match face.axis() {
+            Axis3::X => [1.0, 0.0, -1.0, 0.0][model.grid().coordinates(face.tail()).unwrap()[1]],
+            Axis3::Y | Axis3::Z => 0.0,
+        })
+        .collect();
+    let limits = StepLimits {
+        fluid: Stokes3Limits {
+            workspace_values: 100_000,
+            momentum: 1e-12,
+            divergence: 1e-12,
+            velocity_imaginary: 1e-12,
+            pressure_imaginary: 1e-12,
+            work_balance: 1e-10,
+        },
+        electric: SolveOptions {
+            tolerance_amperes: 1e-12,
+            max_iterations: 200,
+        },
+        coupling_iterations: NonZeroU32::new(40).unwrap(),
+        energy_joules: 1e-9,
+    };
+
+    let mut owned = OwnedMhdState::new(Arc::clone(&model), initial.clone(), 0.0, 1e-12).unwrap();
+    let cp0 = owned.checkpoint().unwrap();
+
+    // Zero-credit preflight fails cleanly before cloning or expanding induction on both borrowed and owned paths.
+    let mut borrowed_zero = model.state(initial.clone(), 0.0, 1e-12).unwrap();
+    let mut zero_budget = StepBudget::new(0);
+    assert!(matches!(
+        borrowed_zero.advance_with_induction(0.05, [0.0, 1.0, 0.0], limits, &mut zero_budget),
+        Err(Error::Fluid(Stokes3Error::Work))
+    ));
+    assert!(matches!(
+        owned.advance_with_induction(0.05, [0.0, 1.0, 0.0], limits, &mut zero_budget),
+        Err(Error::Fluid(Stokes3Error::Work))
+    ));
+    assert_eq!(zero_budget.remaining(), 0);
+    assert_eq!(owned.step(), 0);
+
+    // Nonfinite imposed induction fails before charging work and leaves state untouched.
+    let mut budget = StepBudget::new(2_000_000);
+    let rem_before = budget.remaining();
+    assert!(matches!(
+        owned.advance_with_induction(0.05, [f64::NAN, 0.0, 0.0], limits, &mut budget),
+        Err(Error::Induction)
+    ));
+    assert_eq!(budget.remaining(), rem_before);
+    assert_eq!(owned.step(), 0);
+
+    // Parallel induction B || u_x yields zero Ohmic heat; transverse B_y yields strong braking.
+    let r_par = owned
+        .advance_with_induction(0.05, [1.5, 0.0, 0.0], limits, &mut budget)
+        .unwrap();
+    assert_eq!(r_par.step, 1);
+    assert_eq!(r_par.imposed_induction, [1.5, 0.0, 0.0]);
+    assert_eq!(r_par.energy.ohmic_heat, 0.0);
+
+    owned.restore_checkpoint(&cp0).unwrap();
+    assert_eq!(owned.step(), 0);
+    assert_eq!(owned.velocity(), initial.as_slice());
+
+    // Multi-step equivalence between borrowed MhdState and OwnedMhdState across alternating
+    // explicit overrides and model defaults, plus nonzero-step checkpoint restore and continuation.
+    let mut borrowed = model.state(initial.clone(), 0.0, 1e-12).unwrap();
+    let mut ws_owned = CouplingWorkspace::for_model(&model, 4).unwrap();
+    let mut ws_borrowed = CouplingWorkspace::for_model(&model, 4).unwrap();
+
+    let o1 = owned
+        .advance_with_anderson_with_induction(
+            0.05,
+            [0.0, 1.0, 0.0],
+            limits,
+            &mut ws_owned,
+            &mut budget,
+        )
+        .unwrap();
+    let b1 = borrowed
+        .advance_with_anderson_with_induction(
+            0.05,
+            [0.0, 1.0, 0.0],
+            limits,
+            &mut ws_borrowed,
+            &mut budget,
+        )
+        .unwrap();
+    assert_eq!(o1.energy, b1.energy);
+    assert!(o1.energy.ohmic_heat > 0.0);
+    assert!(o1.energy.kinetic_after < r_par.energy.kinetic_after);
+    assert_eq!(owned.velocity(), borrowed.velocity());
+    assert_eq!(owned.pressure(), borrowed.pressure());
+
+    let cp1 = owned.checkpoint().unwrap();
+    assert_eq!(cp1.step(), 1);
+
+    let o2 = owned.advance(0.05, limits, &mut budget).unwrap();
+    let b2 = borrowed.advance(0.05, limits, &mut budget).unwrap();
+    assert_eq!(o2.imposed_induction, [0.0, 0.25, 0.0]);
+    assert_eq!(o2.energy, b2.energy);
+    assert_eq!(owned.velocity(), borrowed.velocity());
+    assert_eq!(owned.pressure(), borrowed.pressure());
+    assert_eq!(owned.step(), 2);
+
+    // Restoring step-1 checkpoint reproduces pressure, time, divergence, step, and step-2 continuation identically.
+    owned.restore_checkpoint(&cp1).unwrap();
+    assert_eq!(owned.step(), cp1.step());
+    assert_eq!(owned.time(), cp1.time());
+    assert_eq!(owned.divergence(), cp1.divergence());
+    assert_eq!(owned.velocity(), cp1.velocity());
+    assert_eq!(owned.pressure(), cp1.pressure());
+    let o2_replay = owned.advance(0.05, limits, &mut budget).unwrap();
+    assert_eq!(o2_replay, o2);
+
+    // Checkpoint mismatch against a different transfer model fails closed.
+    let mut quad_state =
+        OwnedMhdState::new(Arc::new(quad_model), initial.clone(), 0.0, 1e-12).unwrap();
+    assert_eq!(quad_state.restore_checkpoint(&cp0), Err(CheckpointError));
+
+    // Midpoint replay binding rolls back complete state atomically while keeping native work charged.
+    owned.restore_checkpoint(&cp1).unwrap();
+    let before_fail = owned.checkpoint().unwrap();
+    let rem_before_fail = budget.remaining();
+    let bad_replay = owned.advance_and_bind_midpoint(
+        0.05,
+        Some([0.0, 0.5, 0.0]),
+        limits,
+        Some(&mut ws_owned),
+        -58,
+        ReplayLimits {
+            faces: 0,
+            cells: 64,
+            owners: 64,
+        },
+        &mut budget,
+    );
+    assert!(matches!(bad_replay, Err(ReplayStepError::Midpoint(_))));
+    assert_eq!(owned.checkpoint().unwrap(), before_fail);
+    assert!(budget.remaining() < rem_before_fail);
+
+    let (ok_receipt, midpoint_model) = owned
+        .advance_and_bind_midpoint(
+            0.05,
+            Some([0.0, 0.5, 0.0]),
+            limits,
+            Some(&mut ws_owned),
+            -58,
+            ReplayLimits {
+                faces: 192,
+                cells: 64,
+                owners: 64,
+            },
+            &mut budget,
+        )
+        .unwrap();
+    assert_eq!(ok_receipt.step, 2);
+    assert_eq!(owned.step(), 2);
+    assert!(midpoint_model.units().duration_significand.get() > 0);
 }

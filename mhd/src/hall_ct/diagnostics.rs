@@ -1,5 +1,5 @@
 use super::{
-    HallCtError, HallCtGridLimits, HallCtModel, HallCtSpec, HallCtStage, HallCtState,
+    HallCtBudget, HallCtError, HallCtGridLimits, HallCtModel, HallCtSpec, HallCtStage, HallCtState,
     arith::{ScaledPairErr, ScaledVal, exact_mul_pair, exact_sum_pair},
     operator::{
         backward_curl_weighted_at, cmp_terms_sq_exact, exact_cell_b_num_terms,
@@ -7,7 +7,8 @@ use super::{
         magnetic_energy, magnetic_energy_fluctuation, max_divergence_for_extents,
         model_volume_exact, ohmic_power_exact, round_exact_ratio, scaled_norm3,
     },
-    spec::checked_site_count,
+    spec::{checked_site_count, spec_fingerprint},
+    spectrum::{HallCtSpectrum, compute_spectrum},
     try_vec_filled,
 };
 
@@ -74,6 +75,48 @@ pub struct HallCtEvaluation {
     pub fields: HallCtFieldView,
 }
 
+/// Lightweight validated checkpoint bound to a specific compiled [`HallCtModel`].
+///
+/// Unlike [`HallCtSnapshot`], a checkpoint omits the model specification and can
+/// be restored in place via [`HallCtState::restore_checkpoint`] without
+/// allocating or recompiling periodic neighbor tables.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HallCtCheckpoint {
+    extents: [usize; 3],
+    model_fingerprint: [u8; 32],
+    flux: Vec<[f64; 3]>,
+    time: f64,
+    step: u64,
+    divergence: f64,
+}
+
+impl HallCtCheckpoint {
+    /// Grid extents `[nx, ny, nz]` of the captured state.
+    pub const fn extents(&self) -> [usize; 3] {
+        self.extents
+    }
+    /// Canonical SHA-256 fingerprint of the compiled [`HallCtModel`] that created this checkpoint.
+    pub const fn model_fingerprint(&self) -> [u8; 32] {
+        self.model_fingerprint
+    }
+    /// Captured lower-face magnetic flux in x-fastest order.
+    pub fn flux(&self) -> &[[f64; 3]] {
+        &self.flux
+    }
+    /// Captured simulation time in seconds.
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+    /// Captured installed step count.
+    pub const fn step(&self) -> u64 {
+        self.step
+    }
+    /// Captured maximum absolute cell flux divergence in Wb.
+    pub const fn divergence(&self) -> f64 {
+        self.divergence
+    }
+}
+
 /// Self-contained checkpoint of a [`HallCtState`] for rollback, replay, or serialization.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HallCtSnapshot {
@@ -85,6 +128,39 @@ pub struct HallCtSnapshot {
     pub time: f64,
     /// Installed step count.
     pub step: u64,
+}
+
+/// Conservative outward upper bound on `max_{q,a} |J_{q,a}|` in A/m^2 for `flux`.
+///
+/// Rounds strictly upward at every intermediate step so an exact edge current
+/// slightly exceeding a representable limit cannot round down and pass a safety gate.
+pub(crate) fn max_current_density_upper(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+) -> Result<f64, HallCtError> {
+    let spacing = model.spacing();
+    let h_sv = spacing.map(ScaledVal::from_f64);
+    let h2 = hodge_exact_scaled(model);
+    let v_lo = h_sv[0].mul_abs_down(h_sv[1]).mul_abs_down(h_sv[2]);
+    let v2_lo = v_lo.mul_abs_down(v_lo);
+    let mut peak = ScaledVal::ZERO;
+    for site in 0..model.site_count() {
+        for (a, &ha) in h_sv.iter().enumerate() {
+            let raw = backward_curl_weighted_at(model, flux, h2, site, a);
+            let j_up = raw.abs_up().mul_abs_up(ha).div_abs_up(v2_lo);
+            peak = peak.max_abs(j_up);
+        }
+    }
+    peak.to_abs_f64_up(HallCtStage::Operator)
+}
+
+/// Exact discrete magnetic fluctuation energy for an arbitrary candidate flux field.
+pub(crate) fn fluctuation_energy_for_flux(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+) -> Result<f64, HallCtError> {
+    let guide = exact_guide_flux(flux)?;
+    magnetic_energy_fluctuation(model, flux, guide, &mut || Ok(()))
 }
 
 fn compute_current_raw_f64(
@@ -374,6 +450,104 @@ impl HallCtState {
             diagnostics,
             fields,
         })
+    }
+
+    /// Capture a lightweight validated [`HallCtCheckpoint`] bound to this state's model.
+    pub fn checkpoint(&self) -> Result<HallCtCheckpoint, HallCtError> {
+        let mut flux = Vec::new();
+        flux.try_reserve_exact(self.flux().len())
+            .map_err(|_| HallCtError::Allocation)?;
+        flux.extend_from_slice(self.flux());
+        Ok(HallCtCheckpoint {
+            extents: self.model().extents(),
+            model_fingerprint: self.model().fingerprint(),
+            flux,
+            time: self.time(),
+            step: self.step(),
+            divergence: self.divergence(),
+        })
+    }
+
+    /// Restore a [`HallCtCheckpoint`] in place without allocating or recompiling the model.
+    ///
+    /// Fails closed (leaving `self` untouched) if the checkpoint belongs to a different
+    /// model geometry or parameter specification. Restoring clears prior-step provenance
+    /// and mints a fresh run identity.
+    pub fn restore_checkpoint(&mut self, checkpoint: &HallCtCheckpoint) -> Result<(), HallCtError> {
+        let expected = self.model().extents();
+        if checkpoint.extents != expected {
+            return Err(HallCtError::ModelMismatch {
+                expected,
+                actual: checkpoint.extents,
+            });
+        }
+        if checkpoint.model_fingerprint != self.model().fingerprint() {
+            return Err(HallCtError::CheckpointModelMismatch);
+        }
+        if checkpoint.flux.len() != self.model().site_count() {
+            return Err(HallCtError::FieldShape {
+                expected: self.model().site_count(),
+                actual: checkpoint.flux.len(),
+            });
+        }
+        self.restore_validated_in_place(
+            &checkpoint.flux,
+            checkpoint.time,
+            checkpoint.step,
+            checkpoint.divergence,
+        );
+        Ok(())
+    }
+
+    /// Validate and restore a [`HallCtSnapshot`] in place, reusing the compiled model.
+    ///
+    /// Rejects snapshots whose specification does not match the installed model or whose
+    /// fields violate finiteness or `divergence_limit`, leaving `self` untouched on failure.
+    pub fn restore_from_snapshot(
+        &mut self,
+        snapshot: &HallCtSnapshot,
+        divergence_limit: f64,
+    ) -> Result<(), HallCtError> {
+        let expected = self.model().extents();
+        if snapshot.spec.extents != expected {
+            return Err(HallCtError::ModelMismatch {
+                expected,
+                actual: snapshot.spec.extents,
+            });
+        }
+        if spec_fingerprint(&snapshot.spec) != self.model().fingerprint() {
+            return Err(HallCtError::CheckpointModelMismatch);
+        }
+        let sites = self.model().site_count();
+        super::solver::validate_state_inputs(
+            sites,
+            &snapshot.flux,
+            snapshot.time,
+            divergence_limit,
+        )?;
+        let divergence = max_divergence_for_extents(expected, &snapshot.flux)?;
+        if divergence > divergence_limit {
+            return Err(HallCtError::DivergenceExceeded {
+                actual: divergence,
+                limit: divergence_limit,
+            });
+        }
+        self.restore_validated_in_place(&snapshot.flux, snapshot.time, snapshot.step, divergence);
+        Ok(())
+    }
+
+    /// Compute a compact deterministic 3D Fourier spectral summary of the magnetic field.
+    pub fn spectral_summary(&self, max_modes: usize) -> Result<HallCtSpectrum, HallCtError> {
+        compute_spectrum(self, max_modes, None)
+    }
+
+    /// Compute a compact deterministic 3D Fourier spectral summary while billing `budget`.
+    pub fn spectral_summary_metered(
+        &self,
+        max_modes: usize,
+        budget: &mut HallCtBudget,
+    ) -> Result<HallCtSpectrum, HallCtError> {
+        compute_spectrum(self, max_modes, Some(budget))
     }
 
     /// Export a self-contained [`HallCtSnapshot`] of the currently installed state.

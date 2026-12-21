@@ -33,6 +33,7 @@ pub struct StepReceipt<'a> {
     pub cell_ohmic_heat: Vec<f64>,
     pub(super) electric: PotentialSolution<'a>,
     pub(super) duration: f64,
+    pub(super) energy_balance_ceiling: f64,
 }
 
 impl<'a> StepReceipt<'a> {
@@ -44,6 +45,11 @@ impl<'a> StepReceipt<'a> {
     /// Timestep supplied to the accepted solve and energy accounting, in seconds.
     pub const fn duration(&self) -> f64 {
         self.duration
+    }
+
+    /// Outward upper bound on the exact full-step energy balance magnitude, in J.
+    pub const fn energy_balance_ceiling(&self) -> f64 {
+        self.energy_balance_ceiling
     }
 
     /// Prepare the exact midpoint-heat verifier for this accepted electrical endpoint.

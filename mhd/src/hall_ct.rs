@@ -40,16 +40,21 @@ mod energy_replay;
 mod operator;
 mod solver;
 mod spec;
+mod spectrum;
 
 #[cfg(test)]
 mod tests;
 
-pub use diagnostics::{HallCtDiagnostics, HallCtEvaluation, HallCtFieldView, HallCtSnapshot};
+pub use diagnostics::{
+    HallCtCheckpoint, HallCtDiagnostics, HallCtEvaluation, HallCtFieldView, HallCtSnapshot,
+};
+pub(crate) use diagnostics::{fluctuation_energy_for_flux, max_current_density_upper};
 pub use solver::{
     HallCtLimits, HallCtReceipt, HallCtState, HallCtWorkspace, MAX_ANDERSON_DEPTH,
     MAX_KRYLOV_DIMENSION, PreparedHallStep,
 };
 pub use spec::{HallCtControl, HallCtGridLimits, HallCtModel, HallCtSpec};
+pub use spectrum::{HallCtMode, HallCtSpectrum};
 
 /// Cooperative cancellation token shared across stepping and background workers.
 #[derive(Clone, Debug, Default)]
@@ -194,6 +199,9 @@ pub enum HallCtError {
         /// Supplied grid extents.
         actual: [usize; 3],
     },
+    /// Checkpoint or snapshot belonged to a different compiled model specification.
+    #[error("checkpoint or snapshot model parameters do not match the installed model")]
+    CheckpointModelMismatch,
     /// Timestep or time sum was nonpositive, nonfinite, did not advance time, or the step counter reached `u64::MAX`.
     #[error("invalid timestep, non-advancing endpoint time, or exhausted step counter")]
     InvalidTimestep,

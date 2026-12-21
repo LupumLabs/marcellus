@@ -4,7 +4,7 @@
 
 ## Install
 
-Add `mhd = "0.1"` to your dependencies. The registry release uses `max` 0.1 and `navier` 0.3 with Navier's `simulation` feature, and requires Rust 1.98 or later.
+Add `mhd = "0.2"` to your dependencies (or install the RLVR CLI/server with `cargo install mhd --bin mhd_rlvr`). The registry release uses `max` 0.1 and `navier` 0.3 with Navier's `simulation` feature, and requires Rust 1.98 or later.
 
 ## Run from source
 

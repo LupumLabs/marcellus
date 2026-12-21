@@ -43,3 +43,39 @@ jobs:
 
       - name: MHD RLVR integration, corpus, and rollout checks
         run: cargo test -p mhd --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
+
+  chiaroscuro:
+    name: Chiaroscuro (Format, Clippy, Docs, Tests, and Proof Audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chiaroscuro
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: chiaroscuro
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Lean 4 proof manifest and axiom audit
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 proofs/security-analysis/check.py
+          PYTHONDONTWRITEBYTECODE=1 python3 proofs/security-analysis/test_check.py

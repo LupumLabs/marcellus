@@ -1,0 +1,63 @@
+[workspace]
+members = [
+  "crates/scuro-kernel",
+  "crates/scuro",
+  "crates/clero",
+  "crates/claro"
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.14.0"
+edition = "2024"
+authors = ["Will <will@owlroute.com>"]
+license = "AGPL-3.0-only"
+repository = "https://github.com/owlroute/chiaroscuro"
+readme = "README.md"
+keywords = ["capital", "markets", "security", "analysis"]
+categories = ["artificial-intelligence", "simulation", "value-formatting", "visualization"]
+rust-version = "1.92"
+
+[workspace.dependencies]
+burn-autodiff = { version = "=0.21.0", default-features = false, features = ["std"] }
+burn-core = { version = "=0.21.0", default-features = false, features = ["std"] }
+burn-ndarray = { version = "=0.21.0", default-features = false, features = ["std"] }
+burn-nn = { version = "=0.21.0", default-features = false, features = ["std"] }
+burn-optim = { version = "=0.21.0", default-features = false, features = ["std"] }
+fluent-uri = { version = "=0.4.1", default-features = false, features = ["alloc"] }
+jiff = { version = "=0.2.32", default-features = false, features = ["alloc"] }
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
+num-bigint = { version = "=0.4.6", default-features = false }
+num-integer = { version = "=0.1.46", default-features = false }
+num-traits = { version = "=0.2.19", default-features = false }
+quick-xml = { version = "=0.39.2", default-features = false }
+rust_decimal = { version = "=1.42.1", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+sha2 = { version = "=0.11.0", default-features = false }
+thiserror = "2.0"
+
+# Testing
+proptest = "1.8"
+serde_json = "=1.0.150"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.bench]
+inherits = "release"
+
+# More reasonable lints at workspace level
+[workspace.lints.rust]
+unsafe_code = "forbid"
+# Don't deny unused_results at workspace level - too strict during development
+
+[workspace.lints.clippy]
+# Core safety lints only
+all = "warn"
+# Don't enable nursery/pedantic at workspace level - let crates opt in

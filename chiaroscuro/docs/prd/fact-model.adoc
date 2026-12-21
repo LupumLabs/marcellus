@@ -1,0 +1,1094 @@
+= WIP PRD: Reported Fundamentals Fact Model
+:toc: left
+:toclevels: 3
+:icons: font
+
+[WARNING]
+====
+This PRD is work in progress. It records the fact substrate that must precede
+`LineItem`, `Statement`, and model-facing `Fundamentals` APIs.
+====
+
+== Problem
+
+Public-company fundamentals are not a rectangular table keyed only by firm,
+period, and line item. A reported fact also depends on its taxonomy concept,
+entity scope, exact instant or duration, unit, dimensions, filing occurrence,
+declared accuracy, and publication history. The same semantic coordinates may
+legitimately have multiple reported occurrences.
+
+A model optimized only for encoder convenience would discard extension
+concepts, restatement history, source signs, dimensions, presentation
+relationships, or rounding information. A model optimized only for archival
+fidelity would leak taxonomy and filing complexity into every model API. The
+product therefore needs separate source-faithful and analytical layers.
+
+== Goals
+
+* Preserve complete as-filed evidence and make every transformation traceable.
+* Treat US GAAP and IFRS taxonomies as first-class source frameworks while
+  preserving filer and jurisdictional extensions.
+* Represent monetary, share, per-share, pure, and extension units without a
+  closed unit enum.
+* Distinguish economic time from publication and observation time.
+* Preserve extension concepts and dimensions without weakening typed views for
+  concepts the domain understands.
+* Express statement structure and accounting relationships as typed graphs
+  over facts.
+* Enforce strong construction invariants for generated futures while reporting
+  observed-data incompleteness and rounding honestly.
+* Produce deterministic, normalized views suitable for `clero` without making
+  normalization part of the reported fact.
+
+== Non-goals
+
+* Reconstruct journal entries from public financial statements.
+* Treat an SEC convenience API or vendor panel as a non-lossy source.
+* Model an order book or intraday market microstructure.
+* Freeze all reporting concepts into a closed Rust enum.
+* Infer that an omitted XBRL dimension means consolidated totals without
+  consulting taxonomy defaults and context.
+
+== Layered domain model
+
+[source,text]
+----
+immutable filing package
+    |
+    v
+source-faithful fact and taxonomy graph
+    |
+    v
+validated semantic facts
+    |
+    +----> statement views and reconciliation assertions
+    |                    |
+    |                    v
+    +------------> normalized encoder panel
+
+optional generated ledger <---- explicit hypotheses or generated futures
+----
+
+=== Filing package
+
+`REQUIREMENT`: The archival source is the complete official filing package and
+its discoverable taxonomy set, content-addressed from the received bytes. An
+accession, URL, vendor identifier, or parsed fact set is metadata, not the
+content identity.
+
+`REQUIREMENT`: `SourceDocument` owns bounded immutable bytes and mints its
+`SourceDocumentDigest` only by hashing those bytes with SHA-256. Package paths
+are bounded relative logical names with `/` separators and no empty, traversal,
+backslash, or drive-prefix components. An externally resolved DTS document
+retains its bounded absolute `ExternalRetrievalUri` as sensitive acquisition
+metadata alongside an explicit credential-free `ExternalResourceUri`. Resource
+queries are retained because they may select distinct DTS documents; ingestion
+must remove only acquisition credentials. Construction validates that resource
+and retrieval coordinates share the same scheme, authority, and path after
+normalizing scheme and host case. The resource URI supplies stable XML base
+semantics; the retrieval URI does not participate in content identity.
+
+`REQUIREMENT`: `SourcePackage` has one primary package entry point and a
+bounded, locator-unique set of package and captured external DTS documents. Its
+version-1 canonical manifest is domain-separated and length-prefixed; it binds
+the primary entry point plus each document's canonical locator, byte length,
+digest algorithm, and digest in locator order. `SourcePackageId` is the SHA-256
+digest of those canonical bytes. Discovery order, host paths, accession IDs,
+storage locations, and credential-bearing retrieval URIs do not enter the
+manifest. Credential-free external resource URIs do because changing the base
+coordinate or semantic query can select a different resource or change how
+relative DTS references resolve.
+
+Digest and manifest versions are explicit compatibility surfaces. A verified
+document or package identity may be serialized for diagnostics and storage but
+cannot be deserialized or parsed directly into trusted provenance. Reloading a
+package must supply the source bytes and rebuild the same identities.
+External retrieval URIs expose their complete acquisition coordinate only
+through explicit `as_str()` access; ordinary formatting is bounded and
+redacted, default Serde serialization is unavailable, and raw
+canonical-manifest bytes remain internal because queries may contain
+acquisition credentials.
+
+SEC `companyfacts`, Frames, flattened statement data, and vendor extracts may
+support discovery and cross-checks. They do not replace the package because
+they omit or select facts, custom concepts, taxonomy relationships, dimensions,
+or source presentation metadata.
+
+`REQUIREMENT`: A source-faithful vendor statement is a distinct trusted domain
+type, not a weakened `ReportedFact` and not yet a cross-vendor encoder panel.
+It retains vendor-scoped entity and dataset identity, observation time,
+statement family and sections, metric ownership, cadence, periods, missing and
+numeric/text observations, and displayed units. Construction requires bounded
+payloads, a complete unique coordinate grid, chronological dated periods,
+compatible units, and deterministic ordering. It makes no unsupported claim
+about filing-package provenance, taxonomy concepts, normalized polarity,
+currency conversion, or cross-vendor issuer identity.
+
+`REQUIREMENT`: A vendor fundamentals aggregate owns a bounded, non-empty set of
+source-faithful statements for exactly one vendor-scoped entity. Dataset
+identities and statement-family/periodicity views are unique, ordering is
+deterministic, and every statement retains its own observation time. The
+aggregate must not collapse those clocks into a synthetic shared availability
+instant or imply cross-vendor identity and normalization policy.
+
+`REQUIREMENT`: A vendor fundamentals history retains multiple source captures
+without resolving equal-time conflicts by input order. Latest-known selection
+requires an explicit `KnowledgeTime`, excludes every later capture, and returns
+an explicit unavailable state when nothing was known. A selected view borrows
+the immutable history, retains the cutoff, and contains at most one latest
+capture for each statement-family/periodicity view.
+
+=== Normalized encoder panel
+
+`REQUIREMENT`: Panel construction consumes a bounded, non-empty collection of
+`VendorFundamentalsAt` views and one explicit cutoff, never an unselected
+history or an ambient latest value. Every input view must carry that same
+cutoff, and each `(VendorId, VendorEntityKey)` source may occur at most once;
+mixed cutoffs and duplicate sources are typed construction failures. Inputs
+are canonicalized by source identity before normalization. Observations from
+different inputs that resolve to the same normalized coordinate use only an
+explicit cross-source precedence or aggregation rule; otherwise the collision
+is a typed failure, never an input-order choice. The resulting panel retains
+the shared cutoff as part of its identity. Adding, changing, or reordering a
+capture observed after the cutoff in any source history cannot change the
+panel.
+
+`REQUIREMENT`: The normalized coordinate is exactly `(FirmId,
+AnalyticalMetricId, VendorPeriodicity, EconomicTime)`. A collision rule is
+keyed by that coordinate and names at least two unique complete source
+observation coordinates. Precedence retains an ordered allow-list and chooses
+the first listed source that is present; every colliding source must be on that
+list. Sum canonicalizes and requires the complete named source set, then uses
+checked exact canonical-currency addition. Duplicate exact sources,
+unauthorized precedence candidates, partial sums, overflow, and
+representational loss are typed failures.
+
+`REQUIREMENT`: Source fidelity and analytical policy remain separate types. A
+versioned immutable normalization profile supplies five independently
+reviewable inputs:
+
+* bitemporal binding assertions from vendor-scoped entity keys to opaque
+  `FirmId` values;
+* metric dispositions keyed by vendor, vendor metric-schema version, metric
+  identity, and statement family;
+* bitemporal exact economic-time assertions keyed by complete source
+  observation coordinates;
+* one canonical panel currency plus bitemporal currency resolutions,
+  conversion observations, and bounded rate aggregation policies;
+* bounded normalized-coordinate collision policies over complete source
+  observation coordinates.
+
+The profile is data, not executable ambient policy. It must be cutoff-selected
+into an immutable profile view before any observations are transformed. The
+normalized panel retains the canonical identity of that selected view, not an
+unselected container that may also hold future assertions. Changing an
+admitted entity binding, metric rule, polarity, unit interpretation, temporal
+basis, target currency, or conversion series produces a different
+selected-profile identity; adding or changing only assertions known after the
+cutoff does not.
+
+`INITIAL POLICY`: `InitialUsdNormalizationProfile` is the first closed profile
+form. It owns bounded entity-binding, metric-disposition, economic-time, and
+currency-resolution policy data, plus static collision policies, and admits no
+FX registry. Selection fixes one
+cutoff and derives a domain-separated SHA-256 identity from the profile
+version, canonical USD target, all static metric dispositions and collision
+policies, and only the latest revisions known at that cutoff. Records are
+canonical, typed, and
+length-delimited before hashing. Future-only streams and revisions therefore
+cannot affect the selected identity or its debug representation. The selected
+view exposes a capability pipeline, not its unselected registries: disposition,
+exact time, entity binding, currency resolution, scale and polarity, and USD
+admission operate over one bound observation and cutoff. Explicit exclusions
+remain bound to the selected profile, and source availability is checked before
+the mapped/excluded branch so neither path can admit a future capture. The
+concrete assertion and metric-policy
+dataset is external reviewed profile data and is never inferred from Chiaro
+labels, cadence, URLs, or display markers.
+
+`REQUIREMENT`: Every economic validity range uses one validated
+`EconomicValidity` type over source economic `CivilDate`, never
+`KnowledgeTime`, local wall time, or an untyped date pair. It is a non-empty
+half-open `[start, end)` range whose endpoints may be explicitly unbounded;
+finite construction requires `start < end`. A dated instant `d` is contained
+exactly when `start <= d < end`. A closed economic duration `[p_start,
+p_end]` is wholly contained exactly when `start <= p_start` and `p_end < end`.
+Unbounded endpoints are variants, not sentinel dates. Adjacent validity ranges
+that meet at one date therefore neither overlap nor leave an implementation-
+defined boundary.
+
+`REQUIREMENT`: `FirmId` identifies the analytical issuer independently of any
+vendor key, ticker, listing, security, CIK, LEI, or ISIN. Within one
+`(VendorId, VendorEntityKey)` source, an opaque `EntityBindingId` identifies an
+immutable revision stream. Each revision carries the `KnowledgeTime` when it
+became available and bounded evidence provenance. Its payload is a closed
+variant: bind one `FirmId` over an economic validity interval, or withdraw the
+stream. Corrections append revisions rather than mutate when prior knowledge
+was available. To bind an observation with economic coordinate `e` at cutoff
+`t`, entity resolution consumes the opaque source-bound economic-time state
+that established both `e` and `t`; it accepts no separate caller-supplied date,
+interval, or cutoff. Normalization then selects the unique
+greatest-knowledge-time revision known by `t` in each stream and fails
+equal-time ties. Only then does it discard
+withdrawn streams and bindings whose corrected validity does not contain `e`.
+Exactly one remaining binding must apply; missing or conflicting bindings are
+typed failures. This ordering allows a later revision to narrow, replace, or
+retract an earlier interval without leaving the earlier payload active outside
+the correction. Normalization never derives identity from a label, URL,
+dataset ID, or unscoped ticker. Adding or changing a binding revision known
+after `t` cannot change the selected binding, selected-profile identity, or
+panel at `t`.
+
+`REQUIREMENT`: Every source metric admitted to normalization has an explicit
+disposition: map it to one canonical analytical metric or exclude it with a
+typed reason. Mapping by display label or source-section text is forbidden.
+The complete disposition key is `(VendorId, VendorMetricSchemaId,
+VendorStatementKind, VendorMetricId)`. `VendorStatement` must carry the
+adapter-certified metric-schema identity even when a vendor currently has only
+one supported schema; a dataset ID, profile version, or bare metric string is
+not a substitute. Each mapping declares the expected value kind, canonical
+unit family, analytical polarity, and source temporal shape. A monetary
+mapping is a closed variant coupling that temporal shape to its FX translation
+basis: an instant fact requires an explicit economic instant and closing-rate
+basis; a duration fact requires a validated non-empty economic interval and a
+named period-rate aggregation policy. This coupling must make a duration
+amount with only a closing-rate rule, or an instant amount with a period-rate
+rule, unrepresentable. Derived vendor rows remain distinct from primary
+observations and cannot silently replace a canonical primary metric. Two
+observations resolving to one firm, metric, cadence, and economic period are
+ambiguous unless the profile names a deterministic cross-source precedence or
+aggregation rule over complete source coordinates; absence of such a rule is
+an error.
+
+`REQUIREMENT`: A numeric source observation separates retained source evidence
+from its semantic value without permitting them to disagree. The adapter trust
+boundary validates the bounded raw lexeme once under an explicit versioned
+source numeric grammar and bounded `VendorNumericContext`, then produces an
+opaque `VendorDecimal`: a bounded exact base-10 displayed value before unit
+scale, polarity, or FX translation. Context is either lexeme-only or an
+explicit surrounding currency-scale declaration. A contextual scale requires
+a currency marker in the lexeme and cannot contradict an inline scale.
+`VendorStatement` accepts only that validated value. Numeric construction and
+deserialization retain only the raw lexeme, grammar, and context as independent
+evidence; the semantic value and displayed unit are derived again, so a
+disagreeing state cannot be represented. The deterministic core consumes only
+`VendorDecimal`; it never reparses the raw lexeme, converts an IEEE-754 value,
+or chooses an ambient rounding policy. A lexical mismatch, contextual
+contradiction, decimal overflow, or representational loss is a typed boundary
+failure.
+
+`REQUIREMENT`: Displayed currency markers are source evidence, not ISO 4217
+identities. In particular, `$` and `¥` never select a currency without explicit
+source context. Scale normalization, currency resolution, and FX conversion are
+separate checked steps. The selected profile names one canonical target
+`Currency`, and the panel retains it. Every monetary observation is represented
+in that currency before it may occupy a normalized coordinate; currency is not
+an ambient caller choice or a dimension silently omitted from otherwise mixed
+coordinates. Currency-resolution assertions carry knowledge time and evidence
+provenance. Their coordinate is the complete source observation
+coordinate `(VendorId, VendorEntityKey, VendorDatasetId,
+VendorMetricSchemaId, VendorStatementKind, VendorMetricId, VendorPeriodId)`
+plus the displayed `VendorCurrencyMarker`. Each revision payload either
+resolves that marker to one ISO currency over an `EconomicValidity` or
+withdraws the resolution. At cutoff `t`, normalization selects the unique
+greatest-knowledge-time revision before testing whether its corrected validity
+contains the observation's entire economic instant or interval; an equal-time
+tie, withdrawal, non-containing validity, or missing exact coordinate is a
+typed failure. No broader vendor, entity, dataset, schema, statement, metric,
+or period default is consulted by the core.
+
+`INITIAL POLICY`: The first normalization profile fixes canonical currency to
+USD and has no admitted FX series. A source amount resolved as USD takes the
+identity path and retains its source and currency-resolution evidence. Every
+non-USD source amount fails with a typed unavailable-FX error before panel
+admission; it is neither dropped silently nor retained in a mixed-currency
+panel. Adding an FX source later requires a new versioned profile identity and
+does not change results produced under this identity-only policy.
+
+Every conversion revision names source and target currency, an opaque
+`FxSeriesId`, economic instant or exact economic interval, rate basis,
+knowledge time, and rate provenance. Its conversion coordinate is only
+`(FxSeriesId, source currency, target currency, rate basis, economic instant or
+interval)`. The revision payload either supplies the exact rate value and
+provenance or withdraws the rate; neither payload nor provenance is identity.
+An available rate is a bounded positive exact base-10 decimal defined as
+canonical target-currency units per one source-currency unit. After exact
+checked application of the displayed unit scale, conversion is the operation
+`target_value = scaled_source_value * rate`. If source and target currency are
+equal, conversion is the identity and consults no FX observation. Otherwise
+the ordered source-to-target rate must exist explicitly; normalization never
+inverts an opposite-direction rate. Overflow, representational precision loss,
+or rounding without an explicit bounded rounding rule is a typed failure.
+For each coordinate at cutoff `t`, normalization selects the unique revision
+at the greatest admitted knowledge time and fails equal-time ties. A selected
+withdrawal is a missing rate, not permission to revive an older value. The
+profile names exactly one series for a translation rule or supplies an explicit
+series precedence; it never chooses a provider by input order. Closing
+translation uses the selected rate at the instant named by the rule. Duration
+translation uses either a selected period-rate observation for the exact
+interval or a bounded series of selected point rates that satisfies the
+profile's deterministic aggregation rule, including its calendar, boundary,
+coverage, and maximum-gap requirements. Missing, ambiguous, stale under the
+selected profile, insufficiently covered, non-positive, or non-finite rates
+produce typed failures. Adding or changing a conversion revision known after
+`t` cannot change the selected rates, selected-profile identity, or panel at
+`t`. No network, clock, or mutable rate provider is reachable from the
+deterministic normalization core.
+
+`REQUIREMENT`: Exact economic time is selected profile evidence, not a date or
+interval supplied at currency-resolution call sites. Its complete coordinate
+is `(VendorId, VendorEntityKey, VendorDatasetId, VendorMetricSchemaId,
+VendorStatementKind, VendorMetricId, VendorPeriodId)`. Bounded revisions either
+set one validated instant or closed interval with evidence provenance, or
+withdraw the assignment. At cutoff `t`, normalization first rejects a source
+observed after `t`, then selects the unique greatest-knowledge-time revision
+at the exact coordinate. Equal-time ties, a selected withdrawal, missing
+coordinates, temporal-shape mismatch, and disagreement with a dated vendor
+period end are typed failures. The selected time remains bound to the mapped
+source and cutoff through currency resolution and FX-basis derivation, so a
+caller cannot substitute another observation's dates or a later cutoff. LTM
+may use an explicitly evidenced full interval even though its vendor period
+has no end date; cadence never fabricates that interval.
+
+`REQUIREMENT`: Cadence and economic time are orthogonal. Annual, quarterly,
+and LTM remain distinct cadence shapes, while every admitted monetary
+observation is typed as an economic instant or non-empty duration. Dated panel
+coordinates retain the source instant or full interval, not only its end. LTM
+is represented with a supported source interval or excluded explicitly and is
+never assigned fabricated endpoints. An observation whose source coordinates
+cannot satisfy its metric rule is excluded by an explicit disposition or
+fails normalization; cadence, statement family, or row label never supplies a
+missing start date. Missing and text cells do not become numeric zero.
+
+`REQUIREMENT`: A normalized observation retains enough source coordinates to
+trace it to the selected vendor dataset, metric, and period plus the exact
+mapping and conversion rules used. Panel construction is deterministic,
+canonical, and bounded independently by firms, metrics, periods, observations,
+input views, profile rules, and retained provenance payload. The panel retains
+its canonical target currency so its currency-free observation coordinates
+cannot be detached from that invariant.
+
+`INITIAL POLICY`: `NormalizedPanel` is owned and serialize-only. Construction
+alone mints it from a selected profile and selected vendor views. It retains the
+profile identity, cutoff, canonical USD invariant, canonical observations, and
+all source candidates considered by an applied collision rule. Each candidate
+retains its complete source coordinate, source observation time, mapping,
+selected economic-time revision, entity-binding revision, and
+currency-resolution revision. No parser can deserialize an unproved panel or
+forge a selected-source index.
+
+=== Encoder feature view
+
+`RESEARCH NOTE`: The
+xref:../lit-review/point-in-time-preprocessing.adoc[point-in-time preprocessing
+literature review] separates established causality and sparse-representation
+constraints from unresolved transform, precision, and missingness-policy
+choices. Those choices must not enter this source-faithful view implicitly.
+
+`REQUIREMENT`: Deterministic feature extraction borrows one `NormalizedPanel`
+and cannot outlive or detach values from that proved source. It derives three
+canonical axes: analytical firm, `(AnalyticalMetricId, VendorPeriodicity)`
+feature, and exact `EconomicTime`. Cadence remains part of feature identity, so
+annual and quarterly observations of one metric cannot alias. Axis positions
+are distinct nominal types, remain bound to their source panel, and cannot be
+interchanged accidentally. A sparse coordinate is minted only after all three
+positions are verified against the same panel, so equal positions from another
+panel cannot silently address different semantic axes.
+
+`REQUIREMENT`: The initial `clero::FeaturePanel` is sparse. It materializes one
+cell for each normalized observation and never the firms-by-features-by-times
+cross-product. An absent coordinate remains absent and is not numeric zero.
+Each cell borrows the complete `NormalizedObservation`, retaining exact decimal
+money, collision disposition, and policy provenance. Axis and cell cardinality
+therefore remain bounded by the source panel. Extraction is total,
+effect-free, canonical, and introduces no float conversion, scaling,
+imputation, model backend, clock, I/O, or randomness policy.
+
+`DIRECTION`: Chiaro remains the adapter owner. Its current typed financial view
+already carries statement family, sections, metric identity, cadence, periods,
+cell states, displayed units, dataset identity, and extraction time. It does
+not yet carry a vendor-scoped entity key, and its Rust server currently owns
+only the generic table DTO. Its annual and quarterly typed periods carry period
+ends but not starts, and `amount` includes both instant balances and duration
+flows; explicit computation definitions distinguish those cases only for
+specific rollups. Its wire numeric value is currently an independently supplied
+JavaScript/Rust floating-point number beside the raw lexeme. Most displayed
+units are lexical, while revision projections derive a millions scale from one
+validated surrounding denomination declaration. `scuro` therefore defines
+`ChiaroV1` as the closed Protocol 6 numeric grammar and derives an exact decimal
+plus displayed unit from the retained lexeme and explicit numeric context; the
+adapter must not forward the floating-point value or an independently supplied
+final unit. The integration should validate a Chiaro dataset once into
+`VendorStatement`, certify the typed financial schema
+as `chiaro-financial-v1`, supply the entity key from explicit trusted evidence,
+and call `scuro` directly. It must also supply
+validated temporal coordinates from an explicit adapter policy or exclude
+unsupported observations rather than infer them from cadence or statement
+family. The existing Chiaro protocol may evolve to carry lossless numeric
+evidence; page URLs and TypeScript-only typed views must not become an implicit
+second service-to-model protocol.
+
+=== Encoder preprocessing plan
+
+`REQUIREMENT`: A preprocessing profile is immutable, non-empty, and bounded by
+rule count and retained identifier lengths. Rules are keyed exactly by
+`(AnalyticalMetricId, VendorPeriodicity)` and canonicalized independently of
+input order. Each rule contains a bounded decimal scale exponent and one closed
+non-empty candidate channel set. Scalar format and subnormal treatment are one
+explicit global policy with no default constructor. The profile identity is
+derived from a versioned canonical encoding of all semantic content; callers
+cannot supply or deserialize an identity independently from that content.
+
+`REQUIREMENT`: `clero::PreprocessingPlan` borrows one `FeaturePanel` and one
+preprocessing profile. Construction resolves every observed sparse cell to
+exactly one rule and applies `x / 10^k` as exact decimal multiplication by
+`10^-k`. Magnitude overflow and unrepresentable precision are distinct typed
+failures. A missing rule or any scaling failure rejects the whole plan; no
+partial prepared example is emitted. Each admitted cell retains its source
+`FeatureCell`, borrowed rule, and exact scaled `Money`, keeping source
+provenance, canonical currency, cadence, and cutoff reachable through the
+borrow graph.
+
+`REQUIREMENT`: `clero::PreparedFeaturePanel` consumes one complete exact plan
+and mints only finite model scalars. Binary32 policy converts and transforms in
+binary32; binary64 policy converts and transforms in binary64. Exact decimal
+conversion rounds directly to the selected IEEE format using nearest, ties to
+even, without an intermediate float. Both paths use a pinned software `asinh`
+implementation, canonicalize signed zero to positive zero, apply explicit
+subnormal policy, and reject overflow, non-finite output, or non-zero-to-zero
+underflow without emitting a partial panel. Closed prepared channel values
+cannot represent an empty channel set or mix scalar formats. Every prepared
+cell retains its exact source cell and rule.
+
+`REQUIREMENT`: `clero::NumericAudit` borrows one prepared panel and groups only
+observed cells by canonical `(AnalyticalMetricId, VendorPeriodicity)`. It
+reports exact and rounded conversion counts, maximum conversion error as a
+reduced exact fraction of one source-binade ULP, emitted scalar count, and
+subnormal incidence. Exact error ordering cannot overflow through denominator
+cross-products. The audit selects no threshold and cannot detach results from
+the panel, profile, cutoff, or source provenance it measures. Audit collection
+is atomic and computes error on demand through the preparation converter, so an
+unaudited prepared panel retains no per-cell audit metadata.
+
+`DIRECTION`: Numeric preparation remains sparse and does not create a feature
+lattice or infer whether absence means unavailable, structurally inapplicable,
+or excluded. Tensor layout, missingness representation, backend conversion,
+and any project-wide transform or scalar-width default require separate
+versioned contracts and point-in-time evaluation.
+
+=== Source-faithful graph
+
+`REQUIREMENT`: The semantic contract supports both US GAAP and IFRS taxonomy
+sets. A parser may land one filing system before another, but shared types,
+normalization joints, validation profiles, and statement views must not assume
+that US GAAP names, signs, relationships, or presentation roles are universal.
+Taxonomy release and discoverable-taxonomy-set provenance remain explicit.
+
+`REQUIREMENT`: Parsing preserves facts, contexts, units, taxonomy declarations,
+presentation arcs, calculation arcs, definition and dimensional arcs, labels,
+references, footnote relationships, and unsupported source features as
+distinct data. Presentation, calculation, definition, and footnote edges must
+not collapse into one untyped graph.
+
+`REQUIREMENT`: Source arcs and the effective network both remain available.
+Extension taxonomies can override or prohibit base-taxonomy relationships, so
+an effective tree alone is not sufficient provenance.
+
+=== Semantic facts
+
+`REQUIREMENT`: A fact occurrence has its own identity. Semantic coordinates do
+not identify an occurrence uniquely because consistent or inconsistent
+duplicates, alternative units, and language alternatives may coexist.
+
+`REQUIREMENT`: `ConceptId` is a bounded expanded name whose local name is an
+XML `NCName`. Namespace prefixes and labels are not identity. US GAAP, IFRS,
+and extension concepts with the same local name remain distinct; complete
+interpretation also carries the filing's taxonomy-set provenance.
+
+`REQUIREMENT`: `FactOccurrenceId` is a bounded XML `NCName` unique within one
+filing and explicitly absent from semantic coordinates. Source syntaxes that do
+not supply an ID receive a deterministic OIM-compatible ID during ingestion.
+The filing collection enforces sibling uniqueness; durable global identity
+pairs the occurrence ID with immutable filing provenance.
+
+`REQUIREMENT`: `SourceDocumentId` pairs package identity with the document's
+canonical manifest index, digest, and byte length. `SourceSpan` is a non-empty
+half-open byte range minted and resolved only by the matching `SourcePackage`.
+It is byte-oriented rather than UTF-8-, line-, or filesystem-oriented, so the
+same coordinate covers XML, Inline XBRL, JSON, and other source syntaxes.
+
+`REQUIREMENT`: A `RawRecord<R>` can be minted only from a verified source span.
+Its sole raw-to-semantic transition consumes a validation function and yields a
+distinct `ValidatedRecord<R, V>` while retaining the raw value and provenance.
+Failure retains both the raw record and typed validation error. Semantic `V`
+types remain responsible for their own construction invariants; model-facing
+APIs consume concrete validated semantic collections, never `RawRecord`.
+
+=== Reporting entity
+
+`REQUIREMENT`: `ReportedEntityId` is the bounded pair of an identifier-scheme
+URI and an identifier within that scheme. It is filing source identity, not the
+cross-vendor issuer identity represented by the future `FirmId`. Equal
+identifier text under different schemes does not identify the same entity, and
+the semantic core performs no CIK-, LEI-, or jurisdiction-specific rewriting.
+
+The OIM reserved absent-entity pair is not a valid `ReportedEntityId`; absence
+is represented structurally at the future fact boundary. An empty identifier
+remains representable because neither XBRL nor OIM establishes a universal
+non-empty rule across naming authorities. An ingestion adapter may strengthen
+the identifier syntax only when it owns the named scheme.
+
+=== Taxonomy-defined dimensions
+
+`REQUIREMENT`: A reported dimension aspect pairs a nominal expanded-name
+`DimensionId` with exactly one explicit member or typed value. Explicit members
+remain taxonomy `ConceptId` values. Simple typed values distinguish explicit
+nil from an empty value, retain a bounded OIM-compatible serialization, and are
+validated against their XML Schema datatype only at the package-bound semantic
+fact construction joint.
+
+`REQUIREMENT`: The reported dimension collection is a bounded set keyed by
+dimension name. Source order is not semantic, duplicate axes are invalid, and
+deserialization applies the same bounds and uniqueness checks as direct
+construction.
+
+Only dimensions actually reported on the fact belong in this collection. An
+explicit dimension using its taxonomy default must not appear in a conforming
+XBRL context, and an omitted dimension must not be rewritten as consolidated,
+total, or any other member. A later dimensional relationship view retains and
+resolves default arcs, hypercubes, and validity using the filing's DTS.
+
+US GAAP, IFRS, and extension axes and members use the same expanded-name model.
+No framework's names, consolidation conventions, default members, or
+presentation hierarchy are privileged in the shared semantic representation.
+
+=== Language
+
+`REQUIREMENT`: `LanguageTag` is a bounded BCP 47 language coordinate. Its
+constructor applies `xs:language` whitespace collapse, validates the stable RFC
+5646 grammar and duplicate rules, and stores OIM's all-lowercase canonical
+language value. Case and permitted surrounding XML whitespace therefore do not
+create distinct semantic coordinates. IANA registry membership is versioned
+validation policy rather than a frozen list embedded in this value.
+
+Language is optional on ordinary text facts, required on OIM note facts, and
+invalid on non-text facts. Those applicability rules depend on the concept's
+datatype and belong at the DTS-backed fact-construction joint. Multiple
+languages remain distinct alternative facts rather than translations attached
+to one overwritten value.
+
+A numeric fact's semantic coordinates include at least:
+
+* concept expanded name and taxonomy provenance;
+* reporting entity and consolidation scope;
+* exact instant or duration;
+* algebraic unit;
+* every reported explicit or typed dimension;
+* filing occurrence and source location;
+* normalized value or explicit nil;
+* declared accuracy and source transformation metadata;
+* economic, acceptance, observation, and ingestion times where available.
+
+== Units and share semantics
+
+=== Algebraic unit expression
+
+`REQUIREMENT`: Units are canonical products or quotients of expanded-name
+measures. Numerator and denominator factors preserve multiplicity. Unknown
+measures remain representable.
+
+[source,rust]
+----
+pub struct UnitExpr {
+    // Canonically ordered, non-empty numerator and bounded denominator.
+}
+
+pub struct MeasureId {
+    // Namespace URI plus local name. Prefixes are not identities.
+}
+----
+
+Known semantic conveniences include:
+
+* currency, such as `iso4217:USD`;
+* shares, `xbrli:shares`;
+* pure numbers, `xbrli:pure`;
+* currency per share, such as `iso4217:USD / xbrli:shares`.
+
+The unit does not determine the concept. EPS, dividends per share, par value,
+and market price may share a currency-per-share unit while carrying different
+economic meaning and temporal rules.
+
+=== Shares are not one identity
+
+`REQUIREMENT`: Share facts must eventually distinguish issuer, legal share
+class, listed security, depositary receipt or ratio, and any corporate-action
+adjustment basis relevant to the fact. An XBRL shares measure alone does not
+identify the class; dimensions and filing context commonly do that work.
+
+The following remain different facts even where their numeric values coincide:
+
+* authorized, issued, treasury, and outstanding shares;
+* basic and diluted weighted-average shares;
+* class-specific and aggregate share counts;
+* as-reported and retrospectively split-adjusted quantities.
+
+`REQUIREMENT`: `ShareQuantity` is an exact non-negative decimal with the
+implicit unit `xbrli:shares`; construction and deserialization reject negative
+values, and arithmetic is exact or fails with typed overflow, inexactness, or
+negative-result errors. It is a numeric component, not a complete share fact,
+and therefore claims no issuer, class, security, or adjustment identity.
+`OutstandingShares`, `BasicWeightedAverageShares`, and
+`DilutedWeightedAverageShares` are distinct transparent nominal wrappers. An
+EPS derivation that requires a duration denominator cannot accept an ending
+outstanding-share stock.
+
+=== Price and per-share joins
+
+`DIRECTION`: A market price is a separate observation joined to fundamentals at
+a typed valuation boundary. It needs a security identity, venue or source,
+currency, observation instant, price kind, and adjustment basis. The fundamental
+statement model does not acquire tape or order-book semantics merely because a
+valuation view consumes a price.
+
+Named derivations must define their temporal join policy:
+
+* market capitalization uses an instant price and compatible instant shares;
+* P/E joins an instant price to duration earnings or EPS;
+* EPS uses a duration numerator and the applicable weighted-average basic or
+  diluted share denominator, not ending shares.
+
+== Time and restatements
+
+=== Economic time
+
+`REQUIREMENT`: Fact time distinguishes instants from durations. Source XBRL
+period semantics must be converted explicitly; they must not be inferred from a
+nullable start date or silently forced into the closed civil interval used by
+`FiscalPeriod`.
+
+`REQUIREMENT`: `FactTime` retains whether a datetime is local or UTC. Local
+values are not assigned an ambient offset and cannot be ordered against UTC
+values. Fixed-offset source values are normalized to UTC at ingestion while the
+original offset remains raw provenance.
+
+`REQUIREMENT`: `FactPeriod` distinguishes zero-length instants, non-zero
+half-open `FactDuration` intervals, and the XBRL `forever` duration. Finite
+duration endpoints use the same time basis and the end strictly succeeds the
+start.
+
+`REQUIREMENT`: Date-only XBRL XML syntax is converted at the named source role.
+A `startDate` maps to midnight at the start of that date; an `endDate` or
+`instant` maps to midnight at the start of the following date. The conversion
+fails rather than wrapping when the following midnight is outside the supported
+four-digit-year range.
+
+The validated semantic representation is nanosecond-resolution and uses the
+canonical OIM datetime shape. Greater source precision and original fixed
+offsets remain in raw provenance. Model-facing fiscal views may derive closed
+civil periods only through an explicit validated conversion.
+
+=== Publication time
+
+`REQUIREMENT`: Economic period and knowledge time remain independent. Preserve
+filing acceptance time, first observed availability, vendor observation time,
+and local ingestion time when the source supplies them. A model-eligibility
+policy selects a `KnowledgeTime`; it does not erase the other clocks.
+
+=== Restatement policy
+
+`REQUIREMENT`: A later filing never overwrites an earlier occurrence. Queries
+must name their temporal policy, including at least:
+
+* originally reported;
+* latest known at a specified knowledge time;
+* latest currently known;
+* all reported occurrences and conflicts.
+
+Amendments, revised comparatives, retrospective adjustments, and error-correction
+dimensions remain source data rather than a single boolean attached to a period.
+
+== Reported numbers and signs
+
+=== Accuracy
+
+`REQUIREMENT`: Preserve normalized numeric value separately from declared
+accuracy. XBRL `decimals` describes an accuracy interval, not a display scale.
+Inline XBRL `scale` and `sign` participate in transforming visible text into the
+reported value and remain in source provenance.
+
+`REQUIREMENT`: `ReportedAccuracy` distinguishes finite decimal places, finite
+significant figures, and exact values attributed to `decimals="INF"` or
+`precision="INF"`. Finite decimal places may be negative. Zero significant
+figures is a valid but unknown accuracy state, not exactness and not absence.
+
+`REQUIREMENT`: `ReportedNumber` holds a normalized base-ten `Decimal` and its
+accuracy. It does not retain the source lexeme or Inline transformation
+attributes, which belong to the raw layer. XBRL fraction items require a future
+rational value type; a non-terminating rational must not be admitted as an
+exact decimal.
+
+`REQUIREMENT`: Precision-to-decimals inference is deterministic integer
+arithmetic. Zero with positive precision infers exact decimals under XBRL 2.1;
+precision zero remains unknown.
+
+`REQUIREMENT`: Observed summation reconciliation uses interval arithmetic. A
+result is one of `Satisfied`, `Violated`, or `Indeterminate`; indeterminate
+results carry a typed reason for an unselected source network, missing or nil
+inputs, ambiguous duplicates, incompatible aspects, unknown accuracy, or
+unrepresentable exact arithmetic. Evaluation never rounds a value or silently
+substitutes another fact.
+
+Generated facts may adopt a stronger exact profile because their values and
+relationships are under the decoder's control.
+
+=== Sign
+
+`REQUIREMENT`: Preserve the transmitted numeric sign. Concept balance metadata,
+calculation weights, preferred labels, and normalized analytical polarity are
+separate concerns.
+
+`DIRECTION`: An encoder-facing convention such as assets and revenue positive,
+liabilities and expenses negative is a versioned derived view. It must not
+rewrite the reported fact or become an invariant of `Money`.
+
+== Statement views
+
+`REQUIREMENT`: Facts are owned independently of statements. A future validated
+statement view selects fact occurrences and relationship networks for a role,
+filing, entity scope, and explicit temporal policy. The same fact may
+participate in multiple views.
+
+`REQUIREMENT`: An XBRL base-set identity is the immutable source package,
+typed relationship family, extended-link element expanded name, arc element
+expanded name, extended-link role, and arcrole. Each bounded base set retains
+every resolved source relationship by arc byte span and expansion ordinal
+together with `use`, bounded canonical XML Schema integer priority, order, and
+its effective-network disposition.
+Dispositions are derived by grouping equivalent typed payloads and non-exempt
+arc attributes, then applying XBRL priority and prohibition rules; callers
+cannot declare them. Tied highest-priority optional relationships use canonical
+source order for the specification's application-dependent choice.
+Arc order remains in the equivalence key: XBRL 2.1 section 3.5.3.9.7.4 exempts
+`use`, `priority`, `xlink:*`, and `xmlns:*`, not `order`.
+Prohibited, prohibiting, and overridden relationships do not disappear when
+callers iterate the effective network.
+
+`REQUIREMENT`: `use="prohibited"` and an effective disposition are mutually
+exclusive. XBRL 2.1 calculation weights are non-zero decimals; Calculations
+1.1 `summation-item` weights are exactly `1` or `-1`. Standard dimensional
+arcroles use closed typed edges for `all`, `notAll`, `hypercube-dimension`,
+`dimension-domain`, `domain-member`, and `dimension-default`; different
+dimensional arcroles cannot share one base set or enter any other standard
+relationship family, including when the base set is empty. `targetRole`,
+context element, `closed`, and `usable` remain explicit where the Dimensions
+specification assigns them.
+
+`REQUIREMENT`: Label, structured reference, footnote, and explanatory-fact
+relationships are distinct types. Label and footnote resources always carry a
+canonical language tag. Standard `fact-footnote` arcs target footnote resources
+and registered `fact-explanatoryFact` arcs target facts; custom footnote
+arcroles may retain either typed target. Resource text and part counts are
+bounded, resources are interned by package-bound source span, and relationship
+fan-out repeats only typed resource IDs. Base sets enforce aggregate
+relationship and resource payload limits plus network-wide
+equivalence-attribute and nested resource-component limits. Accounting includes
+retained component and allocation overhead, serialization emits each resource
+payload once, and ordinary debug output exposes sizes rather than source text.
+
+`REQUIREMENT`: `StatementSelectionRequest` is an explicitly unvalidated bounded
+request rather than a fact owner or statement view. It binds one source
+package, extended-link role, requested reported entity, a unique canonical set
+of package-qualified `FilingFactId` values, and unique package-matching
+relationship-network identities. It does not claim that fact IDs exist, match
+the requested entity, or satisfy an originally reported, latest-known, or
+all-occurrences policy. Preselected IDs may span filing packages without
+reinterpreting a report-local occurrence ID. Relationship resources such as
+label networks may use an extended-link role different from the requested
+statement role.
+
+`REQUIREMENT`: `TaxonomySet` is a bounded resolved projection of the filing's
+discoverable taxonomy set, bound to one immutable `SourcePackage`. Concept
+declarations retain their source span, exact datatype identity, supported value
+class, period type, abstract status, and nillability. Explicit dimension
+declarations retain a bounded canonical effective usable-member set and any
+default; typed declarations retain both dimension and domain-element evidence,
+nillability, exact datatype identity, and a supported primitive value class.
+Every declaration span belongs to the same package, concept and dimension
+identities are unique, and explicit members resolve to declared concepts.
+Collection and per-dimension byte limits are charged incrementally before
+retaining each declaration or member. Dimension variants and declaration
+constructors remain private. Unsupported datatypes retain their numeric, text,
+or non-text aspect family, including the numeric base unit class, so nillable
+nil facts remain valid without bypassing unit or language applicability. They
+cannot bless non-nil values. Declaration construction remains crate-private;
+`DtsResolver` is the public minting path for `TaxonomySet`.
+
+`REQUIREMENT`: `DtsResolver` discovers schemas and linkbases only through
+references rooted at the package entry point and resolves every reference to
+immutable bytes already captured by that `SourcePackage`. It has no filesystem
+or network capability. XML events, depth, attributes, references, schema
+components, dimensional locators and arcs, temporary retained bytes, and final
+taxonomy payloads are bounded independently. DTDs, `xml:base`, no-namespace
+schemas, redefinition and override, custom dimensional link elements, missing
+imports, and locator-only schema discovery fail closed rather than silently
+narrowing the DTS.
+
+Named datatype restriction and extension chains are cycle checked. Primitive
+value classes are supported only when the semantic validator covers the full
+value space; schema facets and narrower XML Schema built-ins become explicit
+unsupported families rather than admitting values outside their restrictions.
+Explicit members come only from effective `dimension-domain` and
+`domain-member` relationships, including `targetRole` traversal, and defaults
+must remain in the effective usable domain. Reporting basis is supplied by a
+closed US GAAP or IFRS resolver profile selected from filing-system metadata;
+it is not guessed from namespace spelling.
+
+`REQUIREMENT`: `FactCandidate` is the unvalidated parsed shape. It carries no
+reporting basis; validation derives the basis from the package-bound taxonomy
+set. Only the trusted fact parser can bind it to source bytes as an opaque
+`ParsedFactCandidate`. Consuming that capability proves parser-bound
+provenance, package identity, concept existence and non-abstractness, period type, nillability,
+numeric or non-numeric shape, numeric unit and supported value restrictions,
+language applicability, dimension kind, explicit effective-domain membership
+and default omission, and supported typed-dimension value space. Failure
+retains the untouched raw record and a typed domain error. Primary-item
+hypercube satisfiability remains a relationship/profile concern rather than a
+claim made by the base fact joint. Fact validation, collection construction,
+and statement-view resolution are public because their taxonomy input can now
+be minted publicly only from retained DTS bytes. Package-bound source spans do
+not by themselves prove caller-authored schema claims.
+
+`REQUIREMENT`: `ReportedFact` derives its package-qualified occurrence ID from
+the verified source span rather than accepting a separately claimed package.
+Its reporting basis is derived from the taxonomy set; concept, entity, period,
+reported dimensions, value, and knowledge times remain independently owned.
+Numeric and non-numeric facts retain explicit nil together with their unit or
+language aspect. Routine debug output for fact candidates, semantic facts,
+collections, and non-numeric value wrappers reports sizes and aspects without
+emitting narrative payloads.
+
+`REQUIREMENT`: `SemanticFactCollection` is bounded by fact count and aggregate
+retained payload, rejects duplicate occurrence IDs within one package, and
+stores validated records in deterministic durable-ID order. Raw candidates
+remain available beside semantic facts. It is the aggregate against which a
+statement selector can prove existence and entity membership. Construction
+mints a deterministic identity over the complete canonical semantic fact set;
+the identity is runtime validation evidence, not a serialized caller claim.
+
+`REQUIREMENT`: Filing acceptance, first public availability, vendor
+observation, and local ingestion remain distinct fact clocks. Local ingestion
+is mandatory at the semantic ingestion joint; the others remain optional
+observations. Every time-bearing selection policy names the exact clock and
+fails if any relevant occurrence lacks it. No clock implicitly falls back to
+another.
+
+`REQUIREMENT`: `StatementView` is minted only by resolving a
+`StatementSelectionRequest` against a `SemanticFactCollection` under an
+explicit originally-reported, latest-known-at-time, latest-in-collection, or
+all-occurrences policy. Preselected IDs seed reported-aspect histories rather
+than dictate final membership. Restatement matching spans filing packages but
+requires equal entity, reporting basis, concept, exact period, reported
+dimensions, and unit or language aspects. Source package, occurrence, value,
+accuracy, and knowledge times remain occurrence evidence rather than history
+coordinates. The view retains the semantic collection identity that established
+temporal-policy closure. Downstream evaluation rejects another collection even
+when all previously selected IDs still exist.
+
+`REQUIREMENT`: Time selection preserves every occurrence tied at the selected
+knowledge time so consistent duplicates and conflicts remain visible. A
+latest-known query before the first eligible occurrence yields no member for
+that history. Point-in-time membership is invariant to adding or mutating
+occurrences whose selected knowledge time succeeds the query instant.
+
+Distinct typed networks include:
+
+* presentation hierarchy, order, role, and preferred label;
+* same-aspect weighted calculations;
+* dimensional cubes, axes, members, defaults, and validity;
+* labels and authoritative references;
+* footnote and explanatory-fact links;
+* domain reconciliation assertions.
+
+Observed statements may be structurally valid but incomplete for a particular
+accounting law. Completeness belongs to explicit validation profiles by form,
+jurisdiction, and analytical use, not the base fact constructor.
+
+== Reconciliation and double entry
+
+=== Reconciliation assertions
+
+`REQUIREMENT`: Effective standard XBRL 2.1 and Calculations 1.1
+`summation-item` networks project into bounded, package-bound
+`SummationAssertion` values. Custom calculation arcroles are not assumed to
+carry summation semantics. Every assertion has one total and
+non-empty contributor-unique weighted terms in canonical concept order. A
+total cannot contribute to its own assertion because one uncertain observation
+cannot serve as independent evidence on both sides. The complete calculation
+base-set identity and each effective arc's source coordinate retain provenance.
+A `ReconciliationProfile` is an explicit completeness claim: every assertion
+it contains is required, so an absent total is indeterminate rather than
+silently inapplicable. Input networks, assertions, and terms have independent
+capacity bounds, including when a network has no effective relationships. A
+conservative aggregate payload budget is charged before retaining assertion
+identities, concepts, term evidence, and collection allocations.
+
+Evaluation consumes a validated `StatementView` and its
+`SemanticFactCollection`. Only selected occurrences participate. Total and
+contributors must agree on reported entity, reporting basis, exact period,
+dimensions, and numeric unit; nil, non-numeric, missing, incompatible, and tied
+facts cannot be coerced into one result. Evaluation count and fact-comparison
+work are bounded independently.
+
+`DIRECTION`: Reconciliation kinds whose laws are not simple weighted
+same-aspect sums receive distinct invariant-bearing payloads rather than a
+generic term collection.
+
+[source,rust]
+----
+pub enum ReconciliationKind {
+    Summation,
+    AccountingEquation,
+    RollForward,
+    CashBridge,
+    EquityBridge,
+    OciReclassification,
+    EpsDerivation,
+}
+----
+
+`REQUIREMENT`: Generated accounting equations remain separate from observed
+reconciliation. `BalanceSheetEquation`, `CashBridge`, and `EquityBridge` accept
+only their free variables and derive assets or ending stocks with exact
+currency-checked arithmetic. They are serialize-only so a caller cannot
+deserialize a contradictory dependent total. Cash stocks are non-negative;
+cash and equity movements are signed algebraic effects. A construction failure
+distinguishes currency mismatch, magnitude overflow, representational
+inexactness, and a negative cash stock.
+
+`REQUIREMENT`: `NonNegativeMoney` is the shared validated stock floor for
+monetary generated laws and revalidates on deserialization. `CashBridge`
+requires a proved beginning stock rather than accepting a signed `Money` and
+checking it again. A generic monetary roll-forward carries an invariant
+compile-time stock marker on both `NonNegativeMonetaryStock<K>` and
+`NetMonetaryStockMovement<K>`; a movement for one stock series cannot be
+applied to another. `MonetaryStockRollForward<K>` derives a non-negative ending
+stock from exactly one already-classified net movement. It is not a generic
+term bag for cash, equity, OCI, or other laws with semantically distinct
+movement classes.
+
+An assertion records whether it came from the filer, a taxonomy, an accounting
+standard, a curated cross-taxonomy mapping, or a model inference. It also
+records the required aspect alignment and temporal relation.
+
+Candidate laws include:
+
+* assets equal liabilities plus equity;
+* declared subtotals reconcile within reported accuracy;
+* opening balance plus typed movements equals closing balance;
+* opening cash plus operating, investing, financing, translation, and other
+  typed movements equals closing cash;
+* equity components reconcile through income, OCI, owner transactions,
+  reclassifications, and corrections;
+* EPS numerator and weighted-average share denominator derive the reported
+  per-share value where the disclosure is complete.
+
+=== Double-entry boundary
+
+`REQUIREMENT`: Reported statements do not imply reconstructed journal entries.
+They omit posting pairs, transaction dates, counterparties, account detail,
+allocations, estimates, and consolidation eliminations. Many ledgers can project
+to the same reported aggregates.
+
+`DIRECTION`: Double entry is an optional subdomain for actual ledger ingestion
+or a generated latent ledger. Its values are `HypothesizedPosting` or
+`GeneratedLedger` data and never masquerade as `ReportedFact`.
+
+== Trust boundaries and bounded resources
+
+* Raw bytes are content-addressed before semantic facts can mint provenance.
+  Verified package, document, and span identities have no parser or
+  deserializer that can bless a claimed digest without the bytes.
+* Parsing and schema resolution are isolated effects outside the deterministic
+  domain core.
+* Identifiers, unit factor counts, dimensions, facts per filing, relationships,
+  source text, and diagnostics have explicit limits or streaming boundaries.
+* Deserialization revalidates every invariant and does not allocate an
+  unbounded collection before enforcing its domain limit where the format
+  permits incremental access.
+* Unknown concepts, measures, dimensions, and relationships remain explicit;
+  unsupported syntax fails with a typed diagnostic rather than being dropped.
+
+== Open product decisions
+
+`OPEN`: Are the archival package and analytical fact graph both product
+artifacts, or is archival retention delegated to an external system?
+
+`OPEN`: In what order do SEC/US-GAAP and IFRS filing-system adapters land? Both
+frameworks are required product scope; sequencing must not narrow the shared
+semantic model.
+
+`OPEN`: Which timestamp is the default `KnowledgeTime`: regulator acceptance,
+first public availability, vendor observation, or local observation?
+
+`OPEN`: What identities cover issuer, legal share class, security, listing,
+depositary receipt, and corporate actions?
+
+`OPEN`: Which price observations, if any, belong in this workspace rather than
+at a downstream valuation edge?
+
+`OPEN`: Which normalized sign convention and cross-taxonomy mapping version
+does the encoder consume?
+
+`OPEN`: Which narrative facts, text blocks, and footnotes enter the encoder, and
+which are retained only for source fidelity?
+
+`OPEN`: Will the workspace ever ingest transaction-level ledgers? Without such
+a source, double entry remains a generated or hypothesized layer only.
+
+== Delivery order
+
+. [x] Expanded-name measures and bounded algebraic units.
+. [x] Exact fact periods and reported decimal accuracy.
+. [x] Concept and per-filing occurrence identity.
+. [x] Scheme-scoped reporting entity and taxonomy-defined dimensions.
+. [x] Canonical BCP 47 language coordinates.
+. [x] Source-location coordinates bound to immutable source documents.
+. [x] Immutable source provenance and raw-versus-validated construction joint.
+. [x] Source-faithful relationship graphs.
+. [x] Validated semantic fact collections, temporal selection, and statement views.
+. [x] Source-faithful, invariant-bearing vendor statement inputs.
+. [x] Typed reconciliation assertions and validation profiles.
+. [x] Deterministic normalized views for `clero`.
+. Optional generated-ledger experiments for `claro`.
+
+== Initial acceptance criteria
+
+* Currency, shares, pure, currency-per-share, and unknown extension units round
+  trip without losing measure identity or factor multiplicity.
+* Reordering unit factors does not change semantic equality.
+* Reordering reported dimension aspects does not change semantic equality.
+* Omitted dimensions remain distinct from explicitly reported members.
+* Language-tag case and XML Schema whitespace do not change semantic equality.
+* Malformed and oversized identifiers, units, or language tags fail with typed
+  bounded errors.
+* An instant fact cannot be confused with a duration fact.
+* Duplicate fact occurrences survive even when semantic coordinates match.
+* Later filings cannot mutate or replace facts from earlier knowledge times.
+* A statement view can reference one fact from more than one presentation or
+  reconciliation role.
+* Observed reconciliation distinguishes violation from inability to evaluate.
+* Generated accounting laws are satisfied by construction where the selected
+  generation profile declares them mandatory.
+
+== Primary references
+
+* link:https://www.xbrl.org/Specification/oim/REC-2021-10-13/oim-REC-2021-10-13.html[XBRL Open Information Model 1.0]
+* link:https://www.xbrl.org/Specification/XBRL-2.1/REC-2003-12-31/XBRL-2.1-REC-2003-12-31%2Bcorrected-errata-2013-02-20.html[XBRL 2.1]
+* link:https://www.xbrl.org/Specification/calculation-1.1/REC-2023-02-22%2Bcorrected-errata-2024-02-14/calculation-1.1-REC-2023-02-22%2Bcorrected-errata-2024-02-14.html[XBRL Calculations 1.1]
+* link:https://www.xbrl.org/specification/dimensions/per-2011-11-20/dimensions-per-2011-11-20.html[XBRL Dimensions 1.0]
+* link:https://www.sec.gov/files/edgar/filer-information/specifications/xbrl-guide-2026-06-29.pdf[EDGAR XBRL Guide, June 2026]
+* link:https://xbrl.fasb.org/resources/taxonomyfaq.pdf[FASB Taxonomy FAQ]
+* link:https://xbrl.fasb.org/resources/annualrelease/2026/GAAP_Financial_Reporting_Taxonomy_and_Data_Quality_Committee_Rules_Taxonomy_Technical_Guide.pdf[2026 GAAP Financial Reporting Taxonomy Technical Guide]
+* link:https://www.ifrs.org/content/dam/ifrs/standards/taxonomy/general-resources/ifrs-taxonomy-architecture/taxonomy-architecture-2026.pdf[IFRS digital taxonomies architecture, June 2026]
+* link:https://www.ifrs.org/issued-standards/list-of-standards/ias-33-earnings-per-share.html/[IAS 33 Earnings per Share]

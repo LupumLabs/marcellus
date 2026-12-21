@@ -1,0 +1,160 @@
+= chiaroscuro — Design Overview
+:toc: left
+:toclevels: 2
+:icons: font
+
+[quote, Horace — _Ars Poetica_, Graham & Dodd — _Security Analysis_']
+____
+Multa renascentur quae iam cecidere, cadentque quae nunc sunt in honore. +
+ +
+Many shall be restored that now are fallen, and many shall fall that are now in honour.
+____
+
+*chiaroscuro* is a latent encoder/decoder over long-horizon firm fundamentals.
+It reads the microeconomic record of many firms across many countries and up to
+two decades — statements, ratios, the slow accrual of business reality — and
+learns the dynamics by which fortunes revert: the margin of safety in what is
+neglected, the fragility in what is celebrated. The name is the painter's
+technique of rendering form through the interplay of light and shadow; here,
+value is rendered through the interplay of what stands in honour and what has
+fallen.
+
+This is the design overview. Work-in-progress product requirements live under
+xref:docs/prd/index.adoc[`docs/prd/`]; `todos.adoc` is the dependency-ordered
+backlog and progress log.
+
+== Premise
+
+The object of study is the *fundamental*, not the tape. We deliberately do not
+model the order book or the intraday microstructure: the data we hold and trust
+is long-horizon and cross-sectional — accounting statements, derived ratios, and
+the microeconomic context of a wide array of firms, in several currencies and
+jurisdictions, some series running twenty years.
+
+The thesis is Graham & Dodd's, and Horace's before them: business fortune
+reverts. Price wanders from intrinsic value and, over horizons long enough for
+the fundamentals to assert themselves, tends back. The task is not to predict
+the next print but to estimate intrinsic value and its distribution far enough
+ahead that the reversion — the restoration of the fallen, the fall of the
+honoured — is the signal rather than the noise.
+
+== The name
+
+chiaro, the light; scuro, the shadow. The workspace is the composite, and the
+four crates divide the labour:
+
+[cols="1,3",options="header"]
+|===
+|Crate |Role
+
+|`scuro-kernel`
+|*Verified accounting kernels.* `#![no_std]`, zero-dependency, `forbid(unsafe_code)`
+exact integer and rational kernels (54 modules: `wide` plus 53 *Security Analysis*
+kernels) extracted directly to Lean 4 via Charon and Aeneas under
+`proofs/security-analysis/`.
+
+|`scuro`
+|*Shared domain core.* The vocabulary every crate speaks: firms, reporting
+periods and fiscal calendars, currencies and FX translation, XBRL/DTS ingestion,
+bitemporal provenance, survivorship lifecycles, three-statement articulation,
+Geoff Gannon and Verdad-inspired structural models, and 53 *Security Analysis*
+audits wired to `scuro-kernel` with exact `BigInt` fallbacks. Deterministic,
+tensor-free, and effect-free (no I/O, clock, or randomness).
+
+|`clero`
+|*Encoder.* Burn `0.21.0` six-head causal encoder (Structure, Flow, Near-Horizon,
+Cycle, Cross-Section, Regime) with peer attention, head ablation, and cutoff-pure
+feature extraction that maps a firm's observed history and cross-sectional
+context into a latent intrinsic-value state `z`.
+
+|`claro`
+|*Decoder.* Burn `0.21.0` constrained autoregressive decoder, `CorporateDynamicsModel`,
+paired Common-Random-Numbers (CRN) `FundamentalStressSuite`, valuation lenses,
+and walk-forward sequence trainer. Projects accounting-admissible fundamental
+futures from `z` or a hydrated state, yielding a distribution over future value
+rather than a point forecast.
+|===
+
+== Pipeline at a glance
+
+[source,text]
+----
+scuro-kernel (#![no_std]) ──▶ Charon / Aeneas ──▶ Lean 4 proofs (427 audited theorems)
+       │
+       ▼
+observed fundamentals (scuro)         clero                claro (constrained)
+(many firms, many currencies,  ──▶  encode to a     ──▶  project admissible
+ bitemporal cutoffs, ~20y)          latent state z        fundamental futures
+                                                           └▶ intrinsic-value
+                                                              distribution & CRN stress
+----
+
+The decoder is constrained the way a microstructure decoder would be constrained
+by market mechanics, but the constraints here are *accounting and economic*: the
+balance-sheet identity holds, flows reconcile to stocks, quantities that cannot
+go negative do not, and no future may draw on information unavailable at its
+reporting lag. The decoder may only generate economically admissible histories.
+
+== Conventions
+
+* *Types carry axes, values carry numbers.* Illegal states are unrepresentable
+  wherever the type system can carry the invariant: currencies and reporting
+  bases are types reconciled at construction joints, raw vendor records and
+  validated fundamentals are distinct types, and provenance fingerprints are
+  typed and mintable only from the real inputs.
+* *Laws over convention.* Contracts the type system cannot carry (accounting
+  identities, conservation laws, monotonicity, and temporal causality with no
+  lookahead across reporting lags) are either formally proved in Lean 4 over
+  extracted `scuro-kernel` code (`proofs/security-analysis/`, 427 audited
+  theorems checked strictly within `{propext, Classical.choice, Quot.sound}`) or
+  property-tested across `scuro`, `clero`, and `claro`.
+* *Total core, isolated effects.* `scuro` and the model cores are I/O-, clock-,
+  and randomness-free; ingestion, vendor reconciliation, and device concerns
+  live at the edges.
+
+== Model and service boundaries
+
+`clero` and `claro` use Burn and remain generic over Burn's `Backend`
+capability. `scuro` remains tensor-free: backend genericity ends at the model
+crate boundary and never enters the semantic vocabulary. A deploying service
+chooses the concrete inference backend and device. That choice is runtime
+composition, not part of the model's domain API or wire contract.
+
+Burn configuration and parameter records are model artifacts, not API
+messages. Model configuration uses Burn's configuration interface, and model
+parameters use Burn records or stores. Neither representation is embedded in
+an HTTP request, returned in an HTTP response, or described by an application
+JSON Schema.
+
+The service owns transport data transfer objects. Request DTOs derive
+`Deserialize` and `JsonSchema`, reject unknown fields, and convert once through
+a fallible validation boundary into trusted `scuro`, `clero`, or `claro`
+inputs. Response DTOs derive `Serialize` and `JsonSchema` and are constructed
+from trusted model outputs. The schema generator must describe the same DTO
+types that Axum extracts or returns.
+
+Opaque domain types do not gain `Deserialize` or `JsonSchema` merely because a
+service needs a similarly shaped value. A domain type may deserialize only
+when its implementation re-establishes every construction invariant. Custom
+Serde representations require an explicit matching schema representation;
+deriving a schema from private storage fields is not a wire contract.
+
+Chiaro's current extracted-table protocol and `scuro`'s XBRL semantic facts are
+distinct trust boundaries. Display labels, inferred units, and table
+coordinates do not prove taxonomy concepts, filing-package identity, source
+spans, or DTS validation. The integration must therefore define a normalized
+vendor-observation input for the model or accept source packages for `scuro`
+ingestion. It must not manufacture `ReportedFact` values from HTML tables.
+
+== Status
+
+Release `v0.14.0` implements the full four-crate stack (`scuro-kernel`, `scuro`,
+`clero`, and `claro`) together with the machine-checked Lean 4 proof package
+under `proofs/security-analysis/`. See `CHANGELOG.md` for release notes,
+xref:docs/lit-review/security-analysis-domain-model.adoc[the Security Analysis domain review]
+for the chapter-by-chapter formalization, xref:docs/prd/index.adoc[`docs/prd/`]
+for fact-model specifications, `proofs/security-analysis/README.md` for proof
+verification and replay instructions, `crates/claro/examples/release_showcase.rs`
+for a runnable zero-network demonstration, and xref:todos.adoc[`todos.adoc`] for
+the dependency-ordered backlog and progress log. Per-crate rustdoc remains the
+authoritative API reference.

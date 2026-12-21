@@ -25,6 +25,7 @@ commitments:
 | [`max/`](max/) | `max`, `max-arith` | Zero-dependency conservative electromagnetic currents, steady heat certificates, and exact mesh transfers |
 | [`navier/`](navier/) | `navier`, `stokes`, `navier-env`, `navier-*` | Conservative transport, incompressible Stokes flow, event-driven physical simulation, and six verifiable RLVR environments (`navier-env`, Python `navier.rlvr` with TRL/verl adapters, and TypeScript bindings) |
 | [`mhd/`](mhd/) | `mhd` | Periodic quasi-static MHD (Stokes + steady currents), implicit Hall induction, formal certificates, and a five-family verifiable RLVR environment (`mhd::rlvr`, `mhd_rlvr` CLI/JSONL server) |
+| [`chiaroscuro/`](chiaroscuro/) | `scuro-kernel`, `scuro`, `clero`, `claro` | Long-horizon fundamental analysis, 53 Lean-4-verified *Security Analysis* accounting kernels (427 audited theorems), Burn `0.21.0` causal encoder/decoder, and paired CRN corporate-dynamics RLVR stress environments |
 
 Companion repositories:
 - [**`LupumLabs/lupum`**](https://github.com/LupumLabs/lupum) — Permissive
@@ -40,6 +41,7 @@ cargo test -p navier --lib
 cargo test -p navier-env
 cargo test -p mhd --lib --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
 cargo test -p mhd --doc
+(cd chiaroscuro && cargo test --workspace --locked && cargo run --release -p claro --example release_showcase --locked)
 ```
 
 Run the five-family verifiable MHD RLVR showcase or parallel split-safe baseline benchmark:

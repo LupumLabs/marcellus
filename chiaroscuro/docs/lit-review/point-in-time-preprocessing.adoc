@@ -1,0 +1,263 @@
+= Point-in-Time Preprocessing for Sparse Financial Panels
+:toc: left
+:toclevels: 3
+:icons: font
+
+[NOTE]
+====
+This review records the evidence and design implications for the boundary
+between `clero::FeaturePanel` and a future tensorizer. It is not a production
+preprocessing profile and does not select transform or scalar-storage defaults.
+====
+
+== Decision question
+
+What is the smallest causal and reproducible preprocessing contract that can
+convert exact, provenance-bearing sparse financial observations into model
+scalars without collapsing semantic missingness, importing backend policy, or
+allowing later knowledge to alter an earlier example?
+
+The question is deliberately narrower than feature engineering or model
+architecture. Ratios, accounting identities, peer features, learned missing
+tokens, batching, and tensor layout remain separate concerns.
+
+== Existing invariants
+
+The repository has already established the semantic side of this boundary:
+
+* `scuro::NormalizedPanel` is constructed at one explicit `KnowledgeTime`
+  cutoff from cutoff-selected evidence and policy. Its identity excludes
+  future-only profile state.
+* Every normalized value remains an exact decimal amount in one canonical
+  currency and retains the source and policy evidence used to derive it.
+* `clero::FeaturePanel` borrows the normalized panel, remains sparse, and keeps
+  cadence in feature identity. Absence is not numeric zero.
+* Feature extraction performs no float conversion, scaling, imputation,
+  backend allocation, I/O, clock access, or randomness.
+
+These are known facts about the current design, not conclusions delegated to
+the literature. In particular, historical examples are rebuilt from
+cutoff-selected inputs. A later, richer panel is not masked backward in time.
+
+== Evidence assessment
+
+=== Point-in-time selection is the primary leakage control
+
+Real-time macroeconomic research shows that replacing historical vintages with
+revised data changes forecast evaluation and empirical conclusions.
+https://www.philadelphiafed.org/the-economy/macroeconomics/a-real-time-data-set-for-macroeconomists[Croushore and Stark]
+developed a real-time vintage dataset specifically to make those differences
+observable. The domain is macroeconomic, but the causal lesson transfers
+directly: an example at cutoff _t_ may use only evidence knowable at _t_.
+
+The accounting evidence is more direct. Du et al. report frequent and material
+differences between as-filed financial statements and standardized commercial
+databases, with consequences for research inference and anomaly construction.
+https://doi.org/10.1016/j.jacceco.2022.101573[Their peer-reviewed study]
+supports treating vendor standardization and later correction as model inputs
+with knowledge time, not as timeless facts. Lyle's
+https://som.yale.edu/sites/default/files/2024-07/Re-Standardized%20Financial%20Statement%20Data.pdf[working paper on re-standardized financial statement data]
+adds directly relevant evidence of look-ahead effects, but its working-paper
+status warrants less weight than the peer-reviewed result.
+
+The repository's per-cutoff panel construction is therefore stronger and
+simpler than carrying an independently inferred availability time into a later
+panel. Precedence, withdrawal, and policy corrections can change whether a
+cell exists, not merely its value. A timestamp attached to the finally selected
+cell cannot reconstruct that counterfactual safely.
+
+=== Sparse missingness should survive to tensorization
+
+Che et al.'s
+https://doi.org/10.1038/s41598-018-24271-9[GRU-D study]
+shows that masks and elapsed time can be predictive in irregular clinical time
+series. This is adjacent evidence, not a financial-panel prescription. It
+supports preserving observation state and timing rather than hiding them in
+ambient imputation. It does not establish forward filling, learned decay, or a
+particular missing-token representation as a default here.
+
+The stronger local argument is semantic. A sparse `FeaturePanel` can prove
+that an observed zero differs from no admitted observation. It cannot yet prove
+why a coordinate is absent. `AbsentAtCutoff`, `StructurallyInapplicable`, and
+`ExcludedByProfile` require a declared feature lattice and upstream disposition
+evidence. A version-one preprocessor must not manufacture that ontology from a
+missing sparse coordinate.
+
+=== Transform properties do not select a default transform
+
+The inverse hyperbolic sine is defined for all finite real values, preserves
+sign and zero, is approximately linear near zero, and compresses large
+magnitudes logarithmically. These properties make it a credible candidate for
+signed, heavy-tailed fundamentals. Norton also demonstrates that asinh-based
+results are sensitive to units of measurement.
+https://www.nber.org/papers/w29998[That scale sensitivity]
+means any transition scale is semantic profile data, never an ambient
+implementation constant.
+
+The literature does not establish that asinh should be the default for this
+panel, that every feature should emit both linear and asinh channels, or that
+either choice improves the intended downstream tasks. Those are testable
+engineering hypotheses. Approximate additivity and direct economic
+interpretation may favor a linear scaled channel; tail behavior may favor a
+compressed channel. The tradeoff requires point-in-time ablation rather than a
+schema decision disguised as evidence.
+
+Yeo and Johnson's
+https://doi.org/10.1093/biomet/87.4.954[real-line power-transform family]
+is a legitimate later candidate, but it introduces a fitted parameter and
+piecewise interpretation. Mean/variance, robust, quantile, and rank transforms
+likewise introduce fitted state or erase meaningful distances. None is needed
+to define the first deterministic boundary.
+
+=== Numeric semantics must be explicit, but precision is empirical
+
+https://standards.ieee.org/ieee/754/6210/[IEEE 754-2019]
+provides the relevant binary formats, rounding directions, exceptional values,
+signed zero, and gradual-underflow semantics. Gay's work on
+https://ampl.com/_archive/first-website/REFS/rounding.pdf[correctly rounded decimal and binary conversion]
+supports treating the exact-decimal-to-float transition as a named operation,
+not an incidental cast.
+
+The standard does not guarantee bit-identical transcendental results across
+all math libraries and hardware. Nor does the literature decide that binary32
+is sufficient storage precision for these features or that subnormals should
+be rejected. Binary64 computation, binary32 storage, zero canonicalization,
+and fail-closed subnormal handling are coherent candidate policies, but each is
+an engineering choice requiring an explicit compatibility contract and
+measurement.
+
+== Findings and decisions
+
+[cols="2,2,3",options="header"]
+|===
+|Finding |Disposition |Why
+
+|Construct every example from evidence selected at its cutoff.
+|Adopt as an invariant.
+|This is the dominant leakage control and is already enforced by
+`NormalizedPanel` construction.
+
+|Keep the prepared representation sparse until tensorization.
+|Adopt as an invariant.
+|It preserves observed-zero semantics, avoids an unbounded dense product, and
+keeps backend layout outside the semantic boundary.
+
+|Keep cadence in feature identity.
+|Adopt as an invariant.
+|Annual, quarterly, and trailing-period values have different economic
+meaning. Alignment must be explicit and later.
+
+|Forbid implicit imputation, filling, clipping, winsorization, saturation, and
+rank normalization.
+|Adopt as a secure default.
+|Each operation changes meaning or missingness and therefore requires named
+policy and provenance.
+
+|Use exact power-of-ten scaling before float conversion.
+|Adopt only when the rule and representation are exact.
+|A fixed-scale decimal type cannot represent every mathematical division by
+`10^k`. The implementation must use coefficient/exponent arithmetic or reject
+unrepresentable results rather than claim exactness by convention.
+
+|Emit linear and asinh channels.
+|Defer pending ablation.
+|The mathematical properties are known; task utility and the cost of duplicate
+channels are not.
+
+|Compute in binary64 and store in binary32.
+|Defer pending precision analysis.
+|The policy is plausible, but acceptable error must be measured against exact
+source values and downstream behavior.
+
+|Reject binary32 subnormals.
+|Defer pending portability analysis.
+|Failing closed is coherent, but IEEE gradual underflow is itself well-defined.
+The actual cross-device risk and data incidence are unknown.
+
+|Add fitted preprocessing statistics to version one.
+|Reject for version one.
+|They create a distinct fit/freeze/invalidation lifecycle before demonstrated
+need. A later fitted artifact should be immutable and training-window-bound.
+|===
+
+== Contract implications
+
+The research brief's proposed schema mixed independently evolving
+responsibilities. A preprocessing profile should not own the feature lattice,
+firm or time selection, dataset provenance, tensor missingness layout, runtime
+configuration, or model parameters. Those belong to panel selection,
+prepared-artifact identity, tensorization, runtime, and model artifacts
+respectively.
+
+If implementation proceeds, the version-one boundary should have these
+properties:
+
+* An immutable profile contains only a schema version, bounded canonical rules
+  keyed by `(metric, cadence)`, and an explicit numeric policy.
+* A profile identity is derived from canonical semantic content. Callers cannot
+  supply an identity that disagrees with the content.
+* Channel selection is a closed, non-empty type. Independent booleans must not
+  admit a rule with no output channels or unknown combinations.
+* A scale is a validated bounded decimal exponent or an equivalent nominal
+  type, not an unconstrained integer.
+* Fitted statistics are absent from the version-one schema. A later version
+  should reference a separate immutable fitted artifact rather than reserve
+  dormant fields now.
+* A prepared view borrows both the proved `FeaturePanel` and profile when no
+  durable artifact is required. Ownership and serialization should be added
+  only at the persistence or training boundary that needs them.
+* Preparation accepts no independent cutoff or caller-supplied availability
+  time. The source panel already carries the causal cutoff capability.
+* Numeric failures are typed by operation and coordinate. Diagnostics expose
+  bounded semantic coordinates, not raw source lexemes or unbounded values.
+
+The first scalar kernel should remain total over its declared admitted domain.
+NaN, infinity, overflow, unsupported exact scaling, and missing required rules
+are construction failures. A partial output must not masquerade as a complete
+prepared example.
+
+== Required evaluation before policy selection
+
+A rolling-origin, point-in-time evaluation should hold the downstream model and
+training procedure constant while comparing:
+
+* exact-scaled linear only, asinh only, and dual-channel representations;
+* binary32 versus binary64 prepared storage;
+* value masks alone versus masks plus knowledge-age features, after the latter
+  have a defined provenance contract;
+* a deliberately leaky latest-restated-data control, used only to measure the
+  bias that the causal contract prevents.
+
+Predictive metrics are insufficient. The evaluation must also exercise these
+laws:
+
+* Adding or changing evidence whose knowledge time is after cutoff _t_ cannot
+  change preparation at _t_.
+* Preparing from the full store at _t_ equals preparing from a store truncated
+  to evidence admitted at _t_.
+* Observed decimal zero remains an observed cell through preparation and
+  tensorization; an absent coordinate never becomes an observed zero.
+* Canonical output and derived identity are independent of input ordering.
+* Every semantic profile change changes its derived identity.
+* Float conversion error, overflow, underflow, and subnormal incidence are
+  measured by metric and cadence before selecting a storage policy.
+
+These tests separate leakage correctness from predictive preference. A
+representation that scores well but fails a cutoff-mutation law is invalid.
+
+== Open questions
+
+The literature leaves four decisions genuinely open:
+
+. Which transform channel set earns a version-one default under causal
+  evaluation?
+. What error budget makes binary32 storage acceptable, if any?
+. Is cross-platform transcendental reproducibility required, and if so, does
+  the project need a pinned software math kernel?
+. Which upstream artifact, if any, can distinguish structural inapplicability,
+  profile exclusion, and absence at cutoff without constructing a dense
+  lattice?
+
+None blocks specifying the ownership and causality boundary. All block
+hard-coding the brief's proposed dual-channel, binary32, or subnormal defaults
+as established policy.

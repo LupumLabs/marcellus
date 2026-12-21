@@ -1,0 +1,1722 @@
+= Security Analysis (1940) as a Formal Domain Model for chiaroscuro
+:toc: left
+:toclevels: 3
+:icons: font
+
+[NOTE]
+====
+This review translates Benjamin Graham and David L. Dodd, _Security Analysis_
+(6th ed., reproducing the 1940 2nd ed. text), into concrete domain invariants,
+encoder-head requirements, and constrained-decoder laws for `scuro`, `clero`,
+and `claro`. It does not select production valuation multipliers, liquidation
+haircuts, or neural hyperparameters.
+====
+
+== Decision question
+
+Which principles from Graham and Dodd's _Security Analysis_ (1940) are
+price-free, accounting-grounded structural laws that belong in `scuro`'s
+exact vocabulary and `claro`'s constrained autoregressive core, versus
+empirical or policy choices that must remain explicit caller inputs or learned
+representations in `clero`?
+
+== Primary source findings
+
+=== 1. Intrinsic value is a range whose width reflects uncertainty (Ch. 1, pp. 64-67)
+
+Graham and Dodd explicitly reject treating intrinsic value as a single exact
+figure. They formulate it as a "range of approximate value" whose width expands
+with analytical uncertainty (illustrating `$20` to `$40` for Wright Aeronautical
+in 1922 versus `$30` to `$130` for J. I. Case in 1933). A single arithmetic mean
+over wildly oscillating earnings (Case, 1923-1932; Hudson Motors, Ch. 37,
+pp. 472-473) is an "arithmetical resultant of disconnected figures," whereas a
+tight historical cluster (S. H. Kress) reflects genuine modal earning power.
+
+*Implication:* `claro` must emit a distribution of admissible fundamental
+trajectories and derived intrinsic-value quantiles rather than a point
+estimate. Dispersion (range and interquartile width) is a primary analytical
+output indicating how dependable the valuation band is, not mere noise.
+
+=== 2. Income accounts must be cross-checked against successive balance sheets (Ch. 31-33, Ch. 45, pp. 410, 422, 435-441, 598-607)
+
+Because per-share earnings can be manipulated by routing losses directly to
+surplus while booking nonrecurrent gains into income (American Machine and
+Metals, p. 422; U.S. Industrial Alcohol 1929-1938, pp. 599-600), capitalizing
+operating expenses into goodwill (Park and Tilford, pp. 435-438), or writing
+down fixed property to suppress future depreciation (American Locomotive,
+Ch. 34, p. 455), Graham and Dodd insist on three balance-sheet audits of
+reported earnings:
+
+* *Clean-surplus reconciliation:* Compare cumulative reported net income plus
+  net owner transactions (dividends, buybacks, issuance) against actual change
+  in common equity and voluntary reserves. Persistent negative discrepancies
+  expose direct-to-surplus charges that overstated reported earning power.
+* *Working-capital conversion check:* Contrast reported earnings against
+  working-capital and quick-liquidity changes (Manhattan Shirt 1930-1932 vs.
+  U.S. Rubber 1919-1920, pp. 601-607). Accounting losses accompanied by
+  inventory liquidation into cash and debt retirement can increase liquidating
+  value, while accounting profits accompanied by debt-financed inventory
+  expansion can degrade intrinsic value.
+* *Book-vs-tax income check:* Divergence between reported pre-tax income and
+  taxable income implied by current income tax accruals flags capitalization
+  or depreciation anomalies (pp. 437-441, 459).
+
+*Implication:* `scuro` should provide a multi-period clean-surplus check over
+articulated `EquityBridge` sequences, and `clero`'s Flow and Near-Horizon heads
+must receive both income flows and balance-sheet/surplus-bypass accruals.
+
+=== 3. Senior-claim coverage must use the overall-basis waterfall, and deficits are qualitative (Ch. 15, pp. 192-196; Ch. 37, pp. 480-481)
+
+Graham and Dodd condemn the "prior-deductions" method of measuring coverage on
+junior bonds or preferred stock (Colorado Fuel and Iron, Warner Bros., West
+Penn Electric, p. 194). Computing coverage on a small junior tier after
+subtracting prior interest can make a junior claim appear safer than the senior
+debt ahead of it. Coverage for tier _k_ must divide earnings before charges by
+the cumulative sum of charges for tiers `0..=k`.
+
+In Chapter 37 (pp. 480-481), Graham and Dodd also prove that negative ratios
+("deficit 5 times interest" vs. "deficit 2 times interest", or negative EPS
+comparisons) invert monotonicity: issuing more debt or splitting shares
+reduces the apparent deficit ratio. Deficits therefore carry qualitative
+shortfall semantics rather than ordinal ratio semantics.
+
+*Implication:* `scuro` should make prior-deductions coverage unrepresentable
+by exposing an ordered senior-claim waterfall whose coverage is monotonically
+non-increasing down the seniority stack, and whose outcome enum separates
+covered ratios from qualitative deficit shortfalls.
+
+=== 4. Three-tier tangible asset floors and effective par (Ch. 42-43, pp. 548-561)
+
+Graham and Dodd establish a strict, price-free balance-sheet valuation ladder
+grounded in the rule that "the liabilities are real but the value of the assets
+must be questioned" (p. 560):
+
+. *Cash-asset value:* cash and marketable securities minus all liabilities and
+  prior equity claims.
+. *Net current-asset value (NCAV):* total current assets minus all liabilities
+  and prior equity claims (excluding fixed, miscellaneous, and intangible
+  assets).
+. *Estimated liquidating value:* asset classes weighted by conservative
+  realization factors in `[0, 1]` (Graham and Dodd's 1940 illustrative rough
+  averages: cash 100%, receivables 80%, inventory 66.7%, fixed and misc. 15%,
+  intangibles 0%), minus 100% of all liabilities and prior equity claims.
+. *Net tangible-asset value (tangible book value):* total tangible assets minus
+  all liabilities and prior equity claims, restoring voluntary contingency
+  reserves to equity while deducting valuation reserves.
+
+Where preferred stock carries a nominal stated par far below its dividend or
+liquidation obligation (Island Creek Coal, Coca-Cola Class A, Tubize Chatillon,
+pp. 550-553), prior equity claims must be deducted at effective par or
+liquidation value rather than stated par.
+
+*Implication:* Because all asset components are non-negative, `scuro` can
+enforce the exact monotonic inequality
+`cash_asset_value <= net_current_asset_value <= net_tangible_asset_value <= common_book_equity`
+by construction, while keeping liquidation realization weights as explicit
+caller-supplied parameters rather than hardcoded defaults.
+
+=== 5. Working-capital stringency and near-term debt maturities drive insolvency (Ch. 45, pp. 591-598)
+
+Financial distress is typically precipitated by short-term bank borrowings (notes
+and bills payable) or early maturing funded debt rather than trade payables
+alone (Stokely Bros. vs. Douglas Aircraft, p. 593; Fisk Rubber and Colorado
+Fuel and Iron, p. 596). Both the current ratio (classic 2:1 industrial
+reference) and the acid-test / quick working-capital test
+(`cash + receivables - current_liabilities`) are required, interpreted within
+industry and seasonal context (Archer-Daniels-Midland, p. 592).
+
+*Implication:* `claro`'s fundamental state must keep short-term debt distinct
+from ordinary trade payables and long-term debt, and its autoregressive
+transition must treat negative derived ending cash as an explicit liquidity
+insolvency boundary rather than silently clamping cash to zero.
+
+=== 6. Fixed-asset articulation and depreciation realism (Ch. 34, pp. 453-464)
+
+Depreciation is non-cash in the current period, yet understating depreciation
+or writing down fixed property directly against surplus manufactures illusory
+earnings (Baldwin Locomotive, p. 459; American Sugar vs. National Sugar,
+p. 460; Bethlehem Steel vs. Youngstown Sheet and Tube, p. 462). Conversely,
+expensing capital additions conceals earning power (National Biscuit, p. 463).
+
+*Implication:* `scuro` and `claro` must articulate fixed assets explicitly via
+`ending_net_ppe = beginning_net_ppe + capex - depreciation - disposals + revaluations_and_impairments`,
+with non-negative ending net PP&E and explicit separation of revaluations and
+impairments from recurring depreciation.
+
+=== 7. Capitalization leverage, multi-year cycle averaging, and mean reversion of returns (Ch. 2, Ch. 37, Ch. 39-40, Ch. 45, pp. 83-85, 472-480, 507-516, 607-611)
+
+* Return on total capitalization (`EBIT / total_capital`) must be examined
+  alongside return on common equity; otherwise financial leverage can masquerade
+  as superior business profitability (Union Pacific vs. Rock Island, Ch. 49,
+  pp. 658-659; A. E. Staley vs. American Maize, Ch. 40, pp. 514-516).
+* Trend extrapolation is treated as a qualitative speculation because
+  competition, regulation, and diminishing returns erode abnormal capital
+  returns over multi-year cycles (U.S. Steel 1903-1932, Ch. 45, pp. 607-611).
+* Diluted share counts and as-converted interest add-backs must govern when
+  convertible senior issues or warrants are outstanding (American Airlines,
+  Ch. 39, p. 504).
+
+=== 8. Peer homogeneity and trailing-twelve-month alignment (Ch. 49, pp. 654-668)
+
+Graham and Dodd's comparative forms (Railroad Form I, Utility Form II,
+Industrial Form III) standardize peer comparison across capitalization,
+income, seven-year averages, dividends, and balance-sheet quality. They
+distinguish *homogeneous* industries (utilities, railroads, steel, cement,
+standardized commodities) from *heterogeneous* industries (branded goods,
+machinery, proprietary drugs) where cross-sectional statistics carry weaker
+predictive weight, and construct trailing-twelve-month figures
+(`FY_prev + YTD_curr - YTD_prev`, p. 656) to compare firms with mismatched
+fiscal year-ends (Continental Steel vs. Granite City Steel, p. 664).
+
+=== 9. Corporate structures, operating capital float, and leveraged deleveraging (Graham & Dodd Ch. 32-33, 41, 44, 47-48; Geoff Gannon 2005-2022; Verdad Capital)
+
+Extending the industrial single-entity model to real global multi-decade panels
+requires five additional structural laws:
+
+* *Holding-company subordination, cross-shareholdings, and hidden claims:*
+  Subsidiary debt and non-controlling interest sit structurally ahead of parent
+  debt and common equity (Graham & Dodd Ch. 33 & Ch. 48; Verdad Capital
+  *oyako-jojo* and Japanese *mochiai* cross-shareholding research). Restricted
+  cash cannot serve as spendable liquidity, cumulative preferred arrearages
+  block common dividends, non-depreciable land must be separable from
+  depreciable PP&E, LIFO reserves understate replacement inventory, and
+  pre- vs. post-2019 operating-lease capitalization (ASC 842 / IFRS 16) must
+  be tagged explicitly (`scuro::CorporateStructureLayer`).
+* *Operating capital efficiency and customer-funded float:* Following Geoff
+  Gannon, pre-tax return on net tangible operating assets (`EBIT / (Receivables
+  + Inventories + Net Operating PP&E - Payables - Accruals - Deferred Revenue)`)
+  isolates marginal capital required for organic growth from cash hoards and
+  legacy goodwill. When `NTA <= 0`, customer-funded float must be modeled as a
+  distinct typed regime (`scuro::OperatingCapitalRegime::CustomerFundedFloat`)
+  rather than a sign-flipped negative return ratio, paired with
+  `scuro::SelfFundedGrowthCheck` (`retained_cash_earnings - ΔNTA`).
+* *Gross profit, operating leverage, SBC, and book-vs-tax reconciliation:*
+  Separating `CostOfGoodsSold`, `OperatingOverheadExpenses`, and
+  `StockBasedCompensation` exposes gross margin stability, Novy-Marx gross
+  profitability, and qualitative-safe operating leverage
+  (`scuro::GrossProfitDecomposition`), while splitting `CurrentIncomeTaxExpense`
+  from `DeferredIncomeTaxExpense` and `NolCarryforward` operationalizes Graham
+  and Dodd's book-vs-tax check under an explicit caller-supplied
+  `StatutoryTaxRate` (`scuro::TaxReconciliation`).
+* *Verdad Capital deleveraging, asset growth, and zombie classification:*
+  Paying down net debt out of positive `EBITDA - CapEx` transfers enterprise
+  value directly to equity even without growth or multiple expansion, whereas
+  debt-funded asset expansion degrades returns and sustained sub-1x interest
+  coverage with positive debt signals a structural zombie
+  (`scuro::DeleveragingTrajectory` with qualitative-safe `LeverageRegime` and
+  explicit `ZombieStreakThreshold`).
+* *Financial-institution archetype boundary:* Deposit-taking banks and
+  float-writing insurers carry inverted balance sheets where deposits and
+  policy float drive earning power (`scuro::FirmAccountingArchetype`,
+  `scuro::FirmArchetypeRegistry`, `scuro::BankFundamentalSnapshot`,
+  `scuro::InsurerFundamentalSnapshot`). Industrial NCAV and current-ratio
+  invariants must never silently ingest bank or insurer statements.
+
+=== 10. Mechanized Security Analysis laws in Rust and Lean 4 (Ch. 8, 10, 15, 16-19, 23-24, 26, 29-34, 37-49)
+
+Fifty-four core Graham and Dodd accounting and arithmetic modules have been
+isolated into a zero-dependency, `#![no_std]`, `forbid(unsafe_code)` kernel
+crate (`scuro-kernel`, `aa29800`, `b079115`, `c8aed8b`, `b33320e`, `4ed5544`,
+`bf87fff`, `2a343cd`, `27f2a0d`, `9891449`, `6d02c53`, `a6738b7`, `b18c1c5`,
+`648d3bc`, `0b3c8b4`, `1f3be15`, `b4a6eea`, `fa69240`, `d8217d9`, `5e826d1`,
+`f82fb70`, `36d8d63`, `2687acb`, `e15e181`),
+wired into `scuro` alongside forty-nine price-free contractual, consolidation,
+earnings-quality, capitalization, leasehold, liquidity, debt-discount,
+warrant-dilution, dividend-policy, wasting-asset depletion, debt-maturity,
+income-source, working-capital conversion, earnings-record stability,
+book-vs.-tax divergence, segment-durability, effective-par, new-issue
+financing-cost, property-lien coverage, repurchase-allocation, TTM-alignment,
+guaranteed-obligations, senior-maximum-valuation, sinking-fund-retirement,
+inventory-valuation, idle-plant-abandonment, operating-ratio-safety,
+sliding-scale conversion, deferred-charges, balance-sheet earnings-proof,
+additional-bonds capacity, restricted-shares dilution, stock-dividend
+artifice, collateral-margin covenant, intangible-writeup artifice,
+circular-dividend artifice, long-range capital productivity, wasting-asset
+sinking-fund, leasehold-appreciation artifice, contractual-earnings-ceiling,
+maintenance-adequacy, and redundant-cash-distribution models (`c84366e`,
+`e6fb4d2`, `d23edbb`, `f3d4ceb`, `2e7fc81`, `bf87fff`, `2a343cd`, `27f2a0d`,
+`a6738b7`, `b18c1c5`, `648d3bc`, `0b3c8b4`, `b4a6eea`, `d8217d9`, `f82fb70`,
+`2687acb`, `e15e181`),
+and mechanized directly in Lean 4
+from pinned Charon (`0.1.232`) and Aeneas (`daa85d7e`) extraction across 94
+`--start-from` entries with zero local standard-library bridges
+(`proofs/security-analysis`, `803e7b3`, `8b0218d`, `982440b`, `1360c32`,
+`4b42607`, `9a5a341`, `3563f80`, `2897daf`, `3cc0555`, `35a2947`, `67d0d63`,
+`f35e836`, `5ce375b`, `f2e7f83`, `3b17be6`, `7919f98`, `4760937`; 427 theorems
+across 54 proof modules and 113 pinned production inputs audited strictly within
+`{propext, Classical.choice, Quot.sound}`).
+Lean proofs verify the extracted `scuro-kernel` functions directly on `.Ok`
+outcomes (and validation-precedence guards on error outcomes); `scuro` decimal
+adapters, currency and duplicate-label validation, and `BigInt`/`Money`
+overflow fallbacks remain reviewed and property-tested Rust.
+
+* *Exact wide arithmetic and signed accumulation (`scuro_kernel::wide`,
+  `SecurityAnalysis.Wide`):* exact 256-bit unsigned multiplication
+  (`mul_u128_wide`), addition and subtraction (`add_u256`, `sub_u256`),
+  256-by-128 division and remainder (`div_rem_u256_by_u128`), exact
+  cross-multiplied rational comparison (`cmp_u128_ratio`), total Euclidean GCD
+  (`gcd_u128`, `gcd_u256_u128`), exact 256-over-128 unsigned and signed
+  rational reduction (`reduce_u256_over_u128`, `reduce_signed_u256_over_u128`),
+  overflow-checked signed/unsigned conversions and subtractions handling
+  `i128::MIN` and `2^127` cancellation without premature narrowing, and exact
+  256-bit signed accumulation (`SignedAcc256`: `acc_add_i128`, `acc_abs_u128`,
+  `acc_to_i128`).
+* *Three-tier tangible asset floors and realization bounds (Ch. 42-43,
+  `scuro_kernel::asset_floors`, `SecurityAnalysis.AssetFloors`):* machine-checked
+  monotonic ladder `cash_asset_value <= net_current_asset_value <=
+  net_tangible_asset_value <= common_book_equity`, balance-sheet identity
+  conservation, and scaled liquidating-value cash floor, upper bound, and weight
+  monotonicity.
+* *Senior-claim coverage waterfall (Ch. 15 and Ch. 37, `scuro_kernel::waterfall`,
+  `SecurityAnalysis.Waterfall`):* exact input-charge binding, prefix-sum
+  accumulation, residual conservation, impossibility of prior-deductions
+  inversion across seniority tiers, and qualitative deficit separation.
+* *Greedy as-converted diluted earning power (Ch. 39, `scuro_kernel::dilution`,
+  `SecurityAnalysis.Dilution`):* insertion-sort `List.Perm` and incremental-EPS
+  ordering, deficit invariance, bidirectional strict dilution
+  (`0 < applied_count <-> diluted EPS < basic EPS`), an explicit attainable
+  subset witness, and global optimality across all `2^n` convertible subsets.
+* *Convertible anti-dilution clauses (Ch. 24, `scuro_kernel::antidilution`,
+  `scuro::ConvertibleAntiDilutionAdjustment`, `SecurityAnalysis.AntiDilution`):*
+  exact rational stock-split invariance and split composition (Central States
+  Electric), weighted-average clamping bounds, and full-ratchet dominance over
+  weighted-average clauses, with GCD cross-cancellation avoiding unnecessary
+  denominator growth across chained splits (while still returning explicit
+  `Overflow` if a reduced denominator exceeds `u128`) and explicit rejection of
+  zero-price full-ratchet issuances.
+* *Multi-tier corporate pyramiding and structural subordination (Ch. 48 and
+  Ch. 16-17, `scuro_kernel::pyramid`, `scuro::CorporatePyramid`,
+  `SecurityAnalysis.Pyramid`):* `scuro::CorporatePyramid` aggregates each tier's
+  direct fixed charges with pari passu joint-and-several guarantee charges at
+  the reviewed Rust adapter boundary; `scuro_kernel::pyramid` and
+  `SecurityAnalysis.Pyramid` verify the operating-tier and holding-tier
+  recurrence over aggregate kernel fixed charges, proving monotone cumulative
+  economic equity decay, overall-basis pyramid coverage collapse, and
+  limited-liability structural-subordination wipeout cascades.
+* *Multi-period clean-surplus reconciliation (Ch. 31-33 and Ch. 45,
+  `scuro_kernel::clean_surplus`, `scuro::CleanSurplusCheck`,
+  `SecurityAnalysis.CleanSurplus`):* `SignedAcc256`-backed multi-period equity
+  bridge reconciliation proving telescoping balance-sheet conservation
+  (`ending_equity - beginning_equity = cumulative_reported_net_income +
+  cumulative_owner_transactions + bypass_surplus_discrepancy`), exact
+  articulation when all period bypasses are zero (`all_periods_clean = true`
+  implies `bypass_surplus_discrepancy = 0`, `max_abs_period_bypass = 0`, and
+  `balance_sheet_adjusted_earnings = cumulative_reported_net_income`), the
+  `L1`/`L_inf` bypass bound (`|bypass_surplus_discrepancy| <= period_count *
+  max_abs_period_bypass`), and peak bypass attainment (`exists k < period_count`
+  with `|periodBypass(k)| = max_abs_period_bypass`).
+* *Unconsolidated subsidiary earnings reconciliation (Ch. 33, pp. 441-452,
+  `scuro_kernel::subsidiary_earnings`,
+  `scuro::UnconsolidatedSubsidiaryReconciliation`,
+  `SecurityAnalysis.SubsidiaryEarnings`):* exact signed rational
+  ownership-weighted reconciliation of parent-only reported earnings against
+  unconsolidated subsidiary earnings and dividends (Western Pacific 1925, Erie
+  1922) alongside the abandonable-subsidiary limited-liability loss cap
+  (p. 449), proving exact reconciliation conservation, distortion sign
+  direction for concealed losses vs. hidden undistributed profits, and the
+  abandonable-vs-full loss bracket (with duplicate-label rejection and exact
+  `BigInt` fallback in `scuro`).
+* *Income-bond arrearage ledger and dividend stopper (Ch. 16 and Ch. 18,
+  pp. 202-208, 229-241, `scuro_kernel::income_bond`, `scuro::IncomeBondSchedule`,
+  `SecurityAnalysis.IncomeBond`):* multi-period senior-then-income-bond payment
+  waterfall (Missouri-Kansas-Texas 1930) tracking cumulative and non-cumulative
+  interest arrearages, proving arrearage conservation
+  (`final_arrears + total_interest_paid = initial_arrears +
+  total_scheduled_coupons` when cumulative), exact per-period `total_interest_paid`
+  summation and terminal `final_arrears` binding, zero arrearages when
+  non-cumulative, dividend-stopper soundness (`dividend_stopper_active <->
+  ending_arrears > 0`), and monotone overall-vs-senior coverage ordering
+  whenever both `senior_fixed_coverage` and `overall_coverage` are
+  `NonNegativeEarnings`.
+* *Participating senior-security waterfall (Ch. 23, pp. 303-306,
+  `scuro_kernel::participating`, `scuro::ParticipatingSeniorAllocation`,
+  `SecurityAnalysis.Participating`):* three-tier contractual distribution
+  waterfall (preferred prior dividend, common catch-up equalization, and
+  ratio-weighted surplus participation with optional per-preferred cap) using
+  cross-canceled weights and exact reduced `RationalU128` payouts, proving exact
+  pool conservation (`total_preferred_payout + total_common_payout =
+  distributable_pool` in `Q`), strict cap-binding equivalence (`cap_binding <->
+  uncapped_preferred_extra > preferred_shares * cap`), Graham and Dodd's
+  Westinghouse Electric per-share dominance theorem (when unlimited,
+  `common_catchup_per_share <= prior_dividend_per_preferred`, and
+  `participation_ratio_den <= participation_ratio_num`, then
+  `common_per_share <= preferred_per_share` for any pool), cap monotonicity, and
+  pool monotonicity (with exact `BigInt` fallback in `scuro`).
+* *Indenture protective covenants and exact dividend-distribution ceiling
+  (Ch. 19, pp. 242-248, `scuro_kernel::covenants`,
+  `scuro::IndentureCovenantAudit`, `SecurityAnalysis.Covenants`):* multi-clause
+  indenture evaluator across current-ratio, current-assets-to-total-liabilities,
+  net-current-assets-to-funded-debt, and earnings-coverage minimums with
+  `DividendStopper`, `EventOfDefault`, and `NewDebtIssuanceBar` remedies,
+  proving exact breach counting (`breached_clause_count` equals the count of
+  unsatisfied clauses), dividend-ceiling soundness (when `dividend_blocked =
+  false`, every cash dividend `d <= max_compliant_dividend` preserves every
+  dividend-gating clause), 1-unit sharpness (when `dividend_blocked = false`
+  and `max_compliant_dividend < cash_assets`, paying `max_compliant_dividend +
+  1` strictly breaches some dividend-gating clause), remedy-escalation
+  soundness (`event_of_default -> dividend_blocked -> max_compliant_dividend = 0`),
+  and threshold monotonicity (with exact product-scale slack arithmetic and
+  `BigInt` fallback in `scuro`).
+* *Multi-year bond coverage, pro-forma debt-growth audit, and margin of safety
+  (Ch. 8, pp. 117-122; Ch. 15, pp. 180-191; `scuro_kernel::bond_coverage`,
+  `scuro::MultiYearCoverageAudit`, `SecurityAnalysis.BondCoverage`):*
+  `SignedAcc256`-backed multi-period coverage audit computing historical
+  average, min-year, and max-year coverage alongside pro-forma coverage at
+  current fixed charges and exact GCD-reduced `MarginOfSafetyOutcome`, proving
+  the mediant inequality (`historical_min_year_coverage <=
+  historical_average_coverage <= historical_max_year_coverage` when all periods
+  have non-negative earnings and positive fixed charges), pro-forma debt-growth
+  dominance (`pro_forma_average_coverage <= historical_average_coverage` and
+  `pro_forma_min_year_coverage <= historical_min_year_coverage` when all periods
+  have non-negative earnings and `0 < fixed_charges <= current_fixed_charges`),
+  the margin-of-safety algebraic identity (`MoS + C / E = 1` in `Q` and
+  `MoS > 0 <-> E > C` when `total_earnings > 0` and
+  `total_historical_charges > 0`), and exact operating-deficit period detection.
+* *Inventory and contingency reserve smoothing audit (Ch. 32, pp. 424-434,
+  `scuro_kernel::reserve_smoothing`, `scuro::ReserveSmoothingAudit`,
+  `SecurityAnalysis.ReserveSmoothing`):* multi-period `U256`/`SignedAcc256`
+  reserve roll-forward enforcing non-negative ending reserves and separating
+  income-account provisions/releases from surplus appropriations/releases
+  (Wilson & Co. 1934, Swift & Co. 1933-1938), proving on `.Ok` outcomes exact
+  reserve balance conservation and the master distortion identity
+  (`cumulative_earnings_distortion = net_surplus_pipeline - net_reserve_change`),
+  aggregate and per-period earnings reconciliation, pure income-account
+  self-cancellation (when `total_surplus_appropriations = 0`,
+  `total_surplus_releases = 0`, and `ending_reserve = opening_reserve`), the
+  Wilson/Swift surplus-pipeline sign law (when `ending_reserve = opening_reserve`,
+  permanent overstatement iff `total_surplus_appropriations > total_surplus_releases`
+  and permanent understatement iff `total_surplus_releases >
+  total_surplus_appropriations`), the `L1`/`L_inf` distortion bound, and peak
+  distortion attainment (with representation-invariant `BigInt` fallback and
+  overdraft-before-overflow ordering in `scuro`).
+* *Depreciation normalization, plant write-down artifice, and surplus-charged
+  depreciation bypass (Ch. 34, pp. 453-471, `scuro_kernel::depreciation`,
+  `scuro::DepreciationNormalizationAudit`, `SecurityAnalysis.Depreciation`):*
+  exact 256-bit signed cancellation before narrowing (`scaled_u128_sub_two_u128`,
+  `normalized_earnings_rational`) computing lowest-terms `Nat.Coprime` rational
+  normalized depreciation, write-down relief, residual rate deficiency, earnings
+  overstatement, and normalized earnings (American Locomotive, Hall Printing),
+  proving on `.Ok` outcomes three-way overstatement decomposition
+  (`overstatement = writedown_relief + surplus_dep + residual_rate_deficiency`
+  in `Q`), pre-depreciation earnings conservation (`normalized_earnings +
+  normalized_depreciation = reported_earnings + reported_income_depreciation` in
+  `Q`), American Locomotive write-down artifice overstatement (when
+  `reported_dep = carrying_base * r` and `surplus_dep = 0`, `overstatement =
+  writedown_relief >= 0` and strictly positive iff `total_writedown > 0`), Hall
+  Printing surplus-bypass equivalence (when `total_writedown = 0` and
+  `reported_dep + surplus_dep = gross_plant * r`), rate monotonicity across
+  `r1 <= r2`, and zero-distortion exact match (with exact `BigInt` fallback in
+  `scuro`).
+* *Capitalization structure leverage and earnings-shift sensitivity (Ch. 40,
+  pp. 507-519, `scuro_kernel::capitalization`,
+  `scuro::CapitalizationLeverageAnalysis`, `scuro::LeverageSensitivityAnalysis`,
+  `SecurityAnalysis.Capitalization`):* exact GCD-reduced `Nat.Coprime` ROIC,
+  common ROE, senior cost rate, leverage ratio, `CoverageMatches` senior
+  coverage, earnings amplification factor, and operating-vs-common shift
+  percentages (Company A/B/C and Ch. 40, p. 508 sensitivity table), proving on
+  `.Ok` outcomes the DuPont capitalization leverage identity (`roe_common = roic
+  + leverage_ratio * (roic - senior_cost_rate)` in `Q` when `senior_cost_rate =
+  some sr`), the leverage crossover law (`roic > r_s <-> roe > roic`, `roic =
+  r_s <-> roe = roic`, `roic < r_s <-> roe < roic` when `senior_cost_rate =
+  some sr`), unlevered Company A invariance (`senior_capital = 0` implies
+  `roe_common = roic`, `senior_cost_rate = none`, `leverage_ratio = 0`, and
+  `amp = 1` when `operating_earnings > 0`), the earnings amplification identity
+  (`amp >= 1`, `amp > 1 <-> senior_charges > 0`, and `amp * (common_earnings /
+  operating_earnings) = 1` when `earnings_amplification_factor = some amp`), the
+  sensitivity amplification law (`common_change_pct = amplification_factor *
+  operating_change_pct`, strictly magnifying upside gains and downside losses
+  when `senior_charges > 0`), and senior-charge monotonicity holding common
+  capital and operating earnings fixed (with exact `BigInt` fallback in `scuro`).
+* *Leasehold and guaranteed-rental fixed-charge coverage and capitalized debt
+  equivalence (Ch. 17, pp. 219-227, `scuro_kernel::lease_coverage`,
+  `scuro::LeaseholdCoverageAudit`, `SecurityAnalysis.LeaseCoverage`):* exact
+  lowest-terms `Nat.Coprime` rational coverage and capitalized-lease leverage
+  model (Swift & Co., Loew's Inc., chain-store leaseholds) with explicit
+  caller-supplied `RentalInclusionFraction` (`0 < num <= den`) and
+  `RentalCapitalizationRate` (`num > 0, den > 0`), proving on `.Ok` outcomes
+  exact `CoverageMatches` unadjusted coverage alongside `Nat.Coprime` binding on
+  every rational output, residual balance conservation (`adjusted_available -
+  adjusted_charges = EBIT - I` in `Q`), Graham and Dodd's p. 224 simplified
+  formula (`r = (EBIT - I) / (I + alpha * R) + 1`), the leasehold coverage
+  compression ("coverage illusion") theorem (when `I > 0`, `R > 0`, and
+  `EBIT >= 0`, `EBIT > I -> 1 < r < EBIT / I`, `EBIT = I -> r = 1`, and
+  `EBIT < I -> EBIT / I < r < 1`), inclusion-fraction and capitalization-rate
+  monotonicity, effective debt-to-equity dominance (`reported_dte <=
+  effective_dte`, strictly `<` iff `R > 0`), and zero-rental reduction (with
+  exact `BigInt` fallback and `MoneyError` precision/overflow classification in
+  `scuro`).
+* *Nonrecurrent income restatement and asymmetric surplus-routing audit (Ch. 31,
+  pp. 412-423, `scuro_kernel::nonrecurrent`, `scuro::NonrecurrentEarningsAudit`,
+  `SecurityAnalysis.Nonrecurrent`):* `SignedAcc256`-backed 2x2 matrix audit
+  across booking location (`IncludedInIncome` vs. `DirectToSurplus`) and
+  recurrence (`Nonrecurrent` vs. `OperatingRecurring`) with `acc_sub_i128`
+  avoiding `i128::MIN` negation (Manhattan Electrical Supply 1926, Gulf Oil
+  1932, U.S. Steel 1931), proving on `.Ok` outcomes exact four-bucket summation,
+  the three-way earnings bridge (`all_inclusive_earnings -
+  recurring_operating_earnings = total_special_items_net`), overstatement
+  decomposition (`reported_net_income - recurring_operating_earnings =
+  headline_overstatement = income_nonrecurrent_total - surplus_operating_total`),
+  reclassification invariance (moving a `Nonrecurrent` item from
+  `IncludedInIncome` to `DirectToSurplus` with `reported2 = reported1 - amount`
+  preserves `recurring_operating_earnings`, `all_inclusive_earnings`, and
+  `total_special_items_net`), the Manhattan asymmetric cherry-picking law, the
+  Gulf Oil profit sign-reversal law, clean-restatement identity, `L1`/`L_inf`
+  distortion bound, and strict first-index maximum-distortion tie preservation
+  (with bounded `SeqAccess` deserialization, `BigInt` fallback, and `MoneyError`
+  classification in `scuro`).
+* *Working-capital liquidity ladder, acid-test inventory quality, and
+  voluntary-reserve tangible book value (Ch. 42-43, pp. 548-568,
+  `scuro_kernel::working_capital`, `scuro::WorkingCapitalLiquidityAudit`,
+  `SecurityAnalysis.WorkingCapital`):* exact `Nat.Coprime` liquidity ratios and
+  `SignedAcc256`-cancelled voluntary-reserve book value per share (U.S. Steel),
+  proving on `.Ok` outcomes the liquidity ladder (`0 <= cash_ratio <=
+  quick_ratio <= current_ratio` when `CL > 0`, with strict-gap equivalences for
+  `receivables > 0` and `inventory + other_current_assets > 0`), the
+  current-ratio threshold law (`current_ratio = 1 + NWC / CL`), acid-test
+  inventory equivalence (when `CL > 0` and `other_current_assets = 0`,
+  `current_ratio - quick_ratio = inventory / CL`, and when `NWC > 0`,
+  `quick_ratio >= 1 <-> inventory_to_working_capital <= 1`), unit-interval
+  inventory-share bounds, the current-ratio window-dressing law (paying down
+  `0 < k < CL`, `k <= cash` leaves `NWC` invariant while strictly raising
+  `current_ratio` iff `CA > CL`, fixing `1` iff `CA = CL`, and strictly lowering
+  `current_ratio` iff `CA < CL`), voluntary-reserve tangible book value per
+  share monotonicity, and current-liability monotonicity (with independent
+  monetary/share scaling, `BigInt` fallback, and `MoneyError` classification in
+  `scuro`).
+* *Bond discount and debt-expense amortization restatement and surplus write-off
+  artifice (Ch. 32, pp. 433-434, `scuro_kernel::debt_discount`,
+  `scuro::DebtDiscountAudit`, `SecurityAnalysis.DebtDiscount`):*
+  permutation-invariant term-bucketed 256-bit signed accumulation splitting
+  integer quotients from ascending-denominator proper fractions
+  (`combine_wide_int_and_ratio`, `evaluate_debt_discount`; Associated Gas &
+  Electric 1932 $5,892,000 surplus write-off and NYSE/SEC prohibition), proving
+  on `.Ok` outcomes exact `Nat.Coprime` amortization, effective-interest,
+  restated-income, and coverage outputs, single-tranche bond-life discount
+  conservation (`term_periods * total_true_annual_amortization = face_value -
+  net_proceeds` in `Q`), earnings-interest restatement conservation
+  (`restated_net_income + total_effective_interest_cost = reported_net_income +
+  total_reported_interest_expense` in `Q`), the Associated Gas & Electric
+  surplus write-off artifice law (`surplus_writeoff_artifice = true`, effective
+  interest strictly above nominal coupon, restated net income strictly below
+  reported net income), the interest-coverage illusion law (when `EBIT > 0`,
+  `reported_interest > 0`, and `annual_interest_understatement > 0`,
+  `effective_coverage < reported_coverage`), par-issuance and bond-premium
+  symmetry laws, and single-tranche proceeds-and-term monotonicity (when both
+  `net_proceeds2 <= net_proceeds1 < face_value` and `term_periods2 <=
+  term_periods1`, true annual amortization is non-decreasing, and strictly
+  increases if either inequality is strict; with bounded `SeqAccess` and
+  fixed-width running-LCM overflow handoff to exact `BigInt` fallback in
+  `scuro`).
+* *Option-warrant contractual strike-price dilution and global BVPS floor
+  (Ch. 39 and Ch. 46-47, pp. 499-504, 591-608,
+  `scuro_kernel::warrant_dilution`, `scuro::WarrantDilutionAudit`,
+  `SecurityAnalysis.WarrantDilution`):* price-free contractual warrant overhang
+  and greedy strike-sorted BVPS minimization (Petroleum Corp. of America,
+  American & Foreign Power) using explicit caller-supplied `proceeds_return_rate`
+  and `BigInt` / exact `Money::checked_mul` / `ShareQuantityArithmeticError`
+  fallback in `scuro`, proving on `.Ok` outcomes insertion-sort `List.Perm` and
+  ascending strike ordering (`warrant_strike_lt`, `sort_warrants_by_strike`),
+  full-exercise equity conservation (`full_exercise_equity = common_book_equity
+  + total_exercise_proceeds`), single-tranche BVPS direction law (`strike <
+  basic_bvps <-> full_exercise_bvps < basic_bvps` and duals), zero-return EPS
+  dilution law (for `net_income_to_common >= 0` and zero assumed return on
+  warrant proceeds, `full_exercise_eps_zero_return <= basic_eps`, with strict
+  dilution iff `net_income_to_common > 0` and `total_warrant_shares > 0`), the
+  proceeds-return crossover law (when `total_warrant_shares > 0`,
+  `full_exercise_eps_at_proceeds_rate < basic_eps <-> proceeds_return_rate *
+  (total_exercise_proceeds / total_warrant_shares) < basic_eps`), and
+  unconditional global `2^n`-subset optimality of
+  `min_diluted_bvps` across all signed book-equity regimes (positive, zero, and
+  negative) together with an explicit attaining subset mask witness of
+  cardinality `dilutive_tranche_count`.
+* *Dividend policy, plowback conservation, and stock-dividend surplus
+  capitalization (Ch. 29-30, pp. 379-406, `scuro_kernel::dividend_policy`,
+  `scuro::DividendPolicyAudit`, `SecurityAnalysis.DividendPolicy`):* exact
+  rational payout, retention, dividend coverage, ROE, sustainable book growth,
+  pre/post-split EPS and ending BVPS, earned-surplus capitalization transfer,
+  and sample-holder ownership invariance (Atchison, Union Pacific, stock-dividend
+  surplus depletion), proving on `.Ok` outcomes earnings and book-equity
+  conservation (`cash_dividends + retained_earnings = net_income_to_common` and
+  `ending_common_book_equity = opening_common_book_equity + net_income_to_common
+  - cash_dividends`, invariant to stock dividends), the payout/retention/growth
+  identity (`payout_ratio + retention_ratio = 1` and
+  `sustainable_book_growth_rate = retention_ratio * roe` when
+  `net_income_to_common > 0`), the dividend-coverage reciprocal and surplus
+  plowback law (`coverage * payout = 1` and `1 <= coverage <-> 0 <=
+  retained_earnings` when `cash_dividends > 0` and `net_income_to_common > 0`),
+  stock-dividend zero-wealth ownership invariance (`holder_ownership_after =
+  holder_ownership_before`, `(1 + s) * post_eps = pre_eps`, and `(1 + s) *
+  post_bvps = pre_bvps`), earned-surplus depletion equivalence
+  (`earned_surplus_depleted <-> ending_earned_surplus < opening_earned_surplus
+  <-> retained_earnings < stock_dividend_surplus_transfer`), the zero
+  stock-dividend identity, and cash-payout monotonicity holding opening equity
+  and positive net income fixed (with independent monetary/share scaling and
+  exact `BigInt` fallback in `scuro`).
+* *Wasting-asset depletion, intangible drilling/development capitalization, and
+  return-of-capital dividend decomposition (Ch. 34, pp. 464-471,
+  `scuro_kernel::depletion`, `scuro::WastingAssetDepletionAudit`,
+  `SecurityAnalysis.Depletion`):* unit-of-production depletion and development
+  capitalization audit over `1..=32` extraction periods (Anaconda Copper,
+  Kennecott, Texas Gulf Sulphur, Marland Oil 1925-1927), proving exact
+  validation guards including the `ReservesOverdrawn` overdraw witness
+  (`opening_recoverable_units < depExtractedSum periods`) and on `.Ok` outcomes
+  `Nat.Coprime` rational outputs, physical reserve exhaustion conservation and
+  cost ceiling (`total_units_extracted + remaining_recoverable_units =
+  opening_recoverable_units` and `total_true_depletion <= depletable_cost_base`),
+  exact earnings-charge conservation (`restated_net_income +
+  total_earnings_overstatement = total_reported_net_income`), the Anaconda /
+  Kennecott / Texas Gulf Sulphur depletion-omission law (when
+  `depletable_cost_base > 0`, `total_units_extracted > 0`,
+  `total_reported_depletion = 0`, and `net_capitalized_development >= 0`,
+  `restated_net_income < total_reported_net_income` and
+  `total_true_depletion <= total_earnings_overstatement`), the Marland Oil
+  drilling-capitalization switch invariance law (for fixed input, equal
+  `total_units_extracted`, and equal `total_reported_depletion`, shifting
+  reported net income and net capitalized development identically leaves
+  `restated_net_income` invariant), dividend return-of-capital conservation and
+  illusion law (`true_earnings_funded_dividends + capital_return_dividends =
+  total_cash_dividends`, with `dividend_contains_return_of_capital = true` iff
+  `total_cash_dividends > 0` and `restated_net_income < total_cash_dividends`),
+  remaining reserve-life conservation (`period_count +
+  remaining_reserve_life_periods = opening_recoverable_units /
+  (total_units_extracted / period_count)` when `total_units_extracted > 0`, and
+  `none` when zero), and monotonicity of unit and total true depletion in
+  depletable cost base and cumulative extraction (with independent
+  monetary/unit scaling, canonical negative-zero handling, and exact `BigInt`
+  fallback in `scuro`).
+* *Near-term debt maturity wall, augmented current ratio, and refinancing
+  solvency (Ch. 45, pp. 591-600, `scuro_kernel::debt_maturity`,
+  `scuro::DebtMaturityWallAudit`, `SecurityAnalysis.DebtMaturity`):*
+  `SignedAcc256`-backed multi-horizon cash trajectory audit over `1..=32`
+  maturity horizons (Stokely Brothers, Brooklyn-Manhattan Transit 1932, Fisk
+  Rubber, New York Central), proving on `.Ok` outcomes exact telescoping
+  pre-dividend and post-dividend cash conservation and min-vs-ending dominance,
+  the Stokely Brothers augmented current-ratio compression law (when
+  `total_reported_current_liabilities > 0`, `maturity_adjusted_current_ratio <=
+  reported_current_ratio`, strictly whenever `total_current_assets > 0` and
+  `total_near_term_maturities > 0`), the Brooklyn-Manhattan Transit
+  dividend-suspension dominance law (`min_cash_after_dividends <=
+  min_cash_before_dividends`, `refinancing_required ->
+  dividend_suspension_required`, exact `dividend_suspension_cures_shortfall`
+  characterization, and zero-dividend non-cure), Fisk Rubber peak refinancing
+  shortfall sufficiency and 1-unit sharpness, first refinancing wall index
+  minimality and `refinancing_required <->
+  first_refinancing_wall_horizon.isSome`, unit-interval bounds on optional
+  bank-debt share of current liabilities and near-term maturity concentration
+  (reaching `1` when `beyond_horizon_funded_debt = 0` and
+  `total_near_term_maturities > 0`, i.e., whenever concentration is present
+  with zero beyond-horizon debt), and sinking-fund frontloading liquidity drag
+  and opening-cash monotonicity across equal-length schedules with identical
+  per-horizon scheduled principal and projected operating cash, prefix
+  cumulative sinking-fund dominance, and ordered opening unrestricted cash
+  (proving exact dollar-for-dollar prefix and ending pre-dividend cash deltas,
+  monotone minimum pre-dividend cash and peak refinancing shortfall, and exact
+  minimum pre-dividend cash shift by the opening-cash delta on identical
+  schedules; with bounded `SeqAccess` and exact `BigInt` fallback in `scuro`).
+* *Source-of-income decomposition and operating-margin vs. fixed-charge
+  selling-price leverage (Ch. 41, pp. 542-555, `scuro_kernel::income_source`,
+  `scuro::IncomeSourceAudit`, `SecurityAnalysis.IncomeSource`):* exact 256-bit
+  double-GCD-reduced decomposition of operating earnings, senior fixed charges,
+  passive investment income, and counterfactual selling-price shifts (Copper
+  Companies A/B/C, Northern Pipe Line, Lackawanna Securities), proving on `.Ok`
+  outcomes exact earnings and per-share EPS conservation (`total_eps =
+  operating_eps + passive_eps`), the Copper Companies B-vs-C cost-interest
+  equivalence law (equal revenue, share count, price shift, and combined hurdle
+  `operating_costs + senior_fixed_charges` yield identical hurdle burden,
+  common operating earnings, shifted earnings, operating EPS, and `Option.map`
+  equality including matching presence/absence for `net_operating_margin`,
+  `price_leverage_multiplier`, and `shifted_earnings_change_pct`), the
+  selling-price leverage amplification law (`price_leverage_multiplier *
+  net_operating_margin = 1`, `price_leverage_multiplier >= 1`, and exact
+  fractional earnings change when `operating_revenue > 0` and
+  `common_operating_earnings > 0`), the high-cost vs. low-cost producer
+  dominance law (between two producers with equal positive revenue, identical
+  price shift, and positive common operating earnings, the higher-hurdle
+  producer has strictly larger multiplier, strictly greater upside on positive
+  price shifts, and strictly worse downside on negative price shifts), the
+  Northern Pipe Line blended-return capital-weighted average and bracket law
+  (when both `operating_book_capital > 0` and `passive_investment_assets > 0`),
+  operating/passive earnings-share sum-to-one when `total_common_earnings > 0`
+  (with both shares in `[0, 1]` whenever `common_operating_earnings >= 0` and
+  `passive_investment_income >= 0` as well), and zero-passive / zero-shift
+  boundary identities (with exact `BigInt` fallback in `scuro`).
+* *Working-capital conversion quality, Manhattan Shirt paradox, and U.S. Rubber
+  expansion drag (Ch. 45, pp. 600-607, `scuro_kernel::wc_conversion`,
+  `scuro::WorkingCapitalConversionAudit`, `SecurityAnalysis.WcConversion`):*
+  comparative balance-sheet and clean-surplus conversion audit contrasting
+  opening vs. ending net working capital, quick net assets, net cash position,
+  common book value, and caller-weighted conservative liquidating value
+  (Manhattan Shirt 1930-1932 vs. U.S. Rubber 1919-1920), proving exact
+  validation precedence (`ZeroWeightDenominator`, `WeightExceedsOne`, and
+  `Overflow` only when all weight preconditions hold), working-capital /
+  quick-asset / book-value / clean-surplus decompositions
+  (`delta_net_working_capital = delta_quick_net_assets + delta_inventory`,
+  `delta_common_book_value = indicated_book_change_from_income +
+  surplus_and_reserve_discrepancy`), the Ch. 45 liquidating-value haircut wedge
+  identity (`liquidation_conversion_advantage = delta_liquidating_value -
+  delta_common_book_value = -((1 - w_rec) * delta_rec + (1 - w_inv) * delta_inv
+  + (1 - w_fixed) * delta_fixed)`), the Manhattan Shirt paradox law (shrinking
+  discounted assets yields `delta_common_book_value <= delta_liquidating_value`,
+  strictly whenever any strictly haircutted asset shrinks, and
+  `manhattan_shirt_paradox = true` iff `cumulative_reported_net_income < 0` and
+  `delta_liquidating_value > 0`), the U.S. Rubber expansion drag law (expanding
+  discounted assets yields `delta_liquidating_value <= delta_common_book_value`,
+  strictly whenever any strictly haircutted asset expands,
+  `delta_nwc < delta_inventory` forces falling quick net assets, and both flags
+  match their exact characterizations), total
+  liquidating-value return conservation, 100%-weight full realization collapse,
+  and inventory-to-cash conversion dominance (converting `Delta` from ending
+  inventory into ending cash leaves book value and NWC invariant while raising
+  quick net assets by `Delta` and conservative liquidating value by
+  `(1 - w_inv) * Delta`; with exact `BigInt` fallback in `scuro`).
+* *Multi-year earnings-record dispersion, stability, drawdown, and trend
+  conservation (Ch. 37, pp. 472-484, `scuro_kernel::earnings_record`,
+  `scuro::EarningsRecordAudit`, `SecurityAnalysis.EarningsRecord`):* exact
+  multi-period earnings-record audit over `1..=32` periods (J. I. Case, Hudson
+  Motors, S. H. Kress), proving validation precedence (`EmptyPeriods`,
+  `TooManyPeriods`, and `Overflow` only when `1 <= period_count <= 32`), exact
+  order-statistic bracket (`min_earnings <= average_earnings <= max_earnings`)
+  and first-index attainment witnesses, universal L1 dispersion bound
+  (`0 <= mean_absolute_deviation <= earnings_range / 2` and, when
+  `cumulative_earnings > 0`, `0 <= mad_to_average_ratio <= (1 / 2) *
+  range_to_average_ratio`), stability characterization (`earnings_range = 0 <->
+  mean_absolute_deviation = 0 <->` constant earnings across all periods,
+  implying `average_earnings = e_0` and `peak_to_trough_drawdown = 0`),
+  chronological peak-to-trough drawdown bounds and monotonicity (`drawdown <=
+  earnings_range`, zero for non-decreasing series, full range for
+  non-increasing series), period-sign partition with exact contiguous
+  `longest_positive_streak` tracking (`erLongestPosStreak`), all-positive
+  equivalences, and Ch. 37 qualitative deficit guard (`cumulative_earnings <= 0
+  -> range_to_average_ratio = none` and `mad_to_average_ratio = none`),
+  half-record average conservation (`(n/2) * h1 + (n - n/2) * h2 = n * avg` and
+  `min h1 h2 <= avg <= max h1 h2` for `n >= 2`), and translation shift
+  invariance (with bounded `SeqAccess` and exact `BigInt` fallback in `scuro`).
+* *Book-vs.-tax income divergence, Park & Tilford padding, and United Cigar
+  Stores effective-tax-rate audit (Ch. 33, pp. 435-441,
+  `scuro_kernel::book_tax_divergence`, `scuro::BookTaxDivergenceAudit`,
+  `SecurityAnalysis.BookTaxDivergence`):* multi-period book-vs.-tax audit over
+  `1..=32` periods with an exact base-`2^64` multi-precision rational
+  accumulator (`BigNat` LCM addition, whole-carry extraction, and tracked
+  factor reduction) handling heterogeneous statutory tax rates without
+  intermediate fixed-width overflow, proving validation precedence
+  (`EmptyPeriods`, `TooManyPeriods`, `InvalidTaxRate` with period bounds, and
+  `Overflow` only when period bounds and all statutory tax rates are valid),
+  book-vs.-tax and Park & Tilford conservation identities, the Park & Tilford
+  padding and direct-surplus-charge law (positive padding or surplus charges
+  flag artifice, strictly reduce `adjusted_pretax_income`, and strictly raise
+  `adjusted_effective_tax_rate` above `effective_tax_rate` when total tax is
+  positive and both rates are defined), statutory-match identity, the United
+  Cigar Stores effective-tax-rate bracket law under any uniform statutory tax
+  rate (allowing equivalent unreduced representations `num_j * den = num *
+  den_j`), untaxed intangible padding invariance (leaving
+  `adjusted_pretax_income`, `total_implied_taxable_income`, and
+  `unexplained_book_tax_gap` invariant while shifting
+  `book_minus_tax_divergence` by the exact padding delta), zero-tax
+  overstatement law, and period-count / tax-accrual monotonicity (with bounded
+  `SeqAccess` and exact `BigInt` fallback in `scuro`).
+* *Effective par value of low-par and no-par preferred stock (Ch. 42,
+  pp. 548-555, `scuro_kernel::effective_par`, `scuro::EffectiveParAudit`,
+  `SecurityAnalysis.EffectivePar`):* multi-tier preferred-claim restatement over
+  `1..=16` preferred tiers (Island Creek Coal, Coca-Cola Class A, Tubize
+  Chatillon), proving validation precedence (`EmptyTiers`, `TooManyTiers`,
+  `ZeroCapRate`, `ZeroCommonShares`, first-invalid `ZeroTierShares`, and
+  `Overflow` only when all bounds, cap rate, common shares, and tier shares are
+  valid), exact book-equity conservation (`stated_par_common_equity -
+  effective_par_common_equity = common_equity_overstatement`,
+  `common_equity_overstatement = total_effective_par_claims -
+  total_stated_par_claims`, and `effective_par_common_equity +
+  total_effective_par_claims = net_tangible_assets_before_preferred`), tier
+  waterfall monotonicity (tier `0` sees full
+  `net_tangible_assets_before_preferred`, each successive tier's
+  `tier_residual_tangible_equity` drops by exactly the prior tier's
+  `effective_par_claim` and never increases, and
+  `effective_par_common_equity <= tier_residual_tangible_equity` for every
+  tier), the Island Creek Coal overstatement law (when
+  `stated_par_per_share <= effective_par_per_share` on all tiers with strict
+  inequality on at least one tier, `common_equity_overstatement > 0`,
+  `effective_par_common_equity < stated_par_common_equity`, and
+  `effective_par_common_bvps < stated_par_common_bvps`), the Tubize Chatillon
+  wipeout law (`nominal_equity_illusion = true <->
+  stated_par_common_equity > 0 ∧ effective_par_common_equity <= 0`, implying
+  `common_equity_overstatement > 0`, `effective_par_common_bvps <= 0`, and
+  `stated_par_common_bvps > 0`), call-price cap dominance (`call_cap_binding =
+  true` iff a tier's call price is strictly below `annual_dividend_per_share /
+  cap_rate`, bounding `effective_par_per_share` above by
+  `annual_dividend_per_share / cap_rate + cumulative_arrears_per_share`, with
+  strict inequality iff `call_cap_binding = true`), capitalization-rate and
+  dividend-arrears monotonicity, and the exact-par match identity (including
+  `nominal_equity_illusion = false`; with independent monetary/share scaling,
+  bounded `SeqAccess`, and exact `BigInt` fallback in `scuro`).
+* *New-issue financing cost, underwriter bonus dilution, and warrant siphon
+  (Ch. 47, pp. 634-644, `scuro_kernel::financing_cost`,
+  `scuro::FinancingCostAudit`, `SecurityAnalysis.FinancingCost`):* exact
+  price-free offering audit of cash underwriting commissions, underwriter bonus
+  shares, promoter low-basis book-value transfers, and underwriter warrants
+  (Aeronca, American Bantam Car), proving validation precedence
+  (`ZeroPublicShares`, `ZeroOfferingPrice`, `ZeroSuccessMultiple`,
+  `CommissionExceedsProceeds`, and `Overflow` only when preconditions hold),
+  exact dollar conservation (`public_immediate_book_loss =
+  cash_commission_total + promoter_book_value_gain +
+  underwriter_bonus_book_value = public_shares *
+  public_immediate_dilution_per_share`), the Aeronca three-way public dilution
+  law (under `post_offering_tangible_assets > 0` and
+  `prior_net_tangible_assets <= promoter_shares * offering_price_per_share`,
+  non-negative `underwriter_bonus_book_value` and
+  `public_immediate_dilution_per_share`, with strict immediate public dilution
+  per share whenever `cash_commission_total > 0`, `underwriter_bonus_shares >
+  0`, or `prior_net_tangible_assets < promoter_shares *
+  offering_price_per_share`), the American Bantam Car / Aeronca promoter
+  windfall law (`promoter_book_value_gain = promoter_shares *
+  (post_offering_bvps - pre_offering_bvps)` when `pre_offering_bvps` is
+  present, strictly positive iff `pre_offering_bvps < post_offering_bvps`), the
+  warrant siphon law (when `post_offering_tangible_assets > 0`,
+  `pre_warrant_success_value_per_share - post_warrant_success_value_per_share =
+  warrant_siphon_per_share >= 0`, `warrants_dilutive_at_success_value = true
+  <-> warrant_shares > 0 ∧ warrant_strike_per_share <
+  pre_warrant_success_value_per_share`, and when dilutive,
+  `warrant_siphon_per_share > 0` and `post_warrant_success_value_per_share <
+  pre_warrant_success_value_per_share`), public ownership share bounds
+  (`0 < public_ownership_share_diluted <= public_ownership_share_basic <= 1`,
+  with strict warrant and promoter/bonus-share inequalities), the fair par
+  offering identity (`post_offering_bvps = offering_price_per_share`, zero
+  dilution/loss/gain/bonus, and `warrants_dilutive_at_success_value = false`),
+  and cash-commission and in-the-money warrant-strike monotonicity (with
+  independent monetary/share scaling and exact `BigInt` fallback in `scuro`).
+* *Segment earnings durability, temporary vs. permanent profit conservation,
+  royalty drag, and masked senior-charge deficits (Ch. 38, pp. 487-495,
+  `scuro_kernel::segment_durability`, `scuro::SegmentDurabilityAudit`,
+  `SecurityAnalysis.SegmentDurability`):* multi-segment earnings durability
+  audit over `1..=32` permanent, finite-life, and nonrecurring operating
+  segments (Calumet & Hecla, Freeport Sulphur, Interborough Rapid Transit),
+  reusing `book_tax_divergence`'s exact base-`2^64` multi-precision rational
+  accumulator (`ExactFracAcc`) across heterogeneous permanent royalty shares,
+  proving validation precedence (`EmptySegments`, `TooManySegments`,
+  `ZeroCommonShares`, first-invalid `InvalidRoyaltyShare`, and `Overflow` only
+  when all bounds and royalty shares are valid), exact profit and segment-count
+  conservation (`total_reported_profit = permanent_post_royalty_profit +
+  total_royalty_drag + expiring_and_capped_profit`), the Calumet & Hecla
+  finite-life exhaustion law (for non-negative segment profits with at least one
+  profitable finite-life or nonrecurring segment,
+  `permanent_post_royalty_profit < total_reported_profit`,
+  `permanent_profit_share < 1`, and `permanent_common_eps <
+  reported_common_eps`), the Freeport Sulphur royalty compression law
+  (non-negative royalty drag and strict permanent-profit compression whenever a
+  permanent segment earns strictly positive pre-royalty permanent profit, after
+  applying any contractual profit cap, under a positive royalty share), the
+  Interborough masked-deficit trap law (`permanent_deficit_masked_by_expiring =
+  true <-> 0 <= reported_common_balance ∧ permanent_common_balance < 0`,
+  forcing `permanent_common_eps < 0 <= reported_common_eps` and, under positive
+  senior fixed charges, `permanent_senior_coverage < 1 <=
+  reported_senior_coverage`), the clean permanent identity, finite-life runoff
+  conservation, and senior-charge and contractual profit-cap monotonicity (with
+  independent monetary/share scaling, bounded `SeqAccess`, and exact `BigInt`
+  fallback in `scuro`).
+* *Real-estate and equipment-trust property lien coverage and combined upkeep
+  normalization (Ch. 10, pp. 180-189, and Ch. 49 Form II, p. 660,
+  `scuro_kernel::property_lien_coverage`, `scuro::PropertyLienCoverageAudit`,
+  `SecurityAnalysis.PropertyLienCoverage`):* exact price-free mortgage-lien,
+  railroad equipment-trust, and utility/railroad combined maintenance-plus-depreciation
+  upkeep audit (New York statutory 60% LTV / `5/3`x, approximately `1.667`x,
+  property test, Trinity Buildings, railroad equipment-trust obligations),
+  proving validation
+  precedence (`ZeroGrossRevenues`, `InvalidUpkeepRate`, `ZeroFixedCharges`,
+  `ZeroFundedDebt`, and `Overflow` only when all preceding validation checks
+  pass), exact upkeep and fixed-charge coverage conservation
+  (`upkeep_adjusted_ebit + upkeep_shortfall = reported_ebit`,
+  `upkeep_shortfall + combined_upkeep = standard_upkeep_required`,
+  `upkeep_adjusted_interest_coverage * annual_fixed_charges = upkeep_adjusted_ebit`,
+  and `reported_interest_coverage - upkeep_adjusted_interest_coverage =
+  upkeep_shortfall / annual_fixed_charges`), Form II maintenance-depreciation
+  substitution invariance (shifting dollars between `reported_maintenance` and
+  `reported_depreciation` with their sum fixed leaves all upkeep ratios,
+  shortfalls, adjusted EBIT, adjusted coverage, and `under_maintained`
+  invariant), the under-maintenance overstatement law
+  (`under_maintained = true <-> combined_upkeep_ratio < standard_upkeep_rate <->
+  upkeep_adjusted_ebit < reported_ebit <-> upkeep_adjusted_interest_coverage <
+  reported_interest_coverage`), LTV and property-coverage reciprocity when
+  `net_mortgaged_property_cost > 0` (`debt_to_property_ratio *
+  property_to_debt_coverage = 1`, `property_excess_cushion >= 0 <->
+  property_to_debt_coverage >= 1`, and NY statutory `debt_to_property_ratio <=
+  3/5 <-> 5/3 <= property_to_debt_coverage`), the railroad equipment-trust
+  cushion law (`debt_retires_faster_than_depreciation = true <-> 0 <
+  amortization_minus_depreciation`, `amortization_rate * funded_debt_principal -
+  depreciation_rate_on_property * net_mortgaged_property_cost =
+  amortization_minus_depreciation`, and `depreciation_rate_on_property <
+  amortization_rate` whenever `funded_debt_principal <=
+  net_mortgaged_property_cost` and `debt_retires_faster_than_depreciation =
+  true`), the standard upkeep exact-match identity, and upkeep-norm and
+  funded-debt monotonicity (with exact `BigInt` fallback in `scuro`).
+* *Share repurchase vs. pro-rata cash dividend capital allocation (Ch. 44,
+  pp. 575-590, and Ch. 29, `scuro_kernel::repurchase_allocation`,
+  `scuro::RepurchaseAllocationAudit`, `SecurityAnalysis.RepurchaseAllocation`):*
+  exact realized buyback and dividend capital-allocation audit (White Motor Co.,
+  Westmoreland Coal Co.), proving validation precedence (`ZeroOpeningShares`,
+  `RepurchaseExhaustsShares`, `CashSpentWithoutShares`, `InvalidCashYield`, and
+  `Overflow` only when all preceding validation checks pass), zero-sum
+  continuing-vs.-selling book-value transfer conservation
+  (`continuing_holder_total_value_per_share = opening_bvps +
+  bvps_accretion_to_continuing = ending_bvps + cash_dividend_per_share`,
+  `ending_common_shares * bvps_accretion_to_continuing =
+  aggregate_wealth_transfer_from_sellers`, and `ending_common_shares *
+  continuing_holder_total_value_per_share + (shares_repurchased *
+  cash_dividend_per_share + repurchase_cash_spent) =
+  opening_common_tangible_equity`), the White Motor below-book discount transfer
+  law (when `shares_repurchased > 0`, `implied_repurchase_price_per_share = some
+  p`, `aggregate_wealth_transfer_from_sellers = shares_repurchased *
+  ((opening_bvps - cash_dividend_per_share) - p)`, and
+  `white_motor_asymmetric_transfer = true <-> p < opening_bvps -
+  cash_dividend_per_share <-> opening_bvps <
+  continuing_holder_total_value_per_share <-> 0 <
+  bvps_accretion_to_continuing`), Westmoreland Coal pro-rata cash dividend
+  neutrality (when `shares_repurchased = 0`, zero accretion/transfer,
+  `implied_repurchase_price_per_share = none`, `ending_bvps =
+  pure_dividend_ending_bvps`, `continuing_holder_total_value_per_share =
+  opening_bvps`, and `white_motor_asymmetric_transfer = false`), the pure
+  repurchase EPS vs. cash-yield crossover law (`opening_eps < ending_eps <->
+  cash_yield * p < opening_eps` when `cash_dividend_total = 0` and
+  `shares_repurchased > 0`), equal-cash repurchase vs. pro-rata dividend
+  dominance (identical ending tangible equity and ending normalized earning
+  power, strictly greater continuing total value per share iff
+  `white_motor_asymmetric_transfer = true`, and strictly higher ending EPS
+  whenever `ending_normalized_earning_power > 0`), the idle cash-hoard identity,
+  and repurchase-price and cash-yield monotonicity (with independent
+  monetary/share scaling and exact `BigInt` fallback in `scuro`).
+* *Trailing-twelve-month interim alignment, seasonality distortion, and Form III
+  DuPont factorization (Ch. 49, pp. 654-667, `scuro_kernel::ttm_alignment`,
+  `scuro::TtmAlignmentAudit`, `SecurityAnalysis.TtmAlignment`):* exact interim
+  rolling-12-month alignment (`FY_prev + YTD_curr - YTD_prev`; Pennsylvania
+  Railroad 1939, Continental Steel vs. Granite City Steel), proving validation
+  precedence (`ZeroTotalCapital`, `ZeroCommonShares`, `InvalidInterimFraction`,
+  `InterimExceedsFullYear`, and `Overflow` only when all preceding validation
+  checks pass), exact TTM flow, common-balance, per-share, and seasonality
+  conservation (`ttm_sales = fy_prev_sales + yoy_interim_sales_delta`,
+  `ttm_ebit = fy_prev_ebit + yoy_interim_ebit_delta`, `ttm_common_balance +
+  ttm_fixed_charges + ttm_preferred_dividends = ttm_ebit`, `ttm_common_eps *
+  common_shares = ttm_common_balance`, and `seasonality_*_distortion =
+  naive_annualized_* - ttm_*`), Form III DuPont return-on-capital factorization
+  (when `ttm_sales > 0`, `ttm_operating_margin * ttm_capital_turnover =
+  ttm_return_on_capital` and `ttm_depreciation_to_sales * ttm_sales =
+  ttm_depreciation`), exact seasonality distortion characterization (with
+  `f = interim_fraction_num / interim_fraction_den` in `(0, 1)`, naive
+  annualization strictly overstates TTM sales/EBIT iff the current interim
+  run-rate `ytd_curr / f` strictly exceeds the trailing stub run-rate
+  `trailing_stub / (1 - f)`), the stationary interim identity (zero YoY deltas,
+  TTM equals prior full year, and zero seasonality distortion under pro-rata
+  interim flows), overall senior-charge coverage monotonicity (when
+  `ttm_fixed_charges > 0`, `ttm_overall_senior_coverage <=
+  ttm_interest_coverage` for `ttm_ebit >= 0`, equal when
+  `ttm_preferred_dividends = 0`, and strictly lower when `ttm_ebit > 0` and
+  `ttm_preferred_dividends > 0`), interim improvement monotonicity, and
+  fiscal-year recentering invariance (when current interim flows, interim
+  fraction, total book capitalization, and common shares remain fixed while
+  prior fiscal-year and prior interim flows shift together with identical
+  trailing stubs `fy_prev - ytd_prev` across all five flows, every TTM total,
+  both naive annualizations, both seasonality distortions, all unconditional
+  TTM ratios, and the presence and value of all four optional ratios remain
+  invariant; with independent monetary/share scaling, caller-owned
+  calendar-alignment validation note, and exact `BigInt` fallback in `scuro`).
+* *Guaranteed obligations, joint-and-several vs. several pro-rata syndicates,
+  and parent distress masking (Ch. 16-17, pp. 199-221,
+  `scuro_kernel::guaranteed_obligations`, `scuro::GuaranteedObligationAudit`,
+  `SecurityAnalysis.GuaranteedObligations`):* exact price-free contractual
+  guaranty audit over `0..=12` guarantors (`Unguaranteed`, `JointAndSeveral`,
+  and `SeveralProRata`, modeling Indiana Harbor Belt / New York Central,
+  Anacostia & Potomac, Kansas City Terminal's 12-railroad guaranty, Federal
+  Land Banks, and United Drug / Drug, Inc.), proving validation precedence
+  (`ZeroIssuerFixedCharges`, `TooManyGuarantors`, `MissingGuarantors`,
+  `ZeroSeveralWeight(first_zero_idx)`, and `Overflow` only when all preceding
+  validation checks pass), shortfall and coverage conservation
+  (`shortfall_covered_by_guarantors + uncovered_charge_shortfall =
+  issuer_charge_shortfall`, `shortfall_covered_by_guarantors <=
+  effective_guarantor_support`, and `effective_backed_coverage = (issuer_ebit +
+  effective_guarantor_support) / issuer_fixed_charges`), the guaranty
+  non-detraction law (`standalone_coverage <= effective_backed_coverage` and
+  `standalone_coverage <= double_barreled_consolidated_coverage`), the
+  unguaranteed parent exclusion law (under `Unguaranteed`, zero effective
+  guarantor support, `effective_backed_coverage =
+  double_barreled_consolidated_coverage = standalone_coverage`,
+  `uncovered_charge_shortfall = issuer_charge_shortfall`, and both
+  `guaranty_adds_value` and `guarantor_distress_masked` false), the Indiana
+  Harbor Belt distress-masking law (under binding regimes,
+  `guarantor_distress_masked = true <-> naive_consolidated_coverage <
+  standalone_coverage`, in which case `double_barreled_consolidated_coverage =
+  standalone_coverage > naive_consolidated_coverage`), joint-and-several
+  dominance over several pro-rata syndicates (weakly higher effective support
+  and effective backed coverage and weakly lower uncovered shortfall, with
+  strictly higher effective backed coverage whenever any guarantor's cushion
+  strictly exceeds its pro-rata share of `issuer_fixed_charges`), distressed-guarantor immunity
+  (when every guarantor has `guarantor_ebit <= guarantor_own_fixed_charges`,
+  zero cushion, zero solvent guarantors, zero effective support,
+  `effective_backed_coverage = standalone_coverage`, and `guaranty_adds_value =
+  false`), and guarantor-EBIT monotonicity across matched guarantor schedules
+  (with bounded `SeqAccess`, duplicate-label rejection, negative-zero weight
+  canonicalization, and exact `BigInt` fallback in `scuro`).
+* *Rule of Maximum Valuation for Senior Issues on a communized basis and
+  arrears illusion (Ch. 26, pp. 347-360,
+  `scuro_kernel::senior_maximum_valuation`,
+  `scuro::SeniorMaximumValuationAudit`,
+  `SecurityAnalysis.SeniorMaximumValuation`):* exact price-free communized
+  enterprise-capitalization ceiling and arrears audit (American Zinc, Lead &
+  Smelting, Missouri-Kansas-Texas, National Supply, and U.S. Rubber preferreds),
+  proving validation precedence (`ZeroSeniorUnits`, `ZeroSeniorPar`,
+  `InvalidCapRate`, `InvalidCommonCarveout`, and `Overflow` only when all
+  preceding validation checks pass, using exact 384-bit unsigned arithmetic for
+  carveout and negative-earnings reduction), zero-sum enterprise and
+  unbacked-claim conservation (`senior_units * max_senior_value_per_unit +
+  implied_common_residual_value = enterprise_capitalized_value` and
+  `max_senior_value_per_unit + unbacked_claim_illusion_per_unit =
+  contractual_claim_per_unit`), communized and contractual-claim upper bounds
+  (`net_senior_value_per_unit <= max_senior_value_per_unit <=
+  contractual_claim_per_unit` and `max_senior_value_per_unit <=
+  communized_earnings_value_per_unit`), unpaid dividend-arrears invariance and
+  illusion law (holding `enterprise_earning_power`, `senior_units`,
+  `senior_par_per_unit`, `cap_rate`, and `common_carveout` fixed while
+  increasing `senior_arrears_per_unit`, `communized_earnings_value_per_unit` is
+  invariant, and whenever `communized_cap_binding = true` it remains binding
+  with `max_senior_value_per_unit` and `net_senior_value_per_unit` invariant
+  while `unbacked_claim_illusion_per_unit` rises dollar-for-dollar with the
+  added arrears), the American Zinc arrears-common anti-synergy law (holding
+  `enterprise_earning_power`, `senior_units`, `senior_par_per_unit`, and
+  `cap_rate` fixed, higher arrears never increase
+  `implied_common_residual_value`, and strictly decrease it whenever
+  `implied_common_residual_value > 0`), junior common carveout dominance (zero
+  carveout implies `net_senior_value_per_unit = max_senior_value_per_unit`,
+  higher carveout weakly lowers `net_senior_value_per_unit`, and strictly
+  lowers it when `enterprise_earning_power > 0` and `communized_cap_binding =
+  true`), NCAV par-coverage floor (`ncav_covers_par_in_full = true <->
+  1 <= ncav_to_par_coverage <-> senior_par_per_unit <=
+  communized_ncav_per_unit`), and non-negative earning-power and inverse
+  cap-rate monotonicity (with independent monetary/share scaling and exact
+  `BigInt` fallback in `scuro`).
+* *Sinking-fund principal retirement, below-par discount acceleration, and
+  call-cleanup extinguishment savings (Ch. 18-19, pp. 235-248, and Ch. 26,
+  `scuro_kernel::sinking_fund_retirement`, `scuro::SinkingFundRetirementAudit`,
+  `SecurityAnalysis.SinkingFundRetirement`):* exact price-free multi-period
+  (`1..=32`) contractual sinking-fund retirement audit, proving validation
+  precedence (`ZeroOpeningPrincipal`, `InvalidCouponRate`, `InvalidCallPrice`,
+  `EmptyPeriods`, `TooManyPeriods`, `RetirementExceedsPrincipal`, and
+  `Overflow` only when all preceding validation checks pass), principal,
+  annual-charge, call-extinguishment, and discount-gain conservation
+  (`ending_principal + total_principal_retired = opening_principal`,
+  `cumulative_retirement_fraction + remaining_principal_fraction = 1`,
+  `ending_annual_charge + annual_charge_saved = opening_annual_charge`,
+  `total_cash_to_extinguish + extinguishment_savings_vs_full_call =
+  opening_full_call_cost`, and `total_cash_applied +
+  net_retirement_discount_gain = total_principal_retired`), fixed-charge
+  coverage amplification (when `coupon_rate_num > 0` and `ending_principal > 0`,
+  `ending_coverage = opening_coverage * (opening_principal / ending_principal)`,
+  and strictly exceeds `opening_coverage` whenever `normalized_ebit > 0` and
+  `total_principal_retired > 0`), below-par discount acceleration
+  (`retired_at_net_discount = true <-> total_cash_applied <
+  total_principal_retired <-> average_retirement_price_to_par = some avg` with
+  `avg < 1`), par-retirement identity (when `total_principal_retired > 0` and
+  `total_cash_applied = total_principal_retired`, zero net discount gain,
+  `retired_at_net_discount = false`, average retirement ratio `= 1`, and
+  `extinguishment_savings_vs_full_call = (call_price - 1) *
+  total_principal_retired`), call-cleanup extinguishment
+  savings law (`0 < extinguishment_savings_vs_full_call <-> total_cash_applied
+  < total_principal_retired * call_price <-> total_cash_to_extinguish <
+  opening_full_call_cost`), full-retirement and zero-retirement boundary
+  identities, and retirement/cash/call-price monotonicity (with bounded
+  `SeqAccess` and exact `BigInt` fallback in `scuro`).
+* *Normal-stock / LIFO vs. FIFO inventory valuation, rising-market paper
+  profits, and base-stock liquidation reserve release (Ch. 32, pp. 429-430,
+  `scuro_kernel::inventory_valuation`, `scuro::InventoryValuationAudit`,
+  `SecurityAnalysis.InventoryValuation`):* exact price-free multi-period
+  (`1..=32`) normal-stock vs. FIFO inventory audit (National Lead Co., Swift &
+  Co.), proving validation precedence (`ZeroBaseUnitCost`,
+  `ZeroOpeningUnitCost`, `EmptyPeriods`, `TooManyPeriods`, first-offending
+  `ZeroPeriodUnitCost(idx)`, and `Overflow` only when all preceding validation
+  checks pass), exact reserve and telescoping clean-surplus conservation
+  (`valuation_reserve = min(units, base_stock_units) * (unit_cost -
+  base_unit_cost)` and `cumulative_paper_inventory_profit =
+  cumulative_fifo_earnings - cumulative_normal_stock_earnings =
+  ending_valuation_reserve - opening_valuation_reserve`, independent of
+  intermediate prices and operating flows), the rising-market paper-profit law
+  (when `base_stock_units > 0`, opening and ending inventory hold at least
+  `base_stock_units`, and `opening_unit_cost < last.ending_unit_cost`,
+  `cumulative_paper_inventory_profit = base_stock_units *
+  (last.ending_unit_cost - opening_unit_cost) > 0`,
+  `cumulative_normal_stock_earnings < cumulative_fifo_earnings`,
+  `fifo_overstates_cumulative = true`, and `cycle_self_canceled = false`), the
+  full price-cycle self-cancellation law (under full opening and ending base
+  stock and `last.ending_unit_cost = opening_unit_cost`,
+  `ending_valuation_reserve = opening_valuation_reserve`,
+  `cumulative_fifo_earnings = cumulative_normal_stock_earnings`,
+  `cumulative_paper_inventory_profit = 0`, `fifo_overstates_cumulative = false`,
+  and `cycle_self_canceled = true` regardless of intermediate price swings),
+  the base-stock liquidation reserve-release law (when starting at full base
+  stock with `base_unit_cost < opening_unit_cost` and ending below
+  `base_stock_units` at `last.ending_unit_cost = opening_unit_cost`,
+  `cumulative_paper_inventory_profit = -((base_stock_units -
+  last.ending_units) * (opening_unit_cost - base_unit_cost)) < 0`,
+  `cumulative_fifo_earnings < cumulative_normal_stock_earnings`, and
+  `0 < base_stock_dip_period_count`), `L1`/`L_inf` period distortion bounds
+  and first-peak attainment (`|cumulative_paper_inventory_profit| <=
+  total_abs_period_paper_profit`, `max_abs_period_paper_profit <=
+  total_abs_period_paper_profit <= period_count * max_abs_period_paper_profit`,
+  and `peak_distortion_period_index` is the first period attaining the maximum),
+  the zero-base-stock collapse identity, and ending unit-cost monotonicity
+  (weakly increasing ending inventories, reserve, and cumulative paper profit,
+  strictly increasing reserve and cumulative paper profit when
+  `base_stock_units > 0`, `last.ending_units > 0`, and strictly higher ending
+  unit cost; with independent unit/cost scaling, bounded `SeqAccess`, and exact
+  `BigInt` fallback in `scuro`).
+* *Idle-plant carrying-expense normalization, three-tier EBIT/coverage ladder,
+  surplus-bypass restoration, and abandonment economics (Ch. 32, pp. 430-431,
+  `scuro_kernel::idle_plant_abandonment`, `scuro::IdlePlantAbandonmentAudit`,
+  `SecurityAnalysis.IdlePlantAbandonment`):* exact price-free idle-plant
+  audit (Youngstown Sheet & Tube, Stewart Warner, Botany Worsted Mills,
+  Cumberland Pipe Line), proving validation precedence (`ZeroFixedCharges`,
+  `ZeroCommonShares`, `InvalidCapRate`, and `Overflow` only when all preceding
+  validation checks pass), EBIT spread and exact abandonment value conservation
+  (`core_operating_ebit - full_inclusive_ebit = idle_plant_carrying_expense +
+  idle_plant_depreciation_to_surplus`, `total_abandonment_value_uplift =
+  capitalized_drag_eliminated + net_abandonment_cash_flow`,
+  `post_abandonment_intrinsic_value = reported_capitalized_value +
+  total_abandonment_value_uplift`, and `abandonment_value_uplift_per_share *
+  common_shares = total_abandonment_value_uplift`), the three-tier EBIT and
+  fixed-charge coverage ladder (`full_inclusive <= reported <= core`, with
+  strict separation whenever `idle_plant_carrying_expense > 0` or
+  `idle_plant_depreciation_to_surplus > 0`), the Cumberland Pipe Line
+  pure-abandonment strict uplift law (whenever `idle_plant_carrying_expense > 0`
+  and `disposal_costs = 0`, `abandonment_value_accretive = true`, strictly
+  positive total and per-share uplift, and `reported_capitalized_value <
+  post_abandonment_intrinsic_value` even at zero proceeds and non-positive
+  reported EBIT), the exit-cost crossover law (`abandonment_value_accretive =
+  true <-> disposal_costs * cap_rate_num < idle_plant_carrying_expense *
+  cap_rate_den + net_disposal_proceeds * cap_rate_num <->
+  reported_capitalized_value < post_abandonment_intrinsic_value`), Stewart
+  Warner surplus-bypass restoration and invariance (higher bypassed depreciation
+  strictly lowers `full_inclusive_ebit` and `full_inclusive_coverage` and sets
+  `surplus_bypass_detected = true` while leaving core EBIT, core coverage,
+  abandonment uplift, post-abandonment intrinsic value, and the accretive flag
+  invariant), the zero-idle identity, and carrying-expense / proceeds /
+  exit-cost / inverse cap-rate monotonicity (with exact-decimal share
+  deserialization, independent monetary/share scaling, and exact `BigInt`
+  fallback in `scuro`).
+* *Operating ratio, Form I gross-revenue partition, coverage-to-margin-of-safety
+  master identity, and revenue-shock breakeven (Ch. 15, pp. 190-201, and Ch. 49
+  Form I/II, pp. 655-659, `scuro_kernel::operating_ratio_safety`,
+  `scuro::OperatingRatioSafetyAudit`, `SecurityAnalysis.OperatingRatioSafety`):*
+  exact price-free Form I ratio and revenue-decline stress audit (Union Pacific
+  vs. Rock Island), proving validation precedence (`ZeroGrossRevenues`,
+  `ZeroFixedCharges`, `InvalidRevenueDecline`, `InvalidVariableExpenseShare`,
+  and `Overflow` only when all preceding validation checks pass, using exact
+  384-bit unsigned arithmetic for shocked operating income and coverage plus
+  wide GCD cancellation for breakeven revenue decline), Form I gross-revenue
+  partition conservation (`operating_ratio + operating_income_ratio = 1`,
+  `operating_ratio + fixed_charge_ratio + net_to_gross_margin_of_safety = 1`,
+  and `operating_ratio + fixed_charge_ratio + preferred_dividend_ratio +
+  common_balance_to_gross = 1`), the cleared-denominator
+  coverage-to-margin-of-safety master identity (`M * cov = (1 - op_ratio) *
+  (cov - 1)` and `M * cov = operating_income_ratio * (cov - 1)` unconditionally,
+  yielding `M = (1 - op_ratio) * (1 - 1 / cov)` whenever `cov != 0`, i.e.,
+  `operating_income != 0`), the high-operating-ratio illusion law (at equal
+  fixed-charge coverage strictly above `1x`, a strictly lower operating ratio
+  yields a strictly wider net-to-gross margin of safety), the rigid-cost
+  breakeven identity (at `variable_expense_share = 0`,
+  `breakeven_revenue_decline` is always `some b` equal to
+  `net_to_gross_margin_of_safety`), the variable-cost revenue-shock breakeven
+  coverage law (`shocked_covers_fixed_charges = true <-> fixed_charges <=
+  shocked_operating_income`, and whenever unit contribution margin is strictly
+  positive so `breakeven_revenue_decline = some b`, `<-> revenue_decline <= b`),
+  the zero-shock identity, and cost-flexibility cushioning / preferred-dividend
+  senior-coverage monotonicity (with exact `BigInt` fallback in `scuro`).
+* *Sliding-scale sequential block conversion schedules and competitive
+  forestalling (Ch. 24, pp. 316-318, `scuro_kernel::sliding_scale_conversion`,
+  `scuro::SlidingScaleConversionAudit`, `SecurityAnalysis.SlidingScaleConversion`):*
+  exact price-free multi-block (`1..=16`) sequential conversion-scale audit
+  (Hiram Walker-Gooderham & Worts, Anaconda Copper Mining), proving strict
+  validation precedence (`ZeroOpeningShares` < `EmptyBlocks` < `TooManyBlocks`
+  < first-offending `ZeroBlockPrincipal(idx)` / `ZeroBlockShares(idx)` /
+  `NonMonotoneConversionPrice(idx)` with valid prefix and within-block
+  precedence < `ConvertedExceedsTotalPrincipal` < `Overflow`, with bounded
+  `U256` principal validation excluding validation-stage overflow), exact
+  principal and share conservation (`already_converted_principal +
+  remaining_principal = total_issue_principal`, `opening_common_shares +
+  total_max_conversion_shares = post_full_conversion_common_shares`,
+  `already_converted_shares + remaining_conversion_shares =
+  total_max_conversion_shares`, and `0 < max_dilution_ownership_share < 1`),
+  the harmonic-mean conversion price bracket (`initial_conversion_price <=
+  blended_conversion_price <= final_conversion_price`, with
+  `active_conversion_price <= remaining_blended_conversion_price <=
+  final_conversion_price` when unconverted principal remains), the Hiram
+  Walker / Anaconda naive-overhang illusion and savings law
+  (`total_max_conversion_shares + overhang_shares_saved_by_sliding_scale =
+  naive_initial_conversion_shares`, with strict savings iff
+  `sliding_scale_step_up_present = true`), the competitive forestalling
+  dilution law (`competitive_forestalling_active = true <-> fully_converted =
+  false ∧ active_conversion_price < final_conversion_price`, entailing strictly
+  fewer shares per unit principal in the final block than in the active block),
+  flat-schedule collapse (`initial = active = blended = final` and zero
+  overhang savings), zero- and full-conversion boundary identities, and
+  monotonicity in `already_converted_principal` (with exact-decimal share
+  deserialization, independent monetary/share scaling, bounded `SeqAccess`, and
+  exact `BigInt` fallback in `scuro`).
+* *Multi-period deferred charges, capitalization buildup, and surplus-bypass
+  write-off artifice (Ch. 32, pp. 431-433, `scuro_kernel::deferred_charges`,
+  `scuro::DeferredChargesAudit`, `SecurityAnalysis.DeferredCharges`):* exact
+  price-free multi-period (`1..=32`) deferred-charge balance roll-forward audit
+  (Kraft Cheese, International Telephone & Telegraph), proving strict
+  validation precedence (`EmptyPeriods` < `TooManyPeriods` < first-offending
+  `ExpensedExceedsOutlay(idx)` < first-offending
+  `DeferredBalanceOverdraft(idx)` < `Overflow`, with bounded 32-period `U256`
+  roll-forward validation excluding validation-stage overflow and preserving
+  all non-negative prefix balances through subsequent overflow branches),
+  roll-forward and two-part cumulative earnings overstatement conservation
+  (`ending = opening + total_cap - total_amort - total_surplus`,
+  `total_outlays = total_expensed + total_cap`,
+  `cumulative_overstatement_vs_cash_expensing = total_cap - total_amort =
+  net_deferred_balance_change + total_written_off_to_surplus`, and
+  `total_reported_earnings - total_cash_expensed_earnings =
+  cumulative_overstatement_vs_cash_expensing`), pure income-account cycle
+  self-cancellation (`ending = opening` and `total_surplus = 0` imply zero
+  cumulative overstatement and `deferral_cycle_self_canceled = true`), Kraft
+  Cheese permanent surplus-bypass artifice (`total_surplus > 0` and
+  `ending >= opening` imply strictly positive cumulative overstatement,
+  `surplus_bypass_detected = true`, `reported_overstates_cash_expensing =
+  true`, and `deferral_cycle_self_canceled = false`), capitalization buildup
+  illusion (`ending > opening` implies strictly positive overstatement even at
+  zero surplus write-offs), `L1`/`L_inf` period distortion bounds with
+  first-peak attainment, zero-deferral immediate-expensing identity, and
+  net-capitalization / surplus-writeoff monotonicity (with bounded `SeqAccess`
+  and exact `BigInt` fallback in `scuro`).
+* *Multi-year comparative balance-sheet proof of reported cumulative earnings
+  (Ch. 45, pp. 598-607, `scuro_kernel::balance_sheet_earnings_proof`,
+  `scuro::BalanceSheetEarningsProofAudit`,
+  `SecurityAnalysis.BalanceSheetEarningsProof`):* exact price-free comparative
+  balance-sheet verification audit (U.S. Industrial Alcohol 1929-1938, Stewart
+  Warner, Plymouth Cordage), proving strict validation precedence
+  (`ZeroCommonShares` < `ZeroPeriodCount` < `Overflow`), four-way physical
+  conservation (`verified_cumulative_earnings = real_working_capital_change +
+  net_fixed_asset_change + senior_obligation_reduction +
+  cumulative_dividends_paid = ending_common_equity - opening_common_equity +
+  cumulative_dividends_paid - net_external_equity_inflow`,
+  `unaccounted_earnings_gap = reported_cumulative_earnings -
+  verified_cumulative_earnings = reported_retained_earnings -
+  verified_retained_earnings`, and exact annual and per-share scaling), the
+  U.S. Industrial Alcohol masked-cumulative-loss law (`reported >= 0` and
+  `verified < 0` imply `unaccounted_earnings_gap > reported`,
+  `masked_cumulative_loss = true`, `reported_earnings_overstated = true`, and
+  `unaccounted_gap_per_share > 0`), financing-masked working-capital erosion
+  (`net_external_equity_inflow > nominal_working_capital_change >= 0` is a
+  sufficient condition for `real_working_capital_change < 0` and
+  `working_capital_eroded_ex_financing = true`, where
+  `working_capital_eroded_ex_financing` holds whenever
+  `real_working_capital_change < 0`), Plymouth Cordage asset/debt reallocation
+  invariance (cash-for-fixed-asset or cash-for-senior-debt exchanges preserving
+  ending common equity leave `ending_common_equity`,
+  `verified_cumulative_earnings`, `verified_retained_earnings`,
+  `unaccounted_earnings_gap`, annualized verified earnings and EPS,
+  `unaccounted_gap_per_share`, and the three earnings-audit flags
+  `reported_earnings_overstated`, `masked_cumulative_loss`, and
+  `earnings_fully_corroborated` invariant, while
+  `working_capital_eroded_ex_financing` is explicitly excluded because
+  reallocating working capital into fixed assets changes
+  `real_working_capital_change`), the full-corroboration identity
+  (`earnings_fully_corroborated = true <-> unaccounted_earnings_gap = 0 <->
+  reported = verified <-> reported_annual = verified_annual <->
+  unaccounted_gap_per_share = 0`), dividend cash-substitution invariance
+  (paying a cash dividend out of working capital preserves
+  `verified_cumulative_earnings`, `unaccounted_earnings_gap`, and
+  `verified_annual_earnings` while reducing `verified_retained_earnings` and
+  `ending_common_equity` dollar-for-dollar), and ending-asset / external
+  financing monotonicity (with exact-decimal share deserialization,
+  independent monetary/share scaling, and exact `BigInt` fallback in `scuro`).
+* *Open-end mortgage additional-bonds issuance capacity (Ch. 19, pp. 243-244,
+  `scuro_kernel::additional_bonds_capacity`,
+  `scuro::AdditionalBondsCapacityAudit`,
+  `SecurityAnalysis.AdditionalBondsCapacity`):* exact price-free three-ceiling
+  open-end mortgage issuance audit (Pere Marquette lower-of-cost-or-fair-value
+  property additions, New York Edison 1.75x / Wheeling Steel 2.0x earnings
+  coverage, Baltimore & Ohio / Northern Pacific debt-to-capital-stock cap),
+  proving validation precedence (`InvalidNewBondCoupon` <
+  `InvalidPropertyAdvanceRate` < `InvalidMinCoverage` < `InvalidMaxDebtToStock`
+  < `Overflow`) over exact 384-bit arithmetic helpers, three-way binding-minimum
+  tie-breaking (`effective_issuance_capacity = min(property_additions_capacity,
+  earnings_coverage_capacity, debt_to_stock_capacity)` with deterministic
+  `PropertyAdditions` < `EarningsCoverage` < `DebtToStockRatio` precedence),
+  soundness and sharpness (`proposed_issuance_permitted = true <->` all three
+  individual covenant tests pass, and for `proposed_new_bonds > 0`, `<->
+  proposed_new_bonds <= effective_issuance_capacity`), pro-forma interest
+  coverage compression on positive earnings (`pro_forma_interest_coverage <=
+  existing_coverage` strictly when `existing_annual_interest > 0` and
+  `proposed_new_bonds > 0`, while respecting the `min_coverage` floor whenever
+  the earnings test passes), the Pere Marquette lower-of-cost-or-fair-value cap
+  law (`eligible_property_base = min(cost, fair_value)` and fair-value
+  write-ups above cost cannot expand any capacity ceiling), zero-capacity
+  complete blockage (`issuance_completely_blocked = true <->
+  effective_issuance_capacity = 0`, blocking every positive new-money issue),
+  exact inverse coupon scaling of `earnings_coverage_capacity` (`capacity *
+  coupon = earnings_headroom / min_coverage`), and earnings / property /
+  capital-stock monotonicity (with exact `BigInt` fallback in `scuro`).
+* *Dual-class restricted common stock dilution and earnings-triggered release
+  schedules (Ch. 39, pp. 505-506, `scuro_kernel::restricted_shares_dilution`,
+  `scuro::RestrictedSharesDilutionAudit`,
+  `SecurityAnalysis.RestrictedSharesDilution`):* exact price-free dual-class
+  restricted common stock audit (Trico Products, Montana Power) with first-tier
+  dividend preference on unrestricted shares, participating management
+  profit-sharing drag on positive earnings, and `0..=16` earnings-triggered
+  release tranches, proving validation precedence (`ZeroUnrestrictedShares` <
+  `InvalidPreferenceRate` < `InvalidManagementProfitShare` <
+  `TooManyReleaseTranches` < first-offending `ZeroTrancheShares(idx)` <
+  `ReleaseSharesExceedRestricted` < `Overflow`) over exact 384-bit helpers,
+  management-bonus and distributable-earnings pool conservation plus share
+  conservation across current and post-trigger splits, the Trico Products
+  three-column ladder (`Col C <= Col B <= Col A` on non-negative earnings),
+  preference-threshold and excess-participation activation
+  (`excess_participation_active = true <-> restricted_shares > 0` and
+  `distributable_earnings > unrestricted_shares * preference`, equivalently
+  `Col B < Col A` and `eps_restricted_current_share > 0`), release-trigger
+  invariance of `total_common_shares` and `Col C` on non-negative earnings with
+  two-sided compression (`Col C <= post_Col B <= Col B` and
+  `Col C <= post_Col A <= Col A`) and full collapse when
+  `all_restricted_released = true`, zero-restricted and zero-preference
+  collapses, participating management profit-sharing drag
+  (`distributable_earnings` and all three columns strictly compressed on
+  positive earnings while invariant on losses), and overhang / earnings
+  monotonicity (with exact-decimal share deserialization, independent
+  monetary/share scaling, bounded `SeqAccess`, and exact `BigInt` fallback in
+  `scuro`).
+* *Parent stock-dividend income padding, 1929 NYSE surplus-charge cap rule, and
+  subsidiary revaluation pass-through (Ch. 33, pp. 442-444 & Ch. 30,
+  `scuro_kernel::stock_dividend_artifice`, `scuro::StockDividendArtificeAudit`,
+  `SecurityAnalysis.StockDividendArtifice`):* exact price-free parent-vs.-
+  consolidated earnings artifice audit (Tobacco Products / United Cigar Stores
+  1926), proving validation precedence (`ZeroCommonShares` <
+  `InvalidOwnershipFraction` < `Overflow`) via shallow `SignedAcc256` helpers,
+  exact three-way parent earnings overstatement conservation
+  (`total_parent_overstatement = stock_dividend_markup_over_surplus +
+  excess_payout_over_sub_reported_component +
+  fictitious_revaluation_pass_through = parent_reported_common_earnings -
+  consolidated_true_common_earnings`, with exact per-share scaling), Tobacco
+  Products pyramiding (whenever `booked > surplus_charge`,
+  `cash + surplus_charge >= ownership * sub_reported`, and `reval > 0`, strict
+  ordering `consolidated_true < nyse_capped < parent_reported` holds across
+  both common earnings and EPS, with `nyse_stock_dividend_rule_violated = true`,
+  `subsidiary_revaluation_artifice_present = true`, and
+  `parent_overstates_consolidated_earnings = true`; separately,
+  `stock_dividend_markup_multiple` is `None` iff `surplus_charge == 0` and
+  `booked / surplus_charge` otherwise), 1929 NYSE rule sufficiency and
+  incompleteness (the NYSE rule deducts `max(0,
+  stock_dividend_markup_over_surplus)` from parent reported common earnings, yet
+  complying with `booked <= surplus_charge` still yields
+  `nyse_stock_dividend_rule_violated = false`,
+  `nyse_capped_common_earnings = parent_reported_common_earnings`, and
+  `parent_overstates_consolidated_earnings = true` whenever `reval > 0` and
+  `cash + booked >= ownership * sub_reported`), zero-wealth booking invariance
+  (inflating `stock_dividend_booked_income` leaves `consolidated_true_common_earnings` and
+  `consolidated_true_eps` invariant while raising `total_parent_overstatement`
+  dollar-for-dollar), masked consolidated deficit detection
+  (`masked_consolidated_deficit = true` implies `total_parent_overstatement >
+  parent_reported_common_earnings >= 0` and `overstatement_per_share > 0`),
+  clean consolidation exact match, and booking-markup / revaluation
+  monotonicity (with exact-decimal share deserialization, independent
+  monetary/share scaling, and exact `BigInt` fallback in `scuro`).
+* *Collateral-margin covenant, forced-liquidation multiplier, and dividend /
+  issuance headroom (Ch. 19, pp. 247-248, fn. 6,
+  `scuro_kernel::collateral_margin_covenant`,
+  `SecurityAnalysis.CollateralMarginCovenant`):* machine-checked strict
+  validation precedence (including requiring all six ratio validations
+  `maintenance_ratio > 1`, `dividend_ratio >= maintenance_ratio`, and
+  `issuance_ratio >= maintenance_ratio` even on `Overflow`), par-deleveraging
+  conservation and exact restoration (`post_liquidation_assets -
+  post_liquidation_debt = portfolio_asset_value - funded_debt` and
+  `post_liquidation_assets = maintenance_ratio * post_liquidation_debt`
+  whenever `maintenance_breached = true` and `portfolio_asset_value >
+  funded_debt`), forced-liquidation multiplier and `m = 2` crossover law
+  (`required_liquidation_debt_retirement * (maintenance_ratio - 1) =
+  maintenance_shortfall_equity_cure` identically, yielding `liquidation >
+  shortfall` iff `maintenance_ratio < 2`, equality iff `maintenance_ratio = 2`,
+  and `liquidation < shortfall` iff `maintenance_ratio > 2` whenever breached
+  and solvent), insolvency liquidation impossibility (`portfolio_asset_value <=
+  funded_debt` with `funded_debt > 0` forces `underwater_insolvent = true`,
+  `liquidation_cure_feasible = false`, and `None` across all three
+  post-liquidation fields), dividend and new-debt headroom soundness and
+  sharpness together with the `m_div = m_iss` duality
+  (`max_new_debt_issuance * (issuance_ratio - 1) = max_safe_dividend`),
+  unlevered and compliant boundary identities, and full five-way monotonicity
+  across assets, funded debt, maintenance ratio, dividend ratio, and issuance
+  ratio (with exact `BigInt` fallback in `scuro`).
+* *Intangible-asset write-up artifice and orthogonal pool roll-forward (Ch. 33,
+  pp. 435-439, `scuro_kernel::intangible_writeup_artifice`,
+  `SecurityAnalysis.IntangibleWriteupArtifice`):* machine-checked strict
+  validation precedence over a bounded 32-period `U256` orthogonal-pool
+  roll-forward separating `opening_pool` from `artificial_pool` (proving the
+  validation loop cannot overflow on valid prefixes and requires positive
+  shares, `1..=32` periods, and non-negative opening and artificial pools at
+  every period even on `Overflow`), earnings / EPS / tangible-equity
+  conservation, Park & Tilford (1929-1930) tangible-equity and
+  corrected-earnings invariance under matching `+delta` increases to cumulative
+  write-ups credited to income, cumulative reported earnings, and
+  `reported_ending_common_equity` (holding `opening_intangible_balance`,
+  `common_shares`, and amortization and surplus-charge totals unchanged:
+  leaving `tangible_ending_common_equity`, `tangible_bvps`,
+  `total_corrected_earnings`, and `corrected_eps` invariant while raising
+  `ending_intangible_balance` and `total_earnings_overstatement` by `+delta`), Park & Tilford masked cumulative
+  loss and tangible-equity deficit law (`intangible_to_reported_equity > 1` iff
+  `tangible_equity_deficit = true` when `reported_ending_common_equity > 0`),
+  Park & Tilford (1939) direct-to-surplus bypass vs. income-account
+  amortization cycle law (pure income-account reversal of artificial write-ups
+  self-cancels to zero cumulative overstatement, whereas writing artificial
+  write-ups off directly to surplus locks in a permanent positive cumulative
+  overstatement with `surplus_writeoff_bypass_detected = true`), `L1` / `L_inf`
+  period overstatement bounds with strictly first-index peak attainment, clean
+  accounting exact match, and write-up / surplus-charge / amortization
+  monotonicity (with exact-decimal share deserialization, independent
+  monetary/share scaling, bounded `SeqAccess`, and exact `BigInt` fallback in
+  `scuro`).
+* *Circular intercompany dividends, surplus-donation laundering, and legal-list
+  coverage manufacture (Ch. 33, pp. 447-449, fn. 10,
+  `scuro_kernel::circular_dividend_artifice`,
+  `SecurityAnalysis.CircularDividendArtifice`):* machine-checked strict
+  validation precedence (requiring positive common shares, valid `ownership` in
+  `(0, 1]`, and `coverage_threshold >= 1` even on `Overflow`), four-way
+  earnings overstatement conservation (`round_trip_laundered_component +
+  unpaid_declared_dividends_booked + prior_surplus_draw_component +
+  concealed_sub_loss_component = total_earnings_overstatement`) with EBIT,
+  common-earnings, and EPS bridges, Western Pacific (1925) round-trip donation
+  invariance law (matching `+delta` increases to `parent_surplus_donation_to_sub`
+  and `cash_dividends_paid_by_sub` leave `consolidated_true_ebit`,
+  `consolidated_true_common_earnings`, `consolidated_true_eps`, and
+  `true_fixed_charge_coverage` invariant while shifting
+  `round_trip_laundered_component`, `total_booked_sub_dividends`,
+  `parent_reported_ebit`, `parent_reported_common_earnings`, and
+  `total_earnings_overstatement` by exactly `+delta`), Wabash / Ann Arbor (Dec.
+  1930) legal-list coverage manufacture law and unlevered immunity, Erie /
+  Northern Pacific special-dividend prior-surplus stripping vs. unconsolidated
+  subsidiary-loss separation law, masked consolidated deficit detection, clean
+  full-payout exact match, and cash-dividend / unpaid-declaration monotonicity
+  (with exact-decimal share deserialization, independent monetary/share
+  scaling, and exact `BigInt` fallback in `scuro`).
+* *Long-range capital productivity, reinvestment-return erosion, and
+  stock-dividend non-distribution invariance (Ch. 45, pp. 607-619,
+  `scuro_kernel::long_range_capital_productivity`,
+  `scuro::LongRangeCapitalProductivityAudit`,
+  `SecurityAnalysis.LongRangeCapitalProductivity`):* machine-checked strict
+  validation precedence across `1..=16` eras (enforcing positive era years,
+  `ending_common_equity <= ending_total_capital`, and strictly positive average
+  total capital and common equity on every era even on `Overflow`), exact
+  capital conservation, clean-surplus equity reconciliation
+  (`final_common_equity - initial_common_equity = cumulative_retained_earnings
+  + clean_surplus_equity_gap`), earnings-distribution-retention identities, and
+  cleared-denominator rate conservation (`earned_on_avg_capital =
+  paid_on_avg_capital + retained_on_avg_capital` and
+  `earned_on_avg_common_equity = paid_on_avg_common_equity +
+  retained_on_avg_common_equity`), weighted mediant bracket law
+  (`min_era_return_on_capital <= earned_on_avg_capital <=
+  max_era_return_on_capital` and `min_era_roe <= earned_on_avg_common_equity <=
+  max_era_roe`), United States Steel (1903-1932) productivity-erosion law
+  (when final-era average total capital strictly exceeds first-era average
+  total capital, `incremental_return_on_added_capital` is `Some(r)` satisfying
+  the exact capital-weighted decomposition of `final_era_return_on_capital`
+  into `first_era_return_on_capital` and `r`, with
+  `capital_productivity_eroded = true <-> r < first_era_return_on_capital`;
+  when final-era average total capital is less than or equal to first-era
+  average total capital, `incremental_return_on_added_capital` is `None` and
+  both `capital_productivity_eroded` and `reinvestment_earnings_destructive`
+  are `false`), reinvestment-destruction trap law (under strictly increasing
+  average total capital, `reinvestment_earnings_destructive = true <-> r <= 0`,
+  implying `capital_productivity_eroded = true` whenever
+  `first_era_return_on_capital > 0`),
+  Corn Products Refining (1906-1935) stock-dividend non-distribution
+  invariance, single-era collapse identity, and cumulative earnings / cash
+  common dividend monotonicity (with bounded `SeqAccess` and exact `BigInt`
+  fallback in `scuro`).
+* *Wasting-asset and expiring-lease sinking-fund sufficiency (Ch. 19-20,
+  pp. 249-251, `scuro_kernel::wasting_asset_sinking_fund`,
+  `scuro::WastingAssetSinkingFundAudit`,
+  `SecurityAnalysis.WastingAssetSinkingFund`):* machine-checked strict
+  validation precedence across `1..=32` periods (enforcing positive opening
+  senior principal, `terminal_salvage_value <= asset_opening_value`,
+  `periods.len <= total_useful_life_periods`, and per-period cumulative decay
+  and principal-retirement bounds even on `Overflow`), asset/principal/cash
+  conservation and deficiency/coverage bounds, Iron Steamboat 4s due 1932
+  forgone-retirement law (`iron_steamboat_full_retirement_forgone = true <->
+  ending_senior_principal > 0 /\ pro_forma_ending_principal_if_dividends_redirected = 0`),
+  Tobacco Products 6.5s due 2022 expiration-horizon solvency law (when
+  `cumulative_decay = total_wasting_decay`, `ending_asset_value =
+  terminal_salvage_value`, `ending_principal_deficiency_vs_asset =
+  ending_principal_deficiency_vs_salvage`, and
+  `senior_undercollateralized_at_end = false <->
+  unprotected_principal_at_salvage <= cumulative_sinking_fund_retirement`),
+  sinking-fund pace sufficiency and maturity sharpness
+  (`sinking_fund_behind_expiration_pace = false <->
+  unprotected_principal_at_salvage * periods.len <=
+  cumulative_sinking_fund_retirement * total_useful_life_periods`, matching
+  `required_average_annual_sinking_fund <= actual_average_sinking_fund`, and at
+  full useful life `periods.len = total_useful_life_periods`,
+  `sinking_fund_behind_expiration_pace = false <->
+  ending_principal_deficiency_vs_salvage = 0`), Federal
+  Mining & Smelting Preferred premature common-dividend redirect law (tracked
+  per period so later retirement never erases earlier premature distributions),
+  salvage-backed and full-retirement identities, and retirement / decay /
+  common-dividend monotonicity (with bounded `SeqAccess` and exact `BigInt`
+  fallback in `scuro`).
+* *Leasehold-appreciation income artifice and reverse-sign amortization paradox
+  (Ch. 33, pp. 438-441, `scuro_kernel::leasehold_appreciation_artifice`,
+  `scuro::LeaseholdAppreciationArtificeAudit`,
+  `SecurityAnalysis.LeaseholdAppreciationArtifice`):* machine-checked strict
+  validation precedence (enforcing positive opening shares, positive remaining
+  lease years, `historical_leasehold_cost <= appraised_leasehold_value`, and
+  cumulative bookings bounded by `appraisal_writeup_above_cost =
+  appraised_leasehold_value - historical_leasehold_cost` even on `Overflow`),
+  three-tier earnings and EPS ladder conservation (`reported` vs. `cost_basis`
+  vs. `appraisal_amortized`, with `total_appraisal_consistent_overstatement =
+  leasehold_appreciation_credited_to_income + omitted_appraisal_amortization`),
+  United Cigar Stores Co. of America (1924-1927) reverse-sign paradox law
+  (`reverse_sign_paradox_active = true <->
+  leasehold_appreciation_credited_to_income > 0 /\
+  omitted_appraisal_amortization > 0`), leasehold-padding invariance law
+  (matching `+delta` increases to `reported_earnings` and
+  `leasehold_appreciation_credited_to_income` leave
+  `cost_basis_corrected_earnings`, `appraisal_amortized_earnings`,
+  `cost_basis_eps`, `pre_dividend_cost_basis_eps`, and
+  `appraisal_amortized_eps` identically invariant while raising
+  `total_appraisal_consistent_overstatement` by `+delta`), zero-cost full
+  amortization omission law, masked cost-basis vs. appraisal-basis loss ladder
+  law (`masked_cost_basis_loss -> masked_appraisal_basis_loss`), exact
+  stock-dividend absorption and clean cost-basis identities, and appraisal /
+  remaining-life / stock-dividend dilution monotonicity (with exact-decimal
+  share deserialization, independent monetary/share scaling, and exact `BigInt`
+  fallback in `scuro`).
+* *Contractual earnings ceilings, holding-company leverage cliffs, and
+  exhausting temporary preferentials (Ch. 38, pp. 492-495,
+  `scuro_kernel::contractual_earnings_ceiling`,
+  `scuro::ContractualEarningsCeilingAudit`,
+  `SecurityAnalysis.ContractualEarningsCeiling`):* machine-checked strict
+  validation precedence (enforcing `ownership_den > 0`, `ownership_num > 0`,
+  `ownership_num <= ownership_den`, `holding_preferred_shares > 0`, and
+  `holding_common_shares > 0` even on `Overflow`), exact operating/haircut,
+  holding-company bond/preferred/common waterfall, and per-share conservation
+  across actual, ceiling-maximum, and capped-recurring regimes, Interborough
+  Rapid Transit Co. / Interborough Consolidated Corp. (1917) holding-company
+  leverage-cliff hierarchy (`ceiling_defaults_holding_bonds ->
+  ceiling_impairs_preferred_dividend -> ceiling_extinguishes_common_earnings`)
+  and exact haircut amplification through the waterfall, Interborough (1928)
+  back-preferential exhaustion and deficit-masking law
+  (`preferential_exhaustion_masks_operating_deficit <->
+  0 <= operating_earnings < temporary_preferential_accruals`, implying
+  `capped_recurring_holding_share < 0` and
+  `capped_recurring_balance_for_common < 0`), ceiling upper-bound dominance
+  over capped recurring balances and EPS, non-binding ceiling /
+  zero-preferential / unlevered 100%-owned collapse identities, Interborough
+  1917 `illusion_of_positive_actual_common` characterization (strictly implying
+  `ceiling_binding_on_actual = true`, `ceiling_haircut_amount > 0`, and
+  `capped_recurring_balance_for_common <= 0`), and ceiling / bond-interest /
+  preferred-dividend comparative statics monotonicity (with exact-decimal
+  deserialization, independent monetary/share scaling, and exact `BigInt`
+  fallback in `scuro`).
+* *Form I / Form II railroad and public-utility maintenance and depreciation
+  adequacy normalization (Ch. 49, pp. 654-661,
+  `scuro_kernel::maintenance_adequacy`, `scuro::MaintenanceAdequacyAudit`,
+  `SecurityAnalysis.MaintenanceAdequacy`):* machine-checked strict validation
+  precedence (enforcing `gross_revenues > 0`, `standard_ratio_den > 0`,
+  `standard_ratio_num <= standard_ratio_den`, and `common_shares > 0` even on
+  `Overflow`), exact upkeep, income, common-balance, EPS, and Form I / Form II
+  margin-conservation identity (`normalized_operating_margin + standard_ratio =
+  actual_operating_margin + actual_upkeep_to_gross`), under-maintenance vs.
+  over-maintenance trichotomy and direction law, maintenance-gaming invariance
+  law (any equal `delta` transfer between reported upkeep and
+  `reported_operating_income` leaves `normalized_operating_income`,
+  `normalized_operating_margin`, `normalized_balance_for_common`,
+  `normalized_common_eps`, `normalized_fixed_charge_coverage`, and
+  `normalized_overall_coverage` identically invariant), under-maintenance
+  coverage compression (when the corresponding fixed-charge or overall coverage
+  ratios are defined) and Form I / Form II overall-basis dominance
+  (`normalized_overall_coverage <= normalized_fixed_charge_coverage` whenever
+  both coverage ratios are defined and `normalized_operating_income >= 0`),
+  masked-deficit and manufactured-coverage
+  ladder law (every deferred-maintenance flag implies `under_maintained = true`,
+  and covering positive fixed charges on a reported basis makes
+  `deferred_maintenance_masks_operating_deficit` imply
+  `deferred_maintenance_manufactures_fixed_coverage`), exact-standard parity
+  identity (zero `maintenance_variance`, all five warning/direction flags
+  `false`, and exact parity for `normalized_operating_income`,
+  `normalized_operating_margin`, and `normalized_common_eps`), and standard-ratio
+  / actual-upkeep comparative statics monotonicity (with exact-decimal
+  deserialization, independent monetary/share scaling, and exact `BigInt`
+  fallback in `scuro`).
+* *Redundant cash hoarding, return-of-capital capacity, dividend-suspension vs.
+  open-market repurchase asymmetry, and cash-hoard ROE drag (Ch. 44, pp.
+  580-590, `scuro_kernel::redundant_cash_distribution`,
+  `scuro::RedundantCashDistributionAudit`,
+  `SecurityAnalysis.RedundantCashDistribution`):* machine-checked strict
+  validation precedence (enforcing `common_shares > 0` and exact `U256`
+  `current_common_dividend_paid + open_market_repurchase_cash_spent <=
+  cash_and_marketable_securities` even on `Overflow`), exact balance-sheet,
+  earnings, cash, and per-share conservation identities, post-return creditor
+  and operating-cash safety law (whenever `has_redundant_cash = true`,
+  returning all `distributable_redundant_cash` preserves both
+  `operating_cash_requirement` and full cash coverage of
+  `current_liabilities + senior_debt_and_preferred` while leaving
+  `post_return_tangible_common_equity >= other_current_assets +
+  fixed_and_other_tangible_assets`), Northern Pipe Line ROE-drag
+  equity-weighted mediant identity and crossover law (for positive operating
+  earnings and positive pre-/post-return tangible equity and redundant cash,
+  `redundant_cash_dilutes_operating_roe <-> reported_return_on_tangible_equity <
+  operating_return_on_operating_equity <-> redundant_cash_yield /
+  distributable_redundant_cash < operating_return_on_operating_equity`), White
+  Motor Co. (1931) dividend-suspension vs. open-market repurchase asymmetry
+  (`white_motor_repurchase_over_dividend_asymmetry <->
+  current_common_dividend_paid < historical_annual_common_dividend /\
+  0 < open_market_repurchase_cash_spent /\
+  historical_annual_common_dividend <= distributable_redundant_cash`, avoiding
+  double-counting cash already paid as dividends and implying
+  `has_redundant_cash = true` and `dividend_coverage_years_from_redundant_cash
+  >= 1`) and Westmoreland Coal Co. (1929-1938) buyback-dominance law,
+  passive-yield masked operating-loss law, zero-redundant-cash collapse
+  identity, and liquid-cash / operating-cash-requirement / current-dividend
+  comparative statics monotonicity (with exact-decimal deserialization,
+  independent monetary/share scaling, and exact `BigInt` fallback in `scuro`).
+
+== Findings and design dispositions
+
+[cols="2,2,3",options="header"]
+|===
+|Principle |Disposition |Target layer and rationale
+
+|Monotonic asset-floor hierarchy (cash-asset, NCAV, tangible book, common book)
+|Adopt as exact constructed law.
+|`scuro::TangibleAssetFloors`: price-free, currency-checked, exact
+arithmetic with provable monotonicity.
+
+|Liquidation realization schedule
+|Adopt as explicit caller-supplied parameter type.
+|`scuro::LiquidationRealizationSchedule`: weights validated in
+`[0, 1]`; never hardcoded as ambient policy defaults.
+
+|Overall-basis senior-claim coverage waterfall with qualitative deficit state
+|Adopt as exact constructed law.
+|`scuro::SeniorClaimWaterfall`: makes prior-deductions coverage
+and ordinal negative-ratio comparisons unrepresentable.
+
+|Multi-period clean-surplus reconciliation over articulated equity bridges
+|Adopt as exact constructed law verified in Lean 4.
+|`scuro_kernel::clean_surplus`, `scuro::CleanSurplusCheck`, and
+`SecurityAnalysis.CleanSurplus`: composes `scuro::EquityBridge` via exact
+256-bit signed accumulation to prove telescoping equity conservation and expose
+direct-to-surplus bypass charges.
+
+|Explicit fixed-asset roll-forward separating capex, depreciation, disposals,
+and revaluations/impairments
+|Adopt as exact constructed law.
+|`scuro::FixedAssetRollForward`: prevents negative net PP&E and
+makes write-down artifices explicit.
+
+|Constrained reporting-period state and double-entry transition by construction
+|Adopt as core decoder substrate.
+|`claro`: parameterize free economic flows and derive ending balance sheet,
+cash bridge, equity bridge, fixed-asset roll-forward, and senior waterfall.
+
+|Distributional intrinsic value with range width and insolvency incidence
+|Adopt as decoder output contract.
+|`claro`: summarize ensembles of admissible trajectories into sorted quantiles,
+dispersion, asset-floor distributions, and solvency rate under an explicit
+caller-supplied valuation lens.
+
+|Specific Graham and Dodd numerical cutoffs (2:1 current ratio, 3x/4x coverage,
+12x-20x P/E ceiling, 1940 liquidation averages)
+|Defer as caller policy, not domain constants.
+|Thresholds vary across jurisdictions, rate regimes, and industries; the core
+computes exact quantities and leaves screening rules to caller policies.
+
+|Industry homogeneity classification and TTM calendar alignment
+|Adopt as requirements for `clero` cross-section and regime heads.
+|Record for the upcoming 6-head encoder design slice; requires fiscal-period
+alignment policy and sector taxonomy provenance.
+
+|Convertible anti-dilution clauses (Ch. 24: stock splits, weighted average, full ratchet)
+|Adopt as exact rational law verified in Lean 4.
+|`scuro_kernel::antidilution`, `scuro::ConvertibleAntiDilutionAdjustment`, and
+`SecurityAnalysis.AntiDilution`: contractual conversion/issuance prices only
+(strictly price-free of market quotes), with exact GCD-reduced rational chaining.
+
+|Multi-tier corporate pyramiding and structural subordination (Ch. 48, Ch. 16-17)
+|Adopt as exact rational law verified in Lean 4.
+|`scuro_kernel::pyramid`, `scuro::CorporatePyramid`, and
+`SecurityAnalysis.Pyramid`: bounded up to 8 tiers; `scuro::CorporatePyramid`
+folds pari passu guarantee charges into tier fixed charges at the Rust adapter
+boundary, while `SecurityAnalysis.Pyramid` proves equity decay, overall
+coverage collapse, and limited-liability wipeout cascades over the kernel's
+aggregate fixed-charge recurrence.
+
+|Unconsolidated subsidiary earnings and abandonable-subsidiary loss cap (Ch. 33)
+|Adopt as exact rational law verified in Lean 4.
+|`scuro_kernel::subsidiary_earnings`,
+`scuro::UnconsolidatedSubsidiaryReconciliation`, and
+`SecurityAnalysis.SubsidiaryEarnings`: exact ownership-weighted reconciliation
+of undistributed subsidiary profits and losses with bounded unique subsidiary
+labels, abandonable-subsidiary loss floor (p. 449), and `BigInt` overflow
+fallback in `scuro`.
+
+|Income-bond arrearage ledger, dividend stopper, and senior vs. overall coverage (Ch. 16, Ch. 18)
+|Adopt as exact constructed law verified in Lean 4.
+|`scuro_kernel::income_bond`, `scuro::IncomeBondSchedule`, and
+`SecurityAnalysis.IncomeBond`: tracks cumulative and non-cumulative contingent
+interest arrearages, enforces `dividend_stopper_active` while `ending_arrears > 0`,
+and proves overall-basis coverage never exceeds senior-charge coverage whenever
+both coverage outcomes are `NonNegativeEarnings`.
+
+|Participating senior-security waterfall and Westinghouse dominance (Ch. 23)
+|Adopt as exact rational law verified in Lean 4.
+|`scuro_kernel::participating`, `scuro::ParticipatingSeniorAllocation`, and
+`SecurityAnalysis.Participating`: three-tier contractual distribution waterfall
+with cross-canceled participation weights, exact pool conservation, strict
+cap-binding equivalence, Westinghouse Electric per-share dominance, and cap and
+pool monotonicity.
+
+|Indenture protective covenants and exact dividend-distribution ceiling (Ch. 19)
+|Adopt as exact constructed law verified in Lean 4.
+|`scuro_kernel::covenants`, `scuro::IndentureCovenantAudit`, and
+`SecurityAnalysis.Covenants`: evaluates ratio and coverage covenants with
+explicit remedies, proves exact breach counting, dividend-ceiling soundness and
+1-unit sharpness for dividend-gating clauses when `dividend_blocked = false`,
+remedy escalation, and threshold monotonicity.
+
+|Multi-year bond coverage, pro-forma debt-growth dominance, and margin of safety (Ch. 8, Ch. 15)
+|Adopt as exact constructed law verified in Lean 4.
+|`scuro_kernel::bond_coverage`, `scuro::MultiYearCoverageAudit`, and
+`SecurityAnalysis.BondCoverage`: evaluates historical average/min/max coverage,
+pro-forma coverage at current fixed charges, and exact `MarginOfSafetyOutcome`,
+proving mediant bounds, pro-forma debt-growth dominance, the margin-of-safety
+identity, and operating-deficit period detection.
+|===
+
+== Mapping to `clero`'s six encoder heads
+
+Graham and Dodd's analytical decomposition maps directly onto the six heads
+planned in `todos.adoc`:
+
+* *Structure:* `TangibleAssetFloors` (cash-asset, NCAV, tangible book),
+  working-capital and acid-test liquidity, short-term vs. long-term debt mix,
+  and prior equity claims at effective par.
+* *Flow:* Operating margins, depreciation-to-PP&E and depreciation-to-sales,
+  capex vs. depreciation reinvestment gap, senior-claim coverage waterfall, and
+  cash-to-accrual articulation.
+* *Near horizon:* Recent quarterly momentum, working-capital build vs.
+  liquidation quality (inventories and receivables vs. sales), nonrecurrent
+  items, and clean-surplus bypass charges.
+* *Cycle:* 5-to-10-year average earning power, dispersion vs. modal stability,
+  long-horizon return on total capitalization and incremental return on
+  reinvested capital, and mean-reversion position.
+* *Cross-section:* Peer-group relative schedules (Form I/II/III analogues),
+  capital-structure comparability controls, and industry homogeneity regime.
+* *Regime:* Accounting basis (US GAAP vs. IFRS), fiscal calendar and TTM
+  alignment, book-vs-tax divergence, restatement history, and depreciation
+  policy shifts.
+
+== Open questions
+
+. Which reviewed production XBRL and vendor source-to-metric disposition
+  mappings should populate the version-one `scuro::CanonicalFundamentalMetric`
+  vocabulary consumed by `clero::SixHeadEncoder` and
+  `claro::hydrate_firm_from_panel`?
+. Should `claro`'s valuation lens remain strictly price-free (capitalizing
+  projected free-cash / earning-power paths at caller-supplied discount rates
+  plus liquidation floors), leaving market-price comparisons entirely to outer
+  consumer layers?
+. How should `clero` represent qualitative deficit states in tensor form
+  (e.g., separate signed numerator/denominator channels plus a deficit indicator
+  rather than clipped coverage ratios) once Burn joins the model crates?

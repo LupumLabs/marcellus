@@ -19,9 +19,10 @@ use navier::barrier::{
     Observation, Pair, Parameters, Problem, Proposal, Refinement, ReleaseInterval, Scalar, Slab,
     StartupError, evaluate, propose_startup,
 };
+use navier_action::poly::{cmp_canonical_rational, eq_rational_safe};
 use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Owner, OwnerCounters, PrepareError,
-    Verdict, WorkBudget, WorkUsage,
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkUsage,
 };
 use num_bigint::BigInt;
 use num_integer::Integer;
@@ -29,7 +30,9 @@ use num_rational::BigRational;
 use num_traits::{One, Signed, Zero};
 use thiserror::Error;
 
-use crate::grader::{GraderError, normalized_work_ratio, unit_ratio_to_f64_rne};
+use crate::action::eq_opt_rational_safe;
+use crate::episode::{Episode, Turn, episode_accessors, outcome};
+use crate::grader::{GraderError, TaskBoundReceipt, normalized_work_ratio, unit_ratio_to_f64_rne};
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
 };
@@ -315,7 +318,7 @@ pub enum BarrierProbe {
 ///
 /// Fields are private so receipts can only be minted by [`BarrierEnv`] after
 /// `navier::barrier::evaluate` returns `Refinement::InequalitiesVerified`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct CertifiedBarrierInterval {
     task_id: CanonicalId,
     lower: BigRational,
@@ -323,6 +326,30 @@ pub struct CertifiedBarrierInterval {
     width: BigRational,
     fallback_width: BigRational,
 }
+
+// Shell amounts and `target_width` make widths thousands of bits wide, where
+// `Ratio`'s recursive `Ord` and `PartialEq` can exhaust a worker stack. Compare
+// two such values only through `cmp_canonical_rational` and `eq_rational_safe`.
+// Recursion depth follows the narrower operand, so comparing against a value
+// built from a few `Scalar`s, such as a task horizon, is safe either way.
+impl PartialEq for CertifiedBarrierInterval {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            task_id,
+            lower,
+            upper,
+            width,
+            fallback_width,
+        } = self;
+        *task_id == other.task_id
+            && eq_rational_safe(lower, &other.lower)
+            && eq_rational_safe(upper, &other.upper)
+            && eq_rational_safe(width, &other.width)
+            && eq_rational_safe(fallback_width, &other.fallback_width)
+    }
+}
+
+impl Eq for CertifiedBarrierInterval {}
 
 impl CertifiedBarrierInterval {
     fn new(
@@ -367,6 +394,12 @@ impl CertifiedBarrierInterval {
     }
 }
 
+impl TaskBoundReceipt for CertifiedBarrierInterval {
+    fn task_id(&self) -> &CanonicalId {
+        self.task_id()
+    }
+}
+
 /// Certified release-interval outcome retained by [`BarrierEnv`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BarrierStepCertified {
@@ -400,6 +433,12 @@ impl BarrierStepCertified {
         match self {
             Self::PairVerified { best, .. } | Self::Finished { best } => best,
         }
+    }
+}
+
+impl TaskBoundReceipt for BarrierStepCertified {
+    fn task_id(&self) -> &CanonicalId {
+        self.task_id()
     }
 }
 
@@ -437,7 +476,7 @@ pub type BarrierVerdict =
     Verdict<BarrierStepCertified, core::convert::Infallible, BarrierProbe, BarrierRefusal>;
 
 /// Structured observation visible to a policy before or after a [`BarrierEnv`] step.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct BarrierObservation {
     /// Canonical identity of the assigned [`BarrierTask`].
     pub task_id: CanonicalId,
@@ -467,10 +506,44 @@ pub struct BarrierObservation {
     pub counters: OwnerCounters,
 }
 
+impl PartialEq for BarrierObservation {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            task_id,
+            status,
+            horizon,
+            fallback_lower,
+            fallback_upper,
+            fallback_width,
+            best_lower,
+            best_upper,
+            best_width,
+            target_width,
+            last_refusal,
+            remaining,
+            counters,
+        } = self;
+        *task_id == other.task_id
+            && *status == other.status
+            && *horizon == other.horizon
+            && eq_rational_safe(fallback_lower, &other.fallback_lower)
+            && eq_rational_safe(fallback_upper, &other.fallback_upper)
+            && eq_rational_safe(fallback_width, &other.fallback_width)
+            && eq_opt_rational_safe(best_lower.as_ref(), other.best_lower.as_ref())
+            && eq_opt_rational_safe(best_upper.as_ref(), other.best_upper.as_ref())
+            && eq_opt_rational_safe(best_width.as_ref(), other.best_width.as_ref())
+            && eq_opt_rational_safe(target_width.as_ref(), other.target_width.as_ref())
+            && *last_refusal == other.last_refusal
+            && *remaining == other.remaining
+            && *counters == other.counters
+    }
+}
+
+impl Eq for BarrierObservation {}
+
 #[derive(Clone, Debug, Default)]
 struct BarrierState {
     best_receipt: Option<CertifiedBarrierInterval>,
-    settled: bool,
 }
 
 /// Interactive, forkable, work-metered RLVR environment for `navier::barrier`.
@@ -481,8 +554,7 @@ struct BarrierState {
 pub struct BarrierEnv {
     task: Arc<BarrierTask>,
     config: BarrierEnvConfig,
-    owner: Owner<BarrierState>,
-    last_refusal: Option<BarrierRefusal>,
+    episode: Episode<BarrierState, (), BarrierRefusal>,
 }
 
 impl BarrierEnv {
@@ -510,8 +582,7 @@ impl BarrierEnv {
         Self {
             task,
             config,
-            owner: Owner::new(BarrierState::default(), budget),
-            last_refusal: None,
+            episode: Episode::new(BarrierState::default(), budget),
         }
     }
 
@@ -522,7 +593,7 @@ impl BarrierEnv {
 
     /// Verifier-issued receipt for the best certified release interval achieved so far.
     pub fn best_receipt(&self) -> Option<&CertifiedBarrierInterval> {
-        self.owner.state().best_receipt.as_ref()
+        self.episode.state().best_receipt.as_ref()
     }
 
     /// Best certified release interval `[lower, upper]` achieved so far.
@@ -538,109 +609,59 @@ impl BarrierEnv {
 
     /// Most recent refusal diagnostic, if the last step was refused.
     pub fn last_refusal(&self) -> Option<&BarrierRefusal> {
-        self.last_refusal.as_ref()
+        self.episode.last_refusal()
     }
 
     fn step_verdict_ref(&mut self, action: &BarrierAction) -> (BarrierVerdict, WorkUsage) {
-        if self.status().is_done() {
-            let reason = BarrierRefusal::EpisodeClosed;
-            self.last_refusal = Some(reason.clone());
-            return (Verdict::Refused(reason), WorkUsage::ZERO);
-        }
-
-        let usage_before = self.owner.meter().used();
-        let rem_before = self.owner.meter().remaining();
+        let rem_before = self.episode.meter().remaining();
         let task = Arc::clone(&self.task);
         let allow_startup_probe = self.config.allow_startup_probe;
 
-        // Speculative startup probe via `Owner::prepare` + `Prepared::cancel`
-        // keeps committed state unchanged while billing exact kernel ops + 1 action.
-        if let BarrierAction::ProposeStartup {
-            smoothing,
-            durations,
-        } = action
-        {
-            let prepared = self.owner.prepare(|state, charge| {
+        let closed = BarrierRefusal::EpisodeClosed;
+        self.episode.step(closed, |state, charge| match action {
+            BarrierAction::ProposeStartup {
+                smoothing,
+                durations,
+            } => {
                 if !allow_startup_probe {
-                    return Err(PrepareError::Rejected(BarrierRefusal::StartupProbeDisabled));
+                    return Err(BarrierRefusal::StartupProbeDisabled);
                 }
                 if *smoothing <= Scalar::ZERO
                     || !(1..=32).contains(&durations.len())
                     || durations.iter().any(|d| *d <= Scalar::ZERO)
                 {
-                    return Err(PrepareError::Rejected(BarrierRefusal::Startup(
-                        StartupError::Request,
-                    )));
+                    return Err(BarrierRefusal::Startup(StartupError::Request));
                 }
                 let mut sum = BigRational::zero();
                 for &d in durations {
                     sum += scalar_to_rational(d);
                 }
                 if &sum != task.horizon_exact() {
-                    return Err(PrepareError::Rejected(BarrierRefusal::HorizonMismatch));
+                    return Err(BarrierRefusal::HorizonMismatch);
                 }
                 if rem_before.read_words == 0 {
-                    charge.charge_read_words(1).map_err(PrepareError::Budget)?;
+                    charge.charge_read_words(1)?;
                 }
                 let avail_ops = rem_before.read_words.min(BARRIER_MAX_OPS_PER_EVAL);
                 let mut kbudget = BarrierBudget::new(avail_ops, 0)
                     .expect("capped ops always fit barrier::Budget ceilings");
                 let res = propose_startup(task.problem(), *smoothing, durations, &mut kbudget);
                 let spent_ops = avail_ops.saturating_sub(kbudget.remaining_operations());
-                charge
-                    .charge_read_words(spent_ops)
-                    .map_err(PrepareError::Budget)?;
+                charge.charge_read_words(spent_ops)?;
                 match res {
-                    Ok(pair) => Ok((state.clone(), pair)),
-                    Err(err) => Err(PrepareError::Rejected(BarrierRefusal::Startup(err))),
+                    Ok(pair) => Ok(Turn::Probe(Verdict::Inconclusive(
+                        BarrierProbe::StartupPair(Box::new(pair)),
+                    ))),
+                    Err(err) => Err(BarrierRefusal::Startup(err)),
                 }
-            });
-
-            return match prepared {
-                Ok(prep) => {
-                    let pair = prep.metadata().clone();
-                    let charged = prep.charged();
-                    prep.cancel();
-                    self.last_refusal = None;
-                    (
-                        Verdict::Inconclusive(BarrierProbe::StartupPair(Box::new(pair))),
-                        charged,
-                    )
-                }
-                Err(PrepareError::Budget(exceeded)) => {
-                    let reason = BarrierRefusal::Budget(exceeded);
-                    self.last_refusal = Some(reason.clone());
-                    let step_usage = self
-                        .owner
-                        .meter()
-                        .used()
-                        .checked_sub(usage_before)
-                        .expect("WorkMeter usage is strictly monotonic");
-                    (Verdict::Refused(reason), step_usage)
-                }
-                Err(PrepareError::Rejected(reason)) => {
-                    self.last_refusal = Some(reason.clone());
-                    let step_usage = self
-                        .owner
-                        .meter()
-                        .used()
-                        .checked_sub(usage_before)
-                        .expect("WorkMeter usage is strictly monotonic");
-                    (Verdict::Refused(reason), step_usage)
-                }
-            };
-        }
-
-        let prepared = self.owner.prepare(|state, charge| match action {
-            BarrierAction::ProposeStartup { .. } => unreachable!("handled above"),
+            }
             BarrierAction::Finish => {
                 let Some(best) = state.best_receipt.clone() else {
-                    return Err(PrepareError::Rejected(BarrierRefusal::NoCertifiedInterval));
+                    return Err(BarrierRefusal::NoCertifiedInterval);
                 };
-                let mut next = state.clone();
-                next.settled = true;
-                Ok((
-                    next,
+                Ok(Turn::Settle(
+                    state.clone(),
+                    (),
                     Verdict::Certified(BarrierStepCertified::Finished {
                         best: Box::new(best),
                     }),
@@ -650,13 +671,13 @@ impl BarrierEnv {
                 if pair.upper_deficit.horizon() != task.horizon_exact()
                     || pair.lower_deficit.horizon() != task.horizon_exact()
                 {
-                    return Err(PrepareError::Rejected(BarrierRefusal::HorizonMismatch));
+                    return Err(BarrierRefusal::HorizonMismatch);
                 }
                 if rem_before.read_words == 0 {
-                    charge.charge_read_words(1).map_err(PrepareError::Budget)?;
+                    charge.charge_read_words(1)?;
                 }
                 if rem_before.rounds == 0 {
-                    charge.charge_rounds(1).map_err(PrepareError::Budget)?;
+                    charge.charge_rounds(1)?;
                 }
 
                 let avail_ops = rem_before.read_words.min(BARRIER_MAX_OPS_PER_EVAL);
@@ -666,21 +687,15 @@ impl BarrierEnv {
                 let mut kbudget = BarrierBudget::new(avail_ops, avail_boxes)
                     .expect("capped ops/boxes always fit barrier::Budget ceilings");
 
-                let eval = evaluate(task.problem(), pair, &mut kbudget)
-                    .map_err(|err| PrepareError::Rejected(BarrierRefusal::Input(err)))?;
+                let eval =
+                    evaluate(task.problem(), pair, &mut kbudget).map_err(BarrierRefusal::Input)?;
 
                 // Always charge exact kernel operations and boxes on both acceptance and refusal.
-                charge
-                    .charge_read_words(eval.operations())
-                    .map_err(PrepareError::Budget)?;
-                charge
-                    .charge_rounds(u64::from(eval.boxes()))
-                    .map_err(PrepareError::Budget)?;
+                charge.charge_read_words(eval.operations())?;
+                charge.charge_rounds(u64::from(eval.boxes()))?;
 
                 match eval.refinement() {
-                    Refinement::Unverified(check_err) => {
-                        Err(PrepareError::Rejected(BarrierRefusal::Check(check_err)))
-                    }
+                    Refinement::Unverified(check_err) => Err(BarrierRefusal::Check(check_err)),
                     Refinement::InequalitiesVerified => {
                         let ev_lo = eval.interval().lower().clone();
                         let ev_hi = eval.interval().upper().clone();
@@ -690,17 +705,17 @@ impl BarrierEnv {
                             ev_hi.clone(),
                             task.fallback_width().clone(),
                         );
-                        let (best_lo, best_hi) = match &state.best_receipt {
-                            Some(prev) => (
-                                prev.lower().clone().max(ev_lo),
-                                prev.upper().clone().min(ev_hi),
-                            ),
-                            None => (ev_lo, ev_hi),
-                        };
-                        if best_lo > best_hi {
-                            return Err(PrepareError::Rejected(BarrierRefusal::Check(
-                                CheckError::EndpointOrder,
-                            )));
+                        let (mut best_lo, mut best_hi) = (ev_lo, ev_hi);
+                        if let Some(prev) = &state.best_receipt {
+                            if cmp_canonical_rational(prev.lower(), &best_lo).is_gt() {
+                                best_lo = prev.lower().clone();
+                            }
+                            if cmp_canonical_rational(prev.upper(), &best_hi).is_lt() {
+                                best_hi = prev.upper().clone();
+                            }
+                        }
+                        if cmp_canonical_rational(&best_lo, &best_hi).is_gt() {
+                            return Err(BarrierRefusal::Check(CheckError::EndpointOrder));
                         }
                         let best = CertifiedBarrierInterval::new(
                             task.task_id().clone(),
@@ -708,58 +723,26 @@ impl BarrierEnv {
                             best_hi,
                             task.fallback_width().clone(),
                         );
-                        let improved = state
-                            .best_receipt
-                            .as_ref()
-                            .is_none_or(|prev| best.width() < prev.width());
-                        let mut next = state.clone();
-                        if best.width().is_zero()
-                            || task.target_width().is_some_and(|tw| best.width() <= tw)
-                        {
-                            next.settled = true;
-                        }
-                        next.best_receipt = Some(best.clone());
-                        Ok((
-                            next,
-                            Verdict::Certified(BarrierStepCertified::PairVerified {
-                                submission: Box::new(submission),
-                                best: Box::new(best),
-                                improved,
-                            }),
-                        ))
+                        let improved = state.best_receipt.as_ref().is_none_or(|prev| {
+                            cmp_canonical_rational(best.width(), prev.width()).is_lt()
+                        });
+                        let settles = best.width().is_zero()
+                            || task
+                                .target_width()
+                                .is_some_and(|tw| cmp_canonical_rational(best.width(), tw).is_le());
+                        let next = BarrierState {
+                            best_receipt: Some(best.clone()),
+                        };
+                        let verdict = Verdict::Certified(BarrierStepCertified::PairVerified {
+                            submission: Box::new(submission),
+                            best: Box::new(best),
+                            improved,
+                        });
+                        Ok(Turn::commit(settles, next, verdict))
                     }
                 }
             }
-        });
-
-        match prepared {
-            Ok(prep) => {
-                let receipt = prep.commit();
-                self.last_refusal = None;
-                (receipt.metadata, receipt.charged)
-            }
-            Err(PrepareError::Budget(exceeded)) => {
-                let reason = BarrierRefusal::Budget(exceeded);
-                self.last_refusal = Some(reason.clone());
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-            Err(PrepareError::Rejected(reason)) => {
-                self.last_refusal = Some(reason.clone());
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-        }
+        })
     }
 
     /// Executes one metered step from a borrowed [`BarrierAction`] without
@@ -768,16 +751,8 @@ impl BarrierEnv {
         &mut self,
         action: &BarrierAction,
     ) -> StepOutcome<BarrierObservation, BarrierVerdict> {
-        let (verdict, step_usage) = self.step_verdict_ref(action);
-        StepOutcome {
-            observation: self.observation(),
-            verdict,
-            status: self.status(),
-            step_usage,
-            total_usage: self.usage(),
-            remaining: self.remaining(),
-            counters: self.counters(),
-        }
+        let stepped = self.step_verdict_ref(action);
+        outcome(self, stepped)
     }
 }
 
@@ -787,39 +762,7 @@ impl Environment for BarrierEnv {
     type Observation = BarrierObservation;
     type Verdict = BarrierVerdict;
 
-    fn task(&self) -> &Self::Task {
-        &self.task
-    }
-
-    fn task_id(&self) -> &CanonicalId {
-        self.task.task_id()
-    }
-
-    fn status(&self) -> EpisodeStatus {
-        if self.owner.state().settled {
-            EpisodeStatus::Settled
-        } else if self.owner.meter().remaining().actions == 0 {
-            EpisodeStatus::Truncated
-        } else {
-            EpisodeStatus::Running
-        }
-    }
-
-    fn budget(&self) -> WorkBudget {
-        self.owner.meter().budget()
-    }
-
-    fn usage(&self) -> WorkUsage {
-        self.owner.meter().used()
-    }
-
-    fn remaining(&self) -> WorkUsage {
-        self.owner.meter().remaining()
-    }
-
-    fn counters(&self) -> OwnerCounters {
-        self.owner.counters()
-    }
+    episode_accessors!();
 
     fn observation(&self) -> Self::Observation {
         let receipt = self.best_receipt();
@@ -834,7 +777,7 @@ impl Environment for BarrierEnv {
             best_upper: receipt.map(|r| r.upper().clone()),
             best_width: receipt.map(|r| r.width().clone()),
             target_width: self.task.target_width().cloned(),
-            last_refusal: self.last_refusal.clone(),
+            last_refusal: self.episode.last_refusal().cloned(),
             remaining: self.remaining(),
             counters: self.counters(),
         }
@@ -946,6 +889,9 @@ impl BarrierWidthGrader {
 
     /// Grades an optional verifier-issued [`CertifiedBarrierInterval`] receipt
     /// and exact episode work usage.
+    ///
+    /// Does not check which task the receipt certifies; see
+    /// [`Self::grade_receipt_for_task`].
     pub fn grade_receipt(
         &self,
         receipt: Option<&CertifiedBarrierInterval>,
@@ -1022,7 +968,7 @@ fn exact_width_tightening_f64(best_width: &BigRational, fallback_width: &BigRati
     if !best_width.is_positive() || !fallback_width.is_positive() {
         return 1.0;
     }
-    if best_width >= fallback_width {
+    if cmp_canonical_rational(best_width, fallback_width).is_ge() {
         return 0.0;
     }
     let reduction = (fallback_width - best_width) / fallback_width;
@@ -1532,7 +1478,10 @@ pub fn generate_barrier_task(seed: u64, difficulty: Difficulty) -> GeneratedBarr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{DatasetSplit, EnvironmentDomain, replay_episode, split_seed};
+    use crate::protocol::{
+        DatasetSplit, EnvironmentDomain, WORKER_STACK_BYTES, replay_episode, run_on_worker_stack,
+        split_seed,
+    };
     use navier::barrier::{Role, Stage};
     use proptest::prelude::*;
 
@@ -1593,6 +1542,7 @@ mod tests {
                 &BigRational::zero(),
             ),
         };
+        let short_lower = short_pair.lower_deficit.clone();
         let r1 = env.step(BarrierAction::submit_pair(short_pair));
         assert_eq!(
             r1.verdict,
@@ -1620,6 +1570,13 @@ mod tests {
                 &BigRational::zero(),
             ),
         };
+        // One short half is enough.
+        let half_short = Pair {
+            upper_deficit: bad_bulk_pair.upper_deficit.clone(),
+            lower_deficit: short_lower,
+        };
+        let r_half = env.fork().step(BarrierAction::submit_pair(half_short));
+        assert_eq!(r_half.verdict, r1.verdict);
         let r2 = env.step(BarrierAction::submit_pair(bad_bulk_pair));
         assert!(matches!(
             r2.verdict,
@@ -1695,6 +1652,18 @@ mod tests {
         assert!(g_improved.tightening > 0.2);
         assert!(g_improved.reward > g_fallback.reward);
 
+        // A wider pair does not replace the best one.
+        let best = env.best_receipt().cloned();
+        let wider = env.step(BarrierAction::submit_pair(fallback_pair));
+        assert!(matches!(
+            wider.verdict,
+            Verdict::Certified(BarrierStepCertified::PairVerified {
+                improved: false,
+                ..
+            })
+        ));
+        assert_eq!(env.best_receipt(), best.as_ref());
+
         // Turn 5 on main: Finish settles the episode with a task-bound receipt;
         // subsequent step returns EpisodeClosed with ZERO work.
         let r5 = env.step(BarrierAction::Finish);
@@ -1704,12 +1673,6 @@ mod tests {
                 if best.task_id() == task.task_id()
         ));
         assert_eq!(env.status(), EpisodeStatus::Settled);
-        let counters_before = env.counters();
-        let r6 = env.step(BarrierAction::Finish);
-        assert_eq!(r6.verdict, Verdict::Refused(BarrierRefusal::EpisodeClosed));
-        assert_eq!(r6.step_usage, WorkUsage::ZERO);
-        assert_eq!(env.counters(), counters_before);
-
         // Forked branch remained isolated at the fallback width.
         assert_eq!(forked.status(), EpisodeStatus::Running);
         assert_eq!(forked.best_width(), Some(task.fallback_width()));
@@ -2018,6 +1981,18 @@ mod tests {
         );
         assert_eq!(ref_out.step_usage.actions, 1);
 
+        // A batch honours its config, not the default.
+        let item = BarrierBatchItem {
+            task: task.clone(),
+            actions: vec![BarrierAction::propose_startup(smoothing, vec![horizon])],
+            budget: DEFAULT_BARRIER_BUDGET,
+        };
+        let config = BarrierEnvConfig {
+            allow_startup_probe: true,
+        };
+        let batch = evaluate_barrier_batch_with_config(&[item], config, 1).unwrap();
+        assert!(batch[0].verdicts[0].inconclusive().is_some());
+
         // Enabled -> horizon mismatch refused cleanly.
         let mut env = BarrierEnv::with_config(
             task.clone(),
@@ -2075,6 +2050,152 @@ mod tests {
         );
         assert_eq!(tight_out.step_usage.read_words, 10);
         assert_eq!(tight_env.remaining().read_words, 0);
+    }
+
+    /// Consecutive Fibonacci ratios, which agree on `depth` partial quotients.
+    fn golden_pair(depth: usize) -> (BigRational, BigRational) {
+        let (mut a, mut b) = (BigInt::one(), BigInt::one());
+        for _ in 0..depth {
+            (a, b) = (b.clone(), a + b);
+        }
+        let c = &a + &b;
+        (
+            BigRational::new_raw(a, b.clone()),
+            BigRational::new_raw(b, c),
+        )
+    }
+
+    /// Second-to-last convergent of `x`, with the length of its continued
+    /// fraction: the recursion depth of `Ratio`'s comparison between the two.
+    fn hostile_neighbour(x: &BigRational) -> (BigRational, usize) {
+        let (mut num, mut den) = (x.numer().clone(), x.denom().clone());
+        let (mut p, mut q) = (BigInt::zero(), BigInt::one());
+        let (mut p_next, mut q_next) = (BigInt::one(), BigInt::zero());
+        let mut length = 0;
+        while !den.is_zero() {
+            let (quotient, rem) = num.div_mod_floor(&den);
+            (p, p_next) = (p_next.clone(), &quotient * &p_next + p);
+            (q, q_next) = (q_next.clone(), &quotient * &q_next + q);
+            (num, den) = (den, rem);
+            length += 1;
+        }
+        (BigRational::new(p, q), length)
+    }
+
+    /// A closed preparation whose fallback width is about 3500 bits wide: each
+    /// of 56 shells puts one more coprime 63-bit denominator under the capacity
+    /// bound `(volume - sum(lower)) / (1 - eps)`.
+    fn wide_width_problem() -> Problem {
+        let volume = |from: Scalar, to: Scalar| {
+            let cube = |r| scalar_to_rational(r).pow(3);
+            rat_to_scalar(&((cube(to) - cube(from)) / BigInt::from(3)))
+        };
+        let radii: Vec<Scalar> = (0..=56).map(|i| scalar_exact(64 + i, 16)).collect();
+        let mut moduli: Vec<u64> = Vec::new();
+        let mut candidate = i64::MAX as u64;
+        while moduli.len() < 56 {
+            if moduli.iter().all(|m| m.gcd(&candidate) == 1) {
+                moduli.push(candidate);
+            }
+            candidate -= 2;
+        }
+
+        let inner = AmountBounds::new(Scalar::ZERO, volume(Scalar::ONE, radii[0])).unwrap();
+        let mut observations = vec![Observation {
+            outer_radius: radii[0],
+            amount: inner,
+        }];
+        for (shell, &modulus) in radii.windows(2).zip(&moduli) {
+            let lower = scalar_exact(1, modulus);
+            observations.push(Observation {
+                outer_radius: shell[1],
+                amount: AmountBounds::new(lower, volume(shell[0], shell[1])).unwrap(),
+            });
+        }
+        let parameters = Parameters {
+            epsilon: scalar_exact(1, 1000),
+            kappa: Scalar::integer(500),
+            outer_radius: radii[56],
+            minimum_radius: scalar_exact(1, 10),
+            boundary: Boundary::Closed,
+        };
+        Problem::new(parameters, observations).unwrap()
+    }
+
+    /// Regression: the target test recursed once per shared partial quotient
+    /// and aborted the process. A steered width exhausts all 2 MiB of the worker
+    /// stack; ballast makes this ordinary one do so at every opt-level.
+    #[test]
+    fn wide_target_width_does_not_exhaust_the_worker_stack() {
+        let problem = wide_width_problem();
+        let fallback = problem.fallback(Scalar::ONE).unwrap();
+        let (target, depth) = hostile_neighbour(&(fallback.upper() - fallback.lower()));
+        assert!(depth > 1_900, "{depth} levels are too few to overflow");
+        let task = BarrierTask::new(problem, Scalar::ONE, Some(target.clone())).unwrap();
+
+        let history = |end, slope: i64| {
+            build_quadratic_history(
+                scalar_exact(15, 2),
+                &[Scalar::ZERO, Scalar::ONE],
+                &[end],
+                Scalar::ONE,
+                &BigRational::from_integer(BigInt::from(slope)),
+                &BigRational::zero(),
+            )
+        };
+        let elementary = Pair {
+            upper_deficit: history(scalar_exact(1, 2), 1000),
+            lower_deficit: history(Scalar::ONE, 999),
+        };
+        run_on_worker_stack(|| {
+            let ballast = [0u8; WORKER_STACK_BYTES / 4 * 3];
+            std::hint::black_box(&ballast);
+            let mut env = BarrierEnv::new(task.clone(), DEFAULT_BARRIER_BUDGET);
+            let out = env.step(BarrierAction::submit_pair(elementary));
+            std::hint::black_box(&ballast);
+            assert!(out.verdict.certified().is_some(), "{:?}", out.verdict);
+            assert_eq!(env.best_width(), Some(task.fallback_width()));
+            let reached = cmp_canonical_rational(task.fallback_width(), &target).is_le();
+            assert_eq!(out.status == EpisodeStatus::Settled, reached);
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn wide_equality_and_tightening_do_not_exhaust_the_worker_stack() {
+        let task = BarrierTask::new(
+            canonical_problem(Boundary::Closed, Scalar::ZERO),
+            scalar_exact(1, 4),
+            None,
+        )
+        .unwrap();
+        let (a, b) = golden_pair(20_000);
+        let receipt = |upper: &BigRational| {
+            CertifiedBarrierInterval::new(
+                task.task_id().clone(),
+                BigRational::zero(),
+                upper.clone(),
+                b.clone(),
+            )
+        };
+        let observation = |width: &BigRational| BarrierObservation {
+            best_width: Some(width.clone()),
+            ..BarrierEnv::new(task.clone(), DEFAULT_BARRIER_BUDGET).observation()
+        };
+        run_on_worker_stack(|| {
+            assert_eq!(receipt(&a), receipt(&a));
+            assert_ne!(receipt(&a), receipt(&b));
+            assert_eq!(observation(&a), observation(&a));
+            assert_ne!(observation(&a), observation(&b));
+            let (low, high) = if cmp_canonical_rational(&a, &b).is_lt() {
+                (&a, &b)
+            } else {
+                (&b, &a)
+            };
+            assert_eq!(exact_width_tightening_f64(high, low), 0.0);
+            assert!(exact_width_tightening_f64(low, high) < f64::MIN_POSITIVE);
+        })
+        .unwrap();
     }
 
     proptest! {

@@ -16,8 +16,12 @@ use navier_action::benchmarks::{
     anisotropic_corner_model, forced_jump_model, one_cell_radial_model, two_cell_stopping_model,
 };
 use navier_action::poly::{
-    RationalError, cmp_canonical_rational, eq_rational_safe, rational_words, try_rat,
+    RatPoly, RationalError, cmp_canonical_rational, eq_rational_safe, rational_words, try_rat,
     validate_rational,
+};
+use navier_action::producer::{
+    ProducerError, RawDualPiece, RawPrimalPiece, synthesize_dual_certificate,
+    synthesize_primal_witness,
 };
 use navier_action::{
     ActionError, CertifiedBracket, CertifiedLowerBound, CertifiedUpperBound, DualArcCertificate,
@@ -25,14 +29,15 @@ use navier_action::{
     verify_dual_arc, verify_primal_path,
 };
 use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Owner, OwnerCounters, PrepareError,
-    Verdict, WorkBudget, WorkCharge, WorkUsage,
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkCharge, WorkUsage,
 };
 use num_bigint::BigUint;
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 use thiserror::Error;
 
+use crate::episode::{Episode, Turn, episode_accessors, outcome};
 use crate::grader::{GraderError, normalized_work_ratio, unit_ratio_to_f64_rne};
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
@@ -102,7 +107,7 @@ pub enum ActionTaskError {
     Frame(#[from] FrameError),
 }
 
-fn eq_opt_rational_safe(a: Option<&BigRational>, b: Option<&BigRational>) -> bool {
+pub(crate) fn eq_opt_rational_safe(a: Option<&BigRational>, b: Option<&BigRational>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(x), Some(y)) => eq_rational_safe(x, y),
@@ -346,7 +351,6 @@ struct ActionState {
     best_upper: Option<CertifiedUpperBound>,
     best_bracket: Option<CertifiedBracket>,
     best_gap: Option<BigRational>,
-    settled: bool,
 }
 
 /// Interactive, forkable, work-metered RLVR environment for `navier-action`.
@@ -360,8 +364,7 @@ struct ActionState {
 #[derive(Clone, Debug)]
 pub struct ActionEnv {
     task: Arc<ActionTask>,
-    owner: Owner<ActionState>,
-    last_refusal: Option<ActionStepRefusal>,
+    episode: Episode<ActionState, (), ActionStepRefusal>,
 }
 
 fn rational_cmp_words(a: &BigRational, b: &BigRational) -> u64 {
@@ -420,33 +423,29 @@ fn pair_and_check_target(
     upper: CertifiedUpperBound,
     target_gap: Option<&BigRational>,
     charge: &mut WorkCharge<'_>,
-) -> Result<(CertifiedBracket, BigRational, bool), PrepareError<ActionStepRefusal>> {
+) -> Result<(CertifiedBracket, BigRational, bool), ActionStepRefusal> {
     let paired = CertifiedBracket::new_metered(lower, upper, charge.remaining_budget());
-    charge.charge(paired.usage).map_err(PrepareError::Budget)?;
+    charge.charge(paired.usage)?;
     let bracket = match paired.verdict {
         Verdict::Certified(bracket) => bracket,
-        Verdict::Refused(ActionError::Budget(b)) => return Err(PrepareError::Budget(b)),
+        Verdict::Refused(ActionError::Budget(b)) => return Err(b.into()),
         Verdict::Refused(err) => {
-            return Err(PrepareError::Rejected(ActionStepRefusal::Bracket(err)));
+            return Err(ActionStepRefusal::Bracket(err));
         }
         Verdict::Refuted(never) | Verdict::Inconclusive(never) => match never {},
     };
 
-    // Always reserve and compute `absolute_gap` once inside `Owner::prepare`,
+    // Always reserve and compute `absolute_gap` once inside the metered step,
     // caching it in `ActionState` so later observations and closed steps never
     // run unbilled exact rational arithmetic.
     let sub_w = rational_sub_words(bracket.upper().action(), bracket.lower().price());
-    charge
-        .charge_read_words(sub_w)
-        .map_err(PrepareError::Budget)?;
+    charge.charge_read_words(sub_w)?;
     let gap = bracket.absolute_gap();
 
     let mut hit_target = false;
     if let Some(target) = target_gap {
         let cmp_w = rational_cmp_words(&gap, target);
-        charge
-            .charge_read_words(cmp_w)
-            .map_err(PrepareError::Budget)?;
+        charge.charge_read_words(cmp_w)?;
         if cmp_canonical_rational(&gap, target).is_le() {
             hit_target = true;
         }
@@ -459,8 +458,7 @@ impl ActionEnv {
     pub fn new(task: ActionTask, budget: WorkBudget) -> Self {
         Self {
             task: Arc::new(task),
-            owner: Owner::new(ActionState::default(), budget),
-            last_refusal: None,
+            episode: Episode::new(ActionState::default(), budget),
         }
     }
 
@@ -468,55 +466,48 @@ impl ActionEnv {
     pub fn from_shared(task: Arc<ActionTask>, budget: WorkBudget) -> Self {
         Self {
             task,
-            owner: Owner::new(ActionState::default(), budget),
-            last_refusal: None,
+            episode: Episode::new(ActionState::default(), budget),
         }
     }
 
     /// Best certified lower bound retained so far.
     pub fn best_lower(&self) -> Option<&CertifiedLowerBound> {
-        self.owner.state().best_lower.as_ref()
+        self.episode.state().best_lower.as_ref()
     }
 
     /// Best certified upper bound retained so far.
     pub fn best_upper(&self) -> Option<&CertifiedUpperBound> {
-        self.owner.state().best_upper.as_ref()
+        self.episode.state().best_upper.as_ref()
     }
 
     /// Best certified `[lower, upper]` bracket retained so far.
     pub fn best_bracket(&self) -> Option<&CertifiedBracket> {
-        self.owner.state().best_bracket.as_ref()
+        self.episode.state().best_bracket.as_ref()
     }
 
     /// Cached exact rational gap `upper - lower` of [`Self::best_bracket`].
     pub fn best_gap(&self) -> Option<&BigRational> {
-        self.owner.state().best_gap.as_ref()
+        self.episode.state().best_gap.as_ref()
     }
 
     /// Executes one metered step from a borrowed [`ActionStep`] and returns
     /// only the verdict and step usage without constructing an observation.
     fn step_verdict_ref(&mut self, action: &ActionStep) -> (ActionVerdict, WorkUsage) {
-        if self.status().is_done() {
-            let reason = ActionStepRefusal::EpisodeClosed;
-            self.last_refusal = Some(reason.clone());
-            return (Verdict::Refused(reason), WorkUsage::ZERO);
-        }
-
-        let usage_before = self.owner.meter().used();
         let task = Arc::clone(&self.task);
 
-        let prepared = self.owner.prepare(|state, charge| match action {
+        let closed = ActionStepRefusal::EpisodeClosed;
+        self.episode.step(closed, |state, charge| match action {
             ActionStep::SubmitDual(cert) => {
                 let checked = verify_dual_arc(task.model(), cert, charge.remaining_budget());
                 // Debit exact checker work whether certified or refused.
-                charge.charge(checked.usage).map_err(PrepareError::Budget)?;
+                charge.charge(checked.usage)?;
                 let bound = match checked.verdict {
                     Verdict::Certified(bound) => bound,
                     Verdict::Refused(DualArcRefusal::Budget(b)) => {
-                        return Err(PrepareError::Budget(b));
+                        return Err(b.into());
                     }
                     Verdict::Refused(refusal) => {
-                        return Err(PrepareError::Rejected(ActionStepRefusal::Dual(refusal)));
+                        return Err(ActionStepRefusal::Dual(refusal));
                     }
                     Verdict::Refuted(never) | Verdict::Inconclusive(never) => match never {},
                 };
@@ -525,46 +516,41 @@ impl ActionEnv {
                     None => true,
                     Some(prev) => {
                         let cmp_w = rational_cmp_words(bound.price(), prev.price());
-                        charge
-                            .charge_read_words(cmp_w)
-                            .map_err(PrepareError::Budget)?;
+                        charge.charge_read_words(cmp_w)?;
                         cmp_canonical_rational(bound.price(), prev.price()).is_gt()
                     }
                 };
 
                 let mut next = state.clone();
+                let mut settles = false;
                 if improved {
                     next.best_lower = Some(bound.clone());
                     if let Some(upper) = next.best_upper.clone() {
                         let (bracket, gap, hit_target) =
                             pair_and_check_target(bound.clone(), upper, task.target_gap(), charge)?;
-                        if hit_target {
-                            next.settled = true;
-                        }
+                        settles = hit_target;
                         next.best_bracket = Some(bracket);
                         next.best_gap = Some(gap);
                     }
                 }
                 let bracket = next.best_bracket.clone();
-                Ok((
-                    next,
-                    Verdict::Certified(ActionStepCertified::Dual {
-                        bound,
-                        improved,
-                        bracket,
-                    }),
-                ))
+                let verdict = Verdict::Certified(ActionStepCertified::Dual {
+                    bound,
+                    improved,
+                    bracket,
+                });
+                Ok(Turn::commit(settles, next, verdict))
             }
             ActionStep::SubmitPrimal(witness) => {
                 let checked = verify_primal_path(task.model(), witness, charge.remaining_budget());
-                charge.charge(checked.usage).map_err(PrepareError::Budget)?;
+                charge.charge(checked.usage)?;
                 let bound = match checked.verdict {
                     Verdict::Certified(bound) => bound,
                     Verdict::Refused(PrimalRefusal::Budget(b)) => {
-                        return Err(PrepareError::Budget(b));
+                        return Err(b.into());
                     }
                     Verdict::Refused(refusal) => {
-                        return Err(PrepareError::Rejected(ActionStepRefusal::Primal(refusal)));
+                        return Err(ActionStepRefusal::Primal(refusal));
                     }
                     Verdict::Refuted(never) | Verdict::Inconclusive(never) => match never {},
                 };
@@ -573,77 +559,42 @@ impl ActionEnv {
                     None => true,
                     Some(prev) => {
                         let cmp_w = rational_cmp_words(bound.action(), prev.action());
-                        charge
-                            .charge_read_words(cmp_w)
-                            .map_err(PrepareError::Budget)?;
+                        charge.charge_read_words(cmp_w)?;
                         cmp_canonical_rational(bound.action(), prev.action()).is_lt()
                     }
                 };
 
                 let mut next = state.clone();
+                let mut settles = false;
                 if improved {
                     next.best_upper = Some(bound.clone());
                     if let Some(lower) = next.best_lower.clone() {
                         let (bracket, gap, hit_target) =
                             pair_and_check_target(lower, bound.clone(), task.target_gap(), charge)?;
-                        if hit_target {
-                            next.settled = true;
-                        }
+                        settles = hit_target;
                         next.best_bracket = Some(bracket);
                         next.best_gap = Some(gap);
                     }
                 }
                 let bracket = next.best_bracket.clone();
-                Ok((
-                    next,
-                    Verdict::Certified(ActionStepCertified::Primal {
-                        bound,
-                        improved,
-                        bracket,
-                    }),
-                ))
+                let verdict = Verdict::Certified(ActionStepCertified::Primal {
+                    bound,
+                    improved,
+                    bracket,
+                });
+                Ok(Turn::commit(settles, next, verdict))
             }
             ActionStep::Finish => {
                 let Some(bracket) = state.best_bracket.clone() else {
-                    return Err(PrepareError::Rejected(ActionStepRefusal::IncompleteBracket));
+                    return Err(ActionStepRefusal::IncompleteBracket);
                 };
-                let mut next = state.clone();
-                next.settled = true;
-                Ok((
-                    next,
+                Ok(Turn::Settle(
+                    state.clone(),
+                    (),
                     Verdict::Certified(ActionStepCertified::Finished { bracket }),
                 ))
             }
-        });
-
-        match prepared {
-            Ok(prep) => {
-                let receipt = prep.commit();
-                self.last_refusal = None;
-                (receipt.metadata, receipt.charged)
-            }
-            Err(PrepareError::Budget(exceeded)) => {
-                let reason = ActionStepRefusal::Budget(exceeded);
-                self.last_refusal = Some(reason.clone());
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-            Err(PrepareError::Rejected(reason)) => {
-                self.last_refusal = Some(reason.clone());
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-        }
+        })
     }
 
     /// Executes one metered step from a borrowed [`ActionStep`] without cloning
@@ -652,16 +603,8 @@ impl ActionEnv {
         &mut self,
         action: &ActionStep,
     ) -> StepOutcome<ActionObservation, ActionVerdict> {
-        let (verdict, step_usage) = self.step_verdict_ref(action);
-        StepOutcome {
-            observation: self.observation(),
-            verdict,
-            status: self.status(),
-            step_usage,
-            total_usage: self.usage(),
-            remaining: self.remaining(),
-            counters: self.counters(),
-        }
+        let stepped = self.step_verdict_ref(action);
+        outcome(self, stepped)
     }
 }
 
@@ -671,42 +614,10 @@ impl Environment for ActionEnv {
     type Observation = ActionObservation;
     type Verdict = ActionVerdict;
 
-    fn task(&self) -> &Self::Task {
-        &self.task
-    }
-
-    fn task_id(&self) -> &CanonicalId {
-        self.task.task_id()
-    }
-
-    fn status(&self) -> EpisodeStatus {
-        if self.owner.state().settled {
-            EpisodeStatus::Settled
-        } else if self.owner.meter().remaining().actions == 0 {
-            EpisodeStatus::Truncated
-        } else {
-            EpisodeStatus::Running
-        }
-    }
-
-    fn budget(&self) -> WorkBudget {
-        self.owner.meter().budget()
-    }
-
-    fn usage(&self) -> WorkUsage {
-        self.owner.meter().used()
-    }
-
-    fn remaining(&self) -> WorkUsage {
-        self.owner.meter().remaining()
-    }
-
-    fn counters(&self) -> OwnerCounters {
-        self.owner.counters()
-    }
+    episode_accessors!();
 
     fn observation(&self) -> Self::Observation {
-        let state = self.owner.state();
+        let state = self.episode.state();
         ActionObservation {
             task_id: self.task.task_id().clone(),
             model_id: self.task.model_id().clone(),
@@ -715,7 +626,7 @@ impl Environment for ActionEnv {
             best_upper: state.best_upper.as_ref().map(|b| b.action().clone()),
             absolute_gap: state.best_gap.clone(),
             target_gap: self.task.target_gap().cloned(),
-            last_refusal: self.last_refusal.clone(),
+            last_refusal: self.episode.last_refusal().cloned(),
             remaining: self.remaining(),
             counters: self.counters(),
         }
@@ -820,6 +731,9 @@ impl ActionGapGrader {
     }
 
     /// Grades an optional [`CertifiedBracket`] and exact episode work usage.
+    ///
+    /// Does not check which model the bracket certifies; see
+    /// [`Self::grade_for_task`].
     pub fn grade(
         &self,
         bracket: Option<&CertifiedBracket>,
@@ -835,6 +749,24 @@ impl ActionGapGrader {
             };
         };
         self.grade_certified_gap(&bracket.absolute_gap(), usage, budget)
+    }
+
+    /// [`Self::grade`], but a bracket for any model other than `task`'s grades
+    /// as no bracket.
+    ///
+    /// A [`CertifiedBracket`] certifies the model, not `target_gap`. Tasks that
+    /// differ only in `target_gap` can therefore share brackets, and earn the
+    /// same reward for them, but not settlement: a bracket that settles one
+    /// episode may leave the other running.
+    pub fn grade_for_task(
+        &self,
+        task: &ActionTask,
+        bracket: Option<&CertifiedBracket>,
+        usage: WorkUsage,
+        budget: WorkBudget,
+    ) -> ActionGradedOutcome {
+        let bound = bracket.filter(|bracket| bracket.model_id() == task.model_id());
+        self.grade(bound, usage, budget)
     }
 
     /// Grades an [`ActionEnv`] using its cached certified gap (returning `0.0`
@@ -1102,14 +1034,69 @@ pub fn generate_action_task(seed: u64, difficulty: Difficulty) -> GeneratedActio
     }
 }
 
+/// Why [`reference_action_certificates`] gives no solution.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum ActionReferenceError {
+    /// The task is not the one its own seed and difficulty generate.
+    #[error("task is not the one its seed and difficulty generate")]
+    NotGenerated,
+    /// The certificates could not be synthesized.
+    #[error("reference synthesis failed: {0}")]
+    Synthesis(#[from] ProducerError),
+}
+
+/// Reference solution of a task from [`generate_action_task`]: the zero dual and
+/// the two-segment path through `feasible_contact`.
+///
+/// Submitted in turn and finished, they settle the task. They do not close the
+/// gap: the lower bound is zero.
+///
+/// This is a solution, for benchmarks and tests. Never show it to a policy.
+pub fn reference_action_certificates(
+    generated: &GeneratedActionTask,
+) -> Result<(DualArcCertificate, PrimalPathWitness), ActionReferenceError> {
+    // The fields are public. Past this check the arithmetic below is total.
+    if *generated != generate_action_task(generated.seed, generated.difficulty) {
+        return Err(ActionReferenceError::NotGenerated);
+    }
+    let model = generated.task.model();
+    let zero = RatPoly::zero;
+    let stops = [&model.contact, &model.horizon];
+    let dual = stops.map(|stop| RawDualPiece {
+        stop: stop.clone(),
+        costate: [zero(), zero()],
+        tests: vec![[zero(), zero()]; model.terms.len()],
+        envelope: zero(),
+    });
+    let points = [&model.start, &generated.feasible_contact, &model.finish];
+    let primal = [0, 1].map(|i| {
+        let (from, to) = (points[i], points[i + 1]);
+        let (dx, dy) = (&to.x - &from.x, &to.y - &from.y);
+        // Slopes and coordinates are nonnegative, so `base` bounds the mass below.
+        let upper = |term: &RatTerm| {
+            let cross = BigRational::from_integer(2.into()) * &term.s12 * &dx * &dy;
+            let speed = &term.s11 * &dx * &dx + cross + &term.s22 * &dy * &dy;
+            RatPoly::constant(speed / &term.base)
+        };
+        RawPrimalPiece {
+            stop: stops[i].clone(),
+            path: [
+                RatPoly::from_coeffs(vec![from.x.clone(), dx.clone()]),
+                RatPoly::from_coeffs(vec![from.y.clone(), dy.clone()]),
+            ],
+            term_upper: model.terms.iter().map(upper).collect(),
+        }
+    });
+    Ok((
+        synthesize_dual_certificate(model, 1, dual.into())?,
+        synthesize_primal_witness(model, 1, primal.into())?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocol::{replay_episode, run_on_worker_stack};
-    use navier_action::poly::RatPoly;
-    use navier_action::producer::{
-        RawDualPiece, RawPrimalPiece, synthesize_dual_certificate, synthesize_primal_witness,
-    };
     use num_bigint::BigInt;
 
     /// Builds exact zero-gap dual and primal certificates for `forced_jump_model()`
@@ -1216,6 +1203,21 @@ mod tests {
         .unwrap()
     }
 
+    /// The optimal path under twice its optimal upper bound.
+    fn loose_primal() -> PrimalPathWitness {
+        let half = try_rat(1, 2).unwrap();
+        let piece = |stop: (i64, i64), from: BigRational| RawPrimalPiece {
+            stop: try_rat(stop.0, stop.1).unwrap(),
+            path: [0, 1].map(|_| RatPoly::from_coeffs(vec![from.clone(), half.clone()])),
+            term_upper: vec![RatPoly::constant(BigRational::from_integer(1.into()))],
+        };
+        let pieces = vec![
+            piece((1, 4), BigRational::zero()),
+            piece((1, 1), half.clone()),
+        ];
+        synthesize_primal_witness(&forced_jump_model(), 1, pieces).unwrap()
+    }
+
     #[test]
     fn multi_turn_monotonic_bracket_refinement_fork_and_grading() {
         run_on_worker_stack(|| {
@@ -1264,6 +1266,7 @@ mod tests {
 
             // Fork before tightening: branch A finishes with wide bracket; branch B tightens to 0.
             let mut branch_finish = env.fork();
+            let mut branch_worse = env.fork();
             let sf = branch_finish.step_ref(&ActionStep::Finish);
             assert_eq!(sf.status, EpisodeStatus::Settled);
             assert!(matches!(
@@ -1289,13 +1292,11 @@ mod tests {
             assert_eq!(grade_exact.tightness, 1.0);
             assert!(grade_exact.reward > grade_wide.reward);
 
-            // Closed episode refuses further steps without charging.
-            let s5 = env.step_ref(&ActionStep::Finish);
-            assert_eq!(
-                s5.verdict,
-                Verdict::Refused(ActionStepRefusal::EpisodeClosed)
-            );
-            assert_eq!(s5.step_usage, WorkUsage::ZERO);
+            // A worse bound does not replace the best one.
+            let kept = branch_worse.best_upper().cloned();
+            let worse = branch_worse.step_ref(&ActionStep::SubmitPrimal(loose_primal()));
+            assert!(worse.verdict.certified().is_some());
+            assert_eq!(branch_worse.best_upper(), kept.as_ref());
         })
         .unwrap();
     }
@@ -1340,7 +1341,7 @@ mod tests {
         assert_eq!(results[1].status, EpisodeStatus::Running);
         assert!(results[1].bracket.is_none());
 
-        // Replay determinism check.
+        // A batch runs its own loop: it must bill and judge like stepping.
         run_on_worker_stack(|| {
             let env = ActionEnv::new(task.clone(), DEFAULT_ACTION_BUDGET);
             let replay = replay_episode(env, items[0].actions.clone());
@@ -1351,99 +1352,15 @@ mod tests {
         })
         .unwrap();
 
-        // Generated models across all difficulties are valid and admit a certified
-        // piecewise-linear primal witness + trivial zero dual bracket.
+        // Every generated model admits a certified bracket, from its reference.
         run_on_worker_stack(|| {
-            let zero = try_rat(0, 1).unwrap();
             for difficulty in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
                 for seed in 0u64..4 {
                     let generated = generate_action_task(seed, difficulty);
                     assert_eq!(generated, generate_action_task(seed, difficulty));
-                    let model = generated.task.model();
+                    let (dual, primal) = reference_action_certificates(&generated).unwrap();
 
-                    let n_terms = model.terms.len();
-                    let dual = synthesize_dual_certificate(
-                        model,
-                        1,
-                        vec![
-                            RawDualPiece {
-                                stop: model.contact.clone(),
-                                costate: [
-                                    RatPoly::constant(zero.clone()),
-                                    RatPoly::constant(zero.clone()),
-                                ],
-                                tests: vec![
-                                    [
-                                        RatPoly::constant(zero.clone()),
-                                        RatPoly::constant(zero.clone())
-                                    ];
-                                    n_terms
-                                ],
-                                envelope: RatPoly::constant(zero.clone()),
-                            },
-                            RawDualPiece {
-                                stop: model.horizon.clone(),
-                                costate: [
-                                    RatPoly::constant(zero.clone()),
-                                    RatPoly::constant(zero.clone()),
-                                ],
-                                tests: vec![
-                                    [
-                                        RatPoly::constant(zero.clone()),
-                                        RatPoly::constant(zero.clone())
-                                    ];
-                                    n_terms
-                                ],
-                                envelope: RatPoly::constant(zero.clone()),
-                            },
-                        ],
-                    )
-                    .unwrap();
-
-                    let c = &generated.feasible_contact;
-                    let dx0 = c.x.clone();
-                    let dy0 = c.y.clone();
-                    let dx1 = &model.finish.x - &c.x;
-                    let dy1 = &model.finish.y - &c.y;
-
-                    let piece_upper = |dx: &BigRational, dy: &BigRational| -> Vec<RatPoly> {
-                        model
-                            .terms
-                            .iter()
-                            .map(|t| {
-                                let quad = &t.s11 * dx * dx
-                                    + try_rat(2, 1).unwrap() * &t.s12 * dx * dy
-                                    + &t.s22 * dy * dy;
-                                RatPoly::constant(quad / &t.base)
-                            })
-                            .collect()
-                    };
-
-                    let primal = synthesize_primal_witness(
-                        model,
-                        1,
-                        vec![
-                            RawPrimalPiece {
-                                stop: model.contact.clone(),
-                                path: [
-                                    RatPoly::from_coeffs(vec![zero.clone(), dx0.clone()]),
-                                    RatPoly::from_coeffs(vec![zero.clone(), dy0.clone()]),
-                                ],
-                                term_upper: piece_upper(&dx0, &dy0),
-                            },
-                            RawPrimalPiece {
-                                stop: model.horizon.clone(),
-                                path: [
-                                    RatPoly::from_coeffs(vec![c.x.clone(), dx1.clone()]),
-                                    RatPoly::from_coeffs(vec![c.y.clone(), dy1.clone()]),
-                                ],
-                                term_upper: piece_upper(&dx1, &dy1),
-                            },
-                        ],
-                    )
-                    .unwrap();
-
-                    let mut env = ActionEnv::new(generated.task.clone(), DEFAULT_ACTION_BUDGET);
+                    let mut env = ActionEnv::new(generated.task, DEFAULT_ACTION_BUDGET);
                     let r_dual = env.step_ref(&ActionStep::SubmitDual(dual));
                     assert!(r_dual.verdict.certified().is_some());
                     let r_primal = env.step_ref(&ActionStep::SubmitPrimal(primal));
@@ -1453,6 +1370,25 @@ mod tests {
             }
         })
         .unwrap();
+    }
+
+    #[test]
+    fn reference_refuses_a_task_its_seed_does_not_generate() {
+        let generated = generate_action_task(0, Difficulty::Hard);
+        let with = |edit: fn(&mut GeneratedActionTask)| {
+            let mut edited = generated.clone();
+            edit(&mut edited);
+            reference_action_certificates(&edited)
+        };
+        for refused in [
+            with(|g| g.seed += 1),
+            with(|g| g.difficulty = Difficulty::Easy),
+            with(|g| g.task = ActionTask::new(forced_jump_model(), None).unwrap()),
+            with(|g| g.feasible_contact.x += BigRational::from_integer(1.into())),
+            with(|g| g.feasible_contact.x = BigRational::new_raw(1.into(), 0.into())),
+        ] {
+            assert_eq!(refused, Err(ActionReferenceError::NotGenerated));
+        }
     }
 
     #[test]
@@ -1472,6 +1408,45 @@ mod tests {
         assert_ne!(t_none.task_id(), t_zero.task_id());
         assert_ne!(t_zero.task_id(), t_one.task_id());
         assert_ne!(t_none.task_id(), t_one.task_id());
+    }
+
+    #[test]
+    fn brackets_are_portable_across_target_gaps_but_not_models() {
+        run_on_worker_stack(|| {
+            let task = |kind, gap| ActionTask::benchmark(kind, gap).unwrap();
+            let open = task(ActionBenchmarkKind::ForcedJump, None);
+            let targeted = task(ActionBenchmarkKind::ForcedJump, Some(BigRational::zero()));
+            let foreign = task(ActionBenchmarkKind::TwoCellStopping, None);
+
+            let (dual, primal) = forced_jump_exact_certificates();
+            let play = |task: &ActionTask| {
+                let mut env = ActionEnv::new(task.clone(), DEFAULT_ACTION_BUDGET);
+                env.step(ActionStep::SubmitDual(dual.clone()));
+                env.step(ActionStep::SubmitPrimal(primal.clone()));
+                env
+            };
+            // One bracket, but only the task with a target settles on it.
+            let (running, settled) = (play(&open), play(&targeted));
+            assert_eq!(running.best_bracket(), settled.best_bracket());
+            assert_eq!(running.status(), EpisodeStatus::Running);
+            assert_eq!(settled.status(), EpisodeStatus::Settled);
+
+            let grader = ActionGapGrader::new(0.4, 0.6, 1.0, 0.1).unwrap();
+            let bracket = running.best_bracket();
+            let (usage, budget) = (running.usage(), running.budget());
+            let direct = grader.grade(bracket, usage, budget);
+            assert!(direct.reward > 0.0);
+            for task in [&open, &targeted] {
+                assert_eq!(grader.grade_for_task(task, bracket, usage, budget), direct);
+            }
+            let none = grader.grade(None, usage, budget);
+            assert_eq!(
+                grader.grade_for_task(&foreign, bracket, usage, budget),
+                none
+            );
+            assert_eq!(grader.grade_for_task(&open, None, usage, budget), none);
+        })
+        .unwrap();
     }
 
     #[test]

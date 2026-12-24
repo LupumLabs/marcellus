@@ -234,7 +234,6 @@ pub(super) struct Fields {
     lap: Vec<f64>,
     mean_lap: Vec<f64>,
     gradient: Vec<f64>,
-    pressure: Vec<f64>,
     pub asymmetric: bool,
 }
 impl Fields {
@@ -276,22 +275,6 @@ impl Fields {
             .map(|p| p.0.len())
             .sum::<usize>();
         assert!(term_count <= 1024, "finite analytic basis cardinality");
-        let mut pressure = h.zeros(g.n);
-        let [nx, ny, nz] = g.shape;
-        for z in 0..nz {
-            for y in 0..ny {
-                for x in 0..nx {
-                    let q = [x, y, z];
-                    let (lo, hi) = limits(g, 0, q);
-                    pressure[g.cell(q)] = p.average(lo, hi, None, h);
-                }
-            }
-        }
-        let gauge = pressure[0];
-        for p in &mut pressure {
-            h.rows(1);
-            *p -= gauge;
-        }
         // Closed velocity averages use endpoint differences and exact q walls.
         let mut bv = h.zeros(g.m);
         let mut mv = h.zeros(g.m);
@@ -350,13 +333,8 @@ impl Fields {
             lap: vector_average(&lap, g, h),
             mean_lap: vector_average(&mlap, g, h),
             gradient: vector_average(&grad, g, h),
-            pressure,
             asymmetric,
         }
-    }
-    pub fn velocity(&self, t: f64, temporal: bool, h: &mut Harness) -> Vec<f64> {
-        let (a, m, _, _) = amplitudes(t, temporal);
-        self.combine(a, m, &self.b, &self.mean, h)
     }
     pub fn autonomous(&self, h: &mut Harness) -> Vec<f64> {
         self.combine(0.25, 0.1, &self.b, &self.mean, h)
@@ -369,18 +347,9 @@ impl Fields {
         }
         v
     }
-    pub fn pressure(&self, t: f64, h: &mut Harness) -> Vec<f64> {
-        let mut p = h.zeros(self.g.n);
-        for (k, v) in p.iter_mut().enumerate() {
-            h.rows(1);
-            *v = pressure_amplitude(t) * self.pressure[k];
-        }
-        p[0] = 0.0;
-        p
-    }
     pub fn continuum_force(&self, t: f64, nu: f64, h: &mut Harness) -> Vec<f64> {
         assert!(!self.asymmetric, "autonomous physical forces are zero");
-        let (a, m, ad, md) = amplitudes(t, false);
+        let (a, m, ad, md) = amplitudes(t);
         let mut f = h.zeros(self.g.m);
         for (k, v) in f.iter_mut().enumerate() {
             h.rows(1);
@@ -390,71 +359,13 @@ impl Fields {
         }
         f
     }
-    pub fn semidiscrete_force(&self, t: f64, h: &mut Harness) -> Vec<f64> {
-        let (_, _, ad, md) = amplitudes(t, true);
-        let u = self.velocity(t, true, h);
-        let p = self.pressure(t, h);
-        let (c, _, _) = self.g.convection(&u, h);
-        let lap = self.g.viscous(&u, h);
-        let grad = self.g.gradient(&p, h);
-        let mut f = h.zeros(self.g.m);
-        for k in 0..f.len() {
-            h.rows(1);
-            f[k] = ad * self.b[k] + md * self.mean[k] + c[k] - lap[k] + grad[k];
-        }
-        f
-    }
-    pub fn shear_error(&self, u: &[f64], t: f64, nu: f64, h: &mut Harness) -> [f64; 2] {
-        let (a, m, _, _) = amplitudes(t, false);
-        let mut sum = [0.0; 2];
-        let [nx, ny, nz] = self.g.shape;
-        let cell_area = 1.0 / (self.g.inv[0] * self.g.inv[2]);
-        for (side, wall) in [0.0, 1.0].into_iter().enumerate() {
-            let y = if side == 0 { 0 } else { ny - 1 };
-            let orientation = if side == 0 { 1.0 } else { -1.0 };
-            let qpp = 2.0 * PI * PI;
-            if self.asymmetric {
-                panic!("continuum shear uses symmetric profile");
-            }
-            for z in 0..nz {
-                for x in 0..nx {
-                    for comp in [0, 2] {
-                        h.rows(1);
-                        let q = [x, y, z];
-                        let (lo, hi) = limits(self.g, comp, q);
-                        let sinx = if comp == 0 {
-                            hi[0].sin()
-                        } else {
-                            (lo[0].cos() - hi[0].cos()) / (hi[0] - lo[0])
-                        };
-                        let sinz = if comp == 2 {
-                            hi[2].sin()
-                        } else {
-                            (lo[2].cos() - hi[2].cos()) / (hi[2] - lo[2])
-                        };
-                        let exact = if comp == 0 {
-                            orientation * nu * (a * qpp * sinx * sinz + m * (1.0 - 2.0 * wall))
-                        } else {
-                            0.0
-                        };
-                        let numerical = 2.0 * nu * self.g.inv[1] * u[self.g.face(comp, q)];
-                        sum[side] += cell_area * (numerical - exact).powi(2);
-                    }
-                }
-            }
-        }
-        sum.map(f64::sqrt)
-    }
 }
-fn amplitudes(t: f64, temporal: bool) -> (f64, f64, f64, f64) {
-    let scale = if temporal { 0.25 } else { 1.0 };
-    let base = if temporal { 0.1 } else { 0.2 };
-    let wiggle = if temporal { 0.05 } else { 0.1 };
+fn amplitudes(t: f64) -> (f64, f64, f64, f64) {
     (
-        scale * (-t).exp() * (1.0 + 0.25 * (4.0 * t).sin()),
-        base + wiggle * (3.0 * t).sin(),
-        scale * (-t).exp() * (-1.0 - 0.25 * (4.0 * t).sin() + (4.0 * t).cos()),
-        3.0 * wiggle * (3.0 * t).cos(),
+        (-t).exp() * (1.0 + 0.25 * (4.0 * t).sin()),
+        0.2 + 0.1 * (3.0 * t).sin(),
+        (-t).exp() * (-1.0 - 0.25 * (4.0 * t).sin() + (4.0 * t).cos()),
+        0.3 * (3.0 * t).cos(),
     )
 }
 fn pressure_amplitude(t: f64) -> f64 {
@@ -485,7 +396,7 @@ fn q_integral(y: f64, asym: bool) -> f64 {
 /// convective formula rather than the Fourier-product constructor above.
 fn point_force(x: [f64; 3], t: f64, nu: f64) -> [f64; 3] {
     let [x, y, z] = x;
-    let (a, m, ad, md) = amplitudes(t, false);
+    let (a, m, ad, md) = amplitudes(t);
     let (q, qp, qpp, qppp) = (
         (PI * y).sin().powi(2),
         PI * (2.0 * PI * y).sin(),
@@ -568,7 +479,7 @@ fn closed_continuum_face_forces_match_independent_high_order_quadrature() {
     let bm2 = convection(&m, &b);
     for t in [0.0, 1.0 / 768.0, 1.0 / 8.0] {
         let f = fields.continuum_force(t, 0.15, &mut h);
-        let (a, mean, ad, md) = amplitudes(t, false);
+        let (a, mean, ad, md) = amplitudes(t);
         for x in [[0.3, 0.2, 0.7], [2.3, 0.85, 4.9]] {
             let reference = point_force(x, t, 0.15);
             for k in 0..3 {

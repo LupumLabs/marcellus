@@ -171,9 +171,6 @@ impl D {
     pub fn is_zero(&self) -> bool {
         self.n.sign() == Sign::NoSign
     }
-    pub fn description(&self) -> String {
-        format!("{}*2^{}", self.n, self.e)
-    }
 
     /// Correct round-to-nearest, ties-to-even of an exact dyadic quotient.
     /// Division is only a readout; threshold decisions use cross products.
@@ -288,21 +285,12 @@ impl Maximum {
     pub fn readout(&self) -> f64 {
         self.h.quotient(&self.denominator)
     }
-    pub fn description(&self) -> String {
-        format!(
-            "H={} denominator={} face={}",
-            self.h.description(),
-            self.denominator.description(),
-            self.face
-        )
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{ChannelMethod3, coordinates::Grid, observer, resources::Harness};
-    use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
     fn scalar_fixtures(h: &mut Harness) -> usize {
         let w = h.exact.clone();
@@ -527,7 +515,7 @@ mod tests {
                 for (side, y) in [(0, 0), (1, ny - 2)] {
                     h.rows(1);
                     momentum_rows += 1;
-                    let row = g.exact_spatial(&u, &vec![0.0; g.n], 1, [0, y, 0], &h.exact, false);
+                    let row = g.exact_spatial(&u, &vec![0.0; g.n], 1, [0, y, 0], &h.exact);
                     let value = u[g.face(1, [0, y, 0])];
                     let expected = [1.0, -1.0][side] * g.volume * g.inv[1] * value * value / 4.0;
                     assert_eq!(row.cuts[side].quotient(&h.exact.word(1.0)), expected);
@@ -539,185 +527,6 @@ mod tests {
             "EXACT_PHASE_A scalar_fixtures={fixtures} momentum_rows={momentum_rows} logical_entries={} primitives={} native=0",
             h.units,
             h.exact.counts().0
-        );
-    }
-
-    fn captured(
-        path: &Path,
-        h: &mut Harness,
-        bytes: &mut usize,
-        words: &mut usize,
-    ) -> BTreeMap<String, Vec<f64>> {
-        let size = fs::metadata(path).unwrap().len() as usize;
-        assert!(*bytes + size <= 837_969);
-        *bytes += size;
-        // The one admitted read. No numerical hash scan occurs here.
-        let data = fs::read(path).unwrap();
-        assert_eq!(data.len(), size);
-        let mut at = 0;
-        let mut fields = BTreeMap::new();
-        fn integer(data: &[u8], at: &mut usize) -> usize {
-            let value = usize::try_from(u64::from_le_bytes(data[*at..*at + 8].try_into().unwrap()))
-                .unwrap();
-            *at += 8;
-            value
-        }
-        while at < data.len() {
-            let len = integer(&data, &mut at);
-            let name = std::str::from_utf8(&data[at..at + len]).unwrap().to_owned();
-            at += len;
-            let n = integer(&data, &mut at);
-            assert!(*words + n <= 104_708);
-            *words += n;
-            let values = data[at..at + 8 * n]
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .map(|chunk| {
-                    h.rows(1);
-                    f64::from_bits(u64::from_le_bytes(*chunk))
-                })
-                .collect();
-            at += 8 * n;
-            assert!(fields.insert(name, values).is_none());
-        }
-        assert_eq!(at, data.len());
-        fields
-    }
-
-    #[test]
-    #[ignore = "one captured replay requires the parent's explicit repair admission"]
-    fn exact_captured_failed_candidate_replay() {
-        assert_eq!(
-            std::env::var("NAVIER_CHANNEL3_EXACT_REPLAY").unwrap(),
-            "one-zero-native-failed-candidate-837969"
-        );
-        let output =
-            std::path::PathBuf::from(std::env::var_os("NAVIER_CHANNEL3_REPAIR_OUTPUT").unwrap());
-        fs::create_dir(&output).unwrap();
-        let mut h = Harness::new(1_000_000, 8_000_000);
-        h.exact = Work::new(8_000_000);
-        h.admit(220_000);
-        let root = Path::new(
-            "/private/tmp/navier-channel3-qualification-bdiKIPxg/campaign-histories/Autonomous-n16-RadauIIA-s64-d64-tight",
-        );
-        let (mut bytes, mut scalar_words) = (0, 0);
-        let input = captured(
-            &root.join("input-0000.bin"),
-            &mut h,
-            &mut bytes,
-            &mut scalar_words,
-        );
-        let stage = captured(
-            &root.join("stage-0000.bin"),
-            &mut h,
-            &mut bytes,
-            &mut scalar_words,
-        );
-        let op = crate::operator(
-            [16; 3],
-            [2.0 * std::f64::consts::PI, 1.0, 2.0 * std::f64::consts::PI],
-            0.15,
-        );
-        // Only stored geometry words are read; no native equation or solve runs.
-        let g = Grid::new(&op);
-        let dt = input["times"][3];
-        assert_eq!(dt, 1.0 / 512.0);
-        let old = &input["source_u"];
-        let u = [&stage["stage0_u"][..], &stage["stage1_u"][..]];
-        let mut log = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(output.join("replay.txt"))
-            .unwrap();
-        writeln!(log, "grid={g:?} dt_bits={:016x} limit_bits={:016x} native_receipt_maxima=[4.841548760142047e-13,9.17159102866467e-13]", dt.to_bits(), 1e-12_f64.to_bits()).unwrap();
-        let mut classifications = Vec::new();
-        let (mut momentum_rows, mut continuity_rows) = (0, 0);
-        for i in 0..2 {
-            let p = &stage[&format!("stage{i}_p")];
-            let force = &input[&format!("force{i}")];
-            let denominator = h.exact.word(dt).integer(2);
-            let mut max = Maximum::new(denominator.copy());
-            let mut c_difference = Maximum::new(h.exact.word(1.0));
-            let (mut derivative_difference, mut residual_difference) = (0.0_f64, 0.0_f64);
-            let mut rows = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(output.join(format!("stage{i}-exact-rows.tsv")))
-                .unwrap();
-            writeln!(rows, "face\tH\tresidual_bits\tordinary_residual_bits\texact_derivative_bits\tc_average_difference").unwrap();
-            g.each(|k, a, q| {
-                h.rows(1);
-                momentum_rows += 1;
-                let n =
-                    observer::exact_numerator(ChannelMethod3::RadauIIA, old[k], &u, i, k, &h.exact);
-                let spatial = g.exact_spatial(u[i], p, a, q, &h.exact, true);
-                let scaled = observer::exact_h(&n, &spatial, force[k], &denominator, &h.exact);
-                let r = scaled.quotient(&denominator);
-                let derivative = n.quotient(&denominator);
-                let ordinary_derivative =
-                    observer::derivative(ChannelMethod3::RadauIIA, old, &u, i, k, dt);
-                let ordinary_r = stage[&format!("stage{i}_r")][k];
-                derivative_difference = derivative_difference
-                    .max(observer::discrepancy(ordinary_derivative, derivative));
-                residual_difference = residual_difference.max(observer::discrepancy(ordinary_r, r));
-                let cd = spatial
-                    .rounded_average_convection
-                    .as_ref()
-                    .unwrap()
-                    .sub(&spatial.convection);
-                h.rows(1);
-                writeln!(
-                    rows,
-                    "{k}\t{}\t{:016x}\t{:016x}\t{:016x}\t{}",
-                    scaled.description(),
-                    r.to_bits(),
-                    ordinary_r.to_bits(),
-                    derivative.to_bits(),
-                    cd.description()
-                )
-                .unwrap();
-                max.update(scaled, k);
-                c_difference.update(cd, k);
-            });
-            rows.flush().unwrap();
-            let mut dmax = Maximum::new(h.exact.word(1.0));
-            let mut d_difference = 0.0_f64;
-            for z in 0..16 {
-                for y in 0..16 {
-                    for x in 0..16 {
-                        h.rows(1);
-                        continuity_rows += 1;
-                        let q = [x, y, z];
-                        let d = g.exact_divergence(u[i], q, &h.exact);
-                        d_difference = d_difference.max(
-                            (d.quotient(&h.exact.word(1.0))
-                                - stage[&format!("stage{i}_d")][g.cell(q)])
-                            .abs(),
-                        );
-                        dmax.update(d, g.cell(q));
-                    }
-                }
-            }
-            let pass = max.within(1e-12);
-            classifications.push(pass);
-            writeln!(log, "stage={i} exact_pass={pass} exact_max={:.17e} {} divergence_max={:.17e} derivative_discrepancy={derivative_difference:.17e} residual_discrepancy={residual_difference:.17e} rounded_average_C_difference={:.17e} {} divergence_discrepancy={d_difference:.17e}", max.readout().abs(), max.description(), dmax.readout().abs(), c_difference.readout().abs(), c_difference.description()).unwrap();
-            log.flush().unwrap();
-        }
-        assert_eq!(bytes, 837_969);
-        assert_eq!(scalar_words, 104_708);
-        assert_eq!(momentum_rows, 24_064);
-        assert_eq!(continuity_rows, 8192);
-        writeln!(log, "classifications={classifications:?} bytes={bytes} scalar_words={scalar_words} momentum_rows={momentum_rows} continuity_rows={continuity_rows} logical_entries={} primitives={} native=0", h.units, h.exact.counts().0).unwrap();
-        log.flush().unwrap();
-        eprintln!(
-            "EXACT_PHASE_B classifications={classifications:?} bytes={bytes} scalar_words={scalar_words} momentum_rows={momentum_rows} continuity_rows={continuity_rows} logical_entries={} primitives={} native=0",
-            h.units,
-            h.exact.counts().0
-        );
-        assert!(
-            classifications.into_iter().all(|pass| pass),
-            "captured exact original equation refused"
         );
     }
 }

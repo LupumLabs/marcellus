@@ -11,7 +11,8 @@ use navier_env::{
     OBSERVATION_MAX_PERIOD, OBSERVATION_MAX_STATES, ObservationAction,
     ObservationEnv as RustObservationEnv, ObservationEnvView, ObservationRefusal,
     ObservationTask as RustObservationTask, ObservationVerdict, StepOutcome, eval_batch_parallel,
-    generate_observation_task as rust_generate_observation_task, run_on_worker_stack,
+    generate_observation_task as rust_generate_observation_task,
+    reference_observation_action as rust_reference_observation_action, run_on_worker_stack,
 };
 use pyo3::{
     exceptions::{PyRuntimeError, PyTypeError, PyValueError},
@@ -553,16 +554,10 @@ impl ObservationEnv {
                 &mut decode,
             )?,
         };
-        let mut env_copy = self.inner.clone();
-        let (next_env, step) = py
-            .detach(|| {
-                run_on_worker_stack(move || {
-                    let step = env_copy.step_ref(&action);
-                    (env_copy, step)
-                })
-            })
+        // Steps in place, so work billed before a panic stays billed.
+        let step = py
+            .detach(|| run_on_worker_stack(|| self.inner.step_ref(&action)))
             .map_err(|e| PyRuntimeError::new_err(format!("worker thread spawn failed: {e}")))?;
-        self.inner = next_env;
         step_outcome_to_dict(py, &step)
     }
 
@@ -612,6 +607,35 @@ pub fn generate_observation_task<'py>(
     d.set_item("seed", generated.seed)?;
     d.set_item("difficulty", format_difficulty(generated.difficulty))?;
     d.set_item("reversible", generated.reversible)?;
+    Ok(d)
+}
+
+/// Reference solution of `generate_observation_task(seed, difficulty)`, as the
+/// arguments of `ObservationEnv.submit_certificate`.
+///
+/// This is a solution, for benchmarks and tests. Never show it to a policy.
+#[pyfunction]
+#[pyo3(signature = (seed, difficulty=None))]
+pub fn reference_observation_action<'py>(
+    py: Python<'py>,
+    seed: &Bound<'_, PyAny>,
+    difficulty: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let seed = crate::convert::extract_u64(seed, "seed")?;
+    let difficulty = difficulty.map_or(Ok(Difficulty::Medium), parse_difficulty_obj)?;
+    let action = rust_reference_observation_action(seed, difficulty);
+    let d = PyDict::new(py);
+    d.set_item("witness_scale", action.witness_scale)?;
+    d.set_item("primal", action.primal)?;
+    d.set_item("dual", action.dual)?;
+    d.set_item("entry_time", action.entry_time)?;
+    d.set_item("period", action.period)?;
+    d.set_item("prefix", action.prefix)?;
+    d.set_item("trajectories", action.trajectories)?;
+    d.set_item("heights", action.heights)?;
+    d.set_item("coefficient_denominator", action.coefficient_denominator)?;
+    d.set_item("entry_weights", action.entry_weights)?;
+    d.set_item("block_weights", action.block_weights)?;
     Ok(d)
 }
 
@@ -708,6 +732,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<ObservationTask>()?;
     module.add_class::<ObservationEnv>()?;
     module.add_function(wrap_pyfunction!(generate_observation_task, module)?)?;
+    module.add_function(wrap_pyfunction!(reference_observation_action, module)?)?;
     module.add_function(wrap_pyfunction!(verify_observation_batch, module)?)?;
     Ok(())
 }

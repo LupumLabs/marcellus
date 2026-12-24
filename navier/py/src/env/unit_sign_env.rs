@@ -18,7 +18,8 @@ use navier_env::{
     UnitSignRefutationWitness, UnitSignTask as RustUnitSignTask, UnitSignTaskFamily,
     UnitSignVerdict, UnitSquareTermInput, generate_unit_sign_task as rust_generate_unit_sign_task,
     generate_unit_sign_task_in_family as rust_generate_unit_sign_task_in_family,
-    run_on_worker_stack, verify_unit_sign_batch as rust_verify_unit_sign_batch,
+    reference_unit_sign_action as rust_reference_unit_sign_action, run_on_worker_stack,
+    verify_unit_sign_batch as rust_verify_unit_sign_batch,
 };
 use pyo3::{
     exceptions::{PyRuntimeError, PyTypeError, PyValueError},
@@ -1067,16 +1068,10 @@ impl UnitSignEnv {
         py: Python<'py>,
         action: UnitSignAction,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let mut env_copy = self.inner.clone();
-        let (next_env, step) = py
-            .detach(|| {
-                run_on_worker_stack(move || {
-                    let step = env_copy.step_ref(&action);
-                    (env_copy, step)
-                })
-            })
+        // Steps in place, so work billed before a panic stays billed.
+        let step = py
+            .detach(|| run_on_worker_stack(|| self.inner.step_ref(&action)))
             .map_err(|e| PyRuntimeError::new_err(format!("worker thread spawn failed: {e}")))?;
-        self.inner = next_env;
         step_outcome_to_dict(py, &step)
     }
 }
@@ -1114,6 +1109,70 @@ pub fn generate_unit_sign_task<'py>(
     d.set_item("difficulty", format_difficulty(generated.difficulty))?;
     d.set_item("expected_truth", generated.expected_truth)?;
     d.set_item("family", format_family(generated.family))?;
+    Ok(d)
+}
+
+/// Reference solution of `generate_unit_sign_task(seed, difficulty)`, as the
+/// action `parse_action` takes.
+///
+/// This is a solution, for benchmarks and tests. Never show it to a policy.
+#[pyfunction]
+#[pyo3(signature = (seed, difficulty=None))]
+pub fn reference_unit_sign_action<'py>(
+    py: Python<'py>,
+    seed: &Bound<'_, PyAny>,
+    difficulty: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let seed = extract_u64(seed, "seed")?;
+    let difficulty = difficulty.map_or(Ok(Difficulty::Medium), parse_difficulty_obj)?;
+    let action = py
+        .detach(|| run_on_worker_stack(|| rust_reference_unit_sign_action(seed, difficulty)))
+        .map_err(|e| PyRuntimeError::new_err(format!("worker thread spawn failed: {e}")))?
+        .map_err(|e| PyRuntimeError::new_err(format!("reference leaf proposal failed: {e:?}")))?;
+    let d = PyDict::new(py);
+    match action {
+        UnitSignAction::SubmitSubdivision {
+            scale,
+            left_order,
+            right_order,
+            root,
+            factor,
+            leaves,
+        } => {
+            let leaves: Vec<_> = leaves.iter().map(|l| (l.depth, l.index)).collect();
+            d.set_item("kind", "subdivision")?;
+            d.set_item("scale", scale)?;
+            d.set_item("left_order", left_order)?;
+            d.set_item("right_order", right_order)?;
+            d.set_item("root", root)?;
+            d.set_item("factor", factor)?;
+            d.set_item("leaves", leaves)?;
+        }
+        UnitSignAction::SubmitPointRefutation {
+            numerator,
+            denominator,
+        } => {
+            d.set_item("kind", "point_refutation")?;
+            d.set_item("numerator", numerator)?;
+            d.set_item("denominator", denominator)?;
+        }
+        UnitSignAction::SubmitBracketRefutation {
+            scale,
+            divisor,
+            cofactor,
+            low,
+            high,
+        } => {
+            d.set_item("kind", "bracket_refutation")?;
+            d.set_item("scale", scale)?;
+            d.set_item("divisor", divisor)?;
+            d.set_item("cofactor", cofactor)?;
+            d.set_item("low", (low.numerator, low.denominator))?;
+            d.set_item("high", (high.numerator, high.denominator))?;
+        }
+        // No generated family is solved any other way.
+        _ => return Err(PyRuntimeError::new_err("unexpected reference action")),
+    }
     Ok(d)
 }
 
@@ -1278,6 +1337,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<UnitSignTask>()?;
     module.add_class::<UnitSignEnv>()?;
     module.add_function(wrap_pyfunction!(generate_unit_sign_task, module)?)?;
+    module.add_function(wrap_pyfunction!(reference_unit_sign_action, module)?)?;
     module.add_function(wrap_pyfunction!(refute_unit_sign_bracket, module)?)?;
     module.add_function(wrap_pyfunction!(verify_unit_sign_batch, module)?)?;
     Ok(())

@@ -3,12 +3,13 @@
 //!
 //! All verification state transitions route through [`navier_core::Owner`] and
 //! [`navier_core::WorkMeter`], bind every accepted receipt to a task's
-//! [`navier_core::CanonicalId`], and keep reward shaping cleanly separated in
-//! [`grader`].
+//! [`navier_core::CanonicalId`] (an [`action`] bracket to that of its model),
+//! and keep reward shaping cleanly separated in [`grader`].
 #![forbid(unsafe_code)]
 
 pub mod action;
 pub mod barrier;
+mod episode;
 pub mod film;
 pub mod grader;
 pub mod observation;
@@ -18,10 +19,11 @@ pub mod unit_sign;
 
 pub use action::{
     ACTION_TASK_ID_TAG, ActionBatchItem, ActionBatchResult, ActionBenchmarkKind, ActionEnv,
-    ActionGapGrader, ActionGradedOutcome, ActionGraderError, ActionObservation, ActionStep,
-    ActionStepCertified, ActionStepRefusal, ActionTask, ActionTaskError, ActionVerdict,
-    DEFAULT_ACTION_BUDGET, GeneratedActionTask, MAX_ACTION_TASK_ID_BYTES, evaluate_action_batch,
-    generate_action_task,
+    ActionGapGrader, ActionGradedOutcome, ActionGraderError, ActionObservation,
+    ActionReferenceError, ActionStep, ActionStepCertified, ActionStepRefusal, ActionTask,
+    ActionTaskError, ActionVerdict, DEFAULT_ACTION_BUDGET, GeneratedActionTask,
+    MAX_ACTION_TASK_ID_BYTES, evaluate_action_batch, generate_action_task,
+    reference_action_certificates,
 };
 pub use barrier::{
     BARRIER_MAX_BOXES_PER_EVAL, BARRIER_MAX_OPS_PER_EVAL, BARRIER_TASK_ID_TAG, BarrierAction,
@@ -39,19 +41,22 @@ pub use film::{
     FilmVerdict, GeneratedFilmTask, MAX_FILM_TASK_ID_BYTES, evaluate_film_batch,
     generate_film_task,
 };
-pub use grader::{BinaryVerdictGrader, GradedOutcome, GraderError, normalized_work_ratio};
+pub use grader::{
+    BinaryVerdictGrader, GradedOutcome, GraderError, TaskBoundReceipt, normalized_work_ratio,
+};
 pub use observation::{
     DEFAULT_OBSERVATION_BUDGET, GeneratedObservationTask, MAX_OBSERVATION_TASK_ID_BYTES,
     OBSERVATION_MAX_EDGES, OBSERVATION_MAX_ENTRY, OBSERVATION_MAX_GENERATORS,
     OBSERVATION_MAX_PERIOD, OBSERVATION_MAX_REPLAY_TERMS, OBSERVATION_MAX_STATES,
     OBSERVATION_TASK_ID_TAG, ObservationAction, ObservationBatchItem, ObservationEnv,
     ObservationEnvView, ObservationReceipt, ObservationRefusal, ObservationTask,
-    ObservationTaskError, ObservationVerdict, generate_observation_task, verify_observation_batch,
+    ObservationTaskError, ObservationVerdict, generate_observation_task,
+    reference_observation_action, verify_observation_batch,
 };
 pub use protocol::{
     DatasetSplit, Difficulty, Environment, EnvironmentDomain, EpisodeStatus, ReplaySummary,
-    SplitMix64, StepOutcome, WORKER_STACK_BYTES, eval_batch_parallel, replay_episode,
-    run_on_worker_stack, split_seed,
+    SplitMix64, SplitSeedError, StepOutcome, WORKER_STACK_BYTES, eval_batch_parallel,
+    replay_episode, run_on_worker_stack, split_seed, try_split_seed,
 };
 pub use residue_sign::{
     DEFAULT_RESIDUE_SIGN_BUDGET, GeneratedResidueSignTask, MAX_RESIDUE_SIGN_TASK_ID_BYTES,
@@ -66,5 +71,10 @@ pub use unit_sign::{
     UnitSignObservation, UnitSignProofMethod, UnitSignProofReceipt, UnitSignRefusalReason,
     UnitSignRefutationReceipt, UnitSignRefutationWitness, UnitSignTask, UnitSignTaskError,
     UnitSignTaskFamily, UnitSignVerdict, UnitSquareTermInput, generate_unit_sign_task,
-    generate_unit_sign_task_in_family, verify_unit_sign_batch,
+    generate_unit_sign_task_in_family, reference_unit_sign_action, verify_unit_sign_batch,
 };
+
+/// Compiles and runs the README's example.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

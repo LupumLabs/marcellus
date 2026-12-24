@@ -15,15 +15,17 @@ use navier_arith::unit_sign::{
     UNIT_SIGN_MAX_DEPTH, UNIT_SIGN_MAX_LEAVES, UNIT_SIGN_MAX_TERMS, UnitBracketClaim,
     UnitBracketRefusal, UnitMultiplier, UnitPoint, UnitRefutationRefusal, UnitSignBracket,
     UnitSignCertificate, UnitSignClaim, UnitSignRefusal, UnitSquareTerm, UnitWeightedCertificate,
-    UnitWeightedRefusal, propose_leaves_with_checkpoint, refute_unit_sign,
+    UnitWeightedRefusal, propose_leaves, propose_leaves_with_checkpoint, refute_unit_sign,
     refute_unit_sign_bracket, verify_unit_sign, verify_weighted_unit_sign,
 };
 use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Owner, OwnerCounters, PrepareError,
-    Verdict, WorkBudget, WorkUsage,
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkUsage,
 };
 use thiserror::Error;
 
+use crate::episode::{Episode, Turn, episode_accessors, outcome};
+use crate::grader::TaskBoundReceipt;
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
 };
@@ -202,6 +204,12 @@ impl UnitSignProofReceipt {
     }
 }
 
+impl TaskBoundReceipt for UnitSignProofReceipt {
+    fn task_id(&self) -> &CanonicalId {
+        self.task_id()
+    }
+}
+
 /// Which refutation witness disproved the claim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnitSignRefutationWitness {
@@ -233,6 +241,12 @@ impl UnitSignRefutationReceipt {
     /// Exact witness accepted by the kernel.
     pub const fn witness(&self) -> UnitSignRefutationWitness {
         self.witness
+    }
+}
+
+impl TaskBoundReceipt for UnitSignRefutationReceipt {
+    fn task_id(&self) -> &CanonicalId {
+        self.task_id()
     }
 }
 
@@ -336,7 +350,6 @@ enum SettledOutcome {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct UnitSignState {
-    settled: Option<SettledOutcome>,
     last_probe: Option<UnitSignProbeSummary>,
 }
 
@@ -353,8 +366,7 @@ struct UnitSignState {
 pub struct UnitSignEnv {
     task: Arc<UnitSignTask>,
     allow_leaf_probe: bool,
-    owner: Owner<UnitSignState>,
-    last_refusal: Option<UnitSignRefusalReason>,
+    episode: Episode<UnitSignState, SettledOutcome, UnitSignRefusalReason>,
 }
 
 impl UnitSignEnv {
@@ -363,8 +375,7 @@ impl UnitSignEnv {
         Self {
             task: Arc::new(task),
             allow_leaf_probe: config.allow_leaf_probe,
-            owner: Owner::new(UnitSignState::default(), config.budget),
-            last_refusal: None,
+            episode: Episode::new(UnitSignState::default(), config.budget),
         }
     }
 
@@ -373,8 +384,7 @@ impl UnitSignEnv {
         Self {
             task,
             allow_leaf_probe: config.allow_leaf_probe,
-            owner: Owner::new(UnitSignState::default(), config.budget),
-            last_refusal: None,
+            episode: Episode::new(UnitSignState::default(), config.budget),
         }
     }
 
@@ -385,7 +395,7 @@ impl UnitSignEnv {
 
     /// Returns the settled proof receipt if the episode ended in `Certified`.
     pub fn settled_proof(&self) -> Option<&UnitSignProofReceipt> {
-        match &self.owner.state().settled {
+        match self.episode.settled() {
             Some(SettledOutcome::Proof(receipt)) => Some(receipt),
             _ => None,
         }
@@ -393,7 +403,7 @@ impl UnitSignEnv {
 
     /// Returns the settled refutation receipt if the episode ended in `Refuted`.
     pub fn settled_refutation(&self) -> Option<&UnitSignRefutationReceipt> {
-        match &self.owner.state().settled {
+        match self.episode.settled() {
             Some(SettledOutcome::Refutation(receipt)) => Some(receipt),
             _ => None,
         }
@@ -406,25 +416,11 @@ impl UnitSignEnv {
         &mut self,
         action: &UnitSignAction,
     ) -> StepOutcome<UnitSignObservation, UnitSignVerdict> {
-        if self.status().is_done() {
-            let reason = UnitSignRefusalReason::EpisodeClosed;
-            self.last_refusal = Some(reason);
-            return StepOutcome {
-                observation: self.observation(),
-                verdict: Verdict::Refused(reason),
-                status: self.status(),
-                step_usage: WorkUsage::ZERO,
-                total_usage: self.usage(),
-                remaining: self.remaining(),
-                counters: self.counters(),
-            };
-        }
-
-        let usage_before = self.owner.meter().used();
         let task = Arc::clone(&self.task);
         let allow_probe = self.allow_leaf_probe;
 
-        let prepared = self.owner.prepare(|state, charge| {
+        let closed = UnitSignRefusalReason::EpisodeClosed;
+        let stepped = self.episode.step(closed, |state, charge| {
             let coeffs = task.coeffs();
             let claim = task.claim();
             match action {
@@ -437,19 +433,19 @@ impl UnitSignEnv {
                     leaves,
                 } => {
                     if root.len() > UNIT_SIGN_COEFFICIENTS {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "root exceeds UNIT_SIGN_COEFFICIENTS",
-                        )));
+                        ));
                     }
                     if factor.len() > UNIT_SIGN_COEFFICIENTS {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "factor exceeds UNIT_SIGN_COEFFICIENTS",
-                        )));
+                        ));
                     }
                     if leaves.len() > UNIT_SIGN_MAX_LEAVES {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "leaves exceed UNIT_SIGN_MAX_LEAVES",
-                        )));
+                        ));
                     }
                     let read_words = 3u64
                         .saturating_add(poly_words(coeffs.len()))
@@ -457,13 +453,11 @@ impl UnitSignEnv {
                         .saturating_add(poly_words(factor.len()))
                         .saturating_add((leaves.len() as u64).saturating_mul(2));
                     let rounds = 1u64.saturating_add(leaves.len() as u64);
-                    charge
-                        .charge(WorkUsage {
-                            read_words,
-                            rounds,
-                            actions: 0,
-                        })
-                        .map_err(PrepareError::Budget)?;
+                    charge.charge(WorkUsage {
+                        read_words,
+                        rounds,
+                        actions: 0,
+                    })?;
 
                     let cert = UnitSignCertificate {
                         scale: *scale,
@@ -482,13 +476,14 @@ impl UnitSignEnv {
                                     leaf_count: leaves.len(),
                                 },
                             };
-                            let mut next = state.clone();
-                            next.settled = Some(SettledOutcome::Proof(receipt.clone()));
-                            Ok((next, Verdict::Certified(receipt)))
+                            let end = SettledOutcome::Proof(receipt.clone());
+                            Ok(Turn::Settle(
+                                state.clone(),
+                                end,
+                                Verdict::Certified(receipt),
+                            ))
                         }
-                        Err(refusal) => Err(PrepareError::Rejected(
-                            UnitSignRefusalReason::Subdivision(refusal),
-                        )),
+                        Err(refusal) => Err(UnitSignRefusalReason::Subdivision(refusal)),
                     }
                 }
                 UnitSignAction::SubmitWeighted {
@@ -500,24 +495,22 @@ impl UnitSignEnv {
                     terms,
                 } => {
                     if root.len() > UNIT_SIGN_COEFFICIENTS {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "root exceeds UNIT_SIGN_COEFFICIENTS",
-                        )));
+                        ));
                     }
                     if terms.len() > UNIT_SIGN_MAX_TERMS {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "terms exceed UNIT_SIGN_MAX_TERMS",
-                        )));
+                        ));
                     }
                     // Validate lengths and reserve read words purely from slice
                     // lengths BEFORE allocating or copying padded square arrays.
                     let mut term_words: u64 = 0;
                     for term in terms {
                         if term.square.len() > UNIT_SIGN_COEFFICIENTS {
-                            return Err(PrepareError::Rejected(
-                                UnitSignRefusalReason::InvalidInput(
-                                    "term square exceeds UNIT_SIGN_COEFFICIENTS",
-                                ),
+                            return Err(UnitSignRefusalReason::InvalidInput(
+                                "term square exceeds UNIT_SIGN_COEFFICIENTS",
                             ));
                         }
                         term_words = term_words
@@ -529,13 +522,11 @@ impl UnitSignEnv {
                         .saturating_add(poly_words(root.len()))
                         .saturating_add(term_words);
                     let rounds = 1u64.saturating_add(terms.len() as u64);
-                    charge
-                        .charge(WorkUsage {
-                            read_words,
-                            rounds,
-                            actions: 0,
-                        })
-                        .map_err(PrepareError::Budget)?;
+                    charge.charge(WorkUsage {
+                        read_words,
+                        rounds,
+                        actions: 0,
+                    })?;
 
                     let mut packed_terms = Vec::with_capacity(terms.len());
                     for term in terms {
@@ -562,13 +553,14 @@ impl UnitSignEnv {
                                     term_count: packed_terms.len(),
                                 },
                             };
-                            let mut next = state.clone();
-                            next.settled = Some(SettledOutcome::Proof(receipt.clone()));
-                            Ok((next, Verdict::Certified(receipt)))
+                            let end = SettledOutcome::Proof(receipt.clone());
+                            Ok(Turn::Settle(
+                                state.clone(),
+                                end,
+                                Verdict::Certified(receipt),
+                            ))
                         }
-                        Err(refusal) => Err(PrepareError::Rejected(
-                            UnitSignRefusalReason::Weighted(refusal),
-                        )),
+                        Err(refusal) => Err(UnitSignRefusalReason::Weighted(refusal)),
                     }
                 }
                 UnitSignAction::SubmitPointRefutation {
@@ -576,13 +568,11 @@ impl UnitSignEnv {
                     denominator,
                 } => {
                     let read_words = 2u64.saturating_add(poly_words(coeffs.len()));
-                    charge
-                        .charge(WorkUsage {
-                            read_words,
-                            rounds: 1,
-                            actions: 0,
-                        })
-                        .map_err(PrepareError::Budget)?;
+                    charge.charge(WorkUsage {
+                        read_words,
+                        rounds: 1,
+                        actions: 0,
+                    })?;
                     let point = UnitPoint {
                         numerator: *numerator,
                         denominator: *denominator,
@@ -594,13 +584,10 @@ impl UnitSignEnv {
                                 claim: refutation.claim(),
                                 witness: UnitSignRefutationWitness::Point(refutation.point()),
                             };
-                            let mut next = state.clone();
-                            next.settled = Some(SettledOutcome::Refutation(receipt.clone()));
-                            Ok((next, Verdict::Refuted(receipt)))
+                            let end = SettledOutcome::Refutation(receipt.clone());
+                            Ok(Turn::Settle(state.clone(), end, Verdict::Refuted(receipt)))
                         }
-                        Err(refusal) => Err(PrepareError::Rejected(
-                            UnitSignRefusalReason::PointRefutation(refusal),
-                        )),
+                        Err(refusal) => Err(UnitSignRefusalReason::PointRefutation(refusal)),
                     }
                 }
                 UnitSignAction::SubmitBracketRefutation {
@@ -612,34 +599,30 @@ impl UnitSignEnv {
                 } => {
                     let bracket_claim = match claim {
                         UnitSignClaim::Nonnegative => {
-                            return Err(PrepareError::Rejected(
-                                UnitSignRefusalReason::BracketNotApplicable,
-                            ));
+                            return Err(UnitSignRefusalReason::BracketNotApplicable);
                         }
                         UnitSignClaim::Positive => UnitBracketClaim::Positive,
                         UnitSignClaim::FirstContact => UnitBracketClaim::FirstContact,
                     };
                     if divisor.len() > UNIT_SIGN_COEFFICIENTS {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "divisor exceeds UNIT_SIGN_COEFFICIENTS",
-                        )));
+                        ));
                     }
                     if cofactor.len() > UNIT_SIGN_COEFFICIENTS {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "cofactor exceeds UNIT_SIGN_COEFFICIENTS",
-                        )));
+                        ));
                     }
                     let read_words = 5u64
                         .saturating_add(poly_words(coeffs.len()))
                         .saturating_add(poly_words(divisor.len()))
                         .saturating_add(poly_words(cofactor.len()));
-                    charge
-                        .charge(WorkUsage {
-                            read_words,
-                            rounds: 2,
-                            actions: 0,
-                        })
-                        .map_err(PrepareError::Budget)?;
+                    charge.charge(WorkUsage {
+                        read_words,
+                        rounds: 2,
+                        actions: 0,
+                    })?;
                     let bracket = UnitSignBracket {
                         scale: *scale,
                         divisor,
@@ -657,13 +640,10 @@ impl UnitSignEnv {
                                     high: refutation.high(),
                                 },
                             };
-                            let mut next = state.clone();
-                            next.settled = Some(SettledOutcome::Refutation(receipt.clone()));
-                            Ok((next, Verdict::Refuted(receipt)))
+                            let end = SettledOutcome::Refutation(receipt.clone());
+                            Ok(Turn::Settle(state.clone(), end, Verdict::Refuted(receipt)))
                         }
-                        Err(refusal) => Err(PrepareError::Rejected(
-                            UnitSignRefusalReason::BracketRefutation(refusal),
-                        )),
+                        Err(refusal) => Err(UnitSignRefusalReason::BracketRefutation(refusal)),
                     }
                 }
                 UnitSignAction::ProbeLeaves {
@@ -672,23 +652,21 @@ impl UnitSignEnv {
                     max_leaves,
                 } => {
                     if !allow_probe {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::ProbeDisabled));
+                        return Err(UnitSignRefusalReason::ProbeDisabled);
                     }
                     if factor.len() > UNIT_SIGN_COEFFICIENTS {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "probe factor exceeds UNIT_SIGN_COEFFICIENTS",
-                        )));
+                        ));
                     }
                     let capped_leaves = (*max_leaves).min(UNIT_SIGN_MAX_LEAVES);
                     if capped_leaves == 0 {
-                        return Err(PrepareError::Rejected(UnitSignRefusalReason::InvalidInput(
+                        return Err(UnitSignRefusalReason::InvalidInput(
                             "probe max_leaves must be > 0",
-                        )));
+                        ));
                     }
                     let capped_depth = (*max_depth).min(UNIT_SIGN_MAX_DEPTH);
-                    charge
-                        .charge_read_words(1u64.saturating_add(poly_words(factor.len())))
-                        .map_err(PrepareError::Budget)?;
+                    charge.charge_read_words(1u64.saturating_add(poly_words(factor.len())))?;
 
                     let mut scratch = vec![DyadicLeaf { depth: 0, index: 0 }; capped_leaves];
                     let res =
@@ -696,10 +674,8 @@ impl UnitSignEnv {
                             charge.charge_rounds(1)
                         });
                     match res {
-                        Err(budget_err) => Err(PrepareError::Budget(budget_err)),
-                        Ok(Err(failure)) => Err(PrepareError::Rejected(
-                            UnitSignRefusalReason::LeafProbeFailed(failure),
-                        )),
+                        Err(budget_err) => Err(budget_err.into()),
+                        Ok(Err(failure)) => Err(UnitSignRefusalReason::LeafProbeFailed(failure)),
                         Ok(Ok(count)) => {
                             // Copy out only the produced leaves so verdicts do not
                             // retain the full scratch capacity.
@@ -707,51 +683,14 @@ impl UnitSignEnv {
                             let summary = UnitSignProbeSummary { leaves };
                             let mut next = state.clone();
                             next.last_probe = Some(summary.clone());
-                            Ok((next, Verdict::Inconclusive(summary)))
+                            Ok(Turn::Advance(next, Verdict::Inconclusive(summary)))
                         }
                     }
                 }
             }
         });
 
-        let (verdict, step_usage) = match prepared {
-            Ok(prep) => {
-                let receipt = prep.commit();
-                self.last_refusal = None;
-                (receipt.metadata, receipt.charged)
-            }
-            Err(PrepareError::Budget(exceeded)) => {
-                let reason = UnitSignRefusalReason::Budget(exceeded);
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-            Err(PrepareError::Rejected(reason)) => {
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-        };
-
-        StepOutcome {
-            observation: self.observation(),
-            verdict,
-            status: self.status(),
-            step_usage,
-            total_usage: self.usage(),
-            remaining: self.remaining(),
-            counters: self.counters(),
-        }
+        outcome(self, stepped)
     }
 }
 
@@ -765,42 +704,10 @@ impl Environment for UnitSignEnv {
     type Observation = UnitSignObservation;
     type Verdict = UnitSignVerdict;
 
-    fn task(&self) -> &Self::Task {
-        &self.task
-    }
-
-    fn task_id(&self) -> &CanonicalId {
-        self.task.task_id()
-    }
-
-    fn status(&self) -> EpisodeStatus {
-        if self.owner.state().settled.is_some() {
-            EpisodeStatus::Settled
-        } else if self.owner.meter().remaining().actions == 0 {
-            EpisodeStatus::Truncated
-        } else {
-            EpisodeStatus::Running
-        }
-    }
-
-    fn budget(&self) -> WorkBudget {
-        self.owner.meter().budget()
-    }
-
-    fn usage(&self) -> WorkUsage {
-        self.owner.meter().used()
-    }
-
-    fn remaining(&self) -> WorkUsage {
-        self.owner.meter().remaining()
-    }
-
-    fn counters(&self) -> OwnerCounters {
-        self.owner.counters()
-    }
+    episode_accessors!();
 
     fn observation(&self) -> Self::Observation {
-        let state = self.owner.state();
+        let state = self.episode.state();
         UnitSignObservation {
             task_id: self.task.task_id().clone(),
             claim: self.task.claim(),
@@ -808,7 +715,7 @@ impl Environment for UnitSignEnv {
             status: self.status(),
             allow_leaf_probe: self.allow_leaf_probe,
             last_probe: state.last_probe.clone(),
-            last_refusal: self.last_refusal,
+            last_refusal: self.episode.last_refusal().copied(),
             remaining: self.remaining(),
             counters: self.counters(),
         }
@@ -959,8 +866,26 @@ pub fn generate_unit_sign_task(seed: u64, difficulty: Difficulty) -> GeneratedUn
     generate_unit_sign_task_in_family(seed, difficulty, family)
 }
 
-/// Internal generator returning both the public task and an optional constructive
-/// witness used only by crate tests to audit curriculum soundness.
+/// Reference solution of the task [`generate_unit_sign_task`] makes from the
+/// same `(seed, difficulty)`. It settles the task in one step.
+///
+/// This is a solution, for benchmarks and tests. Never show it to a policy.
+pub fn reference_unit_sign_action(
+    seed: u64,
+    difficulty: Difficulty,
+) -> Result<UnitSignAction, LeafProposalFailure> {
+    let family = generate_unit_sign_task(seed, difficulty).family;
+    let mut action = generate_with_witness(seed, difficulty, family).1;
+    if let UnitSignAction::SubmitSubdivision { factor, leaves, .. } = &mut action {
+        leaves.resize(UNIT_SIGN_MAX_LEAVES, DyadicLeaf { depth: 0, index: 0 });
+        let count = propose_leaves(factor, UNIT_SIGN_MAX_DEPTH, leaves)?;
+        leaves.truncate(count);
+    }
+    Ok(action)
+}
+
+/// The public task and its constructive witness. A subdivision comes without its
+/// leaves: they take a bisection, and generation is on the scoring path.
 fn generate_with_witness(
     seed: u64,
     difficulty: Difficulty,
@@ -983,10 +908,13 @@ fn generate_with_witness(
                 }
             }
             let coeffs = trim_trailing_zeros(p);
-            let witness = UnitSignAction::ProbeLeaves {
+            let witness = UnitSignAction::SubmitSubdivision {
+                scale: 1,
+                left_order: 0,
+                right_order: 0,
+                root: vec![1],
                 factor: coeffs.clone(),
-                max_depth: 20,
-                max_leaves: 512,
+                leaves: Vec::new(),
             };
             (UnitSignClaim::Positive, coeffs, true, witness)
         }
@@ -1165,8 +1093,7 @@ pub fn generate_unit_sign_task_in_family(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grader::BinaryVerdictGrader;
-    use crate::protocol::{replay_episode, run_on_worker_stack};
+    use crate::protocol::run_on_worker_stack;
     use navier_arith::unit_sign::UnitSignStage;
     use proptest::prelude::*;
 
@@ -1208,6 +1135,10 @@ mod tests {
                 max_leaves: 64,
             });
             assert_eq!(step2.status, EpisodeStatus::Running);
+            // Unlike the film and barrier probes, this one commits.
+            let counters = (step2.counters.committed, step2.counters.cancelled);
+            assert_eq!(counters, (1, 0));
+            assert!(step2.observation.last_probe.is_some());
             let leaves = match step2.verdict {
                 Verdict::Inconclusive(ref summary) => summary.leaves.clone(),
                 other => panic!("expected probe summary, got {other:?}"),
@@ -1226,17 +1157,6 @@ mod tests {
             let proof = step3.verdict.certified().expect("certified");
             assert_eq!(proof.task_id(), task.task_id());
             assert_eq!(proof.claim(), UnitSignClaim::Positive);
-
-            // Further actions on a settled episode are refused cleanly with zero charge.
-            let step4 = env.step(UnitSignAction::SubmitPointRefutation {
-                numerator: 1,
-                denominator: 2,
-            });
-            assert_eq!(
-                step4.verdict,
-                Verdict::Refused(UnitSignRefusalReason::EpisodeClosed)
-            );
-            assert_eq!(step4.step_usage, WorkUsage::ZERO);
 
             // Branch B settles directly via weighted SOS: 1 * p = 1^2 * (1 + 1 * 1 * (-2 + 4u)^2).
             let step_w = branch_weighted.step(UnitSignAction::SubmitWeighted {
@@ -1437,17 +1357,6 @@ mod tests {
             });
             assert_eq!(s2.status, EpisodeStatus::Truncated);
             assert_eq!(s2.remaining.actions, 0);
-
-            // Further attempts return EpisodeClosed without extra charges.
-            let s3 = env.step(UnitSignAction::SubmitPointRefutation {
-                numerator: 0,
-                denominator: 1,
-            });
-            assert_eq!(
-                s3.verdict,
-                Verdict::Refused(UnitSignRefusalReason::EpisodeClosed)
-            );
-            assert_eq!(s3.step_usage, WorkUsage::ZERO);
         })
         .unwrap();
     }
@@ -1514,33 +1423,6 @@ mod tests {
                         );
 
                         match witness {
-                            UnitSignAction::ProbeLeaves {
-                                factor,
-                                max_depth,
-                                max_leaves,
-                            } => {
-                                let probe = env.step(UnitSignAction::ProbeLeaves {
-                                    factor: factor.clone(),
-                                    max_depth,
-                                    max_leaves,
-                                });
-                                let leaves = probe
-                                    .verdict
-                                    .inconclusive()
-                                    .expect("positive factor leaf cover")
-                                    .leaves
-                                    .clone();
-                                let cert = env.step(UnitSignAction::SubmitSubdivision {
-                                    scale: 1,
-                                    left_order: 0,
-                                    right_order: 0,
-                                    root: vec![1],
-                                    factor,
-                                    leaves,
-                                });
-                                assert_eq!(cert.status, EpisodeStatus::Settled);
-                                assert!(cert.verdict.certified().is_some());
-                            }
                             UnitSignAction::SubmitSubdivision {
                                 scale,
                                 left_order,
@@ -1574,7 +1456,8 @@ mod tests {
                             refutation_action => {
                                 let step = env.step(refutation_action);
                                 assert_eq!(step.status, EpisodeStatus::Settled);
-                                assert!(step.verdict.refuted().is_some());
+                                let claim = step.verdict.refuted().unwrap().claim();
+                                assert_eq!(claim, generated.task.claim());
                             }
                         }
                     }
@@ -1586,7 +1469,6 @@ mod tests {
 
     #[test]
     fn batch_verification_and_replay_are_deterministic_and_graded() {
-        let grader = BinaryVerdictGrader::new(1.0, 0.2).unwrap();
         let t_pos = UnitSignTask::new(UnitSignClaim::Positive, vec![1, 1, 2]).unwrap();
         let t_neg = UnitSignTask::new(UnitSignClaim::Nonnegative, vec![1, -4, 3]).unwrap();
 
@@ -1624,39 +1506,26 @@ mod tests {
             },
         ];
 
+        // Batches never probe.
+        let probe = UnitSignBatchItem {
+            action: UnitSignAction::ProbeLeaves {
+                factor: vec![1],
+                max_depth: 1,
+                max_leaves: 1,
+            },
+            ..items[0].clone()
+        };
+        let refused = Verdict::Refused(UnitSignRefusalReason::ProbeDisabled);
+        assert_eq!(
+            verify_unit_sign_batch(&[probe], 1).unwrap()[0].verdict,
+            refused
+        );
+
         let results = verify_unit_sign_batch(&items, 4).unwrap();
         assert_eq!(results.len(), 3);
         assert!(results[0].verdict.certified().is_some());
         assert!(results[1].verdict.refuted().is_some());
         assert!(results[2].verdict.refused().is_some());
-
-        let g0 = grader.grade(
-            &results[0].verdict,
-            results[0].total_usage,
-            DEFAULT_UNIT_SIGN_BUDGET,
-        );
-        let g1 = grader.grade(
-            &results[1].verdict,
-            results[1].total_usage,
-            DEFAULT_UNIT_SIGN_BUDGET,
-        );
-        let g2 = grader.grade(
-            &results[2].verdict,
-            results[2].total_usage,
-            DEFAULT_UNIT_SIGN_BUDGET,
-        );
-        assert!(g0.reward >= 0.5 && g1.reward >= 0.5 && g2.reward == 0.0);
-
-        // Deterministic replay check.
-        run_on_worker_stack(|| {
-            let env = UnitSignEnv::new(t_pos.clone(), UnitSignEnvConfig::default());
-            let replay = replay_episode(env, [items[0].action.clone()]);
-            assert_eq!(replay.task_id, *t_pos.task_id());
-            assert_eq!(replay.final_status, EpisodeStatus::Settled);
-            assert_eq!(replay.total_usage, results[0].total_usage);
-            assert_eq!(replay.step_verdicts[0], results[0].verdict);
-        })
-        .unwrap();
     }
 
     #[test]

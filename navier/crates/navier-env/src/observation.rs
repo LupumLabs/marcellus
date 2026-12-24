@@ -16,11 +16,12 @@ use navier::observation_certificates::{
     BlockWitness, Edge, PoissonWitness, Refusal as KernelRefusal, StationaryLaw,
 };
 use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Owner, OwnerCounters, PrepareError,
-    Verdict, WorkBudget, WorkUsage,
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Verdict, WorkBudget, WorkUsage,
 };
 use thiserror::Error;
 
+use crate::episode::{Episode, Turn, episode_accessors, outcome};
+use crate::grader::TaskBoundReceipt;
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
 };
@@ -290,6 +291,12 @@ impl ObservationReceipt {
     }
 }
 
+impl TaskBoundReceipt for ObservationReceipt {
+    fn task_id(&self) -> &CanonicalId {
+        self.task_id()
+    }
+}
+
 /// Structured refusal reasons for one [`ObservationEnv`] step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum ObservationRefusal {
@@ -330,18 +337,12 @@ pub struct ObservationEnvView {
     pub last_refusal: Option<ObservationRefusal>,
 }
 
-#[derive(Clone, Debug, Default)]
-struct ObservationState {
-    settled: Option<ObservationReceipt>,
-}
-
 /// Interactive, forkable, work-metered RLVR environment for
 /// `navier::observation_certificates`.
 #[derive(Clone, Debug)]
 pub struct ObservationEnv {
     task: Arc<ObservationTask>,
-    owner: Owner<ObservationState>,
-    last_refusal: Option<ObservationRefusal>,
+    episode: Episode<(), ObservationReceipt, ObservationRefusal>,
 }
 
 impl ObservationEnv {
@@ -354,14 +355,13 @@ impl ObservationEnv {
     pub fn from_shared(task: Arc<ObservationTask>, budget: WorkBudget) -> Self {
         Self {
             task,
-            owner: Owner::new(ObservationState::default(), budget),
-            last_refusal: None,
+            episode: Episode::new((), budget),
         }
     }
 
     /// Returns the certified receipt once the episode is settled.
     pub fn settled_receipt(&self) -> Option<&ObservationReceipt> {
-        self.owner.state().settled.as_ref()
+        self.episode.settled()
     }
 
     /// Executes one metered step from a borrowed [`ObservationAction`] without
@@ -370,29 +370,15 @@ impl ObservationEnv {
         &mut self,
         action: &ObservationAction,
     ) -> StepOutcome<ObservationEnvView, ObservationVerdict> {
-        let (verdict, step_usage) = self.step_verdict_ref(action);
-        StepOutcome {
-            observation: self.observation(),
-            verdict,
-            status: self.status(),
-            step_usage,
-            total_usage: self.usage(),
-            remaining: self.remaining(),
-            counters: self.counters(),
-        }
+        let stepped = self.step_verdict_ref(action);
+        outcome(self, stepped)
     }
 
     fn step_verdict_ref(&mut self, action: &ObservationAction) -> (ObservationVerdict, WorkUsage) {
-        if self.status().is_done() {
-            let reason = ObservationRefusal::EpisodeClosed;
-            self.last_refusal = Some(reason);
-            return (Verdict::Refused(reason), WorkUsage::ZERO);
-        }
-
-        let usage_before = self.owner.meter().used();
         let task = Arc::clone(&self.task);
 
-        let prepared = self.owner.prepare(|state, charge| {
+        let closed = ObservationRefusal::EpisodeClosed;
+        self.episode.step(closed, |(), charge| {
             let states = task.state_count();
             let edges = task.edges().len();
             let generators = action.heights.len();
@@ -409,37 +395,23 @@ impl ObservationEnv {
                 .max(2);
 
             if action.witness_scale <= 0 {
-                charge
-                    .charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))
-                    .map_err(PrepareError::Budget)?;
-                return Err(PrepareError::Rejected(ObservationRefusal::InvalidScale));
+                charge.charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))?;
+                return Err(ObservationRefusal::InvalidScale);
             }
             if generators > OBSERVATION_MAX_GENERATORS
                 || action.period > OBSERVATION_MAX_PERIOD
                 || action.entry_time > OBSERVATION_MAX_ENTRY
             {
-                charge
-                    .charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))
-                    .map_err(PrepareError::Budget)?;
-                return Err(PrepareError::Rejected(ObservationRefusal::Kernel(
-                    KernelRefusal::Capacity,
-                )));
+                charge.charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))?;
+                return Err(ObservationRefusal::Kernel(KernelRefusal::Capacity));
             }
             if action.period == 0 || generators == 0 {
-                charge
-                    .charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))
-                    .map_err(PrepareError::Budget)?;
-                return Err(PrepareError::Rejected(ObservationRefusal::Kernel(
-                    KernelRefusal::Shape,
-                )));
+                charge.charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))?;
+                return Err(ObservationRefusal::Kernel(KernelRefusal::Shape));
             }
             if action.coefficient_denominator <= 0 {
-                charge
-                    .charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))
-                    .map_err(PrepareError::Budget)?;
-                return Err(PrepareError::Rejected(ObservationRefusal::Kernel(
-                    KernelRefusal::Denominator,
-                )));
+                charge.charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))?;
+                return Err(ObservationRefusal::Kernel(KernelRefusal::Denominator));
             }
 
             let stride = (action.period + 1) * states;
@@ -452,12 +424,8 @@ impl ObservationEnv {
                 || action.entry_weights.len() != generators
                 || action.block_weights.len() != generators * generators
             {
-                charge
-                    .charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))
-                    .map_err(PrepareError::Budget)?;
-                return Err(PrepareError::Rejected(ObservationRefusal::Kernel(
-                    KernelRefusal::Shape,
-                )));
+                charge.charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))?;
+                return Err(ObservationRefusal::Kernel(KernelRefusal::Shape));
             }
 
             // Mirror `BlockWitness::layout`'s exact replay work formula before
@@ -466,41 +434,35 @@ impl ObservationEnv {
                 + (3 + early + residues) * states
                 + (generators + 1) * generators * (states + 1);
             if replay_work > OBSERVATION_MAX_REPLAY_TERMS {
-                charge
-                    .charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))
-                    .map_err(PrepareError::Budget)?;
-                return Err(PrepareError::Rejected(ObservationRefusal::Kernel(
-                    KernelRefusal::Capacity,
-                )));
+                charge.charge_read_words(input_words.min(OBSERVATION_MAX_REPLAY_TERMS as u64))?;
+                return Err(ObservationRefusal::Kernel(KernelRefusal::Capacity));
             }
 
             let total_read_words = input_words.saturating_add(replay_work as u64);
             let rounds = 1u64
                 .saturating_add(action.entry_time as u64)
                 .saturating_add(residues as u64);
-            charge
-                .charge(WorkUsage {
-                    read_words: total_read_words,
-                    rounds,
-                    actions: 0,
-                })
-                .map_err(PrepareError::Budget)?;
+            charge.charge(WorkUsage {
+                read_words: total_read_words,
+                rounds,
+                actions: 0,
+            })?;
 
             let poisson_den = task
                 .residual_denominator()
                 .checked_mul(action.witness_scale)
-                .ok_or(PrepareError::Rejected(ObservationRefusal::InvalidScale))?;
+                .ok_or(ObservationRefusal::InvalidScale)?;
             let mut scaled_residual = Vec::with_capacity(states);
             for &r in task.residual() {
                 let scaled = r
                     .checked_mul(action.witness_scale)
-                    .ok_or(PrepareError::Rejected(ObservationRefusal::InvalidScale))?;
+                    .ok_or(ObservationRefusal::InvalidScale)?;
                 scaled_residual.push(scaled);
             }
 
             let law =
                 StationaryLaw::new(task.transition_denominator(), task.masses(), task.edges())
-                    .map_err(|e| PrepareError::Rejected(ObservationRefusal::Kernel(e)))?;
+                    .map_err(ObservationRefusal::Kernel)?;
 
             let poisson = PoissonWitness {
                 denominator: poisson_den,
@@ -521,7 +483,7 @@ impl ObservationEnv {
 
             let cert = law
                 .check_equality(poisson, orbit)
-                .map_err(|e| PrepareError::Rejected(ObservationRefusal::Kernel(e)))?;
+                .map_err(ObservationRefusal::Kernel)?;
             let (variance_rate_numerator, mass_sum, coordinate_denominator) =
                 cert.variance_rate_parts();
             let receipt = ObservationReceipt {
@@ -533,39 +495,12 @@ impl ObservationEnv {
                 period: action.period,
                 generators,
             };
-            let mut next = state.clone();
-            next.settled = Some(receipt.clone());
-            Ok((next, Verdict::Certified(receipt)))
-        });
-
-        match prepared {
-            Ok(prep) => {
-                let receipt = prep.commit();
-                self.last_refusal = None;
-                (receipt.metadata, receipt.charged)
-            }
-            Err(PrepareError::Budget(exceeded)) => {
-                let reason = ObservationRefusal::Budget(exceeded);
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-            Err(PrepareError::Rejected(reason)) => {
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-        }
+            Ok(Turn::Settle(
+                (),
+                receipt.clone(),
+                Verdict::Certified(receipt),
+            ))
+        })
     }
 }
 
@@ -575,39 +510,7 @@ impl Environment for ObservationEnv {
     type Observation = ObservationEnvView;
     type Verdict = ObservationVerdict;
 
-    fn task(&self) -> &Self::Task {
-        &self.task
-    }
-
-    fn task_id(&self) -> &CanonicalId {
-        self.task.task_id()
-    }
-
-    fn status(&self) -> EpisodeStatus {
-        if self.owner.state().settled.is_some() {
-            EpisodeStatus::Settled
-        } else if self.owner.meter().remaining().actions == 0 {
-            EpisodeStatus::Truncated
-        } else {
-            EpisodeStatus::Running
-        }
-    }
-
-    fn budget(&self) -> WorkBudget {
-        self.owner.meter().budget()
-    }
-
-    fn usage(&self) -> WorkUsage {
-        self.owner.meter().used()
-    }
-
-    fn remaining(&self) -> WorkUsage {
-        self.owner.meter().remaining()
-    }
-
-    fn counters(&self) -> OwnerCounters {
-        self.owner.counters()
-    }
+    episode_accessors!();
 
     fn observation(&self) -> Self::Observation {
         ObservationEnvView {
@@ -615,11 +518,11 @@ impl Environment for ObservationEnv {
             state_count: self.task.state_count(),
             edge_count: self.task.edges().len(),
             status: self.status(),
-            attempts: self.owner.counters().attempted,
+            attempts: self.episode.counters().attempted,
             settled_rate_parts: self
                 .settled_receipt()
                 .map(ObservationReceipt::variance_rate_parts),
-            last_refusal: self.last_refusal,
+            last_refusal: self.episode.last_refusal().copied(),
         }
     }
 
@@ -684,6 +587,14 @@ pub fn generate_observation_task(seed: u64, difficulty: Difficulty) -> Generated
         difficulty,
         reversible,
     }
+}
+
+/// Reference solution of the task [`generate_observation_task`] makes from the
+/// same `(seed, difficulty)`. It settles the task in one step.
+///
+/// This is a solution, for benchmarks and tests. Never show it to a policy.
+pub fn reference_observation_action(seed: u64, difficulty: Difficulty) -> ObservationAction {
+    generate_observation_with_reference(seed, difficulty).2
 }
 
 fn generate_observation_with_reference(
@@ -997,7 +908,6 @@ fn build_hard_task(rng: &mut SplitMix64) -> (ObservationTask, bool, ObservationA
 mod tests {
     use super::*;
     use crate::grader::BinaryVerdictGrader;
-    use crate::protocol::replay_episode;
 
     #[test]
     fn generated_tasks_across_all_difficulties_verify_and_grade() {
@@ -1111,45 +1021,5 @@ mod tests {
         }];
         let batch_out = verify_observation_batch(&batch, 2).unwrap();
         assert_eq!(batch_out[0].status, EpisodeStatus::Settled);
-        let replay = replay_episode(
-            ObservationEnv::new(task.clone(), DEFAULT_OBSERVATION_BUDGET),
-            vec![witness.clone()],
-        );
-        assert_eq!(replay.final_status, EpisodeStatus::Settled);
-        assert_eq!(replay.total_usage, batch_out[0].total_usage);
-
-        // Single-action budget settles cleanly on step 1, and trailing steps
-        // after settlement or truncation return EpisodeClosed with zero charge.
-        let mut one_shot = ObservationEnv::new(task.clone(), WorkBudget::new(100_000, 1_000, 1));
-        let ok = one_shot.step_ref(&witness);
-        assert_eq!(ok.status, EpisodeStatus::Settled);
-        assert_eq!(ok.step_usage.actions, 1);
-        let usage_after_settle = one_shot.usage();
-        let counters_after_settle = one_shot.counters();
-        let trailing = one_shot.step_ref(&witness);
-        assert_eq!(
-            trailing.verdict,
-            Verdict::Refused(ObservationRefusal::EpisodeClosed)
-        );
-        assert_eq!(trailing.step_usage, WorkUsage::ZERO);
-        assert_eq!(one_shot.usage(), usage_after_settle);
-        assert_eq!(one_shot.counters(), counters_after_settle);
-
-        let mut trunc = ObservationEnv::new(task, WorkBudget::new(100_000, 1_000, 1));
-        let mut bad = witness.clone();
-        bad.primal[0] += 1;
-        let first_refused = trunc.step(bad);
-        assert_eq!(first_refused.status, EpisodeStatus::Truncated);
-        assert_eq!(first_refused.step_usage.actions, 1);
-        let usage_after_trunc = trunc.usage();
-        let counters_after_trunc = trunc.counters();
-        let after_trunc = trunc.step(witness);
-        assert_eq!(
-            after_trunc.verdict,
-            Verdict::Refused(ObservationRefusal::EpisodeClosed)
-        );
-        assert_eq!(after_trunc.step_usage, WorkUsage::ZERO);
-        assert_eq!(trunc.usage(), usage_after_trunc);
-        assert_eq!(trunc.counters(), counters_after_trunc);
     }
 }

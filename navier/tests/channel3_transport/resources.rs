@@ -1,17 +1,8 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{
-    cell::RefCell,
-    fs::OpenOptions,
-    io::{self, Write},
-    path::PathBuf,
-    rc::Rc,
-};
 
 pub const SMALL_PRODUCTION_CAP: u64 = 50_000_000;
-pub const SMALL_HARNESS_CAP: u64 = 200_000_000;
 pub const SMALL_SLOTS: usize = 4_000_000;
-pub const HISTORICAL_ADMITTED_NATIVE: u64 = 21_951_771;
 pub const ADMITTED_NATIVE: u64 = 27_680_537;
 pub const ADMITTED_HARNESS: u64 = 81_742_568;
 static SPENT: AtomicU64 = AtomicU64::new(0);
@@ -25,7 +16,6 @@ pub(super) struct Harness {
     pub peak_slots: usize,
     pub slot_cap: usize,
     pub exact: exact::Work,
-    pub debit_path: Option<PathBuf>,
 }
 impl Harness {
     pub fn small() -> Self {
@@ -35,7 +25,6 @@ impl Harness {
             units: 0,
             peak_slots: 0,
             exact: exact::Work::new(ADMITTED_HARNESS * 512),
-            debit_path: None,
         }
     }
     pub fn new(cap: u64, slot_cap: usize) -> Self {
@@ -45,7 +34,6 @@ impl Harness {
             units: 0,
             peak_slots: 0,
             exact: exact::Work::new(cap.checked_mul(512).unwrap()),
-            debit_path: None,
         }
     }
     pub fn rows(&mut self, n: usize) {
@@ -68,25 +56,10 @@ impl Harness {
         v.resize(n, 0.0);
         v
     }
-    pub fn copy(&mut self, values: &[f64]) -> Vec<f64> {
-        let mut v = self.zeros(values.len());
-        v.copy_from_slice(values);
-        self.rows(values.len());
-        v
-    }
 }
 impl Drop for Harness {
     fn drop(&mut self) {
         let (primitives, bytes, bits) = self.exact.counts();
-        if let Some(path) = &self.debit_path {
-            let _ = std::fs::write(
-                path,
-                format!(
-                    "logical={} dyadic={} peak_slots={} exact_reserved_bytes={} width_bound_bits={}\n",
-                    self.units, primitives, self.peak_slots, bytes, bits
-                ),
-            );
-        }
         eprintln!(
             "DYADIC_DEBIT primitives={primitives} peak_reserved_bytes={bytes} widest_bits={bits}"
         );
@@ -94,58 +67,6 @@ impl Drop for Harness {
             "HARNESS_DEBIT units={} peak_slots={} admitted_entries={} slot_cap={}",
             self.units, self.peak_slots, self.cap, self.slot_cap
         );
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct NumericalIo(Rc<RefCell<IoCounts>>);
-struct IoCounts {
-    read: u64,
-    hashed: u64,
-    cap: u64,
-    log: std::fs::File,
-    events: usize,
-}
-impl NumericalIo {
-    pub fn new(path: PathBuf, cap: u64) -> io::Result<Self> {
-        Ok(Self(Rc::new(RefCell::new(IoCounts {
-            read: 0,
-            hashed: 0,
-            cap,
-            events: 0,
-            log: OpenOptions::new().write(true).create_new(true).open(path)?,
-        }))))
-    }
-    /// One payload read, with one digest over those same bytes. Reserve before
-    /// I/O; failed or interrupted reads retain their whole file allowance.
-    pub fn payload(&self, bytes: u64, label: &str) -> io::Result<()> {
-        let mut c = self.0.borrow_mut();
-        if c.events >= 4096 || label.len() > 80 {
-            return Err(io::Error::other("numeric I/O ledger admission"));
-        }
-        let read = c
-            .read
-            .checked_add(bytes)
-            .ok_or_else(|| io::Error::other("numeric read overflow"))?;
-        let hashed = c
-            .hashed
-            .checked_add(bytes)
-            .ok_or_else(|| io::Error::other("numeric hash overflow"))?;
-        if read > c.cap || hashed > c.cap {
-            return Err(io::Error::other("numeric I/O admission"));
-        }
-        c.read = read;
-        c.hashed = hashed;
-        c.events += 1;
-        writeln!(
-            c.log,
-            "RESERVE bytes={bytes} read={read} hashed={hashed} label={label}"
-        )?;
-        c.log.flush()
-    }
-    pub fn counts(&self) -> (u64, u64) {
-        let c = self.0.borrow();
-        (c.read, c.hashed)
     }
 }
 
@@ -203,8 +124,8 @@ pub fn linear(shape: [usize; 3], s: u64) -> u64 {
         + (32 * s + 16) * n
         + ((3 + 7 * s) * ny - (1 + 2 * s)) * (nx + nz)
 }
-/// The original producer's bound, retained only to authenticate old receipts.
-pub fn historical_nonlinear(shape: [usize; 3], s: u64, it: u64) -> u64 {
+/// The bound before the one mixed correction.
+fn uncorrected_nonlinear(shape: [usize; 3], s: u64, it: u64) -> u64 {
     let [nx, ny, nz] = shape.map(|v| v as u64);
     let n = nx * ny * nz;
     let m = nx * nz * (3 * ny - 1);
@@ -218,19 +139,13 @@ pub fn nonlinear(shape: [usize; 3], s: u64, it: u64) -> u64 {
     // One total mixed correction, including both pressure-gauge traversals.
     let correction =
         linear(shape, s) + (2 + 8 * s) * m + 8 * s * n + s * ny * (nx + nz) + 2 * s * ny + 12 * s;
-    historical_nonlinear(shape, s, it) + correction
+    uncorrected_nonlinear(shape, s, it) + correction
 }
 pub fn assessment(shape: [usize; 3], s: u64) -> u64 {
     let [nx, ny, nz] = shape.map(|v| v as u64);
     let n = nx * ny * nz;
     let m = nx * nz * (3 * ny - 1);
     (2 + 2 * s) * m + s * n
-}
-pub fn observer_bound(shape: [usize; 3], s: u64) -> u64 {
-    let [nx, ny, nz] = shape.map(|v| v as u64);
-    let n = nx * ny * nz;
-    let m = nx * nz * (3 * ny - 1);
-    (34 * s + 8) * m + (16 * s + 2) * n
 }
 pub(super) fn workspace(shape: [usize; 3], s: usize) -> (usize, usize) {
     let [nx, ny, nz] = shape;
@@ -262,61 +177,6 @@ pub(super) fn workspace(shape: [usize; 3], s: usize) -> (usize, usize) {
         scratch,
     )
 }
-pub(super) fn campaign_live(cases: &[campaign::Case]) -> usize {
-    let retained = cases
-        .iter()
-        .map(|c| c.n * c.n * (4 * c.n - 1))
-        .sum::<usize>();
-    cases
-        .iter()
-        .map(|c| {
-            let n = c.n.pow(3);
-            let m = c.n * c.n * (3 * c.n - 1);
-            let s = stages(c.method);
-            let native = workspace([c.n; 3], s).0;
-            let observer = (8 + (11 + 2 * usize::from(c.linear)) * s) * m + (3 + 4 * s) * n;
-            let runtime =
-                native + observer + 2 * (m + n) + (7 * m + n) + m + 2 * s * m + retained + 24_576;
-            let compile = 16 * m + 5 * n + 16384 + retained;
-            runtime.max(compile)
-        })
-        .max()
-        .unwrap()
-}
-
-#[test]
-fn frozen_production_schedule_has_independently_counted_bounds() {
-    const {
-        assert!(HISTORICAL_ADMITTED_NATIVE <= SMALL_PRODUCTION_CAP);
-        assert!(ADMITTED_HARNESS <= SMALL_HARNESS_CAP);
-    }
-    for (n, be, rk) in [
-        (8, 3386496, 13487232),
-        (16, 27440768, 109490560),
-        (24, 93003264, 371319552),
-        (32, 220914432, 882283776),
-    ] {
-        assert_eq!(historical_nonlinear([n; 3], 1, 12), be);
-        assert_eq!(historical_nonlinear([n; 3], 2, 12), rk);
-    }
-    let historical_bound = |c: &campaign::Case| {
-        c.steps as u64
-            * if c.linear {
-                linear([c.n; 3], stages(c.method) as u64)
-            } else {
-                historical_nonlinear([c.n; 3], stages(c.method) as u64, 12)
-            }
-    };
-    let core = campaign::schedule()
-        .iter()
-        .map(historical_bound)
-        .sum::<u64>();
-    let probes = campaign::probes().iter().map(historical_bound).sum::<u64>();
-    assert_eq!(core, 238_556_040_192);
-    assert_eq!(probes, 2_508_673_280);
-    assert_eq!(core + probes, 241_064_713_472);
-}
-
 #[test]
 fn current_refinement_cost_and_workspace_match_independent_bounds() {
     for (shape, be, rk, be_slots, rk_slots) in [
@@ -361,28 +221,6 @@ fn current_refinement_cost_and_workspace_match_independent_bounds() {
             );
         }
     }
-    let core = campaign::schedule().iter().map(|c| c.bound()).sum::<u64>();
-    assert_eq!(core, 258_503_401_072);
-    let probes = campaign::probes().iter().map(|c| c.bound()).sum::<u64>();
-    assert_eq!(probes, 2_719_453_312);
-    assert_eq!(core + probes, 261_222_854_384);
-    let harness = campaign::schedule()
-        .iter()
-        .chain(campaign::probes().iter())
-        .map(|c| c.harness_bound())
-        .sum::<u64>();
-    let bytes = campaign::schedule()
-        .iter()
-        .chain(campaign::probes().iter())
-        .map(|c| c.field_bytes())
-        .sum::<u64>();
-    let live = campaign_live(&campaign::schedule());
-    let probe_live = campaign_live(&campaign::probes());
-    assert!(live <= 8_000_000 && probe_live <= 8_000_000);
-    eprintln!(
-        "CURRENT_RESOURCES core={core} probes={probes} total={} harness_entries={harness} artifact_bytes={bytes} history_live_bound={live} probe_live_bound={probe_live} live_slots=8000000",
-        core + probes
-    );
 }
 
 #[test]

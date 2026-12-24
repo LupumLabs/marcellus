@@ -19,7 +19,7 @@ import re
 import sys
 from typing import Any
 
-from navier import ActionGapGrader, BarrierWidthGrader, BinaryVerdictGrader
+from navier import ActionGapGrader, BarrierWidthGrader, BinaryVerdictGrader, WorkBudget
 from navier.rlvr.audit import MAX_AUDIT_LINE_BYTES, audit_jsonl_file
 from navier.rlvr.codec import ActionParseError, _parse_int_bounded
 from navier.rlvr.curriculum import ALL_DIFFICULTIES, ALL_DOMAINS
@@ -327,6 +327,13 @@ def _load_excluded_task_ids(paths: Sequence[str]) -> frozenset[str]:
     return frozenset(excluded)
 
 
+def _u64(text: str) -> int:
+    value = int(text)
+    if not 0 <= value < 1 << 64:
+        raise ValueError(text)
+    return value
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m navier.rlvr",
@@ -391,6 +398,14 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("true", "false"),
         default=None,
         help="Require every trajectory in the ledger to have this allow_probe setting.",
+    )
+    p_aud.add_argument(
+        "--expect-budget",
+        nargs=3,
+        type=_u64,
+        metavar=("READ_WORDS", "ROUNDS", "ACTIONS"),
+        default=None,
+        help="Work budget every trajectory must have run under (default: its domain's default).",
     )
     p_aud.add_argument("--json", action="store_true", help="Emit structured JSON output.")
 
@@ -474,6 +489,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 expected_probe = args.expect_allow_probe == "true"
             results = audit_jsonl_file(
                 args.ledger,
+                expected_budget=WorkBudget(*args.expect_budget) if args.expect_budget else None,
                 expected_allow_probe=expected_probe,
                 strict_parse_errors=not bool(args.relaxed_parse_errors),
             )

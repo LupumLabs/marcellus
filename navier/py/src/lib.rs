@@ -95,6 +95,11 @@ fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<ActionBenchmarkResult>()?;
     module.add_function(wrap_pyfunction!(certify_action_benchmark, module)?)?;
 
+    module.add(
+        "UNIT_SIGN_MAX_LEAVES",
+        navier_arith::unit_sign::UNIT_SIGN_MAX_LEAVES,
+    )?;
+
     env::register(module)?;
     Ok(())
 }

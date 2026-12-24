@@ -7,27 +7,15 @@ pub(super) enum CapturedTrial {
     Refined(usize),
 }
 #[cfg(test)]
-#[derive(Debug, Clone, Copy)]
-pub(super) enum CapturedRefinement {
-    Correction,
-    Linear,
-    Original,
-}
-#[cfg(test)]
-pub(super) struct CapturedMeasurement<'a> {
+pub(super) struct CapturedMeasurement {
     pub trial: CapturedTrial,
-    pub diagnostics: &'a ChannelTransportDiagnostics3,
     pub previous_residual: f64,
-    pub residual: [f64; 2],
     pub actual: f64,
-    pub outgoing_cfl: [f64; 2],
-    pub operations: u64,
     pub converged: bool,
 }
 
 #[cfg(test)]
 pub(super) trait Capture {
-    fn baseline(&mut self, source_cfl: f64, initial_residual: f64);
     fn solved(
         &mut self,
         trial: CapturedTrial,
@@ -50,8 +38,7 @@ pub(super) trait Capture {
         inverse_normalization: f64,
     );
     fn correction(&mut self, iteration: usize, pairs: &[(Vec<f64>, Vec<f64>)]);
-    fn refinement(&mut self, phase: CapturedRefinement, record: &ChannelTransportRefinement3);
-    fn measured(&mut self, sample: CapturedMeasurement<'_>);
+    fn measured(&mut self, sample: CapturedMeasurement);
 }
 
 impl ChannelStokes3 {
@@ -185,15 +172,6 @@ impl ChannelStokes3 {
 }
 
 impl ChannelTransportLimits3 {
-    #[cfg(test)]
-    pub(super) fn gate_captured(
-        self,
-        d: &ChannelTransportDiagnostics3,
-        converged: bool,
-    ) -> Result<(), Error> {
-        self.gate(d, converged)
-    }
-
     fn gate(self, d: &ChannelTransportDiagnostics3, converged: bool) -> Result<(), Error> {
         use ChannelQuantity3 as Q;
         use ChannelTransportQuantity3 as T;
@@ -427,10 +405,6 @@ impl<'a> ChannelState3<'a> {
         )?;
         let initial_residual = baseline.residual();
         drop(baseline);
-        #[cfg(test)]
-        if let Some(tap) = &mut capture {
-            tap.baseline(source_cfl, initial_residual);
-        }
         let mut previous_residual = initial_residual;
         let mut refinement = None;
         let mut refinement_used = false;
@@ -521,12 +495,8 @@ impl<'a> ChannelState3<'a> {
             if let Some(tap) = &mut capture {
                 tap.measured(CapturedMeasurement {
                     trial: CapturedTrial::Raw(iteration),
-                    diagnostics: &diagnostics,
                     previous_residual,
-                    residual,
                     actual,
-                    outgoing_cfl,
-                    operations: before - budget.remaining(),
                     converged,
                 });
             }
@@ -574,15 +544,10 @@ impl<'a> ChannelState3<'a> {
                 record.operations = refinement_before - budget.remaining();
                 #[cfg(test)]
                 if let Some(tap) = &mut capture {
-                    tap.refinement(CapturedRefinement::Original, &record);
                     tap.measured(CapturedMeasurement {
                         trial: CapturedTrial::Refined(iteration),
-                        diagnostics: &diagnostics,
                         previous_residual,
-                        residual,
                         actual,
-                        outgoing_cfl,
-                        operations: before - budget.remaining(),
                         converged,
                     });
                 }

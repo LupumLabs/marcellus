@@ -31,6 +31,7 @@ from navier import (
     ResidueSignTask,
     UnitSignTask,
 )
+from navier._native import UNIT_SIGN_MAX_LEAVES
 
 EnvironmentDomain = Literal[
     "unit_sign", "action", "film", "residue_sign", "observation", "barrier"
@@ -357,8 +358,11 @@ def _normalize_sign_evidence(obj: Any, field: str, budget: _NormBudget) -> dict[
     if kind == "subdivision":
         out["factor"] = _req_int_list(_require_key(d, "factor", field), f"{field}.factor", 33, budget)
         raw_leaves = _require_key(d, "leaves", field)
-        if not isinstance(raw_leaves, (list, tuple)) or len(raw_leaves) > 1024:
-            raise ActionParseError("invalid_field", f"{field}.leaves must be a list of <= 1024 pairs")
+        if not isinstance(raw_leaves, (list, tuple)) or len(raw_leaves) > UNIT_SIGN_MAX_LEAVES:
+            raise ActionParseError(
+                "invalid_field",
+                f"{field}.leaves must be a list of <= {UNIT_SIGN_MAX_LEAVES} pairs",
+            )
         out["leaves"] = [
             _req_pair_int(it, f"{field}.leaves[{i}]", budget, 0, _U32_MAX, 0, _U64_MAX)
             for i, it in enumerate(raw_leaves)
@@ -696,7 +700,9 @@ def parse_action(
             "kind": "probe_leaves",
             "factor": _req_int_list(_require_key(d, "factor", "probe_leaves"), "factor", 33, budget),
             "max_depth": _req_exact_int(d.get("max_depth", 20), "max_depth", 0, _U32_MAX),
-            "max_leaves": _req_exact_int(d.get("max_leaves", 256), "max_leaves", 0, 1024),
+            "max_leaves": _req_exact_int(
+                d.get("max_leaves", 256), "max_leaves", 0, UNIT_SIGN_MAX_LEAVES
+            ),
         }
 
     if domain == "action":

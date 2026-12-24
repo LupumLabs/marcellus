@@ -3,10 +3,6 @@ use navier::cartesian::*;
 
 #[path = "channel3_transport/analytic.rs"]
 mod analytic;
-#[path = "channel3_transport/campaign.rs"]
-mod campaign;
-#[path = "channel3_transport/capture_diagnosis.rs"]
-mod capture_diagnosis;
 #[path = "channel3_transport/coordinates.rs"]
 mod coordinates;
 #[path = "channel3_transport/dense.rs"]

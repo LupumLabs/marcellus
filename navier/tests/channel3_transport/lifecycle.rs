@@ -322,27 +322,10 @@ fn centered_prepare_commit_drop_refusals_preserve_full_history_words_and_allocat
     work.finish("commit-history");
 }
 
-pub(super) struct ResidualFixture<'a> {
-    pub label: &'static str,
-    pub grid: Grid,
-    pub method: ChannelMethod3,
-    pub source: &'a [f64],
-    pub pairs: &'a [(&'a [f64], &'a [f64])],
-    pub forces: &'a [&'a [f64]],
-    pub dt: f64,
-    pub exact_observer: bool,
-    pub native_summary: Option<String>,
-}
 #[test]
 fn original_residual_detects_stale_convection_wrong_pressure_missing_wall_and_corrupt_first_stage()
 {
-    let mut h = Harness::small();
-    original_residual_controls(&mut h, |_, _| {});
-}
-pub(super) fn original_residual_controls(
-    h: &mut Harness,
-    mut capture: impl FnMut(ResidualFixture<'_>, &mut Harness),
-) {
+    let h = &mut Harness::small();
     let op = operator([3, 3, 4], [1.5, 2.25, 5.0], 0.25);
     let g = Grid::new(&op);
     let old = dense::source(g, 0.02, h);
@@ -352,34 +335,6 @@ pub(super) fn original_residual_controls(
     let effective = c.iter().map(|v| -v).collect::<Vec<_>>();
     let mut state = op.state(old.clone(), h.zeros(g.n), 0.0).unwrap();
     let mut native = Native::new(resources::linear(g.shape, 2));
-    capture(
-        ResidualFixture {
-            label: "original_nonlinear_inputs",
-            grid: g,
-            method: ChannelMethod3::RadauIIA,
-            source: &old,
-            pairs: &[],
-            forces: &[&forcing[0], &forcing[1]],
-            dt,
-            exact_observer: false,
-            native_summary: None,
-        },
-        h,
-    );
-    capture(
-        ResidualFixture {
-            label: "generator_linear_inputs",
-            grid: g,
-            method: ChannelMethod3::RadauIIA,
-            source: &old,
-            pairs: &[],
-            forces: &[&effective, &effective],
-            dt,
-            exact_observer: false,
-            native_summary: None,
-        },
-        h,
-    );
     let lagged = state
         .prepare_radau(
             op.acceleration(effective.clone()).unwrap(),
@@ -404,26 +359,6 @@ pub(super) fn original_residual_controls(
         (last.velocity().values(), last.pressure().values()),
     ];
     let f = [forcing[0].as_slice(), forcing[1].as_slice()];
-    capture(
-        ResidualFixture {
-            label: "stale_convection",
-            grid: g,
-            method: ChannelMethod3::RadauIIA,
-            source: &old,
-            pairs: &pairs,
-            forces: &f,
-            dt,
-            exact_observer: true,
-            native_summary: Some(format!(
-                "operations={} remaining={} work={:?} stages={:?}",
-                lagged.receipt().operations(),
-                native.budget.remaining(),
-                lagged.receipt().diagnostics().work,
-                lagged.receipt().diagnostics().stages()
-            )),
-        },
-        h,
-    );
     let own = observer::assess(g, ChannelMethod3::RadauIIA, &old, &pairs, &f, dt, h);
     assert!(own.stages.iter().any(|s| maximum(&s.residual) > 1e-8));
     close(own.work.defect, 0.0, 1e-12);
@@ -448,20 +383,6 @@ pub(super) fn original_residual_controls(
     let mut corrupt = first.velocity().values().to_vec();
     corrupt[0] += 0.125;
     let corrupt = op.velocity(corrupt).unwrap();
-    capture(
-        ResidualFixture {
-            label: "native_corrupt_velocity",
-            grid: g,
-            method: ChannelMethod3::RadauIIA,
-            source: &old,
-            pairs: &[(corrupt.values(), first.pressure().values()), pairs[1]],
-            forces: &f,
-            dt,
-            exact_observer: false,
-            native_summary: None,
-        },
-        h,
-    );
     let dv = op
         .measure_centered_radau(
             &source,
@@ -475,42 +396,11 @@ pub(super) fn original_residual_controls(
             &mut native_measure.budget,
         )
         .unwrap();
-    capture(
-        ResidualFixture {
-            label: "native_corrupt_velocity_result",
-            grid: g,
-            method: ChannelMethod3::RadauIIA,
-            source: &old,
-            pairs: &[],
-            forces: &[],
-            dt,
-            exact_observer: false,
-            native_summary: Some(format!(
-                "remaining={} diagnostics={dv:?}",
-                native_measure.budget.remaining()
-            )),
-        },
-        h,
-    );
     assert!(maximum(dv.stages()[0].momentum_residual()) > 1.0);
     assert!(maximum(dv.stages()[1].momentum_residual()) > 1.0);
     let mut corruptp = first.pressure().values().to_vec();
     corruptp[1] += 0.25;
     let corruptp = op.pressure(corruptp).unwrap();
-    capture(
-        ResidualFixture {
-            label: "native_corrupt_pressure",
-            grid: g,
-            method: ChannelMethod3::RadauIIA,
-            source: &old,
-            pairs: &[(first.velocity().values(), corruptp.values()), pairs[1]],
-            forces: &f,
-            dt,
-            exact_observer: false,
-            native_summary: None,
-        },
-        h,
-    );
     let dp = op
         .measure_centered_radau(
             &source,
@@ -524,23 +414,6 @@ pub(super) fn original_residual_controls(
             &mut native_measure.budget,
         )
         .unwrap();
-    capture(
-        ResidualFixture {
-            label: "native_corrupt_pressure_result",
-            grid: g,
-            method: ChannelMethod3::RadauIIA,
-            source: &old,
-            pairs: &[],
-            forces: &[],
-            dt,
-            exact_observer: false,
-            native_summary: Some(format!(
-                "remaining={} diagnostics={dp:?}",
-                native_measure.budget.remaining()
-            )),
-        },
-        h,
-    );
     assert!(maximum(dp.stages()[0].momentum_residual()) > 0.1);
     assert_eq!(
         dp.stages()[1].momentum_residual(),
@@ -555,38 +428,7 @@ pub(super) fn original_residual_controls(
     p[1] = 1.0;
     let zero_u = h.zeros(g.m);
     let zero_f = h.zeros(g.m);
-    capture(
-        ResidualFixture {
-            label: "native_wrong_pressure",
-            grid: g,
-            method: ChannelMethod3::BackwardEuler,
-            source: &zero_u,
-            pairs: &[(&zero_u, &p)],
-            forces: &[&zero_f],
-            dt,
-            exact_observer: false,
-            native_summary: None,
-        },
-        h,
-    );
     let d = measurement(&op, &zero_u, &p, &zero_f, dt);
-    capture(
-        ResidualFixture {
-            label: "native_wrong_pressure_result",
-            grid: g,
-            method: ChannelMethod3::BackwardEuler,
-            source: &zero_u,
-            pairs: &[],
-            forces: &[],
-            dt,
-            exact_observer: false,
-            native_summary: Some(format!(
-                "measurement_bound={} diagnostics={d:?}",
-                resources::assessment(g.shape, 1)
-            )),
-        },
-        h,
-    );
     assert_eq!(d.work.defect, 0.0);
     assert_eq!(d.stages()[0].maximum_divergence(), 0.0);
     assert!(d.stages()[0].maximum_momentum() > 0.1);
@@ -602,20 +444,6 @@ pub(super) fn original_residual_controls(
     }
     let zero_p = h.zeros(g.n);
     let zero_f = h.zeros(g.m);
-    capture(
-        ResidualFixture {
-            label: "missing_wall_sink",
-            grid: g,
-            method: ChannelMethod3::BackwardEuler,
-            source: &old,
-            pairs: &[(&candidate, &zero_p)],
-            forces: &[&zero_f],
-            dt,
-            exact_observer: true,
-            native_summary: None,
-        },
-        h,
-    );
     let own = observer::assess(
         g,
         ChannelMethod3::BackwardEuler,

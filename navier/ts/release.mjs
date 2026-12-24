@@ -1,15 +1,13 @@
 // Assemble one registry tarball. Local npm pack remains a private, single-host build.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
-  copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-  realpathSync, renameSync, rmSync, writeFileSync,
+  copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
+  renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const companion = "minerva-1a6fbccb4a0d3893bb3269114093d3d383c1e7de";
 const npm = process.env.npm_execpath;
 const output = resolve("release");
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "navier-release-")));
@@ -33,21 +31,6 @@ function copy(from, to) {
   });
 }
 
-// The pinned sibling can be a linked checkout with no usable Git metadata.
-// Hash the exact copied files before archiving or compiling them.
-function checkCompanion() {
-  const root = join(source, companion);
-  const hash = createHash("sha256");
-  for (const path of readdirSync(root, { recursive: true }).sort()) {
-    const file = join(root, path);
-    if (lstatSync(file).isFile()) {
-      hash.update(path).update("\0").update(createHash("sha256").update(readFileSync(file)).digest());
-    }
-  }
-  assert.equal(hash.digest("hex"), "4fc4907cc6fa2aef18844dda9f3b8edcfd61c8e23f7bf0c6fe71887ac919a70c",
-    "Minerva source differs from the release snapshot");
-}
-
 function snapshot() {
   // Exclude other staged and untracked workspace changes from the published binaries and source.
   const crates = ["navier-action", "navier-arith", "navier-core", "navier-env", "navier-rounding", "stokes"];
@@ -66,17 +49,7 @@ function snapshot() {
                       ...bindings.split("\0").filter(Boolean)]) {
     copy(path, join(ts, path));
   }
-  for (const name of ["minerva", "vav", "issy", "potentia", "affectus"]) {
-    const paths = ["src", "Cargo.toml", "README.md", "LICENSE-APACHE", "LICENSE-MIT"];
-    // Cargo validates explicit targets when testing the parent workspace.
-    if (name === "vav" || name === "issy") paths.push("examples", "tests");
-    if (name === "vav") paths.push("agda", "rzk");
-    for (const path of paths) {
-      copy(join("../..", companion, name, path), join(source, companion, name, path));
-    }
-  }
-  checkCompanion();
-  run(source, "tar", "-czf", join(temp, "source.tar.gz"), "navier", companion);
+  run(source, "tar", "-czf", join(temp, "source.tar.gz"), "navier");
 }
 
 try {

@@ -428,16 +428,10 @@ impl ResidueSignEnv {
             scale: parsed_scale,
             schedule: parsed_schedule,
         };
-        let mut env_copy = self.inner.clone();
-        let (next_env, step) = py
-            .detach(|| {
-                run_on_worker_stack(move || {
-                    let step = env_copy.step_ref(&action);
-                    (env_copy, step)
-                })
-            })
+        // Steps in place, so work billed before a panic stays billed.
+        let step = py
+            .detach(|| run_on_worker_stack(|| self.inner.step_ref(&action)))
             .map_err(|e| PyRuntimeError::new_err(format!("worker thread spawn failed: {e}")))?;
-        self.inner = next_env;
         step_outcome_to_dict(py, &step)
     }
 

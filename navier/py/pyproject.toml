@@ -1,5 +1,5 @@
 [build-system]
-# The source archive exclusion below relies on this release's path matching.
+# Pinned: `tests/test_distribution.py` checks the archive this release lays out.
 requires = ["maturin==1.16.0"]
 build-backend = "maturin"
 
@@ -7,10 +7,12 @@ build-backend = "maturin"
 name = "navier"
 dynamic = ["version"]
 description = "Conservative transport, exact certificate verification kernels, and six work-metered RLVR environments with TRL and verl adapters"
-readme = "README.md"
+# The source archive is rooted at the repository, beside its own README.md and LICENSE.
+# This path and the name LICENSE.txt keep the package's copies apart from those.
+readme = "../py/README.md"
 requires-python = ">=3.10"
 license = "AGPL-3.0-only"
-license-files = ["LICENSE", "THIRD-PARTY-NOTICES.txt"]
+license-files = ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: 3",
@@ -26,8 +28,6 @@ module-name = "navier._native"
 python-source = "python"
 compatibility = "pypi"
 locked = true
-# Omit the copied parent workspace manifest, whose extra members are outside the archive.
-exclude = [{ path = "/navier-*/Cargo.toml", format = "sdist" }]
 
 [tool.uv]
 cache-keys = [
@@ -35,7 +35,7 @@ cache-keys = [
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
     { file = "README.md" },
-    { file = "LICENSE" },
+    { file = "LICENSE.txt" },
     { file = "THIRD-PARTY-NOTICES.txt" },
     { file = "src/**/*.rs" },
     { file = "python/**/*" },

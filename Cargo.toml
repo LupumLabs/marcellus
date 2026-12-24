@@ -27,6 +27,9 @@ exclude = [
 [profile.test]
 # Numerical regression sweeps are expensive without optimization.
 opt-level = 1
+# With CARGO_INCREMENTAL=0, as in CI, the default 16 units are so large that
+# rustc 1.100 overflows its stack optimizing the navier tests.
+codegen-units = 256
 debug-assertions = true
 overflow-checks = true
 

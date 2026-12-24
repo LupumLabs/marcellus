@@ -22,7 +22,7 @@ use navier_env::{
     ActionGradedOutcome, ActionObservation, ActionStep, ActionStepCertified, ActionStepRefusal,
     ActionTask as RustActionTask, ActionVerdict, DEFAULT_ACTION_BUDGET, Difficulty, Environment,
     EpisodeStatus, eval_batch_parallel, generate_action_task as rust_generate_action_task,
-    run_on_worker_stack,
+    reference_action_certificates, run_on_worker_stack,
 };
 use num_rational::BigRational;
 use pyo3::{
@@ -859,6 +859,100 @@ fn point2_to_py(py: Python<'_>, p: &Point2) -> PyResult<Py<PyAny>> {
     Ok(PyTuple::new(py, [x, y])?.into_any().unbind())
 }
 
+fn poly_to_py(py: Python<'_>, poly: &RatPoly) -> PyResult<Vec<Py<PyAny>>> {
+    let coeffs = poly.coeffs().iter();
+    coeffs.map(|c| big_rational_to_fraction(py, c)).collect()
+}
+
+fn polys_to_py<'a>(
+    py: Python<'_>,
+    polys: impl IntoIterator<Item = &'a RatPoly>,
+) -> PyResult<Vec<Vec<Py<PyAny>>>> {
+    polys.into_iter().map(|p| poly_to_py(py, p)).collect()
+}
+
+fn sign_evidence_to_py<'py>(
+    py: Python<'py>,
+    evidence: &[SignEvidence],
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    let to_dict = |evidence: &SignEvidence| {
+        let SignEvidence::Subdivision {
+            scale,
+            left_order,
+            right_order,
+            root,
+            factor,
+            leaves,
+        } = evidence
+        else {
+            // The producer behind the references only subdivides.
+            return Err(PyRuntimeError::new_err("reference has weighted evidence"));
+        };
+        let leaves: Vec<_> = leaves.iter().map(|l| (l.depth, l.index)).collect();
+        let d = PyDict::new(py);
+        d.set_item("kind", "subdivision")?;
+        d.set_item("scale", scale)?;
+        d.set_item("left_order", left_order)?;
+        d.set_item("right_order", right_order)?;
+        d.set_item("root", root)?;
+        d.set_item("factor", factor)?;
+        d.set_item("leaves", leaves)?;
+        Ok(d)
+    };
+    evidence.iter().map(to_dict).collect()
+}
+
+fn dual_certificate_to_py<'py>(
+    py: Python<'py>,
+    cert: &DualArcCertificate,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mut pieces = Vec::with_capacity(cert.pieces.len());
+    for p in &cert.pieces {
+        let d = PyDict::new(py);
+        d.set_item("stop", big_rational_to_fraction(py, &p.stop)?)?;
+        d.set_item("costate", polys_to_py(py, &p.costate)?)?;
+        let tests = p.tests.iter().map(|z| polys_to_py(py, z));
+        d.set_item("tests", tests.collect::<PyResult<Vec<_>>>()?)?;
+        d.set_item("envelope", poly_to_py(py, &p.envelope)?)?;
+        d.set_item("rate_evidence", sign_evidence_to_py(py, &p.rate_evidence)?)?;
+        d.set_item(
+            "vertex_evidence",
+            sign_evidence_to_py(py, &p.vertex_evidence)?,
+        )?;
+        pieces.push(d);
+    }
+    let out = PyDict::new(py);
+    out.set_item("cut", cert.cut)?;
+    out.set_item("pieces", pieces)?;
+    Ok(out)
+}
+
+fn primal_witness_to_py<'py>(
+    py: Python<'py>,
+    witness: &PrimalPathWitness,
+) -> PyResult<Bound<'py, PyDict>> {
+    let mut pieces = Vec::with_capacity(witness.pieces.len());
+    for p in &witness.pieces {
+        let d = PyDict::new(py);
+        d.set_item("stop", big_rational_to_fraction(py, &p.stop)?)?;
+        d.set_item("path", polys_to_py(py, &p.path)?)?;
+        d.set_item("term_upper", polys_to_py(py, &p.term_upper)?)?;
+        for (key, evidence) in [
+            ("rate_evidence", p.rate_evidence.as_slice()),
+            ("hull_evidence", &p.hull_evidence),
+            ("mass_pos_evidence", &p.mass_pos_evidence),
+            ("upper_evidence", &p.upper_evidence),
+        ] {
+            d.set_item(key, sign_evidence_to_py(py, evidence)?)?;
+        }
+        pieces.push(d);
+    }
+    let out = PyDict::new(py);
+    out.set_item("cut", witness.cut)?;
+    out.set_item("pieces", pieces)?;
+    Ok(out)
+}
+
 fn opt_rat_to_py(py: Python<'_>, r: Option<&BigRational>) -> PyResult<Py<PyAny>> {
     match r {
         Some(v) => big_rational_to_fraction(py, v),
@@ -1313,17 +1407,10 @@ impl ActionEnv {
         py: Python<'py>,
         raw_action: RawActionStep,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let mut env_copy = self.inner.clone();
-        let (next_env, step) = py
-            .detach(|| {
-                run_on_worker_stack(move || {
-                    let action = raw_action.into_canonical();
-                    let step = env_copy.step_ref(&action);
-                    (env_copy, step)
-                })
-            })
+        // Steps in place, so work billed before a panic stays billed.
+        let step = py
+            .detach(|| run_on_worker_stack(|| self.inner.step_ref(&raw_action.into_canonical())))
             .map_err(|e| PyRuntimeError::new_err(format!("worker thread spawn failed: {e}")))?;
-        self.inner = next_env;
         step_outcome_to_dict(py, &step)
     }
 }
@@ -1353,6 +1440,36 @@ pub fn generate_action_task<'py>(
     d.set_item("difficulty", format_difficulty(g.difficulty))?;
     d.set_item("feasible_contact", point2_to_py(py, &g.feasible_contact)?)?;
     Ok(d)
+}
+
+/// Reference solution of `generate_action_task(seed, difficulty)`, as the steps
+/// `parse_action` takes: the dual, the primal, then `finish`.
+///
+/// This is a solution, for benchmarks and tests. Never show it to a policy.
+#[pyfunction]
+#[pyo3(signature = (seed, difficulty=None))]
+pub fn reference_action_steps<'py>(
+    py: Python<'py>,
+    seed: &Bound<'_, PyAny>,
+    difficulty: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    let seed = extract_u64(seed, "seed")?;
+    let difficulty = difficulty.map_or(Ok(Difficulty::Medium), parse_difficulty_obj)?;
+    let (cert, witness) = py
+        .detach(|| {
+            run_on_worker_stack(|| {
+                reference_action_certificates(&rust_generate_action_task(seed, difficulty))
+            })
+        })
+        .map_err(|e| PyRuntimeError::new_err(format!("worker thread spawn failed: {e}")))?
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+    let [dual, primal, finish] = [PyDict::new(py), PyDict::new(py), PyDict::new(py)];
+    dual.set_item("kind", "dual")?;
+    dual.set_item("certificate", dual_certificate_to_py(py, &cert)?)?;
+    primal.set_item("kind", "primal")?;
+    primal.set_item("witness", primal_witness_to_py(py, &witness)?)?;
+    finish.set_item("kind", "finish")?;
+    Ok(vec![dual, primal, finish])
 }
 
 /// One-shot verification of an untrusted `DualArcCertificate` against `task`.
@@ -1762,6 +1879,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<ActionTask>()?;
     module.add_class::<ActionEnv>()?;
     module.add_function(wrap_pyfunction!(generate_action_task, module)?)?;
+    module.add_function(wrap_pyfunction!(reference_action_steps, module)?)?;
     module.add_function(wrap_pyfunction!(verify_dual_arc, module)?)?;
     module.add_function(wrap_pyfunction!(verify_primal_path, module)?)?;
     module.add_function(wrap_pyfunction!(evaluate_action_batch, module)?)?;

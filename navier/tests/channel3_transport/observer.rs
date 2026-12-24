@@ -8,27 +8,16 @@ pub(super) struct Stage {
     pub ordinary_residual: Vec<f64>,
     pub exact_momentum: exact::Maximum,
     pub derivative_discrepancy: f64,
-    pub residual_discrepancy: f64,
     pub divergence: Vec<f64>,
     pub work: ChannelTransportStageWork3,
     pub inheritance: f64,
     pub reconstruction: f64,
-    pub linear: Option<LinearStage>,
-}
-#[derive(Debug)]
-pub(super) struct LinearStage {
-    pub residual: Vec<f64>,
-    pub ordinary_residual: Vec<f64>,
-    pub exact_momentum: exact::Maximum,
-    pub work: ChannelStageWork3,
-    pub residual_discrepancy: f64,
 }
 #[derive(Debug)]
 pub(super) struct Observation {
     pub stages: Vec<Stage>,
     pub work: ChannelTransportWork3,
     pub source_divergence: f64,
-    pub linear_work: Option<ChannelWork3>,
 }
 pub(super) fn derivative(
     method: ChannelMethod3,
@@ -99,33 +88,10 @@ pub(super) fn assess(
     dt: f64,
     h: &mut Harness,
 ) -> Observation {
-    evaluate(g, (method, false), old, pairs, forcing, dt, h)
-}
-pub(super) fn assess_stokes(
-    g: Grid,
-    method: ChannelMethod3,
-    old: &[f64],
-    pairs: &[(&[f64], &[f64])],
-    forcing: &[&[f64]],
-    dt: f64,
-    h: &mut Harness,
-) -> Observation {
-    evaluate(g, (method, true), old, pairs, forcing, dt, h)
-}
-fn evaluate(
-    g: Grid,
-    equation: (ChannelMethod3, bool),
-    old: &[f64],
-    pairs: &[(&[f64], &[f64])],
-    forcing: &[&[f64]],
-    dt: f64,
-    h: &mut Harness,
-) -> Observation {
-    let (method, stokes) = equation;
     let s = stages(method);
     assert_eq!(pairs.len(), s);
     assert_eq!(forcing.len(), s);
-    h.admit((8 + (11 + 2 * usize::from(stokes)) * s) * g.m + (3 + 4 * s) * g.n);
+    h.admit((8 + 11 * s) * g.m + (3 + 4 * s) * g.n);
     let source_divergence = maximum(&g.divergence(old, h));
     let endpoint = pairs[s - 1].0;
     let mut total = ChannelTransportWork3::default();
@@ -143,8 +109,6 @@ fn evaluate(
         };
     });
     let mut observed = Vec::with_capacity(s);
-    let mut linear_momentum = momentum;
-    let mut linear_work = ChannelWork3::default();
     for i in 0..s {
         let (v, p) = pairs[i];
         let factor = dt * if s == 1 { 1.0 } else { [0.75, 0.25][i] };
@@ -158,14 +122,7 @@ fn evaluate(
         assert!(dt.is_finite() && dt > 0.0);
         let denominator = h.exact.word(dt).integer(if s == 1 { 1 } else { 2 });
         let mut exact_momentum = exact::Maximum::new(denominator.copy());
-        let mut linear = stokes.then(|| LinearStage {
-            residual: h.zeros(g.m),
-            ordinary_residual: h.zeros(g.m),
-            exact_momentum: exact::Maximum::new(denominator.copy()),
-            work: ChannelStageWork3::default(),
-            residual_discrepancy: 0.0,
-        });
-        let (mut derivative_discrepancy, mut residual_discrepancy) = (0.0_f64, 0.0_f64);
+        let mut derivative_discrepancy = 0.0_f64;
         let mut work = ChannelTransportStageWork3::default();
         work.flow.interior_dissipation = interior;
         work.flow.wall_dissipation = wall;
@@ -180,36 +137,12 @@ fn evaluate(
             ordinary_residual[k] = kdot + c[k] - lap[k] + grad[k] - forcing[i][k];
             h.rows(1);
             let numerator = exact_numerator(method, old[k], &u, i, k, &h.exact);
-            let spatial = g.exact_spatial(v, p, a, q, &h.exact, false);
+            let spatial = g.exact_spatial(v, p, a, q, &h.exact);
             let scaled = exact_h(&numerator, &spatial, forcing[i][k], &denominator, &h.exact);
             residual[k] = scaled.quotient(&denominator);
             derivative_discrepancy =
                 derivative_discrepancy.max(discrepancy(kdot, numerator.quotient(&denominator)));
-            residual_discrepancy =
-                residual_discrepancy.max(discrepancy(ordinary_residual[k], residual[k]));
             exact_momentum.update(scaled, k);
-            if let Some(linear) = &mut linear {
-                h.rows(1);
-                // Form the original linear row directly, before any quotient.
-                let spatial = spatial
-                    .viscous
-                    .copy()
-                    .neg()
-                    .add(&spatial.gradient)
-                    .sub(&h.exact.word(forcing[i][k]));
-                let scaled = numerator.add(&denominator.mul(&spatial));
-                let r = scaled.quotient(&denominator);
-                linear.residual[k] = r;
-                linear.ordinary_residual[k] = kdot - lap[k] + grad[k] - forcing[i][k];
-                linear.residual_discrepancy = linear
-                    .residual_discrepancy
-                    .max(discrepancy(linear.ordinary_residual[k], r));
-                linear.exact_momentum.update(scaled, k);
-                let wr = factor * g.volume * v[k] * r;
-                linear.work.residual_work += wr;
-                linear.work.absolute_residual_work += wr.abs();
-                linear.work.residual_momentum[a] += g.volume * r;
-            }
             inheritance = inheritance.max((dual[k] - g.inherited(&div, a, q)).abs());
             let reconstruct = if s == 1 {
                 old[k] + dt * kdot
@@ -246,23 +179,6 @@ fn evaluate(
             work.flow.absolute_pressure_work += wp.abs();
         }
         work.convection_pairing_defect = work.convection_work - work.divergence_work;
-        if let Some(linear) = &mut linear {
-            let residual = linear.work;
-            linear.work = work.flow;
-            linear.work.residual_work = residual.residual_work;
-            linear.work.absolute_residual_work = residual.absolute_residual_work;
-            linear.work.residual_momentum = residual.residual_momentum;
-            linear_work.residual_work += residual.residual_work;
-            linear_work.absolute_residual_work += residual.absolute_residual_work;
-            for (a, momentum) in linear_momentum.iter_mut().enumerate() {
-                *momentum -= factor
-                    * (linear.work.external_momentum[a]
-                        + linear.work.residual_momentum[a]
-                        + linear.work.pressure_momentum[a]
-                        + wall_momentum[0][a]
-                        + wall_momentum[1][a]);
-            }
-        }
         for (a, momentum) in momentum.iter_mut().enumerate() {
             work.cut_balance[a] += cut[0][a] + cut[1][a];
             *momentum -= factor
@@ -294,12 +210,10 @@ fn evaluate(
             ordinary_residual,
             exact_momentum,
             derivative_discrepancy,
-            residual_discrepancy,
             divergence: div,
             work,
             inheritance,
             reconstruction,
-            linear,
         });
     }
     total.convection_pairing_defect = total.convection_work - total.divergence_work;
@@ -312,93 +226,10 @@ fn evaluate(
         - total.external_work
         - total.residual_work
         - total.pressure_work;
-    if stokes {
-        linear_work.old_energy = total.old_energy;
-        linear_work.energy = total.energy;
-        linear_work.temporal_loss = total.temporal_loss;
-        linear_work.interior_loss = total.interior_loss;
-        linear_work.wall_loss = total.wall_loss;
-        linear_work.external_work = total.external_work;
-        linear_work.absolute_external_work = total.absolute_external_work;
-        linear_work.pressure_work = total.pressure_work;
-        linear_work.absolute_pressure_work = total.absolute_pressure_work;
-        linear_work.momentum_defect = linear_momentum;
-        linear_work.defect = linear_work.energy - linear_work.old_energy
-            + linear_work.temporal_loss
-            + linear_work.interior_loss
-            + linear_work.wall_loss
-            - linear_work.external_work
-            - linear_work.residual_work
-            - linear_work.pressure_work;
-    }
     Observation {
         stages: observed,
         work: total,
         source_divergence,
-        linear_work: stokes.then_some(linear_work),
-    }
-}
-
-pub(super) fn compare_linear(o: &Observation, d: &ChannelDiagnostics3, tolerance: f64) {
-    close(d.source_divergence, o.source_divergence, tolerance);
-    for (stage, native) in o.stages.iter().zip(d.stages()) {
-        let linear = stage.linear.as_ref().unwrap();
-        for (&own, &native) in linear.residual.iter().zip(native.momentum_residual()) {
-            close(native, own, tolerance);
-        }
-        for (&own, &native) in stage.divergence.iter().zip(native.divergence()) {
-            close(native, own, tolerance);
-        }
-        close(native.reconstruction, stage.reconstruction, tolerance);
-        let (a, b) = (&linear.work, &native.work);
-        for (a, b) in [
-            (a.interior_dissipation, b.interior_dissipation),
-            (a.wall_dissipation, b.wall_dissipation),
-            (a.external_work, b.external_work),
-            (a.absolute_external_work, b.absolute_external_work),
-            (a.residual_work, b.residual_work),
-            (a.absolute_residual_work, b.absolute_residual_work),
-            (a.pressure_work, b.pressure_work),
-            (a.absolute_pressure_work, b.absolute_pressure_work),
-        ] {
-            close(b, a, tolerance);
-        }
-        for axis in 0..3 {
-            for (a, b) in [
-                (a.external_momentum[axis], b.external_momentum[axis]),
-                (a.residual_momentum[axis], b.residual_momentum[axis]),
-                (a.pressure_momentum[axis], b.pressure_momentum[axis]),
-            ] {
-                close(b, a, tolerance);
-            }
-            for side in 0..2 {
-                close(
-                    b.wall_momentum[side][axis],
-                    a.wall_momentum[side][axis],
-                    tolerance,
-                );
-            }
-        }
-    }
-    let (a, b) = (o.linear_work.unwrap(), d.work);
-    for (a, b) in [
-        (a.old_energy, b.old_energy),
-        (a.energy, b.energy),
-        (a.temporal_loss, b.temporal_loss),
-        (a.interior_loss, b.interior_loss),
-        (a.wall_loss, b.wall_loss),
-        (a.external_work, b.external_work),
-        (a.absolute_external_work, b.absolute_external_work),
-        (a.residual_work, b.residual_work),
-        (a.absolute_residual_work, b.absolute_residual_work),
-        (a.pressure_work, b.pressure_work),
-        (a.absolute_pressure_work, b.absolute_pressure_work),
-        (a.defect, b.defect),
-    ] {
-        close(b, a, tolerance);
-    }
-    for axis in 0..3 {
-        close(b.momentum_defect[axis], a.momentum_defect[axis], tolerance);
     }
 }
 

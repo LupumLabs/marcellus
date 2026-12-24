@@ -5,7 +5,9 @@
 //! (`Certified` or `Refuted`) strictly outscores any `Inconclusive` or `Refused`
 //! attempt regardless of work spent.
 
-use navier_core::{Verdict, WorkBudget, WorkUsage};
+use core::convert::Infallible;
+
+use navier_core::{CanonicalId, Verdict, WorkBudget, WorkUsage};
 use num_bigint::BigUint;
 use num_integer::Integer;
 use num_traits::{ToPrimitive, Zero};
@@ -32,6 +34,25 @@ pub struct GradedOutcome {
     pub settled: bool,
     /// Efficiency penalty subtracted from a settled reward (`0.0` when unsettled).
     pub work_penalty: f64,
+}
+
+const UNSETTLED: GradedOutcome = GradedOutcome {
+    reward: 0.0,
+    settled: false,
+    work_penalty: 0.0,
+};
+
+/// Settling receipt that names the task it settles, so a grader can refuse one
+/// earned on another task.
+pub trait TaskBoundReceipt {
+    /// Canonical identity of the settled task.
+    fn task_id(&self) -> &CanonicalId;
+}
+
+impl TaskBoundReceipt for Infallible {
+    fn task_id(&self) -> &CanonicalId {
+        match *self {}
+    }
 }
 
 /// Binary verifiable reward grader with optional bounded work-efficiency shaping.
@@ -81,6 +102,10 @@ impl BinaryVerdictGrader {
     }
 
     /// Grades a single verdict against cumulative usage and declared budget.
+    ///
+    /// Does not check which task the receipt settles: a verdict earned on
+    /// another task is paid in full. Use [`Self::grade_for_task`] when the
+    /// verdict does not come straight from the assigned episode.
     pub fn grade<C, W, I, R>(
         &self,
         verdict: &Verdict<C, W, I, R>,
@@ -88,11 +113,7 @@ impl BinaryVerdictGrader {
         budget: WorkBudget,
     ) -> GradedOutcome {
         if !verdict.is_settled() {
-            return GradedOutcome {
-                reward: 0.0,
-                settled: false,
-                work_penalty: 0.0,
-            };
+            return UNSETTLED;
         }
         let work_ratio = normalized_work_ratio(usage, budget);
         let work_penalty = self.settled_reward * self.efficiency_fraction * work_ratio;
@@ -102,6 +123,26 @@ impl BinaryVerdictGrader {
             settled: true,
             work_penalty,
         }
+    }
+
+    /// [`Self::grade`], but a receipt for any task other than
+    /// `expected_task_id` grades as unsettled.
+    pub fn grade_for_task<C: TaskBoundReceipt, W: TaskBoundReceipt, I, R>(
+        &self,
+        expected_task_id: &CanonicalId,
+        verdict: &Verdict<C, W, I, R>,
+        usage: WorkUsage,
+        budget: WorkBudget,
+    ) -> GradedOutcome {
+        let settled_task_id = match verdict {
+            Verdict::Certified(receipt) => receipt.task_id(),
+            Verdict::Refuted(receipt) => receipt.task_id(),
+            Verdict::Inconclusive(_) | Verdict::Refused(_) => return UNSETTLED,
+        };
+        if settled_task_id != expected_task_id {
+            return UNSETTLED;
+        }
+        self.grade(verdict, usage, budget)
     }
 }
 
@@ -221,7 +262,117 @@ mod tests {
         assert!(out.reward >= 0.5);
     }
 
+    /// `x * 2^1074`, an integer for every finite nonnegative `f64`.
+    fn units(x: f64) -> BigUint {
+        let bits = x.to_bits();
+        let fraction = bits & ((1 << 52) - 1);
+        match bits >> 52 {
+            0 => BigUint::from(fraction),
+            exponent => BigUint::from(fraction | 1 << 52) << (exponent - 1),
+        }
+    }
+
+    /// Definition of round-to-nearest-even: `num / den` lies between the exact
+    /// midpoints around `x`, touching one only if the significand of `x` is even.
+    fn is_nearest_even(num: &BigUint, den: &BigUint, x: f64) -> bool {
+        let value = num << 1075usize;
+        let even = x.to_bits() & 1 == 0;
+        let within = |inner: &BigUint, outer: &BigUint| inner < outer || (even && inner == outer);
+        within(&value, &((units(x) + units(x.next_up())) * den))
+            && (x == 0.0 || within(&((units(x) + units(x.next_down())) * den), &value))
+    }
+
+    /// `(2q + 1) / 2^shift + nudge / (3 * 2^shift)`: a midpoint of adjacent
+    /// `f64`s when `nudge == 0`, and just off one otherwise.
+    fn near_midpoint(q: u64, shift: usize, nudge: i8) -> (BigUint, BigUint) {
+        let num = BigUint::from(2 * u128::from(q) + 1) * 3u8;
+        let num = match nudge {
+            0 => num,
+            1.. => num + 1u8,
+            _ => num - 1u8,
+        };
+        (num, BigUint::from(3u8) << shift)
+    }
+
+    #[test]
+    fn unit_ratio_rounds_boundary_values_to_nearest_even() {
+        const MIN_NORMAL: u64 = 1 << 52;
+        // Subnormal midpoints: zero, the smallest subnormals, and the step into
+        // the normal range. Normal midpoints: both ends of a binade, up to 1.
+        let subnormal = [0, 1, 2, MIN_NORMAL - 2, MIN_NORMAL - 1].map(|q| (q, 1075));
+        let normal = [MIN_NORMAL, MIN_NORMAL + 1, 2 * MIN_NORMAL - 1]
+            .into_iter()
+            .flat_map(|q| [54, 55, 700, 1074].map(|shift| (q, shift)));
+        for (q, shift) in subnormal.into_iter().chain(normal) {
+            for nudge in [-1, 0, 1] {
+                let (num, den) = near_midpoint(q, shift, nudge);
+                let x = unit_ratio_to_f64_rne(&num, &den);
+                assert!(is_nearest_even(&num, &den, x), "{q} {shift} {nudge}: {x:e}");
+            }
+        }
+        // Far below the smallest subnormal, and exactly one.
+        let one = BigUint::from(1u8);
+        assert_eq!(unit_ratio_to_f64_rne(&one, &(&one << 5000usize)), 0.0);
+        assert_eq!(unit_ratio_to_f64_rne(&one, &one), 1.0);
+        // The oracle itself rejects both neighbours of a correct rounding.
+        let three = BigUint::from(3u8);
+        assert!(is_nearest_even(&one, &three, 1.0 / 3.0));
+        assert!(!is_nearest_even(&one, &three, (1.0f64 / 3.0).next_up()));
+        assert!(!is_nearest_even(&one, &three, (1.0f64 / 3.0).next_down()));
+    }
+
     proptest! {
+        #[test]
+        fn unit_ratio_is_the_nearest_even_f64(
+            a in 1u128..,
+            b in 1u128..,
+            shift in 0usize..1200,
+            q in 0u64..(1 << 53),
+            midpoint_shift in 54usize..=1075,
+            nudge in -1i8..=1,
+        ) {
+            let (num, den) = (BigUint::from(a.min(b)), BigUint::from(a.max(b)) << shift);
+            let x = unit_ratio_to_f64_rne(&num, &den);
+            prop_assert!(is_nearest_even(&num, &den, x), "{num} / {den} -> {x:e}");
+
+            let (num, den) = near_midpoint(q, midpoint_shift, nudge);
+            let x = unit_ratio_to_f64_rne(&num, &den);
+            prop_assert!(is_nearest_even(&num, &den, x), "{num} / {den} -> {x:e}");
+        }
+
+        #[test]
+        fn reward_never_increases_with_work_and_stops_at_the_floor(
+            settled_reward in 1e-3f64..1e3,
+            fraction in prop_oneof![0.0f64..0.5, Just(0.5f64.next_down())],
+            max in proptest::array::uniform3(1u64..),
+            used in proptest::array::uniform3(any::<u64>()),
+            extra in proptest::array::uniform3(any::<u64>()),
+        ) {
+            let grader = BinaryVerdictGrader::new(settled_reward, fraction).unwrap();
+            let budget = WorkBudget::new(max[0], max[1], max[2]);
+            let grade = |used: [u64; 3]| {
+                let usage = WorkUsage { read_words: used[0], rounds: used[1], actions: used[2] };
+                grader.grade(&Verdict::<(), (), (), ()>::Certified(()), usage, budget)
+            };
+            let floor = 0.5 * settled_reward;
+            let less = grade(used);
+            let more = grade(std::array::from_fn(|i| used[i].saturating_add(extra[i])));
+            prop_assert!(more.reward <= less.reward);
+            prop_assert!(more.work_penalty >= less.work_penalty);
+            for outcome in [less, more] {
+                prop_assert_eq!(
+                    outcome.reward,
+                    (settled_reward - outcome.work_penalty).max(floor)
+                );
+            }
+            // Full use at the largest admissible fraction lands on the floor,
+            // up to the one rounding of the penalty.
+            if fraction == 0.5f64.next_down() {
+                let full = grade(max).reward;
+                prop_assert!(full == floor || full == floor.next_up());
+            }
+        }
+
         #[test]
         fn settled_verdict_strictly_dominates_unsettled(
             settled_reward in 0.01f64..100.0,

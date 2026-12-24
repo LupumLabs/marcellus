@@ -98,9 +98,18 @@ work-metered, forkable RLVR environments (`unit_sign`, `action`, `film`,
 `residue_sign`, `observation`, and moving-sphere PDE `barrier`) with canonical
 task-ID binding, disjoint `split_seed` streams within each domain's injective
 index range, pure reward graders, and parallel batch verifiers. See
-`crates/navier-env/README.md` for the Rust protocol and `py/README.md` for the
-GIL-free Python bindings, canonical task deduplication and cross-split
-exclusion, TRL/`verl` reward adapters, atomic dataset exporter, zero-trust
-JSONL trajectory auditor, and `python -m navier.rlvr` CLI.
+[`navier-env`](https://crates.io/crates/navier-env) for the Rust protocol and
+[`navier` on PyPI](https://pypi.org/project/navier/) for the GIL-free Python
+bindings, canonical task deduplication and cross-split exclusion, TRL/`verl`
+reward adapters, atomic dataset exporter, zero-trust JSONL trajectory auditor,
+and `python -m navier.rlvr` CLI.
+
+The packages carry different scopes:
+
+| Package | Release | Contents |
+| --- | --- | --- |
+| Rust: `navier`, `navier-env` | 0.4.x, 0.1.x | The library and the six RLVR environments. |
+| Python: `navier` | 0.4.x | Core simulation and certificate kernels, and the six-domain RLVR suite as `navier.rlvr`. |
+| Node.js: `navier` | 0.3.0 | Core simulation and certificate kernels only. |
 
 Navier is licensed under the GNU Affero General Public License, version 3 only.

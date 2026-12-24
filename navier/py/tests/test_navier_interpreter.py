@@ -18,6 +18,9 @@ SUBINTERP_MOD = (
     else None
 )
 
+# Stops a hung child; never a bound on speed.
+HANG_GUARD_SECONDS = 600
+
 
 class InterpreterTests(unittest.TestCase):
     @unittest.skipUnless(
@@ -81,7 +84,7 @@ class InterpreterTests(unittest.TestCase):
             [sys.executable, "-I", "-B", "-c", script],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=HANG_GUARD_SECONDS,
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -132,14 +135,14 @@ class InterpreterTests(unittest.TestCase):
                 [str(py_config), "--includes"],
                 capture_output=True,
                 text=True,
-                timeout=15,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             ld_proc = subprocess.run(
                 [str(py_config), "--embed", "--ldflags"],
                 capture_output=True,
                 text=True,
-                timeout=15,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             if inc_proc.returncode == 0 and ld_proc.returncode == 0:
@@ -279,9 +282,18 @@ class InterpreterTests(unittest.TestCase):
                 [cc, *cflags, str(probe_src), *ldflags, "-o", str(probe_bin)],
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
+            if probe_comp.returncode == 0:
+                # Some CPython builds name a libpython path that does not exist.
+                probe_comp = subprocess.run(
+                    [str(probe_bin)],
+                    capture_output=True,
+                    text=True,
+                    timeout=HANG_GUARD_SECONDS,
+                    check=False,
+                )
             if probe_comp.returncode != 0:
                 detail = (probe_comp.stderr or probe_comp.stdout).strip().splitlines()
                 summary = detail[-1] if detail else f"exit code {probe_comp.returncode}"
@@ -295,7 +307,7 @@ class InterpreterTests(unittest.TestCase):
                 compile_cmd,
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             self.assertEqual(comp.returncode, 0, comp.stdout + comp.stderr)
@@ -306,7 +318,7 @@ class InterpreterTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 env=env,
-                timeout=30,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

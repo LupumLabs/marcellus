@@ -7,7 +7,6 @@ pub(super) struct ExactSpatial {
     pub viscous: D,
     pub gradient: D,
     pub cuts: [D; 2],
-    pub rounded_average_convection: Option<D>,
 }
 
 /// Coordinate MAC equations. No production indexing, topology or spatial
@@ -58,13 +57,11 @@ impl Grid {
         a: usize,
         q: [usize; 3],
         w: &Work,
-        rounded_averages: bool,
     ) -> ExactSpatial {
         let k = self.face(a, q);
         let mut convection = w.word(0.0);
         let mut viscous = w.word(0.0);
         let mut cuts = [w.word(0.0), w.word(0.0)];
-        let mut rounded = rounded_averages.then(|| w.word(0.0));
         for b in 0..3 {
             for forward in [false, true] {
                 let words = self.boundary_words(u, a, q, b, forward);
@@ -78,18 +75,6 @@ impl Grid {
                     && ((!forward && q[1] == 0) || (forward && q[1] + 2 == self.shape[1]))
                 {
                     cuts[usize::from(forward)] = flux.mul(&w.word(self.volume)).neg();
-                }
-                if let Some(rounded) = &mut rounded {
-                    // Diagnostic only. For the captured bounded normal words,
-                    // rounding the half sum commutes with exact binary scaling.
-                    let speed = 0.5 * (words[0][0] + words[0][1]);
-                    let carried = 0.5 * (words[1][0] + words[1][1]);
-                    assert!(speed.is_finite() && carried.is_finite());
-                    let flux = w
-                        .word(speed)
-                        .mul(&w.word(carried))
-                        .mul(&w.word(self.inv[b]));
-                    *rounded = rounded.add(&if forward { flux } else { flux.neg() });
                 }
             }
             let mut back = q.map(|v| v as isize);
@@ -124,21 +109,7 @@ impl Grid {
             viscous,
             gradient,
             cuts,
-            rounded_average_convection: rounded,
         }
-    }
-    pub fn exact_divergence(self, u: &[f64], q: [usize; 3], w: &Work) -> D {
-        let q = q.map(|v| v as isize);
-        let mut result = w.word(0.0);
-        for a in 0..3 {
-            let mut back = q;
-            back[a] -= 1;
-            let jump = w
-                .word(self.word(u, a, q))
-                .sub(&w.word(self.word(u, a, back)));
-            result = result.add(&jump.mul(&w.word(self.inv[a])));
-        }
-        result
     }
     pub fn new(op: &ChannelStokes3) -> Self {
         let [nx, ny, nz] = op.shape();

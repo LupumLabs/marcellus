@@ -4,12 +4,13 @@ from fractions import Fraction
 import json
 from pathlib import Path
 import sys
-import time
 
+from cost_growth import assert_cost_ratio_below
 import pytest
 
 from navier import ActionGapGrader, BinaryVerdictGrader, WorkBudget
 from navier.rlvr import (
+    ALL_DOMAINS,
     MAX_AUDIT_TURNS,
     apply_parsed_action,
     audit_jsonl_file,
@@ -20,6 +21,7 @@ from navier.rlvr import (
     run_interactive_episode,
     write_trajectories_jsonl,
 )
+from navier.rlvr.__main__ import main
 
 
 def _crt_schedule(moduli: list[int]) -> list[list[int]]:
@@ -276,6 +278,54 @@ def test_jsonl_roundtrip_tamper_forged_parse_error_and_turn_integrity(tmp_path: 
     assert res_wrong_probe.ok is False and "expected_allow_probe" in (res_wrong_probe.mismatch_reason or "")
 
 
+def _budget_words(budget: WorkBudget) -> tuple[int, int, int]:
+    return budget.max_read_words, budget.max_rounds, budget.max_actions
+
+
+@pytest.mark.parametrize("domain", ALL_DOMAINS)
+def test_toolkit_default_budget_is_the_native_default(domain):
+    spec = generate_task_spec(domain, "train", "easy", 0)
+    env = make_env(spec)
+    assert _budget_words(env.budget) == _budget_words(type(env)(spec.task).budget)
+
+
+def test_a_record_cannot_choose_its_own_budget(tmp_path: Path, capsys):
+    """Extra attempts bought with a self-declared budget must not audit clean."""
+    spec = generate_task_spec("residue_sign", "train", "easy", 0)
+    sign = spec.metadata["expected_sign"]
+    honest = {
+        "claimed_sign": sign,
+        "scale": spec.metadata["common_scale"],
+        "schedule": _crt_schedule([4_611_686_018_427_387_847, 4_611_686_018_427_387_817]),
+    }
+    wrong = dict(honest, claimed_sign="negative" if sign != "negative" else "positive")
+
+    def play(budget):
+        attempts = iter([wrong] * 39 + [honest])
+        return run_interactive_episode(spec, lambda _p, _h: next(attempts), max_turns=64, budget=budget)
+
+    within = play(None)
+    assert (within.final_status, within.reward) == ("truncated", 0.0)
+    assert audit_trajectory(within).ok is True
+
+    unbounded = WorkBudget(*[2**64 - 1] * 3)
+    beyond = play(unbounded)
+    assert (beyond.final_status, beyond.reward) == ("settled", 1.0)
+    refused = audit_trajectory(beyond)
+    assert refused.ok is False and "expected_budget" in (refused.mismatch_reason or "")
+    assert audit_trajectory(beyond, expected_budget=unbounded).ok is True
+    assert audit_trajectory(within, expected_budget=unbounded).ok is False
+
+    ledger = tmp_path / "beyond.jsonl"
+    write_trajectories_jsonl(ledger, [beyond])
+    named = ["--expect-budget", *map(str, _budget_words(unbounded))]
+    assert main(["audit", str(ledger)]) == 1
+    assert main(["audit", str(ledger), *named]) == 0
+    with pytest.raises(SystemExit):
+        main(["audit", str(ledger), "--expect-budget", "1", "1", "-1"])
+    capsys.readouterr()
+
+
 def test_overflow_integers_bounded_results_large_rationals_and_aligned_caps(tmp_path: Path):
     spec = generate_task_spec("film", "train", "easy", 1)
     ref_wind = spec.metadata["reference_wind_drift"]
@@ -426,21 +476,37 @@ def test_round2_audit_and_rollout_security_regressions(
     ref_wind = film_spec.metadata["reference_wind_drift"]
     horizon = film_spec.task.horizon_ticks  # type: ignore[union-attr]
 
-    # 1. Shared-reference DAG (2^24 virtual nodes) is omitted in microseconds without memory blowup.
-    dag: list = [0]
-    for _ in range(24):
-        dag = [dag, dag]
-    t0 = time.perf_counter()
-    dag_traj = run_interactive_episode(
-        film_spec,
-        lambda _p, h: dag if len(h) == 0 else {"wind_drifts": [ref_wind] * horizon},
-        max_turns=3,
+    # 1. An invalid action is retained up to the node and depth caps and omitted past them.
+    #    k doublings of [0] expand to 3 * 2^k - 1 nodes: 191 fit under the cap of 256 and 383
+    #    do not.
+    def nested(levels: int, width: int) -> list:
+        value: list = [0]
+        for _ in range(levels):
+            value = [value] * width
+        return value
+
+    def refuse(action: list, retained: bool) -> None:
+        dag_traj = run_interactive_episode(
+            film_spec,
+            lambda _p, h: action if len(h) == 0 else {"wind_drifts": [ref_wind] * horizon},
+            max_turns=3,
+        )
+        refused = dag_traj.turns[0]
+        assert refused.parse_error is not None
+        assert refused.raw_action_retained is retained
+        assert refused.raw_action == (action if retained else None)
+        assert audit_trajectory(dag_traj, strict_parse_errors=False).ok is True
+
+    refuse(nested(6, 2), retained=True)
+    refuse(nested(7, 2), retained=False)
+    refuse(nested(15, 1), retained=True)
+    refuse(nested(16, 1), retained=False)
+
+    # Refusing must not expand the shared structure: 8 times the nodes cost no more.
+    small, large = nested(15, 2), nested(18, 2)
+    assert_cost_ratio_below(
+        4, lambda: refuse(small, retained=False), lambda: refuse(large, retained=False)
     )
-    elapsed = time.perf_counter() - t0
-    assert elapsed < 1.0
-    assert dag_traj.turns[0].parse_error is not None
-    assert dag_traj.turns[0].raw_action is None and dag_traj.turns[0].raw_action_retained is False
-    assert audit_trajectory(dag_traj, strict_parse_errors=False).ok is True
 
     # 2. Missing raw_action field on a retained turn is rejected even if None would reproduce the same error.
     us_spec = generate_task_spec("unit_sign", "train", "easy", 0)
@@ -546,7 +612,7 @@ def test_round2_audit_and_rollout_security_regressions(
     target = interrupted_dir / "ledger.jsonl"
 
     def interrupting_gen():
-        yield dag_traj
+        yield us_traj
         raise KeyboardInterrupt("simulated ctrl-c")
 
     with pytest.raises(KeyboardInterrupt):

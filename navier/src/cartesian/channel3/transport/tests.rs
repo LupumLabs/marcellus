@@ -1,8 +1,6 @@
 use super::*;
 use std::f64::consts::TAU;
 
-mod capture;
-
 struct TrackedBudget {
     budget: ChannelBudget3,
     initial: u64,
@@ -1294,7 +1292,6 @@ struct RefineAudit {
     compatibility: usize,
 }
 impl step::Capture for RefineAudit {
-    fn baseline(&mut self, _: f64, _: f64) {}
     fn solved(
         &mut self,
         trial: step::CapturedTrial,
@@ -1317,14 +1314,13 @@ impl step::Capture for RefineAudit {
             c.cancel();
         }
     }
-    fn refinement(&mut self, _: step::CapturedRefinement, _: &ChannelTransportRefinement3) {}
     fn correction(&mut self, _: usize, _: &[(Vec<f64>, Vec<f64>)]) {
         self.correction += 1;
         if let Some(c) = &self.cancel_correction {
             c.cancel();
         }
     }
-    fn measured(&mut self, sample: step::CapturedMeasurement<'_>) {
+    fn measured(&mut self, sample: step::CapturedMeasurement) {
         if matches!(sample.trial, step::CapturedTrial::Raw(_))
             && !sample.converged
             && sample.actual > 0.5 * sample.previous_residual

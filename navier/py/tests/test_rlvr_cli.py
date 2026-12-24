@@ -19,6 +19,22 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_readme_six_domain_section_runs_as_printed(tmp_path: Path):
+    readme = (Path(__file__).parents[1] / "README.md").read_text("utf-8")
+    section = readme.split("## Six Domains in Two Minutes")[1].split("\n## ")[0]
+    script, printed = (
+        section.split(f"```{tag}\n")[1].split("```")[0] for tag in ("python", "text")
+    )
+    (tmp_path / "rollout.py").write_text(script, "utf-8")
+    out = "".join(
+        subprocess.run(
+            [sys.executable, *args], cwd=tmp_path, capture_output=True, text=True, check=True
+        ).stdout
+        for args in (["rollout.py"], ["-m", "navier.rlvr", "audit", "rollout.jsonl"])
+    )
+    assert out == printed
+
+
 def test_cli_export_eval_baseline_and_audit_end_to_end(tmp_path: Path):
     ds_dir = tmp_path / "dataset"
     exp = _run_cli(

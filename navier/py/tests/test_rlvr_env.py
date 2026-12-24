@@ -1,6 +1,7 @@
 """End-to-end tests for Navier's Python RLVR environments, graders, and batch verifiers."""
 
 from fractions import Fraction
+import json
 
 import pytest
 
@@ -743,6 +744,16 @@ def test_split_seed_disjoint_and_strict_validation():
     assert split_seed("test", "observation", near_cap) == _ref_split_seed(14, near_cap)
     assert split_seed("train", "observation", near_cap) != split_seed("test", "observation", near_cap)
 
+    # Past its lane an index would alias another split: unit_sign 5 * 2^60 is
+    # validation index 0, and film 14 * 2^60 is test index 0.
+    for domain in ("unit_sign", "action", "film", "residue_sign", "observation"):
+        for index in (1 << 60, 5 << 60, 14 << 60, (1 << 64) - 1):
+            with pytest.raises(ValueError, match="2\\^60"):
+                split_seed("train", domain, index)  # type: ignore[arg-type]
+        for index in (-1, 1 << 64):
+            with pytest.raises(OverflowError):
+                split_seed("train", domain, index)  # type: ignore[arg-type]
+
     with pytest.raises(ValueError):
         split_seed("dev", "unit_sign", 0)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
@@ -1161,3 +1172,29 @@ def test_barrier_env_generator_fork_batch_and_trust_boundaries():
     }
     with pytest.raises(ValueError, match="decoded memory cap"):
         evaluate_barrier_batch([(startup_task, [heavy_probe])] * 40, allow_startup_probe=True)
+
+
+@pytest.mark.parametrize(
+    ("domain", "generate", "reference"),
+    [
+        ("unit_sign", navier.generate_unit_sign_task, navier.reference_unit_sign_action),
+        ("action", navier.generate_action_task, navier.reference_action_steps),
+        ("observation", navier.generate_observation_task, navier.reference_observation_action),
+    ],
+)
+def test_reference_solutions_settle_their_task_in_one_reply(domain: str, generate, reference):
+    from navier.rlvr import ALL_DIFFICULTIES, apply_parsed_action, generate_task_spec, make_env, parse_action
+
+    for difficulty in ALL_DIFFICULTIES:
+        for index in range(3):
+            spec = generate_task_spec(domain, "test", difficulty, index)
+            env = make_env(spec)
+            reply = json.dumps(reference(spec.seed, difficulty), default=str)
+            apply_parsed_action(domain, env, parse_action(domain, reply))
+            assert env.status == "settled", (difficulty, index)
+    # Omitting the difficulty means the same to both.
+    task_id = generate(spec.seed)["task"].task_id_hex
+    same = [level for level in ALL_DIFFICULTIES if generate(spec.seed, level)["task"].task_id_hex == task_id]
+    assert reference(spec.seed) in [reference(spec.seed, level) for level in same]
+    with pytest.raises(ValueError):
+        reference(spec.seed, "impossible")

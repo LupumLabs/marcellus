@@ -1,9 +1,11 @@
 """End-to-end tests for the `navier.rlvr` training, codec, curriculum, GRPO, and search toolkit."""
 
+from collections.abc import Callable
 from fractions import Fraction
 import json
 import math
 
+from cost_growth import assert_cost_ratio_below
 import pytest
 
 from navier import (
@@ -23,6 +25,7 @@ from navier import (
     generate_film_task,
     generate_residue_sign_task,
 )
+from navier._native import UNIT_SIGN_MAX_LEAVES
 from navier.rlvr import (
     ALL_DOMAINS,
     MAX_INJECTIVE_SPLIT_INDEX,
@@ -173,6 +176,26 @@ def test_exact_json_codec_trust_boundaries_and_extraction():
     )
     parsed = parse_action("unit_sign", completion)
     assert parsed == {"kind": "point_refutation", "numerator": 2, "denominator": 3}
+
+
+def test_codec_admits_every_leaf_cover_the_kernel_admits():
+    def cover(n: int) -> dict[str, object]:
+        # Split the first cells of the finest uniform cover with at most `n` leaves.
+        depth = n.bit_length() - 1
+        split = n - (1 << depth)
+        leaves = [(depth + 1, i) for i in range(2 * split)]
+        leaves += [(depth, i) for i in range(split, 1 << depth)]
+        assert len(leaves) == n
+        return {"kind": "subdivision", "scale": 1, "left_order": 0, "right_order": 0,
+                "root": [1], "factor": [1, 1], "leaves": leaves}
+
+    for n in (1025, UNIT_SIGN_MAX_LEAVES):
+        proof = parse_action("unit_sign", json.dumps(cover(n)))
+        assert proof.pop("kind") == "subdivision"
+        assert UnitSignEnv(UnitSignTask("positive", [1, 1])).submit_subdivision(**proof)["outcome"] == "certified"
+        parse_action("unit_sign", {"kind": "probe_leaves", "factor": [1, 1], "max_leaves": n})
+    with pytest.raises(ActionParseError):
+        parse_action("unit_sign", json.dumps(cover(UNIT_SIGN_MAX_LEAVES + 1)))
 
 
 def test_curriculum_sampler_disjoint_splits_prompts_and_feedback():
@@ -435,15 +458,24 @@ def test_forking_rollout_tree_search():
     assert child.node_id == 1
 
 
-def test_round1_security_and_contract_regressions():
-    import time
+def _assert_scan_is_linear(make_text: Callable[[int], str], size: int) -> None:
+    """Rejecting 8 times the text must cost about 8 times as much, not 64."""
 
-    # 1. Adversarial unterminated fence with 100k newlines completes in linear time.
-    t0 = time.monotonic()
-    with pytest.raises(ActionParseError) as e_fence:
-        parse_exact_json("```json" + "\n" * 100_000 + "x")
-    assert e_fence.value.code == "no_json_block"
-    assert time.monotonic() - t0 < 0.5
+    def reject(text: str) -> None:
+        try:
+            parse_exact_json(text)
+        except ActionParseError as error:
+            assert error.code == "no_json_block"
+        else:
+            raise AssertionError("the text holds no JSON block")
+
+    small, large = make_text(size), make_text(8 * size)
+    assert_cost_ratio_below(24, lambda: reject(small), lambda: reject(large))
+
+
+def test_round1_security_and_contract_regressions():
+    # 1. An adversarial unterminated fence full of newlines is scanned in linear time.
+    _assert_scan_is_linear(lambda n: "```json" + "\n" * n + "x", 100_000)
 
     # 2. Repeated-reference dict amplification fails fast under Python _NormBudget.
     dict_term = {"multiplier": "one", "weight": 1, "square": [1, 2, 3]}
@@ -676,15 +708,8 @@ def test_round2_numerical_fence_and_tree_isolation_regressions():
         parse_action("unit_sign", empty_final)
     assert e_empty.value.code == "empty"
 
-    # Many inline fence pairs on one long line stay strictly O(n) (< 1.5s at ~900 KiB across CPython 3.10+).
-    import time
-
-    t0 = time.monotonic()
-    long_inline = "```" * 300_000 + "\nx"
-    with pytest.raises(ActionParseError) as e_long:
-        parse_exact_json(long_inline)
-    assert e_long.value.code == "no_json_block"
-    assert time.monotonic() - t0 < 1.5
+    # Many inline fence pairs on one long line are scanned in linear time, up to ~900 KiB.
+    _assert_scan_is_linear(lambda n: "```" * n + "\nx", 37_500)
 
     # 3. Failed fork releases reservation cleanly, fork reading tree.nodes does not deadlock,
     # and mutating a callback-retained env never corrupts the tree's canonical state.

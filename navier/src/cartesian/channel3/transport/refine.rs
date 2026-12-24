@@ -232,7 +232,6 @@ pub(super) fn apply(
     #[cfg(test)]
     if let Some(tap) = capture {
         tap.correction(iteration, &correction.solved.pairs);
-        tap.refinement(step::CapturedRefinement::Correction, &record);
     }
     drop(rhs);
     for (stage, ((u, p), (du, dp))) in solved
@@ -268,9 +267,5 @@ pub(super) fn apply(
     record.linear_after = after.maximum_momentum;
     record.divergence_after = after.maximum_divergence;
     record.operations = before - budget.remaining();
-    #[cfg(test)]
-    if let Some(tap) = capture {
-        tap.refinement(step::CapturedRefinement::Linear, &record);
-    }
     Ok(record)
 }

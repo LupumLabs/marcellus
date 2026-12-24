@@ -19,6 +19,73 @@ Includes:
   exporters, multi-domain benchmark harness with exact `pass@k`, forking tree
   search, and the `python -m navier.rlvr` CLI
 
+## Six Domains in Two Minutes
+
+```sh
+pip install navier
+```
+
+The wheel is for macOS on arm64. Elsewhere `pip` builds the source archive,
+which takes a few minutes and needs a C linker. The build uses the `cargo` on
+`PATH`, which must be 1.98 or newer, and fetches Rust if there is none.
+
+Save as `rollout.py`:
+
+```python
+from navier import reference_action_steps, reference_observation_action
+from navier.rlvr import (
+    ALL_DOMAINS,
+    generate_task_spec,
+    run_interactive_episode,
+    write_trajectories_jsonl,
+)
+from navier.rlvr.__main__ import baseline_prompt_policy
+
+# The baseline sees only the prompt and the feedback. These two domains need a
+# real solver, so replay their reference solutions instead.
+references = {"action": reference_action_steps, "observation": reference_observation_action}
+
+episodes = []
+for domain in ALL_DOMAINS:
+    spec = generate_task_spec(domain, "test", "easy", 7)
+
+    def policy(prompt, history):
+        if domain in references:
+            return references[domain](spec.seed, spec.difficulty)
+        return baseline_prompt_policy(prompt, history)
+
+    episode = run_interactive_episode(spec, policy)
+    print(f"{domain:12} settled={episode.settled} reward={episode.reward:.4f}")
+    episodes.append(episode)
+
+write_trajectories_jsonl("rollout.jsonl", episodes)
+```
+
+Run it, then replay every recorded action from scratch:
+
+```sh
+python rollout.py
+python -m navier.rlvr audit rollout.jsonl
+```
+
+```text
+unit_sign    settled=True reward=1.0000
+action       settled=True reward=0.4462
+film         settled=True reward=1.0000
+residue_sign settled=True reward=1.0000
+observation  settled=True reward=1.0000
+barrier      settled=True reward=0.2500
+Navier RLVR audit (rollout.jsonl): 6 passed, 0 failed (total=6)
+```
+
+`action` and `barrier` pay by the width of the certified bracket, so a settled
+episode can earn less than 1.
+
+The audit holds every record to its domain's default budget. For a ledger played
+under another, pass `--expect-budget READ_WORDS ROUNDS ACTIONS`. Audit with the
+`navier` version and the Python minor version that wrote the ledger: limits can
+widen, and recorded feedback on malformed JSON quotes the interpreter's message.
+
 ## RLVR Environments (6 Exact Domains)
 
 Every environment enforces canonical task binding (`task_id_hex`), monotonic
@@ -76,11 +143,7 @@ the source distribution for complete runnable demos.
 
 ## Core Simulation and Certificate Kernels
 
-Building from a local source checkout requires the pinned companion Minerva
-checkout at `../minerva-1a6fbccb4a0d3893bb3269114093d3d383c1e7de` relative to
-the repository root (matching the sibling path dependencies in the parent
-`Cargo.toml`). With that sibling checkout present, build and test locally with
-`uv`:
+A source checkout builds on its own. Build and test it with `uv`:
 
 ```sh
 cd py
@@ -123,12 +186,12 @@ build of CPython 3.10 or newer, and `uv`. Run from `py/`:
 export RUSTUP_TOOLCHAIN=1.98.0
 uv build --sdist --wheel --python 3.10 -C 'maturin.build-args=--compatibility pypi'
 uv venv --python 3.10 .venv-dist
-uv pip install --python .venv-dist/bin/python --no-index --find-links dist --only-binary navier navier==0.4.0
+uv pip install --python .venv-dist/bin/python --no-index --find-links dist --only-binary navier navier==0.4.1
 uv run --python .venv-dist/bin/python --with pytest --no-project pytest tests
 uvx --from twine twine check --strict dist/*.tar.gz dist/*.whl
 ```
 
-`navier` and its workspace crates are licensed under AGPL-3.0-only (see `LICENSE`).
+`navier` and its workspace crates are licensed under AGPL-3.0-only (see `LICENSE.txt`).
 `THIRD-PARTY-NOTICES.txt` records the upstream license notices for locked Rust
 dependencies and native runtime components.
 

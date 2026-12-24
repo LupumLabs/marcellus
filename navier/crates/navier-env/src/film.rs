@@ -20,11 +20,13 @@ use navier::film::{
     Work as FilmTickWork,
 };
 use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Owner, OwnerCounters, PrepareError,
-    Verdict, WorkBudget, WorkUsage,
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkUsage,
 };
 use thiserror::Error;
 
+use crate::episode::{Episode, Turn, episode_accessors, outcome};
+use crate::grader::TaskBoundReceipt;
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
 };
@@ -386,6 +388,12 @@ impl FilmGoalReceipt {
     }
 }
 
+impl TaskBoundReceipt for FilmGoalReceipt {
+    fn task_id(&self) -> &CanonicalId {
+        self.task_id()
+    }
+}
+
 /// Summary emitted when the horizon is reached without satisfying [`FilmGoal`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilmHorizonMissed {
@@ -505,8 +513,6 @@ struct FilmState {
     total_evaporated_nl: u64,
     drops: Vec<FilmDropObservation>,
     last_receipt: Option<FilmTickSummary>,
-    settled: bool,
-    certified_goal: Option<FilmGoalReceipt>,
 }
 
 /// Interactive, forkable, work-metered RLVR control environment for `navier::film`.
@@ -514,9 +520,9 @@ struct FilmState {
 pub struct FilmEnv {
     task: Arc<FilmTask>,
     allow_probe: bool,
-    owner: Owner<FilmState>,
+    /// Settles at the horizon, without a receipt when the goal is missed.
+    episode: Episode<FilmState, Option<FilmGoalReceipt>, FilmStepRefusal>,
     last_probe: Option<FilmTickSummary>,
-    last_refusal: Option<FilmStepRefusal>,
 }
 
 /// Conservative upper bound on logical `rounds` required by one
@@ -571,22 +577,19 @@ impl FilmEnv {
             total_evaporated_nl: 0,
             drops: Vec::new(),
             last_receipt: None,
-            settled: false,
-            certified_goal: None,
         };
         Self {
             task,
             allow_probe: config.allow_probe,
-            owner: Owner::new(initial, config.budget),
+            episode: Episode::new(initial, config.budget),
             last_probe: None,
-            last_refusal: None,
         }
     }
 
     /// Returns the certified goal receipt if the episode ended with [`FilmGoal`]
     /// satisfied under exact integer conservation.
     pub fn certified_goal(&self) -> Option<&FilmGoalReceipt> {
-        self.owner.state().certified_goal.as_ref()
+        self.episode.settled()?.as_ref()
     }
 
     /// Whether speculative lookahead probing is enabled.
@@ -595,22 +598,16 @@ impl FilmEnv {
     }
 
     fn step_verdict(&mut self, action: FilmAction) -> (FilmVerdict, WorkUsage) {
-        if self.status().is_done() {
-            let reason = FilmStepRefusal::EpisodeClosed;
-            self.last_refusal = Some(reason);
-            return (Verdict::Refused(reason), WorkUsage::ZERO);
-        }
-
-        let usage_before = self.owner.meter().used();
         let task = Arc::clone(&self.task);
         let allow_probe = self.allow_probe;
 
-        let prepared = self.owner.prepare(|state, charge| {
+        let closed = FilmStepRefusal::EpisodeClosed;
+        let stepped = self.episode.step(closed, |state, charge| {
             let (wind_drift, is_probe) = match action {
                 FilmAction::Step { wind_drift } => (wind_drift, false),
                 FilmAction::Probe { wind_drift } => {
                     if !allow_probe {
-                        return Err(PrepareError::Rejected(FilmStepRefusal::ProbeDisabled));
+                        return Err(FilmStepRefusal::ProbeDisabled);
                     }
                     (wind_drift, true)
                 }
@@ -618,11 +615,11 @@ impl FilmEnv {
 
             let (min_w, max_w) = task.wind_bounds();
             if wind_drift < min_w || wind_drift > max_w {
-                return Err(PrepareError::Rejected(FilmStepRefusal::WindOutOfBounds {
+                return Err(FilmStepRefusal::WindOutOfBounds {
                     drift: wind_drift,
                     min: min_w,
                     max: max_w,
-                }));
+                });
             }
 
             let (read_words, rounds) = reserve_tick_work(
@@ -630,16 +627,14 @@ impl FilmEnv {
                 state.drops.len(),
                 task.per_tick_budget(),
             );
-            charge
-                .charge(WorkUsage {
-                    read_words,
-                    rounds,
-                    actions: 0,
-                })
-                .map_err(PrepareError::Budget)?;
+            charge.charge(WorkUsage {
+                read_words,
+                rounds,
+                actions: 0,
+            })?;
 
             let mut reg = DropRegister::<MAX_DROPS>::restore(&state.checkpoint)
-                .map_err(|e| PrepareError::Rejected(FilmStepRefusal::Checkpoint(e)))?;
+                .map_err(FilmStepRefusal::Checkpoint)?;
             let tick = Tick(state.ticks_completed);
             let pending = reg
                 .prepare(
@@ -648,51 +643,44 @@ impl FilmEnv {
                     Wind { drift: wind_drift },
                     task.per_tick_budget(),
                 )
-                .map_err(|FilmKernelRefusal { reason, work }| {
-                    PrepareError::Rejected(FilmStepRefusal::Kernel { reason, work })
-                })?;
+                .map_err(
+                    |FilmKernelRefusal { reason, work }| FilmStepRefusal::Kernel { reason, work },
+                )?;
 
+            // Committed on the restored copy, not on the episode.
+            let summary = FilmTickSummary::from(DropRegister::commit(pending));
             if is_probe {
-                // Speculative lookahead: evaluate the receipt on the temporary
-                // restored copy, then return it as preparation metadata so the
-                // caller cancels `Prepared` via `prep.cancel()`, leaving
-                // committed state untouched and billing `OwnerCounters::cancelled`.
-                let receipt = DropRegister::commit(pending);
-                let summary = FilmTickSummary::from(receipt);
-                return Ok((
-                    state.clone(),
-                    Verdict::Inconclusive(FilmProgress::Probed(summary)),
-                ));
+                return Ok(Turn::Probe(Verdict::Inconclusive(FilmProgress::Probed(
+                    summary,
+                ))));
             }
 
-            let receipt = DropRegister::commit(pending);
-            let summary = FilmTickSummary::from(receipt);
             let next_ticks = state
                 .ticks_completed
                 .checked_add(1)
-                .ok_or(PrepareError::Rejected(FilmStepRefusal::LedgerInvariant))?;
+                .ok_or(FilmStepRefusal::LedgerInvariant)?;
             let total_arrived = state
                 .total_arrived_nl
                 .checked_add(summary.arrived_nl)
-                .ok_or(PrepareError::Rejected(FilmStepRefusal::LedgerInvariant))?;
+                .ok_or(FilmStepRefusal::LedgerInvariant)?;
             let total_runoff = state
                 .total_runoff_nl
                 .checked_add(summary.runoff_nl)
-                .ok_or(PrepareError::Rejected(FilmStepRefusal::LedgerInvariant))?;
+                .ok_or(FilmStepRefusal::LedgerInvariant)?;
             let total_evaporated = state
                 .total_evaporated_nl
                 .checked_add(summary.evaporated_nl)
-                .ok_or(PrepareError::Rejected(FilmStepRefusal::LedgerInvariant))?;
+                .ok_or(FilmStepRefusal::LedgerInvariant)?;
 
             let accounted = summary
                 .on_pane_nl
                 .checked_add(total_runoff)
                 .and_then(|v| v.checked_add(total_evaporated));
             if accounted != Some(total_arrived) {
-                return Err(PrepareError::Rejected(FilmStepRefusal::LedgerInvariant));
+                return Err(FilmStepRefusal::LedgerInvariant);
             }
 
-            let mut next = FilmState {
+            let next = FilmState {
                 checkpoint: reg.checkpoint(),
                 ticks_completed: next_ticks,
                 on_pane_nl: summary.on_pane_nl,
@@ -701,12 +689,9 @@ impl FilmEnv {
                 total_evaporated_nl: total_evaporated,
                 drops: collect_drops(&reg),
                 last_receipt: Some(summary),
-                settled: false,
-                certified_goal: None,
             };
 
             if next_ticks == task.horizon_ticks() {
-                next.settled = true;
                 if task.goal().is_satisfied(summary.on_pane_nl, total_runoff) {
                     let goal_receipt = FilmGoalReceipt {
                         task_id: task.task_id().clone(),
@@ -718,8 +703,8 @@ impl FilmEnv {
                         total_evaporated_nl: total_evaporated,
                         final_receipt: summary,
                     };
-                    next.certified_goal = Some(goal_receipt.clone());
-                    Ok((next, Verdict::Certified(goal_receipt)))
+                    let end = Some(goal_receipt.clone());
+                    Ok(Turn::Settle(next, end, Verdict::Certified(goal_receipt)))
                 } else {
                     let missed = FilmHorizonMissed {
                         task_id: task.task_id().clone(),
@@ -731,58 +716,20 @@ impl FilmEnv {
                         total_evaporated_nl: total_evaporated,
                         final_receipt: summary,
                     };
-                    Ok((
-                        next,
-                        Verdict::Inconclusive(FilmProgress::HorizonMissed(missed)),
-                    ))
+                    let verdict = Verdict::Inconclusive(FilmProgress::HorizonMissed(missed));
+                    Ok(Turn::Settle(next, None, verdict))
                 }
             } else {
-                Ok((
+                Ok(Turn::Advance(
                     next,
                     Verdict::Inconclusive(FilmProgress::TickCommitted(summary)),
                 ))
             }
         });
-
-        match prepared {
-            Ok(prep) => {
-                if let Verdict::Inconclusive(FilmProgress::Probed(summary)) = prep.metadata() {
-                    let summary = *summary;
-                    let cancel = prep.cancel();
-                    self.last_probe = Some(summary);
-                    self.last_refusal = None;
-                    (
-                        Verdict::Inconclusive(FilmProgress::Probed(summary)),
-                        cancel.charged,
-                    )
-                } else {
-                    let receipt = prep.commit();
-                    self.last_refusal = None;
-                    (receipt.metadata, receipt.charged)
-                }
-            }
-            Err(PrepareError::Budget(exceeded)) => {
-                let reason = FilmStepRefusal::Budget(exceeded);
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-            Err(PrepareError::Rejected(reason)) => {
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
+        if let Verdict::Inconclusive(FilmProgress::Probed(summary)) = stepped.0 {
+            self.last_probe = Some(summary);
         }
+        stepped
     }
 }
 
@@ -792,42 +739,10 @@ impl Environment for FilmEnv {
     type Observation = FilmObservation;
     type Verdict = FilmVerdict;
 
-    fn task(&self) -> &Self::Task {
-        &self.task
-    }
-
-    fn task_id(&self) -> &CanonicalId {
-        self.task.task_id()
-    }
-
-    fn status(&self) -> EpisodeStatus {
-        if self.owner.state().settled {
-            EpisodeStatus::Settled
-        } else if self.owner.meter().remaining().actions == 0 {
-            EpisodeStatus::Truncated
-        } else {
-            EpisodeStatus::Running
-        }
-    }
-
-    fn budget(&self) -> WorkBudget {
-        self.owner.meter().budget()
-    }
-
-    fn usage(&self) -> WorkUsage {
-        self.owner.meter().used()
-    }
-
-    fn remaining(&self) -> WorkUsage {
-        self.owner.meter().remaining()
-    }
-
-    fn counters(&self) -> OwnerCounters {
-        self.owner.counters()
-    }
+    episode_accessors!();
 
     fn observation(&self) -> Self::Observation {
-        let state = self.owner.state();
+        let state = self.episode.state();
         FilmObservation {
             task_id: self.task.task_id().clone(),
             status: self.status(),
@@ -843,23 +758,15 @@ impl Environment for FilmEnv {
             drops: state.drops.clone(),
             last_receipt: state.last_receipt,
             last_probe: self.last_probe,
-            last_refusal: self.last_refusal,
+            last_refusal: self.episode.last_refusal().copied(),
             remaining: self.remaining(),
             counters: self.counters(),
         }
     }
 
     fn step(&mut self, action: Self::Action) -> StepOutcome<Self::Observation, Self::Verdict> {
-        let (verdict, step_usage) = self.step_verdict(action);
-        StepOutcome {
-            observation: self.observation(),
-            verdict,
-            status: self.status(),
-            step_usage,
-            total_usage: self.usage(),
-            remaining: self.remaining(),
-            counters: self.counters(),
-        }
+        let stepped = self.step_verdict(action);
+        outcome(self, stepped)
     }
 }
 
@@ -1236,14 +1143,6 @@ mod tests {
 
         // Original unbranched env is still at tick 0.
         assert_eq!(env.observation().ticks_completed, 0);
-
-        // Closed episode refuses trailing actions with zero charge.
-        let closed = branch.step(FilmAction::Step { wind_drift: 0 });
-        assert_eq!(
-            closed.verdict,
-            Verdict::Refused(FilmStepRefusal::EpisodeClosed)
-        );
-        assert_eq!(closed.step_usage, WorkUsage::ZERO);
     }
 
     #[test]
@@ -1323,7 +1222,7 @@ mod tests {
             assert!(res.certified_goal.is_some());
         }
 
-        // Deterministic replay check on first item.
+        // A batch runs its own loop: it must bill and judge like stepping.
         let env = FilmEnv::new(batch_items[0].task.clone(), batch_items[0].config);
         let replay = replay_episode(env, batch_items[0].actions.clone());
         assert_eq!(replay.task_id, results[0].task_id);

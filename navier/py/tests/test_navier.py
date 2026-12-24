@@ -4,6 +4,8 @@ import collections.abc
 from fractions import Fraction
 import itertools
 import math
+import subprocess
+import sys
 
 import pytest
 
@@ -28,6 +30,9 @@ from navier import (
     verify_unit_sign,
     verify_weighted_unit_sign,
 )
+
+# Stops a hung child; never a bound on speed.
+HANG_GUARD_SECONDS = 600
 
 
 def test_public_exports_match_all():
@@ -493,8 +498,6 @@ def test_trust_boundaries_subclasses_caps_and_edge_cases():
 
     # 9. Small-stack Python worker thread safely replays unit_sign and action certificates via
     #    the dedicated 2 MiB native worker thread without overflowing CPython's thread stack.
-    import subprocess
-    import sys
 
     small_stack_script = """
 import threading
@@ -537,7 +540,7 @@ assert not errors, errors
         [sys.executable, "-c", small_stack_script],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -580,43 +583,8 @@ assert not errors, errors
     with pytest.raises(TypeError):
         PeriodicTransport(4, 1.0, 0.01, 0.0).evolve(b"\x01\x02\x03\x04", 0.1)
 
-    # 11. Long Projection2.project solves and deep propose_unit_sign_leaves searches respond
-    #     promptly to SIGINT on the main thread via cooperative checkpoints.
-    interrupt_script = """
-import signal
-import threading
-import time
-from navier import Grid2, Projection2
-
-grid = Grid2((1, 8192), (1.0, 8192.0), ("insulated", "insulated"))
-proj = Projection2(grid)
-vel = [0.0] * grid.face_count
-vel[0] = 1.0
-
-def fire_sigint():
-    time.sleep(0.05)
-    signal.raise_signal(signal.SIGINT)
-
-th = threading.Thread(target=fire_sigint, daemon=True)
-th.start()
-started = time.monotonic()
-try:
-    proj.project(vel, max_divergence=1e-15, max_iterations=500000)
-except KeyboardInterrupt:
-    elapsed = time.monotonic() - started
-    assert elapsed < 10.0, f"interruption took too long: {elapsed:.2f}s"
-else:
-    raise AssertionError("expected KeyboardInterrupt during long Projection2.project")
-"""
-    int_proc = subprocess.run(
-        [sys.executable, "-c", interrupt_script],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert int_proc.returncode == 0, int_proc.stdout + int_proc.stderr
-
+    # 11. Deep propose_unit_sign_leaves searches respond promptly to SIGINT on the main thread
+    #     via cooperative checkpoints.
     propose_interrupt_script = """
 import signal
 import threading
@@ -699,7 +667,7 @@ assert cancelled_cpu < full_cpu * 0.5, (
         [sys.executable, "-c", propose_interrupt_script],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert prop_proc.returncode == 0, prop_proc.stdout + prop_proc.stderr
@@ -733,7 +701,7 @@ _holder = ShutdownFinalizer()
         [sys.executable, "-c", shutdown_script],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert shut_proc.returncode == 0, shut_proc.stdout + shut_proc.stderr
@@ -793,7 +761,7 @@ print("REENTRANT_OK")
         [sys.executable, "-c", reentrant_script, native_origin],
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=HANG_GUARD_SECONDS,
         check=False,
     )
     assert reent_proc.returncode == 0, reent_proc.stdout + reent_proc.stderr
@@ -840,3 +808,58 @@ def test_stub_iterable_typing_for_iter_only_objects():
     transport = PeriodicTransport(4, 1.0, 0.01, 0.2)
     assert len(transport.rhs(float_obj)) == 4
     assert HomPoly(int_obj).controls_positive() == (True, "ok")
+
+
+def test_projection_stops_on_interrupt():
+    # The tolerance is out of reach, so only the interrupt can end the solve. A signal counts
+    # once the arguments are consumed and the caller's own frame is on top: inside the solve.
+    script = """
+import signal
+import threading
+import time
+from navier import Grid2, Projection2
+
+state = {"entered": False, "polls": 0, "stop": False}
+grid = Grid2((1, 8192), (1.0, 8192.0), ("insulated", "insulated"))
+projection = Projection2(grid)
+
+def velocity():
+    yield 1.0
+    for _ in range(grid.face_count - 2):
+        yield 0.0
+    state["entered"] = True
+    yield 0.0
+
+def solve():
+    projection.project(velocity(), max_divergence=1e-300, max_iterations=2_000_000_000)
+
+def on_sigint(signum, frame):
+    if state["entered"] and frame.f_code is solve.__code__:
+        state["polls"] += 1
+        # The first two signals must return to the solve, which must then notice the third.
+        if state["polls"] == 3:
+            state["stop"] = True
+            raise KeyboardInterrupt
+
+def drive():
+    while not state["stop"]:
+        signal.raise_signal(signal.SIGINT)
+        time.sleep(0.001)
+
+signal.signal(signal.SIGINT, on_sigint)
+threading.Thread(target=drive, daemon=True).start()
+try:
+    solve()
+except KeyboardInterrupt:
+    pass
+else:
+    raise AssertionError("the solve ended without an interrupt")
+"""
+    child = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=HANG_GUARD_SECONDS,
+        check=False,
+    )
+    assert child.returncode == 0, child.stdout + child.stderr

@@ -16,7 +16,7 @@ use navier_core::{
 use navier_env::{
     ActionGapGrader as RustActionGapGrader, BarrierWidthGrader as RustBarrierWidthGrader,
     BinaryVerdictGrader as RustBinaryVerdictGrader, DatasetSplit, Difficulty, EnvironmentDomain,
-    EpisodeStatus, split_seed as rust_split_seed,
+    EpisodeStatus, try_split_seed,
 };
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 
@@ -440,8 +440,9 @@ impl BarrierWidthGrader {
 ///
 /// Injectively partitions all `(split, domain)` pairs for `index < 2^60` on the
 /// five legacy domains (`unit_sign`, `action`, `film`, `residue_sign`, `observation`)
-/// and for `index < 2^58` on `barrier`, rejecting out-of-range `barrier` indices
-/// to prevent cross-split seed collisions.
+/// and for `index < 2^58` on `barrier`. Raises `ValueError` past those limits,
+/// where the seed would alias another split or domain, and `OverflowError` for
+/// an `index` outside `u64`.
 #[pyfunction]
 pub fn split_seed(
     split: &Bound<'_, PyAny>,
@@ -472,12 +473,7 @@ pub fn split_seed(
         }
     };
     let index = extract_u64(index, "index")?;
-    if domain == EnvironmentDomain::Barrier && index >= (1u64 << 58) {
-        return Err(PyValueError::new_err(
-            "barrier split_seed index must be < 2^58 to preserve split/domain injectivity",
-        ));
-    }
-    Ok(rust_split_seed(split, domain, index))
+    try_split_seed(split, domain, index).map_err(|err| PyValueError::new_err(err.to_string()))
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {

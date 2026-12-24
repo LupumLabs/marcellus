@@ -5,6 +5,10 @@ exact polynomial certificates, and two-slab action benchmarks. The package
 includes TypeScript declarations and supports named ESM imports and CommonJS
 `require("navier")`. All numerical work runs in the native Node-API addon.
 
+Version 0.3.0 covers these core simulation and certificate kernels. The
+six-domain RLVR environments, graders, and trajectory audits ship in the 0.4.x
+Python package and the Rust `navier-env` crate, not here.
+
 ## Install
 
 ```sh
@@ -18,9 +22,7 @@ runtime npm dependencies. Other targets can build from the bundled source.
 
 ## Build from a checkout
 
-Use Node.js 20.5 or newer, npm, Rust 1.98 or newer, and the same pinned sibling
-checkout as the parent Rust workspace. The companion directory is
-`../minerva-1a6fbccb4a0d3893bb3269114093d3d383c1e7de` relative to the repository root.
+Use Node.js 20.5 or newer, npm, and Rust 1.98 or newer.
 
 ```sh
 cd ts
@@ -135,10 +137,10 @@ The development manifest is private to prevent publishing a single-host build.
 ## Assemble a registry release
 
 Run on macOS with Xcode command line tools, Git, npm, Python 3 and rustup.
-Start in `ts/` with the pinned sibling available. The release builds the
-parent Rust sources from Git HEAD and the current bindings from this directory.
-It checks the copied companion sources against a pinned digest. Review the
-binding changes and commit the intended sources before publishing.
+Start in `ts/`. The release builds the parent Rust sources from Git HEAD and the
+current bindings from this directory. Registry dependencies come from crates.io
+and are pinned by checksum in `Cargo.lock`. Review the binding changes and commit
+the intended sources before publishing.
 
 ```sh
 rustup toolchain install 1.98.0 --component rust-docs
@@ -162,6 +164,6 @@ Publish the verified file with `npm publish --access public ./release/navier-0.3
 
 Navier is AGPL-3.0-only. Each build includes `dist/LICENSE`, dependency notices
 and the Rust standard library copyright record. The registry package also
-includes `source.tar.gz` with the Rust and TypeScript sources, companion crates,
-lockfiles and build scripts. To rebuild locally, extract the archive in an
+includes `source.tar.gz` with the Rust and TypeScript sources, lockfiles and
+build scripts. To rebuild locally, extract the archive in an
 empty directory, enter `navier/ts` and run `npm ci && npm test`.

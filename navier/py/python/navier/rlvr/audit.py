@@ -6,6 +6,9 @@ policy turn (including reparsing parse-error turns and verifying every turn's
 outcome, status, refusal, feedback, and usage delta) against a fresh native
 Rust environment under the logged `WorkBudget`, and verifies exact agreement
 on terminal status, settlement, work usage, owner counters, and graded reward.
+
+A record cannot choose its own budget: the logged one must be the domain default,
+or the `expected_budget` the auditor names.
 """
 
 from __future__ import annotations
@@ -34,10 +37,12 @@ from navier.rlvr.codec import (
     parse_action,
 )
 from navier.rlvr.curriculum import generate_task_spec
+from navier.rlvr.grpo import _DEFAULT_BUDGETS
 from navier.rlvr.rollout import (
     KNOWN_PARSE_ERROR_CODES,
     MAX_ROLLOUT_TURNS,
     EpisodeTrajectory,
+    _budget_to_dict,
     _canonical_recorded_action,
     _counters_to_dict,
     _parse_interactive_film_action,
@@ -140,6 +145,9 @@ def audit_trajectory(
     When `strict_parse_errors=True` (the default), every parse-error turn must retain
     its raw input and independently reproduce the exact claimed error code; omitted
     inputs (`raw_action_retained=False`) are rejected as unverifiable.
+
+    `expected_budget=None` expects the default budget of the record's domain; an
+    episode run under any other budget needs that budget named here.
     """
     rec = trajectory.to_dict() if isinstance(trajectory, EpisodeTrajectory) else trajectory
     if not isinstance(rec, Mapping):
@@ -200,18 +208,16 @@ def audit_trajectory(
     except (KeyError, ValueError, TypeError, OverflowError) as exc:
         return _fail(claimed_tid, claimed_reward, 0.0, claimed_status, "", f"invalid budget: {exc}")
 
-    if expected_budget is not None and (
-        budget.max_read_words != expected_budget.max_read_words
-        or budget.max_rounds != expected_budget.max_rounds
-        or budget.max_actions != expected_budget.max_actions
-    ):
+    if expected_budget is None:
+        expected_budget = _DEFAULT_BUDGETS[spec.domain]
+    if _budget_to_dict(budget) != _budget_to_dict(expected_budget):
         return _fail(
             claimed_tid,
             claimed_reward,
             0.0,
             claimed_status,
             "",
-            "budget mismatch against expected_budget",
+            f"budget mismatch against expected_budget {_budget_to_dict(expected_budget)}",
         )
 
     allow_probe = rec.get("allow_probe", True)
@@ -684,7 +690,12 @@ def audit_jsonl_file(
     max_records: int = MAX_AUDIT_RECORDS,
     max_line_bytes: int = MAX_AUDIT_LINE_BYTES,
 ) -> list[AuditResult]:
-    """Stream and audit every trajectory line in a JSONL file with bounded line/record caps."""
+    """Stream and audit every trajectory line in a JSONL file with bounded line/record caps.
+
+    Audit under the CPython minor version that wrote the ledger. The recorded
+    feedback on malformed JSON quotes that interpreter's own message, which
+    changes between versions, so another one can reject an honest record.
+    """
     if type(max_records) is not int or max_records < 1:
         raise ValueError("max_records must be a positive exact int")
     if type(max_line_bytes) is not int or max_line_bytes < 1:

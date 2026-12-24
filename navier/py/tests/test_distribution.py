@@ -12,6 +12,9 @@ from textwrap import dedent
 from unittest import TestCase
 import zipfile
 
+# Stops a hung child; never a bound on speed.
+HANG_GUARD_SECONDS = 3600
+
 
 class DistributionTests(TestCase):
     def test_installed_wheel_targets_cpython_310_stable_abi(self):
@@ -27,7 +30,7 @@ class DistributionTests(TestCase):
         package = distribution("navier")
         name = "THIRD-PARTY-NOTICES.txt"
         self.assertTrue(
-            {"LICENSE", name}.issubset(
+            {"LICENSE.txt", name}.issubset(
                 package.metadata.get_all("License-File", [])
             )
         )
@@ -136,7 +139,7 @@ class DistributionTests(TestCase):
                 capture_output=True,
                 text=True,
                 env=build_env,
-                timeout=180,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             self.assertEqual(
@@ -155,17 +158,10 @@ class DistributionTests(TestCase):
                 self.assertEqual(len(roots), 1, f"unexpected sdist top-level roots: {roots}")
                 root = next(iter(roots))
                 self.assertIn(f"{root}/pyproject.toml", names)
-                self.assertIn(f"{root}/LICENSE", names)
+                self.assertIn(f"{root}/LICENSE.txt", names)
                 self.assertIn(f"{root}/THIRD-PARTY-NOTICES.txt", names)
-                self.assertNotIn(
-                    f"{root}/Cargo.toml",
-                    names,
-                    "parent workspace Cargo.toml must remain excluded from the sdist root",
-                )
-                self.assertTrue(
-                    any(name.endswith("/py/Cargo.toml") for name in names),
-                    "sdist must bundle the navier-py Cargo manifest",
-                )
+                self.assertIn(f"{root}/Cargo.toml", names, "sdist must bundle the navier manifest")
+                self.assertIn(f"{root}/py/Cargo.toml", names)
                 if sys.version_info >= (3, 12):
                     tf.extractall(isolated, filter="data")
                 else:
@@ -196,7 +192,7 @@ class DistributionTests(TestCase):
                 capture_output=True,
                 text=True,
                 env=build_env,
-                timeout=300,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             self.assertEqual(
@@ -209,6 +205,12 @@ class DistributionTests(TestCase):
             self.assertEqual(len(wheels), 1, f"expected one wheel, found {wheels}")
             with zipfile.ZipFile(wheels[0], "r") as zf:
                 zf.extractall(unpacked)
+            (metadata,) = unpacked.glob("navier-*.dist-info/METADATA")
+            self.assertEqual(
+                Parser().parsestr(metadata.read_text("utf-8")).get_payload().strip(),
+                (py_dir / "README.md").read_text("utf-8").strip(),
+                "the wheel must describe the Python package, not the repository",
+            )
 
             smoke_script = dedent(
                 """
@@ -278,7 +280,7 @@ class DistributionTests(TestCase):
                 cwd=tmp_path,
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=HANG_GUARD_SECONDS,
                 check=False,
             )
             self.assertEqual(

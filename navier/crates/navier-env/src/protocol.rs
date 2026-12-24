@@ -2,10 +2,12 @@
 //! parallel batch execution.
 
 use std::io;
+use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use navier_core::{CanonicalId, OwnerCounters, WorkBudget, WorkUsage};
+use thiserror::Error;
 
 /// Explicit stack size (2 MiB) for worker threads executing deep exact kernels
 /// such as `navier_arith::unit_sign` (whose peak frames reach ~460 KiB in
@@ -19,6 +21,9 @@ pub enum EpisodeStatus {
     Running,
     /// Episode reached a verified terminal outcome (`Certified` or `Refuted`,
     /// or explicit caller stop where supported).
+    ///
+    /// Not a success flag: a film episode also settles when its horizon passes
+    /// with the goal missed, under an `Inconclusive` verdict. Read the verdict.
     Settled,
     /// Action budget was exhausted without settling the task.
     Truncated,
@@ -26,6 +31,9 @@ pub enum EpisodeStatus {
 
 impl EpisodeStatus {
     /// Returns `true` when no further state-changing actions will be admitted.
+    ///
+    /// A step on a done episode is refused for free: it changes only the
+    /// observation's `last_refusal`, never status, usage, or counters.
     pub const fn is_done(self) -> bool {
         !matches!(self, Self::Running)
     }
@@ -115,7 +123,10 @@ pub struct ReplaySummary<V> {
     pub step_verdicts: Vec<V>,
 }
 
-/// Replays a sequence of actions deterministically against a fresh environment.
+/// Replays a sequence of actions deterministically against `env`.
+///
+/// Totals are those of `env` after the last action, so they include any work
+/// and attempts already billed to it. Pass a fresh environment to audit a trace.
 pub fn replay_episode<E: Environment>(
     mut env: E,
     actions: impl IntoIterator<Item = E::Action>,
@@ -238,13 +249,19 @@ impl SplitMix64 {
 /// (2 MiB) stack so callers on small-stack threads never overflow deep exact
 /// verification kernels. Returns an [`io::Error`] if the OS refuses to spawn
 /// the worker thread.
+///
+/// # Panics
+///
+/// Re-raises a panic of `f` with its original payload.
 pub fn run_on_worker_stack<R: Send>(f: impl FnOnce() -> R + Send) -> io::Result<R> {
     thread::scope(|scope| {
         let handle = thread::Builder::new()
             .name("navier-env-worker".into())
             .stack_size(WORKER_STACK_BYTES)
             .spawn_scoped(scope, f)?;
-        Ok(handle.join().expect("navier-env worker panicked"))
+        Ok(handle
+            .join()
+            .unwrap_or_else(|payload| resume_unwind(payload)))
     })
 }
 
@@ -276,6 +293,45 @@ pub enum EnvironmentDomain {
     Barrier,
 }
 
+impl EnvironmentDomain {
+    /// Largest `index` whose [`split_seed`] stays inside this domain's own
+    /// lane: `2^58 - 1` for `Barrier`, `2^60 - 1` for every other domain.
+    pub const fn max_split_index(self) -> u64 {
+        match self {
+            Self::UnitSign | Self::Action | Self::Film | Self::ResidueSign | Self::Observation => {
+                (1 << 60) - 1
+            }
+            Self::Barrier => (1 << 58) - 1,
+        }
+    }
+}
+
+/// An `index` past [`EnvironmentDomain::max_split_index`], whose seed would
+/// belong to another `(split, domain)` lane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[error(
+    "{domain:?} split_seed index {index} must be < 2^{} to stay in its own split lane",
+    (.domain.max_split_index() + 1).ilog2()
+)]
+pub struct SplitSeedError {
+    /// Domain whose lane was exceeded.
+    pub domain: EnvironmentDomain,
+    /// Rejected index.
+    pub index: u64,
+}
+
+/// [`split_seed`] restricted to the indices for which splits are disjoint.
+pub const fn try_split_seed(
+    split: DatasetSplit,
+    domain: EnvironmentDomain,
+    index: u64,
+) -> Result<u64, SplitSeedError> {
+    if index > domain.max_split_index() {
+        return Err(SplitSeedError { domain, index });
+    }
+    Ok(split_seed(split, domain, index))
+}
+
 /// Derives a deterministic, domain-separated seed for `(split, domain, index)`.
 ///
 /// Preserves the original 4-bit top lane packing (`split_tag * 5 + domain_tag`
@@ -286,6 +342,10 @@ pub enum EnvironmentDomain {
 /// `index < 2^58` and provably disjoint from every legacy `(split, domain,
 /// index < 2^60)` triple. SplitMix64's bijective avalanche finalizer preserves
 /// injectivity across all 18 `(split, domain)` lanes.
+///
+/// `index` is not range-checked: past [`EnvironmentDomain::max_split_index`]
+/// the seed aliases another lane, so a training index can reproduce a held-out
+/// task. Use [`try_split_seed`] unless the index is already bounded.
 ///
 /// Note that distinct seeds can still sample identical tasks in small
 /// finite-parameter procedural generators; when curating strict held-out
@@ -317,6 +377,12 @@ pub const fn split_seed(split: DatasetSplit, domain: EnvironmentDomain, index: u
 /// If spawning a worker after the first fails (for example under OS thread
 /// limits), the already-started workers complete the remaining batch cleanly.
 /// Returns `Err` only if zero worker threads could be spawned.
+///
+/// # Panics
+///
+/// A panic of `f` is a kernel bug, not a failed item, so it fails the whole
+/// batch: once every worker has been joined it is re-raised with its original
+/// payload (one of them, if several items panicked).
 pub fn eval_batch_parallel<T, R, F>(items: &[T], max_workers: usize, f: F) -> io::Result<Vec<R>>
 where
     T: Sync,
@@ -364,9 +430,10 @@ where
                     Err(_) => break,
                 }
             }
-            Ok(handles
+            let joined: Vec<_> = handles.into_iter().map(|h| h.join()).collect();
+            Ok(joined
                 .into_iter()
-                .map(|h| h.join().expect("navier-env batch worker panicked"))
+                .map(|shard| shard.unwrap_or_else(|payload| resume_unwind(payload)))
                 .collect())
         })?;
 
@@ -517,6 +584,102 @@ mod tests {
                     EnvironmentDomain::Barrier,
                     index
                 )));
+            }
+        }
+    }
+
+    #[test]
+    fn try_split_seed_admits_exactly_the_injective_lane() {
+        use DatasetSplit::{Test, Train, Validation};
+        use EnvironmentDomain::{Action, Barrier, Film, Observation, ResidueSign, UnitSign};
+
+        for split in [Train, Validation, Test] {
+            for (domain, bits) in [
+                (UnitSign, 60),
+                (Action, 60),
+                (Film, 60),
+                (ResidueSign, 60),
+                (Observation, 60),
+                (Barrier, 58),
+            ] {
+                let max = (1u64 << bits) - 1;
+                assert_eq!(domain.max_split_index(), max);
+                for index in [0, max] {
+                    assert_eq!(
+                        try_split_seed(split, domain, index),
+                        Ok(split_seed(split, domain, index))
+                    );
+                }
+                for index in [max + 1, u64::MAX] {
+                    let err = try_split_seed(split, domain, index).unwrap_err();
+                    assert_eq!(err, SplitSeedError { domain, index });
+                    assert!(err.to_string().contains(&format!("2^{bits}")));
+                }
+            }
+        }
+
+        // The aliasing that the checked form exists to refuse.
+        assert_eq!(split_seed(Train, Film, 14 << 60), split_seed(Test, Film, 0));
+        assert_eq!(
+            split_seed(Train, Barrier, 1 << 58),
+            split_seed(Validation, Barrier, 0)
+        );
+    }
+
+    #[test]
+    fn worker_panics_keep_their_original_payload() {
+        use std::collections::HashSet;
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        use std::sync::Mutex;
+
+        // `resume_unwind` panics without printing through the panic hook.
+        let payload = catch_unwind(|| {
+            run_on_worker_stack(|| -> () { resume_unwind(Box::new(41u32)) }).unwrap()
+        })
+        .unwrap_err();
+        assert_eq!(payload.downcast_ref::<u32>(), Some(&41));
+
+        let items: Vec<u32> = (0..64).collect();
+        for workers in [1, 4] {
+            let finished = AtomicUsize::new(0);
+            let participants = Mutex::new(HashSet::new());
+            let payload = catch_unwind(AssertUnwindSafe(|| {
+                eval_batch_parallel(&items, workers, |&item| {
+                    participants.lock().unwrap().insert(thread::current().id());
+                    if item == 7 {
+                        resume_unwind(Box::new(item));
+                    }
+                    finished.fetch_add(1, Ordering::Relaxed);
+                })
+            }))
+            .unwrap_err();
+            assert_eq!(payload.downcast_ref::<u32>(), Some(&7));
+            // Any surviving worker drains the batch before the panic is
+            // re-raised. The host decides whether there is one.
+            let survived = participants.into_inner().unwrap().len() > 1;
+            assert_eq!(finished.into_inner(), if survived { 63 } else { 7 });
+        }
+    }
+
+    #[test]
+    fn gen_below_is_the_first_unbiased_draw_at_extreme_bounds() {
+        for bound in [1, 1 << 63, (1 << 63) + 1, u64::MAX] {
+            // Largest multiple of `bound` that fits in `u64`.
+            let zone = u64::MAX / bound * bound;
+            for seed in 0..64 {
+                let (mut rng, mut raw) = (SplitMix64::new(seed), SplitMix64::new(seed));
+                for _ in 0..8 {
+                    let expected = loop {
+                        let word = raw.next_u64();
+                        if word < zone {
+                            break word % bound;
+                        }
+                    };
+                    let drawn = rng.gen_below(bound);
+                    assert!(drawn < bound);
+                    assert_eq!(drawn, expected);
+                }
+                assert_eq!(rng, raw);
             }
         }
     }

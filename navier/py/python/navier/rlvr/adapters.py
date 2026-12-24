@@ -622,7 +622,9 @@ def verl_compute_score(
     bounded JSON string), reconciles any coordinate claims present in
     `extra_info`, validates `data_source` domain consistency when prefixed with
     `'navier/'`, verifies `solution_str` through the native Rust kernel, and
-    returns `{'score': float, ...}` with full verification telemetry.
+    returns `{'score': float, ...}` with full verification telemetry. No key is
+    `'reward'` and no value is `None`: `verl` keeps its own `'reward'` column and
+    averages the others during validation.
     """
     if type(data_source) is not str:
         raise TypeError("data_source must be a str")
@@ -671,7 +673,6 @@ def verl_compute_score(
     except ActionParseError as exc:
         return {
             "score": 0.0,
-            "reward": 0.0,
             "settled": False,
             "has_bracket": False,
             "work_penalty": 0.0,
@@ -693,13 +694,12 @@ def verl_compute_score(
     cand = group_res.candidates[0]
     return {
         "score": cand.reward,
-        "reward": cand.reward,
         "settled": cand.settled,
         "has_bracket": cand.has_bracket,
         "work_penalty": cand.work_penalty,
         "outcome": cand.outcome,
-        "parse_error": cand.parse_error,
-        "refusal_kind": cand.refusal_kind,
+        "parse_error": cand.parse_error or "",
+        "refusal_kind": cand.refusal_kind or "",
         "domain": spec.domain,
         "task_id_hex": spec.task_id_hex,
     }

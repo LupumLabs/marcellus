@@ -252,8 +252,22 @@ def test_verl_compute_score_dict_and_json_ground_truth():
     out_dict = verl_compute_score("navier/residue_sign", win, coords)
     assert out_dict["score"] == 1.0
     assert out_dict["settled"] is True
-    assert out_dict["parse_error"] is None
+    assert out_dict["parse_error"] == ""
     assert out_dict["task_id_hex"] == spec.task_id_hex
+
+    # verl keeps its own "reward" column, cannot average None, and needs the same
+    # keys and types from every sample, solved or not.
+    wrong = json.loads(win)
+    wrong["claimed_sign"] = "zero" if wrong["claimed_sign"] != "zero" else "positive"
+    schema = {key: type(value) for key, value in out_dict.items()}
+    assert "reward" not in schema and type(None) not in schema.values()
+    refused = verl_compute_score("navier/residue_sign", json.dumps(wrong), coords)
+    assert (refused["refusal_kind"], refused["parse_error"]) == ("sign_mismatch", "")
+    unread = verl_compute_score("navier/residue_sign", "no action", coords)
+    assert unread["refusal_kind"].startswith("parse:") and unread["parse_error"]
+    for lost in (refused, unread):
+        assert lost["score"] == 0.0
+        assert {key: type(value) for key, value in lost.items()} == schema
 
     out_json = verl_compute_score(
         "navier/residue_sign",

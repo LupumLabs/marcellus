@@ -18,11 +18,12 @@ use navier::residue_sign::{
     certify_sign_with_usage,
 };
 use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Owner, OwnerCounters, PrepareError,
-    Verdict, WorkBudget, WorkUsage,
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Verdict, WorkBudget, WorkUsage,
 };
 use thiserror::Error;
 
+use crate::episode::{Episode, Turn, episode_accessors, outcome};
+use crate::grader::TaskBoundReceipt;
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
 };
@@ -148,6 +149,12 @@ impl ResidueSignReceipt {
     }
 }
 
+impl TaskBoundReceipt for ResidueSignReceipt {
+    fn task_id(&self) -> &CanonicalId {
+        self.task_id()
+    }
+}
+
 /// Structured refusal reasons for one [`ResidueSignEnv`] step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum ResidueSignRefusal {
@@ -186,17 +193,11 @@ pub struct ResidueSignObservation {
     pub last_refusal: Option<ResidueSignRefusal>,
 }
 
-#[derive(Clone, Debug, Default)]
-struct ResidueSignState {
-    settled: Option<ResidueSignReceipt>,
-}
-
 /// Interactive, forkable, work-metered RLVR environment for `navier::residue_sign`.
 #[derive(Clone, Debug)]
 pub struct ResidueSignEnv {
     task: Arc<ResidueSignTask>,
-    owner: Owner<ResidueSignState>,
-    last_refusal: Option<ResidueSignRefusal>,
+    episode: Episode<(), ResidueSignReceipt, ResidueSignRefusal>,
 }
 
 impl ResidueSignEnv {
@@ -209,14 +210,13 @@ impl ResidueSignEnv {
     pub fn from_shared(task: Arc<ResidueSignTask>, budget: WorkBudget) -> Self {
         Self {
             task,
-            owner: Owner::new(ResidueSignState::default(), budget),
-            last_refusal: None,
+            episode: Episode::new((), budget),
         }
     }
 
     /// Returns the certified receipt once the episode is settled.
     pub fn settled_receipt(&self) -> Option<&ResidueSignReceipt> {
-        self.owner.state().settled.as_ref()
+        self.episode.settled()
     }
 
     /// Executes one metered step from a borrowed action without cloning schedule buffers.
@@ -224,30 +224,16 @@ impl ResidueSignEnv {
         &mut self,
         action: &ResidueSignAction,
     ) -> StepOutcome<ResidueSignObservation, ResidueSignVerdict> {
-        let (verdict, step_usage) = self.step_verdict_ref(action);
-        StepOutcome {
-            observation: self.observation(),
-            verdict,
-            status: self.status(),
-            step_usage,
-            total_usage: self.usage(),
-            remaining: self.remaining(),
-            counters: self.counters(),
-        }
+        let stepped = self.step_verdict_ref(action);
+        outcome(self, stepped)
     }
 
     fn step_verdict_ref(&mut self, action: &ResidueSignAction) -> (ResidueSignVerdict, WorkUsage) {
-        if self.status().is_done() {
-            let reason = ResidueSignRefusal::EpisodeClosed;
-            self.last_refusal = Some(reason);
-            return (Verdict::Refused(reason), WorkUsage::ZERO);
-        }
-
-        let usage_before = self.owner.meter().used();
-        let rem_before = self.owner.meter().remaining();
+        let rem_before = self.episode.meter().remaining();
         let task = Arc::clone(&self.task);
 
-        let prepared = self.owner.prepare(|state, charge| {
+        let closed = ResidueSignRefusal::EpisodeClosed;
+        self.episode.step(closed, |(), charge| {
             let ResidueSignAction::SubmitSchedule {
                 claimed_sign,
                 scale,
@@ -256,12 +242,8 @@ impl ResidueSignEnv {
 
             if schedule.is_empty() || schedule.len() > MAX_MODULI {
                 let words = 2u64.min(rem_before.read_words);
-                charge
-                    .charge_read_words(words)
-                    .map_err(PrepareError::Budget)?;
-                return Err(PrepareError::Rejected(ResidueSignRefusal::Kernel(
-                    KernelRefusal::ScheduleSize,
-                )));
+                charge.charge_read_words(words)?;
+                return Err(ResidueSignRefusal::Kernel(KernelRefusal::ScheduleSize));
             }
 
             let limits = Limits {
@@ -275,13 +257,11 @@ impl ResidueSignEnv {
 
             // Always charge exact kernel work accumulated before success or refusal.
             if k_usage.read_words > 0 || k_usage.rounds > 0 {
-                charge
-                    .charge(WorkUsage {
-                        read_words: k_usage.read_words,
-                        rounds: u64::from(k_usage.rounds),
-                        actions: 0,
-                    })
-                    .map_err(PrepareError::Budget)?;
+                charge.charge(WorkUsage {
+                    read_words: k_usage.read_words,
+                    rounds: u64::from(k_usage.rounds),
+                    actions: 0,
+                })?;
             }
 
             match checked.result {
@@ -294,71 +274,38 @@ impl ResidueSignEnv {
                             schedule_len: schedule.len(),
                             kernel_usage: cert.usage(),
                         };
-                        let mut next = state.clone();
-                        next.settled = Some(receipt.clone());
-                        Ok((next, Verdict::Certified(receipt)))
+                        Ok(Turn::Settle(
+                            (),
+                            receipt.clone(),
+                            Verdict::Certified(receipt),
+                        ))
                     } else {
-                        Err(PrepareError::Rejected(ResidueSignRefusal::SignMismatch))
+                        Err(ResidueSignRefusal::SignMismatch)
                     }
                 }
                 Err(KernelRefusal::ReadLimit { used, needed, .. }) => {
-                    charge
-                        .charge_read_words(needed.max(1))
-                        .map_err(PrepareError::Budget)?;
-                    Err(PrepareError::Rejected(ResidueSignRefusal::Kernel(
-                        KernelRefusal::ReadLimit {
-                            limit: limits.read_words,
-                            used,
-                            needed,
-                        },
-                    )))
+                    charge.charge_read_words(needed.max(1))?;
+                    Err(ResidueSignRefusal::Kernel(KernelRefusal::ReadLimit {
+                        limit: limits.read_words,
+                        used,
+                        needed,
+                    }))
                 }
                 Err(KernelRefusal::RoundLimit { used }) => {
                     if rem_before.rounds <= u64::from(used) {
-                        charge
-                            .charge(WorkUsage {
-                                read_words: 0,
-                                rounds: 1,
-                                actions: 0,
-                            })
-                            .map_err(PrepareError::Budget)?;
+                        charge.charge(WorkUsage {
+                            read_words: 0,
+                            rounds: 1,
+                            actions: 0,
+                        })?;
                     }
-                    Err(PrepareError::Rejected(ResidueSignRefusal::Kernel(
-                        KernelRefusal::RoundLimit { used },
-                    )))
+                    Err(ResidueSignRefusal::Kernel(KernelRefusal::RoundLimit {
+                        used,
+                    }))
                 }
-                Err(other) => Err(PrepareError::Rejected(ResidueSignRefusal::Kernel(other))),
+                Err(other) => Err(ResidueSignRefusal::Kernel(other)),
             }
-        });
-
-        match prepared {
-            Ok(prep) => {
-                let receipt = prep.commit();
-                self.last_refusal = None;
-                (receipt.metadata, receipt.charged)
-            }
-            Err(PrepareError::Budget(exceeded)) => {
-                let reason = ResidueSignRefusal::Budget(exceeded);
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-            Err(PrepareError::Rejected(reason)) => {
-                self.last_refusal = Some(reason);
-                let step_usage = self
-                    .owner
-                    .meter()
-                    .used()
-                    .checked_sub(usage_before)
-                    .expect("WorkMeter usage is strictly monotonic");
-                (Verdict::Refused(reason), step_usage)
-            }
-        }
+        })
     }
 }
 
@@ -368,48 +315,16 @@ impl Environment for ResidueSignEnv {
     type Observation = ResidueSignObservation;
     type Verdict = ResidueSignVerdict;
 
-    fn task(&self) -> &Self::Task {
-        &self.task
-    }
-
-    fn task_id(&self) -> &CanonicalId {
-        self.task.task_id()
-    }
-
-    fn status(&self) -> EpisodeStatus {
-        if self.owner.state().settled.is_some() {
-            EpisodeStatus::Settled
-        } else if self.owner.meter().remaining().actions == 0 {
-            EpisodeStatus::Truncated
-        } else {
-            EpisodeStatus::Running
-        }
-    }
-
-    fn budget(&self) -> WorkBudget {
-        self.owner.meter().budget()
-    }
-
-    fn usage(&self) -> WorkUsage {
-        self.owner.meter().used()
-    }
-
-    fn remaining(&self) -> WorkUsage {
-        self.owner.meter().remaining()
-    }
-
-    fn counters(&self) -> OwnerCounters {
-        self.owner.counters()
-    }
+    episode_accessors!();
 
     fn observation(&self) -> Self::Observation {
         ResidueSignObservation {
             task_id: self.task.task_id().clone(),
             term_count: self.task.terms().len(),
             status: self.status(),
-            attempts: self.owner.counters().attempted,
+            attempts: self.episode.counters().attempted,
             settled_sign: self.settled_receipt().map(ResidueSignReceipt::sign),
-            last_refusal: self.last_refusal,
+            last_refusal: self.episode.last_refusal().copied(),
         }
     }
 
@@ -467,9 +382,9 @@ fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
 ///
 /// - `Easy`: 4..=8 terms over small denominators (`lcm <= 2520`), both `Product`
 ///   and `Common` scales are feasible.
-/// - `Medium`: 12..=20 terms with prime-power denominators (`lcm ~ 10^8..10^11`)
-///   and `+/- 1 / lcm` near-cancellation discrepancies.
-/// - `Hard`: 24..=48 terms with prime-power denominators (`lcm > 2^53`) producing
+/// - `Medium`: 12..=20 terms with squarefree denominators (`lcm ~ 10^8..10^9`)
+///   and exact `Zero` or `+/- 1 / lcm` near-cancellation discrepancies.
+/// - `Hard`: 24..=48 terms with squarefree denominators (`lcm > 2^53`) producing
 ///   exact `Zero` or `+/- 1 / lcm` cancellations below IEEE-754 `f64` resolution
 ///   where `Scale::Common(lcm)` is dramatically more efficient than `Scale::Product`.
 pub fn generate_residue_sign_task(seed: u64, difficulty: Difficulty) -> GeneratedResidueSignTask {
@@ -602,7 +517,6 @@ pub fn generate_residue_sign_task(seed: u64, difficulty: Difficulty) -> Generate
 mod tests {
     use super::*;
     use crate::grader::BinaryVerdictGrader;
-    use crate::protocol::replay_episode;
     use num_bigint::BigUint;
 
     /// Reference CRT modulus + cofactor-inverse schedule builder for test verification.
@@ -771,51 +685,6 @@ mod tests {
             results[1].verdict,
             Verdict::Refused(ResidueSignRefusal::Kernel(KernelRefusal::ScheduleSize))
         ));
-
-        let replay = replay_episode(
-            ResidueSignEnv::new(generated.task.clone(), DEFAULT_RESIDUE_SIGN_BUDGET),
-            vec![action.clone()],
-        );
-        assert_eq!(replay.final_status, EpisodeStatus::Settled);
-        assert_eq!(replay.total_usage, results[0].total_usage);
-
-        // Single-action budget settles on step 1 and trailing steps after settlement
-        // or truncation return EpisodeClosed with WorkUsage::ZERO and unchanged counters.
-        let mut one_shot =
-            ResidueSignEnv::new(generated.task.clone(), WorkBudget::new(100_000, 10_000, 1));
-        let settled = one_shot.step_ref(&action);
-        assert_eq!(settled.status, EpisodeStatus::Settled);
-        assert_eq!(settled.step_usage.actions, 1);
-        let usage_s = one_shot.usage();
-        let counters_s = one_shot.counters();
-        let after_s = one_shot.step_ref(&action);
-        assert_eq!(
-            after_s.verdict,
-            Verdict::Refused(ResidueSignRefusal::EpisodeClosed)
-        );
-        assert_eq!(after_s.step_usage, WorkUsage::ZERO);
-        assert_eq!(one_shot.usage(), usage_s);
-        assert_eq!(one_shot.counters(), counters_s);
-
-        let mut trunc = ResidueSignEnv::new(generated.task, WorkBudget::new(100_000, 10_000, 1));
-        let bad_action = ResidueSignAction::SubmitSchedule {
-            claimed_sign: generated.expected_sign,
-            scale: Scale::Common(generated.common_scale),
-            schedule: vec![],
-        };
-        let first_ref = trunc.step_ref(&bad_action);
-        assert_eq!(first_ref.status, EpisodeStatus::Truncated);
-        assert_eq!(first_ref.step_usage.actions, 1);
-        let usage_t = trunc.usage();
-        let counters_t = trunc.counters();
-        let after_t = trunc.step_ref(&action);
-        assert_eq!(
-            after_t.verdict,
-            Verdict::Refused(ResidueSignRefusal::EpisodeClosed)
-        );
-        assert_eq!(after_t.step_usage, WorkUsage::ZERO);
-        assert_eq!(trunc.usage(), usage_t);
-        assert_eq!(trunc.counters(), counters_t);
     }
 
     #[test]

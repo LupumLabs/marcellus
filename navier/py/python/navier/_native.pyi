@@ -1,6 +1,8 @@
 from collections.abc import Iterable
 from fractions import Fraction
-from typing import Any, Literal, NoReturn, final
+from typing import Any, Final, Literal, NoReturn, final
+
+UNIT_SIGN_MAX_LEAVES: Final[int]
 
 _BoundaryKind = Literal["periodic", "insulated"]
 _UnitSignClaimKind = Literal["nonnegative", "positive", "first_contact"]
@@ -507,6 +509,16 @@ def generate_unit_sign_task(
     family: _UnitSignFamilyKind | None = None,
 ) -> dict[str, Any]: ...
 
+def reference_unit_sign_action(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> dict[str, Any]:
+    """Reference solution of `generate_unit_sign_task(seed, difficulty)`, as the action `parse_action` takes.
+
+    This is a solution, for benchmarks and tests. Never show it to a policy.
+    """
+    ...
+
 def refute_unit_sign_bracket(
     claim: _UnitBracketClaimKind,
     coeffs: _IntSeq,
@@ -592,6 +604,16 @@ def generate_action_task(
     seed: int,
     difficulty: _DifficultyKind | None = None,
 ) -> dict[str, Any]: ...
+
+def reference_action_steps(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> list[dict[str, Any]]:
+    """Reference solution of `generate_action_task(seed, difficulty)`, as the steps `parse_action` takes.
+
+    This is a solution, for benchmarks and tests. Never show it to a policy.
+    """
+    ...
 
 def verify_dual_arc(
     task: ActionTask,
@@ -827,6 +849,16 @@ def generate_observation_task(
     seed: int,
     difficulty: _DifficultyKind | None = None,
 ) -> dict[str, Any]: ...
+
+def reference_observation_action(
+    seed: int,
+    difficulty: _DifficultyKind | None = None,
+) -> dict[str, Any]:
+    """Reference solution of `generate_observation_task(seed, difficulty)`, as `submit_certificate` arguments.
+
+    This is a solution, for benchmarks and tests. Never show it to a policy.
+    """
+    ...
 
 def verify_observation_batch(
     items: Iterable[tuple[Any, ...]],

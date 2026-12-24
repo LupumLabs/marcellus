@@ -2,9 +2,6 @@
 //! mass-inverted ODE and forward Radau tableau. No native basis/solver calls.
 use super::*;
 
-#[path = "reference/pressure_enclosure.rs"]
-pub(crate) mod pressure_enclosure;
-
 pub struct Reference {
     n: usize,
     h: f64,

@@ -9,7 +9,12 @@ batch verifiers built on `navier-core` and Navier's exact checkers.
 Every environment in `navier-env` enforces four invariants:
 
 1. **Canonical task binding**: every settled receipt carries the `CanonicalId`
-   of the assigned task, preventing target substitution.
+   of its task, except that an `action` bracket carries the id of the model it
+   bounds, since `target_gap` decides settlement and not the bracket. Verdicts
+   from outside the assigned episode must be graded through
+   `BinaryVerdictGrader::grade_for_task`, `ActionGapGrader::grade_for_task`, or
+   `BarrierWidthGrader::grade_receipt_for_task`, which pay nothing for a foreign
+   receipt; the unbound entry points do not check the task.
 2. **Exact logical work metering**: every turn runs through `navier_core::Owner`
    and `WorkMeter`; refused and cancelled attempts retain spent work.
 3. **Cheap deterministic branching**: environments implement `Clone` (`fork`)
@@ -30,6 +35,32 @@ Every environment in `navier-env` enforces four invariants:
 | `observation` | `ObservationEnv` | `BinaryVerdictGrader` | Exact stationary Markov-chain variance envelope certification |
 | `barrier` | `BarrierEnv` | `BarrierWidthGrader` | Moving-sphere PDE cumulative barrier enclosures, task-bound `CertifiedBarrierInterval` receipts, metered `ProposeStartup` probe |
 
+## One Episode
+
+```rust
+use navier_env::{
+    BinaryVerdictGrader, DatasetSplit, Difficulty, Environment, EnvironmentDomain, UnitSignEnv,
+    UnitSignEnvConfig, generate_unit_sign_task, reference_unit_sign_action, split_seed,
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let seed = split_seed(DatasetSplit::Test, EnvironmentDomain::UnitSign, 0);
+    let task = generate_unit_sign_task(seed, Difficulty::Easy).task;
+    let mut env = UnitSignEnv::new(task, UnitSignEnvConfig::default());
+
+    let action = reference_unit_sign_action(seed, Difficulty::Easy).expect("a reference solution");
+    let step = env.step(action);
+    let graded = BinaryVerdictGrader::new(1.0, 0.0)?.grade_for_task(
+        env.task_id(),
+        &step.verdict,
+        env.usage(),
+        env.budget(),
+    );
+    assert_eq!(graded.reward, 1.0);
+    Ok(())
+}
+```
+
 ## Disjoint Train/Validation/Test Seeding
 
 `split_seed(split, domain, index)` deterministically separates `train`,
@@ -39,6 +70,12 @@ Every environment in `navier-env` enforces four invariants:
   `observation`): injective over `index in [0, 2^60 - 1]`.
 - `barrier`: lane `15` with explicit split sub-tag, injective over
   `index in [0, 2^58 - 1]`.
+
+`try_split_seed` rejects an index past `EnvironmentDomain::max_split_index`;
+`split_seed` does not, and there the seed aliases another lane.
+
+Seeds are disjoint, tasks need not be: small generator families can draw the
+same task from two splits. Deduplicate held-out sets by task id.
 
 ## Python RLVR Toolkit (`navier.rlvr`)
 

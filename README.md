@@ -8,7 +8,7 @@ Provably*).
 
 ![Marcellus D07 First Light: Driven Hall Torus](https://lupum.io/pub/fusion-hero-ignition.gif)
 
-*`max 0.2.0` + `navier 0.5.0` + `mhd 0.3.0` + `fusion` Beer-Lambert volume rendering on an `8 x 96 x 24` torus: driven excitation, `29.43 uJ` high-mode burst, and unforced resistive decay backed by 376 Lean 4 + Charon/Aeneas theorems.*
+*`max 0.2.0` + `navier 0.5.0` + `mhd 0.3.0` + `fusion 0.1.0` Beer-Lambert volume rendering on an `8 x 96 x 24` torus: driven excitation, `29.43 uJ` high-mode burst, and unforced resistive decay backed by 376 Lean 4 + Charon/Aeneas theorems.*
 
 ## Engineering Commitments
 
@@ -57,12 +57,21 @@ strictly outside AGPL Marcellus in
 
 ## Building & Testing
 
+Install the published crates directly from crates.io:
+
+```sh
+cargo add max@0.2 navier@0.5 mhd@0.3 fusion@0.1.0 helena@0.2
+```
+
+Or run the workspace test suites locally:
+
 ```sh
 cargo test -p max --all-features
 cargo test -p navier --lib
 cargo test -p navier-env
 cargo test -p mhd --lib --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
 cargo test -p mhd --doc
+(cd fusion && cargo test --locked)
 (cd chiaroscuro && cargo test --workspace --locked && cargo run --release -p claro --example release_showcase --locked)
 ```
 

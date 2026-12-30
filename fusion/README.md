@@ -1,8 +1,21 @@
 # Fusion
 
-Fusion turns staggered scientific fields into bounded simplicial geometry.
-The Rust library uses `no_std` with `alloc`. It has no renderer, filesystem,
-clock or scheduler dependency.
+![Marcellus D07 First Light: Driven Hall Torus](https://lupum.io/pub/fusion-hero-ignition.gif)
+
+*Beer-Lambert volume rendering of a driven Hall torus (`8 x 96 x 24`) computed with `max 0.2.0`, `navier 0.5.0`, and `mhd 0.3.0`, and rendered with `fusion` WGSL shaders.*
+
+Fusion turns staggered scientific fields into bounded simplicial geometry,
+Whitney cochains, and WGSL compute/render plans for [`LupumLabs/marcellus`](https://github.com/LupumLabs/marcellus).
+The Rust library uses `#![no_std]` with `alloc`, forbids `unsafe` code, and
+carries no renderer, filesystem, clock, or scheduler dependency.
+
+## Install
+
+```sh
+cargo add fusion@0.1.0
+```
+
+Requires Rust 1.98 or later. API reference: [docs.rs/fusion](https://docs.rs/fusion).
 
 ## Cartesian geometry
 
@@ -238,5 +251,7 @@ verified replay directory and run `cargo test --locked --test hall -- --ignored`
 
 ## License
 
-[AGPL-3.0-only](LICENSE). The runtime dependencies `affectus`, `affectio`
-and `hce` are dual-licensed under MIT or Apache-2.0.
+Licensed under [AGPL-3.0-only](https://github.com/LupumLabs/marcellus/blob/main/fusion/LICENSE).
+Commercial dual-licensing is available; contact `licensing@lupum.io`.
+The runtime dependencies `affectus`, `affectio`, and `hce` are dual-licensed
+under `MIT OR Apache-2.0`.

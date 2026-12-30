@@ -67,7 +67,7 @@ resource limits internally.
 
 ## Run from source
 
-Build with Rust 1.98 or later and sibling source checkouts of Max 0.1.0 in `../max` and Navier 0.4.1 in `../navier`. No other sibling checkouts are needed. The lockfile matches those releases, so `--locked` can fail with later development versions.
+Build with Rust 1.98 or later and sibling source checkouts of Max 0.2.0 in `../max` and Navier 0.5.0 in `../navier`. No other sibling checkouts are needed. The lockfile matches those releases, so `--locked` can fail with later development versions.
 
 ```sh
 cargo run --locked -- 4

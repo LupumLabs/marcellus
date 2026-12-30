@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-!
 RQ1 exclusion at one fixed cut, in exact integer-scaled coordinates. A successful
 command has three active input slots and then a prescribed zero input. Its

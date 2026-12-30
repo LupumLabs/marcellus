@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-!
 # Reusing a live timbre boundary
 
@@ -121,6 +123,8 @@ inductive Reply (S : Type)
   | retired (fault : Fault)
   deriving DecidableEq, Repr
 
+variable {S T : Type}
+
 def publish (x : Live S) (c : Block) : Outcome S → Reply S
   | .accepted pcm next =>
     let (w,r) := feed x.window pcm
@@ -224,10 +228,12 @@ inductive Record
 /-- A finite live prefix may stop with an open window. Reported retirement is
 terminal and carries the exact confirmed-or-unknown final report. -/
 inductive Played (v : Voice S) : Live S → List (Block × Record) → Prop
-  | stop : Played v x []
-  | live (possible : .more e y ∈ offers v x c) (rest : Played v y more) :
+  | stop {x : Live S} : Played v x []
+  | live {x y : Live S} {c : Block} {e : Notice} {more : List (Block × Record)}
+      (possible : .more e y ∈ offers v x c) (rest : Played v y more) :
       Played v x ((c,.notice e)::more)
-  | retired (possible : .retired f ∈ offers v x c) : Played v x [(c,.retirement f)]
+  | retired {x : Live S} {c : Block} {f : Fault}
+      (possible : .retired f ∈ offers v x c) : Played v x [(c,.retirement f)]
 
 /-- Check whether this particular finite public record is supported. A hit
 chooses one outcome per attempt, and may end with an open live obligation. -/
@@ -275,6 +281,7 @@ def licensed (v : Voice S) (cat : List Block) : List (Block × Record) → Live 
 
 theorem trace_lifts [DecidableEq S] [DecidableEq T] (ref : Voice S) (act : Voice T)
     (cat : List Block) (pairs : List (Live S × Live T)) (ok : check ref act cat pairs = true)
+    {y : Live T} {word : List (Block × Record)}
     (trace : Played act y word) (x : Live S) (mem : (x,y) ∈ pairs)
     (legal : licensed ref cat word x) : Played ref x word := by
   induction trace generalizing x with
@@ -312,6 +319,7 @@ def follow (v : Voice S) (cat : List Block) (after : Live S → Bool) :
 /-- A passing named tour authenticates the public log used by subsequent tests.
 Any actual run of precisely those attempted blocks must have that same log. -/
 theorem follow_log (v : Voice S) (cat : List Block) (post : Live S → Bool)
+    {x : Live S} {history : List (Block × Record)}
     (actual : Played v x history) (nominal : Trail)
     (sameCommands : history.map Prod.fst = nominal.map Prod.fst)
     (ok : follow v cat post nominal x = true) :

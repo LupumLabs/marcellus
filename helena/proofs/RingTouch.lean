@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-!
 A signed knob catches or reinforces one ringing component at a common future
 assay. A pair represents its integer-scaled quadratures in the assay frame.

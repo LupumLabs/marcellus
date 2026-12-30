@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-!
 # Common readiness through refusal
 
@@ -286,19 +288,25 @@ theorem ready_iff (m : Model) (c : Contract) (p : Policy) (mode : Envelope) (k :
 accepted acoustic miss each carry an explicit false result. -/
 inductive NormalEnd (m : Model) (c : Contract) (p : Policy) (g : Nat) :
     Nat → Position → World → Bool → Prop
-  | exhausted : NormalEnd m c p g 0 x w false
-  | illegal (bad : eligible c x = false) : NormalEnd m c p g (k+1) x w false
-  | noNormal (empty : m.normal x.ledger x.ticket w = []) : NormalEnd m c p g (k+1) x w false
-  | invalid (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
+  | exhausted {x : Position} {w : World} : NormalEnd m c p g 0 x w false
+  | illegal {k : Nat} {x : Position} {w : World} (bad : eligible c x = false) :
+      NormalEnd m c p g (k+1) x w false
+  | noNormal {k : Nat} {x : Position} {w : World} (empty : m.normal x.ledger x.ticket w = []) :
+      NormalEnd m c p g (k+1) x w false
+  | invalid {k : Nat} {x : Position} {w : World} {e : Edge}
+      (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
       (bad : dispatch m c p g x e = .invalid) : NormalEnd m c p g (k+1) x w false
-  | finish (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
+  | finish {k : Nat} {x : Position} {w : World} {e : Edge}
+      (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
       (done : dispatch m c p g x e = .complete) :
       NormalEnd m c p g (k+1) x w (m.acoustic g (e.next w))
-  | next (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
+  | next {k : Nat} {x y : Position} {w : World} {e : Edge} {b : Bool}
+      (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
       (step : dispatch m c p g x e = .again y) (rest : NormalEnd m c p g k y (e.next w) b) :
       NormalEnd m c p g (k+1) x w b
 
 theorem all_normal_hit (m : Model) (c : Contract) (p : Policy) (mode : Envelope) (g : Nat)
+    {k : Nat} {x : Position} {w : World} {b : Bool}
     (run : NormalEnd m c p g k x w b) (ok : node m c p mode g k x w = true) : b = true := by
   induction run with
   | exhausted => contradiction
@@ -329,14 +337,17 @@ theorem some_normal_hit (m : Model) (c : Contract) (p : Policy) (mode : Envelope
 record has no outgoing edge and is never a normal acoustic completion. -/
 inductive TerminalAt (m : Model) (c : Contract) (p : Policy) (g : Nat) :
     Nat → Position → World → Position → Retirement → Prop
-  | here (ok : eligible c x = true) (fault : f ∈ m.faults x.ledger x.ticket w) :
+  | here {k : Nat} {x : Position} {w : World} {f : Retirement}
+      (ok : eligible c x = true) (fault : f ∈ m.faults x.ledger x.ticket w) :
       TerminalAt m c p g (k+1) x w x f
-  | later (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
+  | later {k : Nat} {x y atCut : Position} {w : World} {e : Edge} {f : Retirement}
+      (ok : eligible c x = true) (edge : e ∈ m.normal x.ledger x.ticket w)
       (step : dispatch m c p g x e = .again y)
       (rest : TerminalAt m c p g k y (e.next w) atCut f) :
       TerminalAt m c p g (k+1) x w atCut f
 
 theorem terminal_audited (m : Model) (c : Contract) (p : Policy) (mode : Envelope) (g : Nat)
+    {k : Nat} {x atCut : Position} {w : World} {f : Retirement}
     (path : TerminalAt m c p g k x w atCut f) (ok : node m c p mode g k x w = true) :
     handles mode atCut.ledger atCut.ticket f = true := by
   induction path with
@@ -372,7 +383,8 @@ structure Cover (actual reference : Model) (c : Contract) (p : Policy) where
   faults : ∀ g ∈ c.menu, ∀ x a r, relates g x a r → ∀ f ∈ actual.faults x.ledger x.ticket a,
     f ∈ reference.faults x.ledger x.ticket r
 
-theorem node_transports (cover : Cover actual reference c p) (mode : Envelope)
+theorem node_transports {actual reference : Model} {c : Contract} {p : Policy}
+    (cover : Cover actual reference c p) (mode : Envelope)
     (g : Nat) (inMenu : g ∈ c.menu) (k : Nat) (x : Position) (a r : World)
     (related : cover.relates g x a r) (ok : node reference c p mode g k x r = true) :
     node actual c p mode g k x a = true := by
@@ -394,7 +406,8 @@ theorem node_transports (cover : Cover actual reference c p) (mode : Envelope)
       | complete => exact finish step (by simpa [step,branch] using h)
       | again y => exact ih _ _ _ (later y step) (by simpa [step,branch] using h)
 
-theorem ready_transports (cover : Cover actual reference c p) (mode : Envelope) (k : Nat) (l : Ledger)
+theorem ready_transports {actual reference : Model} {c : Contract} {p : Policy}
+    (cover : Cover actual reference c p) (mode : Envelope) (k : Nat) (l : Ledger)
     (actualStates referenceStates : List World) (nonempty : actualStates ≠ [])
     (initialCover : ∀ a ∈ actualStates, ∃ r ∈ referenceStates,
       ∀ g ∈ c.menu, cover.relates g (initial p l) a r)
@@ -423,11 +436,13 @@ theorem certified_phrase (m : Model) (c : Contract) (p : Policy) (mode : Envelop
 There is no target argument. Refusals consume credits and preserve the ticket. -/
 inductive Reveal (m : Model) (c : Contract) :
     Nat → Ledger → Ticket → World → Nat → Ledger → Receipt → World → Prop
-  | accepted (legal : eligible c ⟨.prepare,l,t⟩ = true)
+  | accepted {k n : Nat} {l : Ledger} {t : Ticket} {w next : World} {claim r : Receipt}
+      (legal : eligible c ⟨.prepare,l,t⟩ = true)
       (edge : Edge.accept n (some claim) next ∈ m.normal l t w)
       (valid : resolve m c l t n next claim = some r) :
       Reveal m c (k+1) l t w k (l.attempt t (.accepted n (some r))) r next
-  | refused (legal : eligible c ⟨.prepare,l,t⟩ = true)
+  | refused {k left reason env : Nat} {l atCut : Ledger} {t : Ticket} {w next : World} {r : Receipt}
+      (legal : eligible c ⟨.prepare,l,t⟩ = true)
       (edge : Edge.refuse reason env ∈ m.normal l t w)
       (rest : Reveal m c k (l.attempt t (.refused reason)) t {w with environment := env} left atCut r next) :
       Reveal m c (k+1) l t w left atCut r next
@@ -453,7 +468,9 @@ theorem reaches_reveal (m : Model) (c : Contract) (p : Policy) (mode : Envelope)
         | some r => exact ⟨k,_,r,next,.accepted legal member valid⟩
         | none => simp [dispatch,observe,route,branch,valid] at h
 
-theorem after_reveal (path : Reveal m c k l t w left atCut r next)
+theorem after_reveal {m : Model} {c : Contract} {k left : Nat} {l atCut : Ledger}
+    {t : Ticket} {w next : World} {r : Receipt}
+    (path : Reveal m c k l t w left atCut r next)
     (p : Policy) (mode : Envelope) (g : Nat) (ok : node m c p mode g k ⟨.prepare,l,t⟩ w = true) :
     node m c p mode g left ⟨.play,atCut,⟨atCut.input,p.continueWith g r atCut⟩⟩ next = true := by
   induction path with
@@ -461,7 +478,9 @@ theorem after_reveal (path : Reveal m c k l t w left atCut r next)
     simpa [dispatch,observe,route,Edge.next,valid,branch] using ((node_iff ..).mp ok).2.2.2 _ member
   | refused _ member _ ih => exact ih (((node_iff ..).mp ok).2.2.2 _ member)
 
-theorem common_menu_at_every_reveal (ok : ready m c p mode k l states = true)
+theorem common_menu_at_every_reveal {m : Model} {c : Contract} {p : Policy} {mode : Envelope}
+    {k : Nat} {l : Ledger} {states : List World}
+    (ok : ready m c p mode k l states = true)
     (w : World) (member : w ∈ states) :
     (∃ left atCut r next, Reveal m c k l ⟨l.input,p.prepare⟩ w left atCut r next) ∧
     ∀ left atCut r next, Reveal m c k l ⟨l.input,p.prepare⟩ w left atCut r next →

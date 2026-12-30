@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-! A motif with a fixed positive PCM duration and an absolute periodic carrier.
 The phase theorems use the table length. The final PCM theorem explicitly
 assumes the envelope already repeats after a declared warm-up. -/

@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-!
 # Navier wavetable cue
 
@@ -59,6 +61,8 @@ def pulseAt : Option Decision → Nat → Option (Fin pulseCells)
 /-- The entire applied pulse history is available to a stateful response at cell `k`. -/
 abbrev Renderer (Sample : Type) :=
   (k : Nat) → (Fin (k + 1) → Option (Fin pulseCells)) → Block Sample
+
+variable {α : Type}
 
 def renderCell (render : Renderer α) (k : Nat) (d : Option Decision) : Block α :=
   render k (fun i => pulseAt d i)
@@ -199,7 +203,7 @@ structure Attempt (Sample : Type) (next : Nat) where
   owner : Owner Sample next
   spent : Nat
 
-def refuse (s : Attempt α n) (charge : Nat) : Attempt α n := { s with spent := s.spent + charge }
+def refuse {n : Nat} (s : Attempt α n) (charge : Nat) : Attempt α n := { s with spent := s.spent + charge }
 
 /-- A refusal may charge work. The next success still renders the same cell from the same owner. -/
 theorem retries_resume (w : Window) (render : Renderer α) {n : Nat} (s : Attempt α n)

@@ -8,7 +8,7 @@ Provably*).
 
 ![Marcellus D07 First Light: Driven Hall Torus](https://lupum.io/pub/fusion-hero-ignition.gif)
 
-*`max 0.2.0` + `navier 0.5.0` + `mhd 0.3.0` + `fusion 0.1.0` Beer-Lambert volume rendering on an `8 x 96 x 24` torus: driven excitation, `29.43 uJ` high-mode burst, and unforced resistive decay backed by 376 Lean 4 + Charon/Aeneas theorems.*
+*`max 0.2.0` + `navier 0.5.0` + `mhd 0.3.0` + `fusion 0.1.0` Beer-Lambert volume rendering on an `8 x 96 x 24` torus: driven excitation, `29.43 uJ` high-mode burst, and unforced resistive decay backed by 376 Lean 4 + Charon/Aeneas theorems in the D07 Hall torus showcase (within over 131,000 Lean theorems and lemmas across the `max`, `navier`, and `mhd` solver suites).*
 
 ## Engineering Commitments
 
@@ -32,8 +32,8 @@ Provably*).
 | [`max/`](max/) | `max`, `max-arith` | `0.2.0` | Zero-dependency conservative electromagnetic currents, steady heat certificates, and exact mesh transfers. |
 | [`navier/`](navier/) | `navier`, `stokes`, `navier-env`, `navier-*` | `0.5.0` | 2D and 3D incompressible flow, conservative transport, event-driven simulation, and six verifiable RLVR environments (`navier-env`, Python `navier.rlvr` with TRL/verl adapters, and TypeScript bindings). |
 | [`mhd/`](mhd/) | `mhd` | `0.3.0` | Periodic quasi-static MHD (Stokes plus steady currents), implicit Hall induction, formal certificates, and a five-family verifiable RLVR environment (`mhd::rlvr`, `mhd_rlvr` CLI/JSONL server). |
-| [`chiaroscuro/`](chiaroscuro/) | `scuro-kernel`, `scuro`, `clero`, `claro` | `0.14.0` | Long-horizon fundamental analysis, 53 Lean-4-verified *Security Analysis* accounting kernels (427 audited theorems), Burn `0.21.0` six-head causal encoder (`clero`) and accounting-constrained decoder (`claro`), and paired CRN corporate-dynamics RLVR stress environments. |
-| [`fusion/`](fusion/) | `fusion` | `0.1.0` | Bounded simplicial geometry and Beer-Lambert volume visualization of staggered scientific fields, pairing with `max`, `navier`, and `mhd` via `lupum::viewport`. |
+| [`chiaroscuro/`](chiaroscuro/) | `scuro-kernel`, `scuro`, `clero`, `claro` | `0.14.0` | Long-horizon fundamental analysis, 53 Lean-4-verified *Security Analysis* accounting kernels (427 audited public theorems across 1,606 Lean theorems and lemmas), Burn `0.21.0` six-head causal encoder (`clero`) and accounting-constrained decoder (`claro`), and paired CRN corporate-dynamics RLVR stress environments. |
+| [`fusion/`](fusion/) | `fusion` | `0.1.0` | Standalone `#![no_std]` + `alloc` bounded simplicial geometry, Whitney cochains, and Beer-Lambert WGSL volume visualization of staggered scientific fields (built on `affectio`, `affectus`, and `hce`). |
 | [`helena/`](helena/) | `helena` | `0.2.0` | Data-to-waveform synthesis, Haar-4/MR-STFT spectral verification, operational acoustic alerting, and Burn-backed conditional audio generation. |
 
 ### Permissive Foundations

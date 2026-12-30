@@ -58,6 +58,15 @@ Model, training, and inference crates in the workspace (`helena-model`,
 [Burn](https://burn.dev) `0.22.1` (`burn-ndarray` for CPU and `burn-wgpu` on
 `wgpu 30` for GPU) and convert `helena::Tensor` values at device edges.
 
+## Formal verification
+
+The workspace [`proofs/`](https://github.com/LupumLabs/marcellus/tree/main/helena/proofs)
+directory holds 10 authored Lean 4 modules (151 theorems and lemmas) covering
+scheduling, streaming, and cue invariants, plus a Charon/Aeneas-extracted
+`frame_advance` proof
+([`Proofs.lean`](https://github.com/LupumLabs/marcellus/blob/main/helena/proofs/frame_advance/Proofs.lean)),
+complemented by workspace property tests.
+
 ## Status
 
 Pre-1.0 (`0.2.0`): `helena` is published as the stable host-side core crate

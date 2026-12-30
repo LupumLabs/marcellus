@@ -15,6 +15,10 @@ inputs and assumptions of its model.
 Max requires Rust 1.98, has no runtime dependencies and is licensed under
 **AGPL-3.0-only**.
 
+> **Standalone Use & Dependencies (`std`, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`):**
+> Use `max` standalone via `cargo add max@0.2.0` for verified 2D/3D electromagnetics, steady currents, and circuit/field coupling.
+> Zero runtime crate dependencies; no sibling crates, host runtime, or external services are required.
+
 ## Getting started
 
 Add the published release of Max to the dependencies of your Rust project.

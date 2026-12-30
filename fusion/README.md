@@ -17,6 +17,10 @@ cargo add fusion@0.1.0 hce@0.1.1
 
 Requires Rust 1.98 or later. API reference: [docs.rs/fusion](https://docs.rs/fusion).
 
+> **Standalone Use & Dependencies (`#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`):**
+> Use `fusion` standalone via `cargo add fusion@0.1.0 hce@0.1.1` with no gateway or host runtime required.
+> Runtime dependencies (all `MIT OR Apache-2.0`): `hce` (metered work budgets and exact `f64` sums), `affectio` (single-use affine execution plans), and `affectus` (finite simplex and cube geometry).
+
 ## Cartesian geometry
 
 Coordinates are right-handed and indices run fastest along x. A square

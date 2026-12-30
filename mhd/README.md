@@ -10,6 +10,10 @@
 
 The Stokes-MHD part uses Navier for the staggered fluid grid and pressure solve, and Max for the conducting circuit and steady potential solve. The Hall runtime uses neither. [Quasi-static MHD equations](https://onlinelibrary.wiley.com/doi/full/10.1002/fld.5321)
 
+> **Standalone Use & Dependencies (`std`, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`):**
+> Use `mhd` standalone via `cargo add mhd@0.3.0` for periodic quasi-static MHD, implicit Hall induction, and numerical certificates (add `--features rlvr` for RLVR tasks).
+> Sibling dependencies: `max` (electromagnetics and conducting circuits) and `navier` (incompressible fluid grids and pressure solves), plus standard `num-*` and `thiserror`.
+
 ## Install
 
 The published 0.2 series uses Rust 1.98 or later. The examples below target

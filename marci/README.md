@@ -23,4 +23,4 @@ any command.
 
 ## License
 
-Licensed under `AGPL-3.0-only`. See [LICENSE](LICENSE).
+Licensed under `AGPL-3.0-only`. See [LICENSE](https://github.com/LupumLabs/marcellus/blob/main/marci/LICENSE).

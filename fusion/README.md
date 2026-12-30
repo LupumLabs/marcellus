@@ -36,12 +36,14 @@ reserves its entire `hce` work charge before allocating its index buffer.
 use fusion::geom::{Axis, Lattice};
 use hce::{WorkBudget, WorkMeter};
 
-let grid = Lattice::new([2, 3, 1])?;
-let mut work = WorkMeter::new(WorkBudget::new(0, 12, 48));
-let cells = grid.tetrahedra().run((), &mut work)?;
-let slice = grid.plane(Axis::Z, 1)?.triangles().run((), &mut work)?;
-assert_eq!((cells.len(), slice.len()), (36, 12));
-# Ok::<(), fusion::geom::GeometryError>(())
+fn main() -> Result<(), fusion::geom::GeometryError> {
+    let grid = Lattice::new([2, 3, 1])?;
+    let mut work = WorkMeter::new(WorkBudget::new(0, 12, 48));
+    let cells = grid.tetrahedra().run((), &mut work)?;
+    let slice = grid.plane(Axis::Z, 1)?.triangles().run((), &mut work)?;
+    assert_eq!((cells.len(), slice.len()), (36, 12));
+    Ok(())
+}
 ```
 
 Run `cargo test --locked` with Rust 1.98 or later. The test suite checks

@@ -26,10 +26,12 @@ source data -> SourceEncoder -> Conditioning -> LatentGenerator<K>
 ```rust
 use helena::{SourceBatch, SourceFingerprint, Tensor};
 
-let batch = SourceBatch::new(vec![Tensor::vector([0.5, -0.5, 0.25])]);
-let stamp = SourceFingerprint::of(&batch)?;
-assert!(stamp.to_string().starts_with("sha256:"));
-# Ok::<(), helena::Error>(())
+fn main() -> Result<(), helena::Error> {
+    let batch = SourceBatch::new(vec![Tensor::vector([0.5, -0.5, 0.25])]);
+    let stamp = SourceFingerprint::of(&batch)?;
+    assert!(stamp.to_string().starts_with("sha256:"));
+    Ok(())
+}
 ```
 
 ## What is in this crate

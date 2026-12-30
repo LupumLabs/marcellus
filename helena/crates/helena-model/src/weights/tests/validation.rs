@@ -240,6 +240,13 @@ fn parser_rejects_record_count_before_record_allocation() {
 
     assert!(error.to_string().contains("tensor records"));
     assert!(error.to_string().contains("architecture limit"));
+
+    // A truncated 14-byte blob declaring a huge count under a permissive record limit must
+    // fail with truncation without pre-allocating the declared count.
+    let mut huge = WEIGHTS_MAGIC.to_vec();
+    huge.extend_from_slice(&(1u64 << 30).to_le_bytes());
+    let trunc_err = parse(&huge, WeightParseLimits::new(usize::MAX, 3, 1_024)).unwrap_err();
+    assert!(trunc_err.to_string().contains("truncated"), "{trunc_err}");
 }
 
 #[test]

@@ -319,13 +319,13 @@ pub fn resampled_frame_count(
     }
 
     let ratio = f64::from(target.get()) / f64::from(source.get());
-    let frames = in_frames as f64 * ratio;
-    if !frames.is_finite() || frames > usize::MAX as f64 {
+    let rounded = (in_frames as f64 * ratio).round();
+    if !rounded.is_finite() || rounded >= ((usize::MAX as u128) + 1) as f64 {
         return Err(Error::validation(format!(
             "resampling {in_frames} frames from {source} to {target} overflows usize frames"
         )));
     }
-    Ok(frames.round() as usize)
+    Ok(rounded as usize)
 }
 
 fn rounded_segment_frames(seconds: f32, sample_rate: SampleRate, field: &str) -> Result<usize> {
@@ -334,13 +334,13 @@ fn rounded_segment_frames(seconds: f32, sample_rate: SampleRate, field: &str) ->
             "{field} must be finite and non-negative, got {seconds}"
         )));
     }
-    let frames = seconds * sample_rate.get() as f32;
-    if !frames.is_finite() || frames > usize::MAX as f32 {
+    let rounded = (seconds * sample_rate.get() as f32).round();
+    if !rounded.is_finite() || f64::from(rounded) >= ((usize::MAX as u128) + 1) as f64 {
         return Err(Error::validation(format!(
             "{field} at {sample_rate} overflows usize frames"
         )));
     }
-    Ok(frames.round() as usize)
+    Ok(rounded as usize)
 }
 
 /// Normalized sinc, `sin(πx) / (πx)`, with the removable singularity at `0`.
@@ -471,6 +471,22 @@ mod tests {
         ));
         assert!(matches!(
             segment(&wave, 1.0, -0.5),
+            Err(Error::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn frame_count_helpers_reject_exact_power_of_two_usize_overflow() {
+        // On 64-bit platforms `usize::MAX as f32` and `usize::MAX as f64` round up to 2^64
+        // (18446744073709551616.0); exact 2^64 must return Err instead of saturating.
+        let overflow_seconds = ((usize::MAX as u128) + 1) as f32;
+        assert!(matches!(
+            SegmentFrames::new(rate(1), overflow_seconds, 0.0),
+            Err(Error::Validation(_))
+        ));
+        let half_limit = 1usize << (usize::BITS - 1);
+        assert!(matches!(
+            resampled_frame_count(half_limit, rate(1), rate(2)),
             Err(Error::Validation(_))
         ));
     }

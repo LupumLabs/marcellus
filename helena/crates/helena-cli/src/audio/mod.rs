@@ -6,6 +6,10 @@ mod pcm;
 mod symphonia_backend;
 mod wav;
 
+/// Default upper bound on decoded samples for unbounded CLI audio readers (64M samples,
+/// 256 MiB of `f32` PCM), preventing forged multi-gigabyte headers from exhausting memory.
+pub(super) const DEFAULT_MAX_AUDIO_SAMPLES: usize = 64 * 1024 * 1024;
+
 /// Read an audio file into a finite [`Pcm`] clip at its native sample rate.
 pub(crate) fn read_audio(path: impl AsRef<Path>) -> Result<Pcm> {
     let path = path.as_ref();
@@ -18,7 +22,7 @@ pub(crate) fn read_audio(path: impl AsRef<Path>) -> Result<Pcm> {
 
 /// Decode an immutable byte buffer, using `path` only for format hints and errors.
 pub(crate) fn read_audio_bytes(path: impl AsRef<Path>, bytes: Vec<u8>) -> Result<Pcm> {
-    read_audio_bytes_bounded(path, bytes, usize::MAX)
+    read_audio_bytes_bounded(path, bytes, DEFAULT_MAX_AUDIO_SAMPLES)
 }
 
 /// Decode immutable bytes while refusing more than `maximum_samples` outputs.
@@ -133,5 +137,52 @@ mod tests {
         let error = read_audio_bytes_bounded(&path, bytes, 16).unwrap_err();
 
         assert!(error.to_string().contains("sample limit"));
+    }
+
+    fn forged_pcm16_wav_header(declared_data_bytes: u32) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(44);
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&declared_data_bytes.saturating_add(36).to_le_bytes());
+        buf.extend_from_slice(b"WAVE");
+        buf.extend_from_slice(b"fmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        buf.extend_from_slice(&1u16.to_le_bytes()); // mono
+        buf.extend_from_slice(&16_000u32.to_le_bytes()); // sample rate
+        buf.extend_from_slice(&32_000u32.to_le_bytes()); // byte rate
+        buf.extend_from_slice(&2u16.to_le_bytes()); // block align
+        buf.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&declared_data_bytes.to_le_bytes());
+        buf
+    }
+
+    #[test]
+    fn forged_wav_header_does_not_oom_on_path_or_bounded_read() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // 44-byte WAV claiming 0xFFFF_FFFE data bytes (~2.15B samples / 8 GiB Vec<f32>).
+        let huge_path = dir.path().join("huge_header.wav");
+        let huge_bytes = forged_pcm16_wav_header(0xFFFF_FFFE);
+        std::fs::write(&huge_path, &huge_bytes).unwrap();
+        let err = read_audio(&huge_path).unwrap_err();
+        assert!(err.to_string().contains("sample limit"), "{err}");
+        let err_bytes = read_audio_bytes(&huge_path, huge_bytes).unwrap_err();
+        assert!(
+            err_bytes.to_string().contains("sample limit"),
+            "{err_bytes}"
+        );
+
+        // 44-byte truncated WAV claiming a large budget-admitted sample count must not
+        // pre-allocate the declared length before hitting EOF.
+        let trunc_bytes = forged_pcm16_wav_header(100_000_000);
+        let trunc_err = read_audio_bytes_bounded(&huge_path, trunc_bytes, 60_000_000).unwrap_err();
+        assert!(
+            matches!(
+                trunc_err,
+                helena::Error::Io(_) | helena::Error::Unsupported(_)
+            ),
+            "expected EOF/decode error on truncated forged WAV, got {trunc_err:?}"
+        );
     }
 }

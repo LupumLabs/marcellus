@@ -51,9 +51,9 @@ strictly outside AGPL Marcellus in
 | Repository | License | Scope |
 | :--- | :--- | :--- |
 | [**`LupumLabs/marcellus`**](https://github.com/LupumLabs/marcellus) (this repo) | `AGPL-3.0-only` | Scientific solvers, RLVR environments, ML, and simulation rendering (`max`, `navier`, `stokes`, `mhd`, `fusion`, `helena`, `chiaroscuro`). |
-| [**`LupumLabs/lupum`**](https://github.com/LupumLabs/lupum) | `MIT OR Apache-2.0` | Permissive core: 4-crate SDK/gateway (`lupum`, `lupum-plugin`, `maximum`, `maximus`, `lupi`), CRDT/messaging (`rhapsody`, `rhapsode`, `fora`), and foundational kernels (`wolves`, `beowulf`, `minerva`, `cubical`, `lupo`, `hce`, `anna`, `plethos`, `titania`, `wolfgang-mcp*`). |
-| [**`LupumLabs/wolfgang`**](https://github.com/LupumLabs/wolfgang) | `AGPL-3.0-only` | IDE, ops-oriented agent runtime, display/conversion, editing, and coordination (`wolfgang`, `luff`, `polis`, `ethos`, `kalos`, `kalos-display`, alongside permissive `ethica`). |
-| [**`LupumLabs/merci`**](https://github.com/LupumLabs/merci) | `AGPL-3.0-only` | Proof-oriented CI, review gates, and remote execution (`merci`, `helen`, `halina`). |
+| [**`LupumLabs/lupum`**](https://github.com/LupumLabs/lupum) | `MIT OR Apache-2.0` | Permissive core: 5-crate SDK/gateway (`lupum`, `lupum-plugin`, `maximum`, `maximus`, `lupi`), CRDT/messaging (`rhapsody`, `rhapsode`, `fora`), and foundational kernels (`wolves`, `beowulf`, `minerva`, `cubical`, `dogfood`, `lupo`, `hce`, `anna`, `plethos`, `titania`, `wolfgang-mcp*`). |
+| [**`LupumLabs/wolfgang`**](https://github.com/LupumLabs/wolfgang) | `AGPL-3.0-only` | Aristotelian ethics/policy runtime and document/media conversion (`ethos`, `kalos`, `kalos-display`, alongside permissive `ethica`). |
+| [**`LupumLabs/merci`**](https://github.com/LupumLabs/merci) | `AGPL-3.0-only` | Proof-oriented CI, RFC 9162 receipt ledgers, and Lean graph tools (`merci`, `mercies`, `merciful`, `merciless`, `merci-ui`). |
 
 ## Building & Testing
 
@@ -69,7 +69,7 @@ Or run the workspace test suites locally:
 cargo test -p max --all-features
 cargo test -p navier --lib
 cargo test -p navier-env
-cargo test -p mhd --lib --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
+cargo test -p mhd --features rlvr --lib --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
 cargo test -p mhd --doc
 (cd fusion && cargo test --locked)
 (cd chiaroscuro && cargo test --workspace --locked && cargo run --release -p claro --example release_showcase --locked)
@@ -79,9 +79,9 @@ Run the five-family verifiable MHD RLVR showcase or parallel split-safe
 baseline benchmark:
 
 ```sh
-cargo run --release -p mhd --example rlvr_rollout
-cargo run --release -p mhd --bin mhd_rlvr -- benchmark --split test --difficulty easy --episodes 2 --threads 4
-cargo run --release -p mhd --bin mhd_rlvr -- verify-batch --jsonl --threads 4 -
+cargo run --release -p mhd --features rlvr --example rlvr_rollout
+cargo run --release -p mhd --features rlvr --bin mhd_rlvr -- benchmark --split test --difficulty easy --episodes 2 --threads 4
+cargo run --release -p mhd --features rlvr --bin mhd_rlvr -- verify-batch --jsonl --threads 4 -
 ```
 
 Each component defines declarative verification suites in its

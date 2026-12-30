@@ -256,10 +256,10 @@ fn interpolated_control(controls: &[f32], frame: usize, frames: usize) -> f32 {
     if controls.len() == 1 || frames == 1 {
         return controls[0];
     }
-    let position = frame as f32 * (controls.len() - 1) as f32 / (frames - 1) as f32;
-    let lo = position.floor() as usize;
+    let position = (frame as f64) * ((controls.len() - 1) as f64) / ((frames - 1) as f64);
+    let lo = (position.floor() as usize).min(controls.len() - 1);
     let hi = (lo + 1).min(controls.len() - 1);
-    let frac = position - lo as f32;
+    let frac = (position - lo as f64).clamp(0.0, 1.0) as f32;
     controls[lo] * (1.0 - frac) + controls[hi] * frac
 }
 

@@ -225,3 +225,13 @@ fn nearest_neighbor_retrieval_rejects_invalid_source_tensors() {
         Err(Error::Validation(_))
     ));
 }
+
+#[test]
+fn interpolated_control_does_not_oob_above_f32_exact_integer_range() {
+    // Previously `((1 << 24) + 3) as f32` rounded up to `16_777_220.0`, making
+    // `lo == controls.len()` and panicking on `controls[lo]`.
+    let len = (1usize << 24) + 4;
+    let mut controls = vec![0.25f32; len];
+    controls[len - 1] = 0.75;
+    assert_eq!(interpolated_control(&controls, 1, 2), 0.75);
+}

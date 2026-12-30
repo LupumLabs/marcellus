@@ -99,6 +99,11 @@ the corresponding premises.
   `P / gcd(P, D)` motifs. Given a periodic envelope after warm-up and a
   deterministic mix, it proves a sufficient PCM period of `lcm(P, D)` samples.
   The envelope and numerical repeatability are input premises.
+* link:ReceiptReadiness.lean[ReceiptReadiness.lean] checks common readiness
+  through pre-commit refusal for a finite phrase with one accepted preparation
+  block, a revealed target from a nonempty menu, and one accepted continuation
+  block, proving that refusals preserve the ticket and acoustic state while
+  spending attempts.
 * link:ReceiptScheduler.lean[ReceiptScheduler.lean] computes a complete legal
   order or a legal prefix followed by a simple cycle of unissued receipts.
   The verifier checks exactly-once pushes and actual receipt requirements.
@@ -124,7 +129,7 @@ axiom guards. Run them separately from Cargo.
 [source,sh]
 ----
 set -eu
-for model in AccentExclusion LoopPhase ReceiptScheduler RingTouch; do
+for model in AccentExclusion LoopPhase ReceiptReadiness ReceiptScheduler RingTouch; do
     elan run leanprover/lean4:v4.31.0 lean -DwarningAsError=true "proofs/$model.lean"
 done
 ----

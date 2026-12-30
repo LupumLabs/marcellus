@@ -84,12 +84,20 @@ cargo run --release -p mhd --features rlvr --bin mhd_rlvr -- benchmark --split t
 cargo run --release -p mhd --features rlvr --bin mhd_rlvr -- verify-batch --jsonl --threads 4 -
 ```
 
-Each component defines declarative verification suites in its
-`proofs/verify.toml` (run with `merci verify run hygiene` or
-`merci verify run default`). Downstream consumers outside this workspace that
-want checked integer arithmetic in release builds matching the Lean captures
-should set `[profile.release] overflow-checks = true`. See each crate's
-`README.md` for API guides, Lean 4 proof targets, and Python/TypeScript builds.
+Proof verification entrypoints vary by component: `max`, `navier`, and `mhd`
+define declarative suites in `proofs/verify.toml` (run with
+`merci verify run hygiene` or `merci verify run default`; see
+`navier/proofs/Verification.md` for Navier's pinned Minerva sibling prerequisite),
+`helena` provides standalone Lean 4.31 modules and
+`helena/proofs/verify_frame_advance.py` (see `helena/proofs/README.adoc`),
+`chiaroscuro` provides the portable stdlib Python audit
+`chiaroscuro/proofs/security-analysis/check.py` (see
+`chiaroscuro/proofs/security-analysis/README.md`), and `fusion` is verified by
+its Rust test suite without a separate `proofs/` tree. Downstream consumers
+outside this workspace that want checked integer arithmetic in release builds
+matching the Lean captures should set `[profile.release] overflow-checks = true`.
+See each crate's `README.md` for API guides, Lean 4 proof targets, and
+Python/TypeScript builds.
 
 ## License & Commercial Licensing
 

@@ -32,8 +32,13 @@ numerical failures that motivated the changes.
 ### Reproduce the checks
 
 The [capture registry](capture.toml) pins the extraction tools and
-[verification suites](verify.toml) name their Lean targets. From the
-repository root, with those tools and dependencies available, run
+[verification suites](verify.toml) name their Lean targets. Note that
+[`lakefile.toml`](lakefile.toml) declares a local sibling Lake dependency
+`Minerva` at `../../minerva-2dc23bc282902d39d17b546b6ade786cc97f5647/proofs`
+(relative to `navier/proofs/`). A fresh clone of `LupumLabs/marcellus` does not
+bundle that historical Minerva proof snapshot, so `lake build` requires placing
+a matching checkout of that pinned Minerva revision at that relative path first.
+From the `navier/` root, with those tools and sibling dependencies in place, run
 
 ```sh
 merci capture check --all --verify-profiles --manifest "$PWD/proofs/capture.toml" --repo-root "$PWD"

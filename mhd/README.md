@@ -392,7 +392,7 @@ force transpose. The one-dimensional weights are `(-1, 6, 3)/8` toward the
 half step. This preserves magnetic damping in the [alternating shear
 test](tests/coupling.rs). It breaks reflection symmetry and can overshoot
 the input range. A nonfinite result refuses the step. The [projected heat
-bound](proofs/Mhd/Joule/ResolvedShear.lean) applies to a unit grid with
+bound](https://github.com/LupumLabs/marcellus/blob/main/mhd/proofs/Mhd/Joule/ResolvedShear.lean) applies to a unit grid with
 constant material, y-directed field and z-independent z velocity.
 
 Navier solves backward Euler with each proposed Lorentz load. The coupling then solves the circuit at the trial velocity and measures the momentum residual with that endpoint's own load. An accepted step meets the fluid and current tolerances and bounds the measured signed defects in force transfer, heat transfer, closed-circuit electromagnetic work and full energy balance. The full balance adds the kinetic energy change, backward-Euler temporal loss, viscous loss and the Ohmic heat allocated to cells. The ledger reports pressure, momentum and current residual work separately.

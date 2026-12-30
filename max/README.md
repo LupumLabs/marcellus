@@ -921,40 +921,18 @@ Nyquist fixture the centered transfer gives zero current and damping. Sampling
 at the tail instead gives 1/3 for the same velocity samples. The specified
 continuum continuation has rate 1/5.
 
-```sh
-CARGO_TARGET_DIR=/absolute/private/build TMPDIR=/absolute/private/tmp \
-  CARGO_HOME=/absolute/private/cargo-home \
-  bash verify.sh /absolute/path/to/pinned-archives
-```
-
-The consumer uses Navier `8ecc814`, clean Minerva archive `3ebdda3`, and genuine
-registry Vav 0.1.0 at `123f442`. Only the separate consumer patches crates-io
-Minerva to its verified extracted archive. Its registry versions/checksums must
-match the verified seed lock. Every extracted source file is hashed before and
-after the build; Cargo metadata must resolve local packages inside that private
-closure and registry packages inside the private cache. Vav's cached source
-bytes must match its exact published archive. No moving primary checkout is
-used. Neither Potentia nor Affectus is in this consumer graph. Max's library
-still has no dependencies.
-
-The pinned Navier archive retains the historical `dirty:true` provenance of
-that compatibility fixture. The verifier checks native consumer behavior
-against the byte-pinned package inputs.
-
-The verifier requires Rust 1.98, Python 3.12 or later, and the pinned
-registry cache. Use an executable `CARGO_TARGET_DIR` for compiler products
-and test binaries. The verifier extracts sources and records evidence under
-`TMPDIR`.
-
-Checkout verification also requires Git to compare the release inventory to
-the index. After staging additions or removals of package files, refresh the
-inventory from the checkout root.
+From the `max/` checkout root, run the Rust tests and Lean proof suites with:
 
 ```sh
-git -c core.quotePath=false ls-files --cached -- \
-  Cargo.lock Cargo.toml CHANGELOG.md LICENSE README.md verify.sh \
-  src tests examples verification > verification/release-files.txt
+cargo test --locked --all-features
+(cd proofs && lake build Max JordanPick)
 ```
+
+Declarative hygiene, Rust, and Lean verification suites are defined in
+`proofs/verify.toml` and run with [`merci`](https://github.com/LupumLabs/merci)
+(`merci verify list --repo-root .`, `merci verify run hygiene --repo-root .`,
+`merci verify run default --repo-root .`). See `proofs/README.md` for pinned
+Lean (`v4.31.0`) and Charon/Aeneas extraction prerequisites.
 
 ## License
 

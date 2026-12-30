@@ -12,7 +12,7 @@ carries no renderer, filesystem, clock, or scheduler dependency.
 ## Install
 
 ```sh
-cargo add fusion@0.1.0
+cargo add fusion@0.1.0 hce@0.1.1
 ```
 
 Requires Rust 1.98 or later. API reference: [docs.rs/fusion](https://docs.rs/fusion).

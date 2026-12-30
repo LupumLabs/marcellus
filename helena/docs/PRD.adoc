@@ -1,0 +1,1427 @@
+= helena PRD: Latent Data-to-Waveform Generation Platform
+:doctype: article
+:toc: left
+:toclevels: 3
+:sectnums:
+:icons: font
+:source-highlighter: rouge
+:revnumber: 0.1
+:revdate: 2026-06-26
+:status: Draft
+
+[.lead]
+*helena* is a research-to-product platform for encoding arbitrary data into latent representations and generating corresponding audio waveforms. The system is not primarily a text-to-speech product. It is a general latent audio generation framework where structured, unstructured, temporal, or multimodal data can be mapped into an audio latent space and decoded into waveform output.
+
+== 1. Executive Summary
+
+helena enables users to define mappings from arbitrary source data to sound. A source modality is encoded into one or more latent representations, then passed to a conditional audio generator that produces waveform audio through a neural audio decoder, codec decoder, differentiable synthesizer, or raw waveform model.
+
+The recommended initial implementation is a *trained, causal, continuous-latent
+autoencoder* (a RAVE-lineage VAE) whose latent is a *real-time control surface*: audio is
+encoded into a compact, smoothly-navigable latent and resynthesized by a causal decoder, so
+a time-varying control stream can steer timbre at low latency with smooth morphing. The
+data-to-audio mapping is then a thin *control-to-latent* mapping into that surface, rather
+than a separate generative prior over a frozen codec. Streaming, smooth-morphing control is
+a hard constraint (§4.2, §12.1). The earlier *frozen-codec + diffusion-prior* path is
+retained as the reconstruction/realism baseline (§16.4) and a supported alternative backend
+(§9.3); discrete-token backends are de-prioritized, being a poor control surface for smooth
+morphing. See `todos.adoc` `SYNTH~1` for the live build plan.
+
+[source,text]
+----
+control stream (data, sensor, or gesture)
+    ↓
+control → latent mapping
+    ↓
+z_audio  (causal VAE latent — the real-time control surface)
+    ↓
+causal continuous-latent VAE decoder
+    ↓
+waveform y
+----
+
+The autoencoder is trained self-supervised on audio (encode → latent → decode); the
+control-to-latent mapping is learned separately and cheaply, keeping the data burden low.
+
+The first product goal is not to maximize photorealistic or speech-like audio. The goal is to create a controllable, inspectable, extensible framework for transforming data into meaningful sound.
+
+== 2. Problem Statement
+
+Existing audio generation systems are usually optimized around one input type: text prompts, phonemes, symbolic music, speaker embeddings, or audio continuation. They are less suited for exploratory workflows where the source data may be nonlinguistic, nonmusical, scientific, sensor-based, tabular, graph-based, visual, biological, financial, spatial, or procedural.
+
+Users who want to sonify arbitrary data currently face a split between two unsatisfying approaches:
+
+. *Manual sonification*: interpretable but limited, often using hand-authored rules such as pitch = value, amplitude = magnitude, or rhythm = event frequency.
+. *General audio generation*: expressive but opaque, usually tied to text prompts or training data distributions rather than precise latent mappings from arbitrary data.
+
+helena bridges this gap by providing a system that treats audio generation as a learned latent translation problem.
+
+== 3. Vision
+
+helena should make it possible to answer the question:
+
+[quote]
+What should this data sound like if its structure, dynamics, anomalies, and semantics were expressed as audio?
+
+The long-term vision is a multimodal audio synthesis platform where users can:
+
+* encode different kinds of data into latent spaces;
+* define, learn, or constrain mappings between data latents and audio latents;
+* generate waveforms from those latents;
+* inspect and manipulate the latent representation;
+* evaluate whether the audio preserves meaningful properties of the original data;
+* use the system for creative, analytical, scientific, accessibility, and interface applications.
+
+== 4. Goals and Non-Goals
+
+=== 4.1 Goals
+
+* Support arbitrary source modalities through pluggable encoders.
+* Generate waveform audio from latent representations.
+* Prefer modern audio-latent methods over direct raw-waveform generation for the MVP.
+* Provide a modular architecture that can support VAEs, VQ-VAEs, neural audio codecs, diffusion models, flow models, token transformers, and differentiable synthesizers.
+* Make latent representations inspectable and controllable.
+* Support real-time, low-latency streaming synthesis with a latent control surface for smooth timbre morphing.
+* Support deterministic and stochastic generation modes.
+* Allow users to train mappings between custom datasets and target audio domains.
+* Provide evaluation tools for reconstruction quality, controllability, semantic preservation, and audio quality.
+* Enable both research experimentation and eventual production deployment.
+
+=== 4.2 Non-Goals for MVP
+
+* helena is not a general chatbot or assistant.
+* helena is not primarily a text-to-speech system.
+* helena does not need voice cloning in the MVP.
+* helena does not need to beat commercial music or speech generation systems on naturalness in the MVP.
+* helena does not need fully unsupervised discovery of perfect data-to-sound mappings in the MVP.
+* helena does not need sub-10 ms instrument-grade "playing" latency in the MVP. Real-time streaming control *is* a core requirement (§9, §12.1), but the target is the 20–60 ms *morph* band (gestural timbre transitions), not the sub-10 ms band of a played instrument.
+
+== 5. Target Users
+
+=== 5.1 Primary Users
+
+* *Creative technologists* who want to turn data streams into soundscapes, instruments, or installations.
+* *ML researchers* exploring cross-modal latent representations and audio generation.
+* *Data scientists* who want audible representations of patterns, anomalies, and temporal dynamics.
+* *Human-computer interaction researchers* building nonvisual interfaces.
+* *Artists and musicians* who want data-conditioned generative audio.
+
+=== 5.2 Secondary Users
+
+* Accessibility researchers exploring sonification for blind or low-vision users.
+* Scientific researchers working with biological, climate, astronomical, financial, or sensor datasets.
+* Game and simulation developers seeking procedural audio generation from world state.
+* Product teams building alerting, monitoring, or ambient information systems.
+
+== 6. Representative Use Cases
+
+=== 6.1 Scientific Sonification
+
+A researcher maps multivariate time-series data into audio so that anomalies, oscillations, transitions, and phase changes become audible.
+
+*Input*: Sensor streams, simulation traces, lab measurements, or event logs.
+
+*Output*: Audio clips that preserve temporal structure and highlight deviations.
+
+=== 6.2 Data-Conditioned Sound Design
+
+A sound designer feeds images, trajectories, graphs, or game-state variables into the system and generates corresponding textures, hits, drones, impacts, transitions, or ambience.
+
+*Input*: Visual embeddings, object metadata, physical simulation state, spatial coordinates.
+
+*Output*: Short-to-medium length sound effects or procedural layers.
+
+=== 6.3 Generative Instrument
+
+A musician controls an audio generator with arbitrary latent inputs such as hand motion, MIDI, biometric data, weather data, or custom controllers.
+
+*Input*: Real-time or offline control streams.
+
+*Output*: Expressive audio that responds consistently to latent movement.
+
+=== 6.4 Model Interpretability via Audio
+
+An ML practitioner encodes internal model activations, gradients, or embedding trajectories into sound to identify clustering, instability, drift, or anomalies.
+
+*Input*: Embeddings, activations, attention statistics, training metrics.
+
+*Output*: Audio representations of model dynamics.
+
+=== 6.5 Accessibility Interface
+
+A user navigates visual or spatial data through audio representations that communicate structure, position, density, or change over time.
+
+*Input*: Images, maps, spatial layouts, charts, tables.
+
+*Output*: Navigable audio summaries and sonified interactions.
+
+== 7. Product Principles
+
+. *Latents first*: The system should expose meaningful latent representations rather than hide everything behind a prompt box.
+. *Decoder modularity*: Audio generation backends should be swappable.
+. *Data modality agnostic*: The source data encoder should be replaceable without rewriting the audio stack.
+. *Inspectability over magic*: Users should be able to inspect latent trajectories, token distributions, conditioning strength, and generated audio metadata.
+. *Controllability over pure realism*: Faithful control from input data is more important than producing the most conventionally natural audio.
+. *Composable research primitives*: The platform should support small experiments and larger pipelines.
+
+== 8. Conceptual Model
+
+helena separates source-data representation from audio representation.
+
+[source,text]
+----
+Source data space X
+    ↓ encode
+Data latent space Z_data
+    ↓ translate / condition / generate
+Audio latent space Z_audio
+    ↓ decode
+Waveform space Y
+----
+
+The central learning problem is not only waveform generation. It is the mapping:
+
+[source,text]
+----
+f: Z_data → Z_audio
+----
+
+For stochastic generation, this becomes:
+
+[source,text]
+----
+p(Z_audio | Z_data)
+----
+
+For sequence-based data, this becomes:
+
+[source,text]
+----
+p(z_audio_1, z_audio_2, ..., z_audio_T | z_data_1, z_data_2, ..., z_data_N)
+----
+
+== 9. Recommended MVP Architecture
+
+=== 9.1 High-Level Pipeline
+
+The synthesis engine is a trained causal continuous-latent autoencoder; its latent is the
+control surface. A control stream (encoded data, sensors, or direct gesture) is mapped into
+that latent, which the causal decoder resynthesizes in real time.
+
+[source,text]
+----
+                 ┌────────────────────┐
+control stream ─▶│ Control → Latent    │   (encoded data, sensor, or gesture)
+                 └─────────┬──────────┘
+                           │ z_audio  (the control surface)
+                           ▼
+                 ┌────────────────────┐
+                 │ Causal Continuous-  │   trained self-supervised on audio;
+                 │ Latent VAE Decoder  │   streams at low latency
+                 └─────────┬──────────┘
+                           │
+                           ▼
+                       waveform
+----
+
+The autoencoder's *encoder* is used only at training time and to record latent trajectories;
+at inference the latent is driven directly, so generation never round-trips through a frozen
+external codec.
+
+=== 9.2 MVP Technical Choice
+
+The MVP trains its own *causal, continuous-latent autoencoder* (a RAVE-lineage VAE) as the
+waveform interface, rather than freezing a pretrained codec. The autoencoder is the synthesis
+engine, and its continuous latent is the user-facing control surface.
+
+The autoencoder is trained self-supervised on audio, with a multi-resolution STFT
+reconstruction loss plus KL regularization (no adversarial stage in v1):
+
+[source,text]
+----
+target audio waveform
+    ↓
+causal VAE encoder
+    ↓
+continuous latent z_audio  (compact, smoothly navigable)
+    ↓
+causal VAE decoder
+    ↓
+reconstructed waveform   (loss: multi-resolution STFT + KL)
+----
+
+At control/inference time the latent is driven directly, then resynthesized:
+
+[source,text]
+----
+control stream (encoded data, sensor, or gesture)
+    ↓
+control → latent mapping        (learned separately; small and data-cheap)
+    ↓
+z_audio  (the control surface)
+    ↓
+causal VAE decoder
+    ↓
+waveform
+----
+
+*Why train our own rather than freeze a codec.* A learned continuous latent gives a smooth,
+navigable manifold — the property that makes morphing work — can be made causal-by-design for
+streaming, and avoids the non-causal and licensing limits of pretrained codecs. Discrete-token
+codecs are de-prioritized: a quantization staircase is a poor control surface for smooth
+morphing. The frozen-codec + diffusion-prior path remains the §16.4 reconstruction/realism
+baseline and an alternative backend (§9.3). This direction was resolved on 2026-06-30; the
+streaming control-smoothness research basis and the live slice plan are in `todos.adoc`
+(`SYNTH~1` and `<<open>>`).
+
+=== 9.3 Alternative Backends
+
+The MVP backend is the causal *Continuous VAE* (first row), trained as a streaming control
+surface (§9.2). The platform is designed to support the others as it grows (the `PLAT`
+extensibility epic): the frozen-codec *Latent Diffusion / Flow* path is the §16.4
+reconstruction/realism baseline, *DDSP / Differentiable Synthesizer* is held as a fallback
+filtered-noise/resonance branch for dense texture, and the discrete *VQ-VAE* and
+*Codec-Token Transformer* backends are de-prioritized for the smooth-morphing control goal.
+
+[cols="1,2,2",options="header"]
+|===
+|Backend |Best For |Tradeoffs
+
+|Continuous VAE
+|Smooth interpolation, compact latent exploration, simple experiments
+|May produce blurry or muffled audio without strong losses
+
+|VQ-VAE / Neural Codec
+|High-fidelity reconstruction, discrete token modeling, scalable training
+|Latents may be less intuitive than continuous dimensions
+
+|Codec-Token Transformer
+|Long-range structure, music-like generation, event sequences
+|Can be expensive and may require large datasets
+
+|Latent Diffusion / Flow
+|Diverse generation, one-to-many mappings, rich textures
+|Sampling can be slower and harder to control precisely
+
+|DDSP / Differentiable Synthesizer
+|Interpretable musical or acoustic control
+|Less general for arbitrary audio domains
+
+|WaveNet-like Raw Decoder
+|Direct probabilistic waveform modeling
+|Slow, difficult to train, less ergonomic for MVP
+
+|TTS-Specific Decoder
+|Speech generation
+|Too specialized for arbitrary data-to-audio mapping
+|===
+
+== 10. Latent Design
+
+=== 10.1 Latent Types
+
+helena should support multiple latent types:
+
+[cols="1,3",options="header"]
+|===
+|Latent |Description
+
+|z_global
+|Clip-level identity, style, theme, semantic class, or high-level state.
+
+|z_temporal
+|Time-varying sequence controlling rhythm, contour, event density, or dynamics.
+
+|z_acoustic
+|Timbre, spectral shape, noisiness, texture, brightness, roughness, or harmonicity.
+
+|z_event
+|Discrete event sequence, onsets, changes, object interactions, alerts, or symbolic markers.
+
+|z_noise
+|Stochastic microvariation used to produce multiple valid outputs for the same input.
+|===
+
+=== 10.2 Fixed vs Sequential Latents
+
+A single fixed vector is acceptable for short clips or global style control. For most meaningful data-to-audio mappings, the system should support time-varying latent sequences.
+
+[source,text]
+----
+static data:
+    x → z_global → audio clip
+
+temporal data:
+    x_1...x_N → z_data_1...z_data_N → z_audio_1...z_audio_T → waveform
+
+multimodal data:
+    {x_image, x_table, x_events} → {z_global, z_temporal, z_event} → waveform
+----
+
+=== 10.3 Latent Manipulation Requirements
+
+The system shall allow users to:
+
+* interpolate between latent points;
+* scale conditioning strength;
+* freeze selected latent dimensions or token streams;
+* inject controlled noise;
+* compare multiple generations from the same source input;
+* visualize latent trajectories over time;
+* export latent sequences for reproducibility;
+* replay generation with the same random seed.
+
+== 11. Functional Requirements
+
+=== 11.1 Data Ingestion
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|FR-001
+|P0
+|The system shall ingest user-provided datasets containing source data and optional paired target audio.
+
+|FR-002
+|P0
+|The system shall support at least three initial source data types: tabular data, time-series data, and embeddings.
+
+|FR-003
+|P1
+|The system should support image embeddings, event streams, graphs, and text metadata as additional source modalities.
+
+|FR-004
+|P0
+|The system shall validate dataset shape, duration alignment, missing values, sample rates, and metadata consistency.
+
+|FR-005
+|P1
+|The system should provide dataset profiling reports including duration distribution, value ranges, event density, and source-target alignment diagnostics.
+|===
+
+=== 11.2 Audio Preprocessing
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|FR-010
+|P0
+|The system shall normalize audio sample rates to a configured project sample rate.
+
+|FR-011
+|P0
+|The system shall segment audio into training windows with configurable duration and overlap.
+
+|FR-012
+|P0
+|The system shall encode target audio into latent representations or codec tokens using a selected audio encoder.
+
+|FR-013
+|P1
+|The system should cache encoded audio latents to avoid repeated preprocessing.
+
+|FR-014
+|P1
+|The system should support mono and stereo audio configurations.
+|===
+
+=== 11.3 Source Data Encoding
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|FR-020
+|P0
+|The system shall provide a pluggable data encoder interface.
+
+|FR-021
+|P0
+|The system shall include baseline encoders for scalar, vector, categorical, and temporal inputs.
+
+|FR-022
+|P1
+|The system should support pretrained encoders for images, text, and audio embeddings.
+
+|FR-023
+|P0
+|The system shall output one or more conditioning latents from the data encoder.
+
+|FR-024
+|P1
+|The system should support user-authored Python encoder modules.
+|===
+
+=== 11.4 Conditional Generation
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|FR-030
+|P0
+|The system shall train a model that maps source-data latents to audio latents or audio tokens.
+
+|FR-031
+|P0
+|The system shall support deterministic generation from a fixed latent input and seed.
+
+|FR-032
+|P0
+|The system shall support stochastic generation where multiple valid outputs can be generated from the same input.
+
+|FR-033
+|P0
+|The system shall expose conditioning strength as a configurable generation parameter.
+
+|FR-034
+|P1
+|The system should support autoregressive token prediction for discrete audio codec tokens.
+
+|FR-035
+|P1
+|The system should support diffusion or flow-based generation for continuous audio latents.
+
+|FR-036
+|P2
+|The system may support raw waveform decoders for research experiments.
+|===
+
+=== 11.5 Waveform Decoding
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|FR-040
+|P0
+|The system shall decode generated audio latents or tokens into waveform audio.
+
+|FR-041
+|P0
+|The system shall export generated audio as WAV.
+
+|FR-042
+|P1
+|The system should export generated audio as FLAC and MP3 where supported by the runtime environment.
+
+|FR-043
+|P1
+|The system should preserve generation metadata alongside the exported waveform.
+
+|FR-044
+|P1
+|The system should support batch generation.
+|===
+
+=== 11.6 Inspection and Visualization
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|FR-050
+|P0
+|The system shall provide summary metrics for each training run.
+
+|FR-051
+|P0
+|The system shall log input latent statistics, output token statistics, loss curves, and generation parameters.
+
+|FR-052
+|P1
+|The system should visualize latent trajectories.
+
+|FR-053
+|P1
+|The system should visualize token usage, codebook utilization, and entropy.
+
+|FR-054
+|P1
+|The system should provide audio previews in an experiment UI or notebook environment.
+
+|FR-055
+|P2
+|The system may support interactive latent-space navigation.
+|===
+
+=== 11.7 API and CLI
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|FR-060
+|P0
+|The system shall provide a CLI for dataset preparation, training, generation, and evaluation.
+
+|FR-061
+|P0
+|The system shall provide a Python API for programmatic experiments.
+
+|FR-062
+|P1
+|The system should provide a local HTTP API for generation jobs.
+
+|FR-063
+|P1
+|The system should provide configuration files for reproducible experiments.
+
+|FR-064
+|P2
+|The system may provide a web UI for nontechnical users.
+|===
+
+== 12. Non-Functional Requirements
+
+=== 12.1 Performance
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|NFR-001
+|P0
+|The MVP shall support offline batch generation of clips up to 30 seconds.
+
+|NFR-002
+|P1
+|The system should support generation faster than real time for short clips on a modern GPU when using a codec-token or continuous-latent backend.
+
+|NFR-003
+|P1
+|The preprocessing pipeline should cache audio latents and reuse them across runs.
+
+|NFR-004
+|P0
+|The system shall support real-time streaming synthesis: a time-varying control stream drives the causal VAE latent and audio is produced at low latency, targeting the 20–60 ms *morph* band on a modern GPU. This is the hard constraint behind the §9.2 architecture choice.
+|===
+
+NOTE: NFR-001 (offline batch generation) and NFR-004 (streaming) coexist: the causal VAE
+renders both offline and in real time, and the frozen-codec + diffusion-prior baseline
+(§9.3, §16.4) remains an offline-only path.
+
+=== 12.2 Reproducibility
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|NFR-010
+|P0
+|Every generated artifact shall include model version, config hash, source-data hash, random seed, decoder version, and generation parameters.
+
+|NFR-011
+|P0
+|Training runs shall be recoverable from saved checkpoints and config files.
+
+|NFR-012
+|P1
+|The system should support deterministic replay where supported by the backend.
+|===
+
+=== 12.3 Extensibility
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|NFR-020
+|P0
+|The system shall define stable interfaces for data encoders, conditional generators, audio encoders, and audio decoders.
+
+|NFR-021
+|P1
+|The system should allow users to register custom model components.
+
+|NFR-022
+|P1
+|The system should support multiple experiment backends without changing dataset formats.
+|===
+
+=== 12.4 Privacy and Locality
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|NFR-030
+|P0
+|The MVP shall run locally without requiring external API calls.
+
+|NFR-031
+|P1
+|The system should support private datasets without uploading data to third-party services.
+
+|NFR-032
+|P1
+|The system should make telemetry opt-in only.
+|===
+
+=== 12.5 Safety and Misuse
+
+[cols="1,1,4",options="header"]
+|===
+|ID |Priority |Requirement
+
+|NFR-040
+|P0
+|The system shall label generated audio outputs as synthetic in metadata.
+
+|NFR-041
+|P1
+|The system should discourage use cases involving impersonation, deception, or unauthorized voice replication.
+
+|NFR-042
+|P1
+|The system should support dataset provenance metadata.
+|===
+
+== 13. System Components
+
+=== 13.1 Data Encoder Interface
+
+A data encoder converts source data into one or more latent representations.
+
+[source,python]
+----
+class DataEncoder:
+    def fit(self, dataset, config):
+        ...
+
+    def encode(self, batch):
+        """
+        Returns:
+            {
+                "z_global": Tensor | None,
+                "z_temporal": Tensor | None,
+                "z_event": Tensor | None,
+                "mask": Tensor | None,
+                "metadata": dict
+            }
+        """
+        ...
+----
+
+=== 13.2 Audio Codec Interface
+
+The audio codec interface abstracts the conversion between waveform and audio latents.
+
+[source,python]
+----
+class AudioCodec:
+    sample_rate: int
+    latent_type: str  # "continuous" | "discrete" | "rvq"
+
+    def encode(self, waveform):
+        """waveform -> audio latents or tokens"""
+        ...
+
+    def decode(self, latents):
+        """audio latents or tokens -> waveform"""
+        ...
+----
+
+=== 13.3 Conditional Generator Interface
+
+The conditional generator maps data latents to audio latents.
+
+[source,python]
+----
+class ConditionalGenerator:
+    def train_step(self, batch):
+        ...
+
+    def generate(
+        self,
+        conditioning,
+        duration_seconds: float,
+        seed: int | None = None,
+        temperature: float = 1.0,
+        guidance_scale: float = 1.0,
+    ):
+        """conditioning -> predicted audio latents or tokens"""
+        ...
+----
+
+=== 13.4 Experiment Object
+
+Each experiment should be fully described by a versioned config.
+
+[source,yaml]
+----
+project: helena
+experiment_name: sensor_to_texture_v0
+sample_rate: 44100
+clip_duration_seconds: 10
+
+source_data:
+  type: time_series
+  path: data/source.parquet
+  alignment: paired
+
+target_audio:
+  path: data/audio/
+  segmentation:
+    window_seconds: 10
+    overlap_seconds: 2
+
+data_encoder:
+  type: temporal_transformer
+  latent_dim: 256
+
+audio_codec:
+  type: neural_codec
+  latent_type: rvq_tokens
+  freeze: true
+
+conditional_generator:
+  type: token_transformer
+  layers: 12
+  hidden_dim: 768
+  heads: 12
+  dropout: 0.1
+
+training:
+  batch_size: 16
+  learning_rate: 0.0001
+  max_steps: 100000
+  seed: 42
+
+generation:
+  temperature: 0.9
+  guidance_scale: 1.5
+  num_candidates: 4
+----
+
+== 14. Training Modes
+
+=== 14.1 Paired Training
+
+Paired training uses examples where source data and target audio are aligned.
+
+[source,text]
+----
+(x_i, y_i)
+source data x_i → generated audio y_hat_i
+compare y_hat_i to target audio y_i in latent, spectral, perceptual, or token space
+----
+
+This mode is best for scientific sonification, procedural sound design, and accessibility mappings where the desired output style is known.
+
+=== 14.2 Weakly Paired Training
+
+Weakly paired training uses coarse alignment such as labels, classes, timestamps, tags, or metadata.
+
+[source,text]
+----
+source data x_i + metadata m_i
+matching audio pool Y_class_or_context
+learn p(audio latent | source latent, metadata)
+----
+
+This mode is useful when exact target audio is not available.
+
+=== 14.3 Unpaired or Self-Supervised Training
+
+Unpaired training learns structure-preserving mappings without direct source-audio pairs. This is a research direction rather than an MVP requirement.
+
+Possible approaches:
+
+* contrastive alignment;
+* cycle consistency;
+* shared latent bottlenecks;
+* domain-adversarial objectives;
+* human preference learning;
+* reconstruction plus controllability constraints.
+
+=== 14.4 Interactive Human-in-the-Loop Training
+
+The user generates multiple candidates, ranks them, edits latents, and fine-tunes the mapping.
+
+This is likely important for creative workflows because there may be no single correct answer to what a dataset should sound like.
+
+== 15. Losses and Objectives
+
+=== 15.1 Discrete Token Objectives
+
+For codec-token generation:
+
+* cross-entropy over token streams;
+* masked token modeling loss;
+* sequence-level likelihood;
+* entropy regularization;
+* codebook usage regularization;
+* teacher-forced next-token prediction;
+* optional classifier-free guidance training.
+
+=== 15.2 Continuous Latent Objectives
+
+For continuous latent generation:
+
+* L1 or L2 latent reconstruction loss;
+* diffusion denoising loss;
+* flow matching loss;
+* KL regularization where appropriate;
+* contrastive latent alignment;
+* temporal smoothness penalties;
+* diversity penalties for stochastic outputs.
+
+=== 15.3 Audio-Domain Objectives
+
+When waveform or spectrogram supervision is used:
+
+* multi-resolution STFT loss;
+* mel-spectrogram reconstruction loss;
+* adversarial audio loss;
+* perceptual audio embedding loss;
+* loudness and dynamics consistency;
+* event timing loss;
+* domain-specific task loss.
+
+=== 15.4 Data-Preservation Objectives
+
+The system should optionally train auxiliary predictors that attempt to recover source-data properties from generated audio latents or generated audio. This helps measure whether the sound preserves meaningful information.
+
+Examples:
+
+* anomaly detectability;
+* class preservation;
+* temporal correlation preservation;
+* event onset alignment;
+* rank-order preservation;
+* cluster preservation in embedding space.
+
+== 16. Evaluation Framework
+
+=== 16.1 Core Evaluation Questions
+
+. Does the audio sound acceptable?
+. Does the audio preserve meaningful structure from the input data?
+. Can users control the generated result predictably?
+. Are multiple generations diverse but still faithful to the same input?
+. Are latent manipulations smooth and interpretable?
+. Is the system reproducible?
+
+=== 16.2 Objective Metrics
+
+[cols="1,3",options="header"]
+|===
+|Category |Metrics
+
+|Audio quality
+|Reconstruction loss, spectral distance, loudness consistency, clipping rate, noise floor, codec reconstruction baseline comparison.
+
+|Token quality
+|Token cross-entropy, perplexity, codebook usage, token entropy, invalid token rate.
+
+|Data preservation
+|Correlation preservation, event alignment, class recovery, anomaly detectability, embedding neighborhood preservation.
+
+|Diversity
+|Pairwise audio embedding distance, token diversity, stochastic variance under fixed conditioning.
+
+|Controllability
+|Response curves for latent edits, monotonicity checks, sensitivity analysis, conditioning ablations.
+
+|Performance
+|Training throughput, generation latency, memory usage, preprocessing time, cache hit rate.
+|===
+
+=== 16.3 Human Evaluation
+
+Human evaluation should measure:
+
+* perceived audio quality;
+* perceived relationship between source data and output audio;
+* usefulness for pattern recognition;
+* creative value;
+* fatigue or annoyance during repeated listening;
+* trust in the generated mapping;
+* controllability and learnability.
+
+=== 16.4 Baselines
+
+The MVP should compare against:
+
+* rule-based sonification;
+* direct spectrogram regression;
+* unconditional audio generation;
+* random source-audio pairing;
+* frozen codec reconstruction upper bound;
+* simple MLP from source features to audio latents;
+* nearest-neighbor retrieval from an audio library.
+
+== 17. User Workflows
+
+=== 17.1 CLI Workflow
+
+[source,bash]
+----
+helena init my_project
+helena ingest --config config.yaml
+helena encode-audio --config config.yaml
+helena train --config config.yaml
+helena generate --config config.yaml --input examples/source_001.json
+helena evaluate --config config.yaml --run runs/2026-06-26_sensor_to_texture
+----
+
+=== 17.2 Python Workflow
+
+[source,python]
+----
+from helena import Project, load_config
+
+config = load_config("config.yaml")
+project = Project(config)
+
+project.ingest()
+project.encode_audio()
+project.train()
+
+result = project.generate(
+    source="examples/source_001.json",
+    duration_seconds=12,
+    seed=123,
+    temperature=0.8,
+)
+
+result.save_wav("outputs/source_001_seed_123.wav")
+result.save_latents("outputs/source_001_seed_123.latents.npz")
+----
+
+=== 17.3 Interactive Workflow
+
+. Load dataset.
+. Preview source-data timelines and target audio examples.
+. Select encoder and audio backend.
+. Train or load a conditional generator.
+. Generate candidates for a selected source input.
+. Explore latent controls.
+. Save preferred outputs and metadata.
+. Use feedback to fine-tune the model or mapping.
+
+== 18. Data Model
+
+=== 18.1 Dataset Manifest
+
+[source,json]
+----
+{
+  "dataset_id": "sensor_texture_demo_v1",
+  "version": "1.0.0",
+  "source_type": "time_series",
+  "paired_audio": true,
+  "sample_rate": 44100,
+  "items": [
+    {
+      "id": "item_0001",
+      "source_path": "source/item_0001.parquet",
+      "audio_path": "audio/item_0001.wav",
+      "duration_seconds": 10.0,
+      "metadata": {
+        "class": "normal",
+        "split": "train"
+      }
+    }
+  ]
+}
+----
+
+=== 18.2 Generated Artifact Metadata
+
+[source,json]
+----
+{
+  "artifact_type": "generated_audio",
+  "project": "helena",
+  "run_id": "2026-06-26T14-00-00Z_sensor_to_texture_v0",
+  "source_item_id": "item_0001",
+  "model_checkpoint": "checkpoint_step_100000.pt",
+  "config_hash": "sha256:...",
+  "source_hash": "sha256:...",
+  "audio_codec": {
+    "name": "neural_codec_backend",
+    "version": "...",
+    "sample_rate": 44100,
+    "latent_type": "rvq_tokens"
+  },
+  "generation": {
+    "seed": 123,
+    "temperature": 0.8,
+    "guidance_scale": 1.5,
+    "duration_seconds": 12.0
+  },
+  "synthetic": true
+}
+----
+
+== 19. MVP Scope
+
+NOTE: The streaming causal-VAE direction (§9.2, resolved 2026-06-30) re-scopes the MVP: the
+authoritative, live slice plan is the `SYNTH~1` epic in `todos.adoc`. The lists below are
+updated for that direction; the frozen-codec and token items are retained only as the
+§16.4 baseline, not MVP must-haves.
+
+=== 19.1 MVP Must Include
+
+* Local CLI.
+* Python API.
+* Dataset manifest format.
+* Tabular encoder.
+* Time-series encoder.
+* Embedding encoder.
+* Causal continuous-latent VAE: the streaming synthesis engine (`SYNTH~1`).
+* Audio preprocessing and segmentation.
+* Self-supervised reconstruction training (multi-resolution STFT + KL).
+* Deterministic generation from seed.
+* Stochastic generation with temperature.
+* WAV export.
+* Latent export.
+* Training metrics.
+* Basic evaluation suite.
+* Example notebooks.
+
+=== 19.2 MVP Should Include
+
+* Interactive notebook widgets for latent exploration.
+* Multiple candidate generation.
+* Codebook usage visualization.
+* Baseline rule-based sonification comparison.
+* Audio preview report page.
+* Human rating schema for generated outputs.
+
+=== 19.3 MVP May Include
+
+* Local web UI.
+* Frozen-codec + diffusion/flow baseline backend (§9.3, §16.4).
+* Image encoder integration.
+* Graph encoder integration.
+* MIDI or OSC control interface.
+
+== 20. Milestones
+
+NOTE: These milestones describe the original frozen-codec + conditional-generator build and
+are retained for the §16.4 baseline. The live milestone structure for the streaming causal
+VAE is the `SYNTH~1` epic in `todos.adoc`: de-risk the Burn primitives (MR-STFT loss, causal
+conv), then the VAE backbone and objective, then the latent control surface and acceptance
+battery.
+
+=== Milestone 0: Research Spike
+
+* Validate audio codec backend.
+* Encode and decode sample audio.
+* Train a trivial conditional model on synthetic paired data.
+* Confirm that generated outputs can be decoded reliably.
+
+*Exit criteria*: The system can turn a simple source vector into a short generated waveform through the full latent pipeline.
+
+=== Milestone 1: Data and Codec Pipeline
+
+* Build dataset manifest format.
+* Implement audio segmentation.
+* Implement audio latent/token cache.
+* Implement tabular and time-series encoders.
+* Implement reproducible config handling.
+
+*Exit criteria*: A paired dataset can be ingested, encoded, cached, and inspected.
+
+=== Milestone 2: Conditional Generator Baseline
+
+* Implement baseline MLP or temporal transformer from source latents to audio latents/tokens.
+* Train on paired examples.
+* Generate WAV output.
+* Save metadata and seeds.
+
+*Exit criteria*: The system can generate candidate audio from unseen source inputs.
+
+=== Milestone 3: Evaluation and Inspection
+
+* Add metrics for audio quality, token quality, data preservation, and diversity.
+* Add latent trajectory visualizations.
+* Add experiment reports.
+* Add baseline sonification comparison.
+
+*Exit criteria*: Users can compare models and understand whether the generated audio reflects the source data.
+
+=== Milestone 4: Extensible Research Platform
+
+* Add plugin registry for encoders, generators, and decoders.
+* Add additional source modalities.
+* Add diffusion or flow backend.
+* Add human preference collection.
+
+*Exit criteria*: Researchers can add new modalities and generation models without rewriting the core pipeline.
+
+=== Milestone 5: Productization
+
+* Add local web UI or hosted service option.
+* Add project management and run browser.
+* Add audio preview galleries.
+* Add safety and provenance metadata controls.
+* Add packaging, documentation, and examples.
+
+*Exit criteria*: Non-core contributors can use the system end-to-end from data ingestion to waveform export.
+
+== 21. Technical Risks
+
+[cols="1,2,2",options="header"]
+|===
+|Risk |Impact |Mitigation
+
+|Latent collapse
+|The generator ignores source data and produces generic audio.
+|Use data-preservation losses, conditioning ablations, contrastive objectives, and auxiliary recovery tasks.
+
+|Poor audio quality
+|Outputs are noisy, muffled, or artifact-heavy.
+|Use a strong frozen audio codec, compare against codec reconstruction, and avoid raw waveform generation in MVP.
+
+|Ambiguous mapping
+|There is no single correct sound for a given input.
+|Support stochastic generation, candidate ranking, and human-in-the-loop feedback.
+
+|Weak interpretability
+|Users cannot understand what latent dimensions control.
+|Expose latent visualization, sensitivity analysis, interpolation, and controlled ablations.
+
+|Dataset scarcity
+|Paired data may be limited.
+|Support weak pairing, synthetic data generation, transfer learning, and pretrained embeddings.
+
+|Temporal misalignment
+|Generated events do not align with source events.
+|Use explicit alignment metadata, temporal losses, event-level supervision, and duration models.
+
+|Overfitting to audio style
+|The model memorizes target audio instead of learning data-conditioned structure.
+|Use train/test splits by source identity, retrieval baselines, and source-shuffling controls.
+
+|Compute cost
+|Training large token models may be expensive.
+|Start with frozen codecs, small baselines, cached latents, and efficient sequence lengths.
+|===
+
+== 22. Open Questions
+
+NOTE: This list is kept canonical; live resolution status is tracked in `todos.adoc`
+(`<<open>>`). Resolved as of 2026-06-30: the architecture posture (train our own streaming
+causal VAE; §9.2), which reframes Q4 (codec backend → a *learned* causal VAE, not a frozen
+codec) and Q6 (generator → continuous causal VAE, not token-AR/masked/diffusion), and the
+latency band (morph, 20–60 ms).
+
+. What source modality should be the first flagship demo?
+. Should the initial output domain be abstract sound, music-like texture, environmental audio, or speech-like audio?
+. Should the MVP prioritize interpretability or output quality?
+. Which audio codec backend should be the default?
+. What clip duration should be optimized first: 1–5 seconds, 10–30 seconds, or longer?
+. Should the first conditional generator be token-autoregressive, masked-token, diffusion, or continuous regression?
+. What is the right evaluation target for data preservation?
+. Should users define hand-authored constraints in addition to learned mappings?
+. How should the system represent uncertainty in the data-to-audio mapping?
+. How much interactive control is necessary before the system feels useful?
+
+== 23. Example Flagship Demo Candidates
+
+=== 23.1 Sensor-to-Texture
+
+*Source*: Multichannel sensor time series.
+
+*Target*: Abstract textures where anomalies become audible as shifts in rhythm, brightness, roughness, or density.
+
+*Why it is good*: Clear data-preservation metrics and intuitive demos.
+
+=== 23.2 Image-to-Soundscape
+
+*Source*: Image embeddings and detected objects.
+
+*Target*: Soundscapes or short ambience clips.
+
+*Why it is good*: Highly demonstrable and accessible to nontechnical users.
+
+=== 23.3 Graph-to-Audio
+
+*Source*: Network structure, graph embeddings, node events.
+
+*Target*: Audio expressing density, connectivity, clusters, and transitions.
+
+*Why it is good*: Distinct from existing text-to-audio demos.
+
+=== 23.4 Model-Training-to-Audio
+
+*Source*: Training metrics, gradients, embedding drift, activation statistics.
+
+*Target*: Audio that makes instability, convergence, or mode collapse audible.
+
+*Why it is good*: Strong developer-facing use case.
+
+== 24. Suggested Initial Build Plan
+
+=== Phase A: Minimal Proof of Concept
+
+. Select a frozen audio codec backend.
+. Build a tiny paired dataset where source vectors map to short audio examples.
+. Encode target audio into tokens.
+. Train a small conditional model.
+. Decode predicted tokens to WAV.
+. Verify that changing source inputs changes output audio predictably.
+
+=== Phase B: Real Dataset Prototype
+
+. Choose one source modality.
+. Build dataset manifest and preprocessing pipeline.
+. Train baseline models.
+. Add evaluation reports.
+. Generate candidate galleries.
+
+=== Phase C: Latent Controls
+
+. Add interpolation.
+. Add conditioning strength.
+. Add seed control.
+. Add latent freezing and masking.
+. Add stochastic candidate generation.
+
+=== Phase D: Extensibility
+
+. Add plugin interfaces.
+. Add second source modality.
+. Add second generator backend.
+. Add human feedback loop.
+
+== 25. Success Metrics
+
+=== 25.1 MVP Success
+
+* A user can ingest a paired dataset and generate WAV files from source data without writing model internals.
+* Generated audio changes consistently when source data changes.
+* Outputs are clearly better than random pairing and simple rule-based sonification for at least one target use case.
+* The system can reproduce previous generations from saved configs and seeds.
+* Latent and token diagnostics help users debug mappings.
+
+=== 25.2 Research Success
+
+* The platform supports at least two source modalities.
+* At least two audio-generation backends can be swapped behind the same interface.
+* Data-preservation metrics correlate with human judgments in at least one demo domain.
+* Users can identify meaningful latent controls.
+
+=== 25.3 Product Success
+
+* Users can create a new project, train a mapping, generate outputs, and compare candidates in a guided workflow.
+* Generated outputs are useful for creative, analytical, or accessibility workflows.
+* The system has clear examples, documentation, and reproducible experiment templates.
+
+== 26. Appendix: Relationship to TTS and Waveform Models
+
+helena should not be positioned as a text-to-speech system. TTS models are useful references because they demonstrate how structured conditioning can drive high-quality waveform generation, but their latent spaces are usually specialized around language, speaker identity, prosody, and pronunciation.
+
+WaveNet-like models are useful conceptual references because they show that arbitrary conditioning can be used to generate raw waveforms. However, raw autoregressive waveform modeling is not the recommended MVP path. A codec-latent architecture is more practical for experimentation because it moves the hardest part of waveform reconstruction into a reusable pretrained decoder.
+
+The central product insight is:
+
+[quote]
+Do not ask the first model to learn audio from scratch. Ask it to learn the translation from data latents into an audio latent space that already knows how to decode into sound.
+
+== 27. Glossary
+
+[cols="1,3",options="header"]
+|===
+|Term |Meaning
+
+|Audio latent
+|A compressed representation of audio that can be decoded back into waveform.
+
+|Codec token
+|A discrete token produced by a neural audio codec or vector-quantized encoder.
+
+|Conditional prior
+|A model that predicts an audio latent distribution given source-data conditioning.
+
+|Data latent
+|A learned or hand-authored representation of source data.
+
+|Decoder
+|A model that converts audio latents, spectrograms, tokens, or other intermediate representations into waveform audio.
+
+|Latent diffusion
+|A generative model that samples in compressed latent space rather than raw waveform space.
+
+|Sonification
+|The use of non-speech audio to represent data.
+
+|VAE
+|Variational autoencoder, a model that learns a continuous latent representation and reconstructs data from it.
+
+|VQ-VAE
+|Vector-quantized variational autoencoder, a model that learns discrete latent codes.
+
+|Waveform
+|The final time-domain audio signal.
+|===
+
+== 28. Appendix: Example Directory Layout
+
+[source,text]
+----
+helena-project/
+  config.yaml
+  data/
+    manifest.json
+    source/
+    audio/
+  cache/
+    audio_tokens/
+    source_latents/
+  runs/
+    2026-06-26_sensor_to_texture_v0/
+      config.yaml
+      checkpoints/
+      metrics.json
+      generated/
+      reports/
+  notebooks/
+    01_ingest.ipynb
+    02_train.ipynb
+    03_generate.ipynb
+  plugins/
+    encoders/
+    generators/
+    decoders/
+----
+
+== 29. Appendix: Minimum Viable Demo Acceptance Test
+
+Given:
+
+* a paired dataset of at least 100 source/audio examples;
+* a configured source encoder;
+* a frozen audio codec backend;
+* a conditional generator trained for at least one run;
+
+When:
+
+* a user runs generation on a held-out source item;
+
+Then:
+
+* the system exports at least one WAV file;
+* the system exports the generated audio latents or tokens;
+* the system exports metadata sufficient to reproduce the generation;
+* the output differs meaningfully across different source inputs;
+* the output remains stable under the same source input and seed;
+* the evaluation report compares the result to at least one baseline.
+
+== 30. Document Status
+
+This PRD is a draft intended to frame the product and research direction. The most important early decision is the first flagship demo domain, because that choice will determine the initial data encoder, target audio domain, evaluation metrics, and user experience.
+
+*Amendment 2026-06-30 — streaming causal-VAE direction.* The architecture sections (§1, §4,
+§9, §12.1, §19, §20) were reconciled to the resolved posture: helena's MVP synthesis engine
+is a trained, causal, continuous-latent autoencoder whose latent is a real-time control
+surface, with streaming/smooth-morphing control as a hard constraint. The earlier
+frozen-codec + diffusion-prior path is retained as the §16.4 baseline and an alternative
+backend. The live slice plan is the `SYNTH~1` epic in `todos.adoc`; the research basis is the
+RAVE-lineage streaming brief synthesized there.

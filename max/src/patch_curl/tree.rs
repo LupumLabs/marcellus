@@ -3,11 +3,11 @@ use std::fmt;
 use super::WhitneyChartEvidence;
 use super::chain::{SeamCharts, SeamPairs, SeamSystem, WhitneyPatchChainError};
 use super::geometry::WhitneyPatchChainGeometry;
-use crate::tetrahedral::MAX_CELLS;
-use crate::{
+use crate::replay::curl::{
     FrozenWorkCoordinates, FrozenWorkError, FrozenWorkGram, FrozenWorkReceipt, FrozenWorkSource,
     RationalValue, SquaredCurlBudget,
 };
+use crate::tetrahedral::MAX_CELLS;
 
 mod kernel;
 
@@ -78,7 +78,7 @@ pub struct WhitneyPatchTreeAdjoint<'a> {
 /// parent checks pass, they also reproduce its errors inside
 /// [`WhitneyPatchTreeError::Patches`].
 ///
-/// [`WhitneyPatchChainCurlSystem`]: crate::WhitneyPatchChainCurlSystem
+/// [`WhitneyPatchChainCurlSystem`]: crate::replay::whitney::WhitneyPatchChainCurlSystem
 #[derive(Debug)]
 pub struct WhitneyPatchTreeCurlSystem<'a> {
     seams: SeamSystem<'a>,

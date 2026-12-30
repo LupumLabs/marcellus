@@ -2,6 +2,7 @@ use navier::cartesian::Stokes3Error;
 
 /// Stage that encountered unrepresentable binary64 arithmetic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ArithmeticStage {
     /// Staggered velocity reconstruction.
     VelocityTransfer,
@@ -13,6 +14,7 @@ pub enum ArithmeticStage {
 
 /// Measured energy identity checked before accepting an endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EnergyCheck {
     /// Difference between native force work and Max's Lorentz work.
     ForceTransfer,
@@ -26,6 +28,7 @@ pub enum EnergyCheck {
 
 /// Refusal to construct a model, admit a state or advance a step.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// Density must be positive and finite and yield a positive finite face mass.
     #[error("density or native face mass is nonpositive or nonfinite")]

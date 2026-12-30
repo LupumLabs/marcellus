@@ -1,0 +1,174 @@
+= Result: location-only training does not escape the central-code attractor
+:revdate: 2026-07-28
+:status: Rejected qualification
+
+== Decision
+
+Reject this checkpoint as the deterministic location basis for a later
+uncertainty model. Replacing diagonal-Gaussian NLL with location MSE produces
+only a small held-out one-step improvement and leaves autoregressive location
+and decoded continuation quality effectively unchanged.
+
+Do not add a constrained scale head, tune scale, extend training, shorten the
+rollout, or treat the absence of sampling as continuation progress. The next
+model slice must improve deterministic next-token prediction and decoded audio
+level before uncertainty is reintroduced.
+
+== Pinned evidence
+
+The WGPU trainer and evaluator ran from clean Git revision
+`f34738b5de9d09a952fccaf7d1e0339442611bc2`. The arm retained the Gaussian
+pilot's three authenticated inputs, 96 four-second training excerpts, 3,072
+teacher-forced suffix examples, nine source/block holdout cells, true 160-token
+prefix, and 32-token autoregressive suffix.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Prior recipe
+|`sha256:c7d23c4f56ef01d6a5d1b4ab80224d8d1f7af312ce4bb0742a33835a8c836882`
+
+|Prior weights
+|`sha256:53c426d38988613be547fc0f174d175894a1263d15ebde0773ea02d15839147a`
+
+|Checkpoint sidecar
+|`sha256:36d5f612b2da656079a647bb4d64a94a9eed31d9d2ba9dde7143287abe1b5caf`
+
+|Training report
+|`sha256:03472f427f89906ad89ca2c834349cab953579f9bc866149a9186cc569e99a46`
+
+|Evaluation report
+|`sha256:7ec206da0f2fbfe77728dbd26dbe5faa308974d34bf2391a1bd6e580d696d22a`
+|===
+
+Training froze the corpus in `10.73s` and completed all 3,072 finite steps in
+`975.0s`. The single epoch had mean location MSE `1.37559`; the final sampled
+loss was `0.19542`. The report contains only
+`haar_macro_prior.location_mse_loss`, as required by the deterministic
+topology.
+
+== Location qualification
+
+[cols="2,1,1,1",options="header"]
+|===
+|Path |Mean location RMS error |Token-one error |Positions 2-32 mean
+
+|Gaussian teacher forced
+|`0.93807`
+|`1.16824`
+|`0.93065`
+
+|Location-MSE teacher forced
+|`0.90335`
+|`1.12061`
+|`0.89634`
+
+|Gaussian deterministic rollout
+|`0.89247`
+|`1.16824`
+|`0.88358`
+
+|Location-MSE deterministic rollout
+|`0.89043`
+|`1.12061`
+|`0.88301`
+|===
+
+The objective change improves teacher-forced mean location error by `3.7%` and
+token-one error by `4.1%`. It improves deterministic rollout mean error by only
+`0.23%`; positions 2 through 32 improve by `0.06%`. The location-MSE rollout
+still scores below its teacher-forced path at nearly every position, consistent
+with convergence toward an easy central-code region rather than useful
+continuation.
+
+== Decoded continuation
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation
+|Reconstruction/original RMS |Error/original RMS
+
+|True-code macro context
+|`0.08787`
+|`0.99350`
+|`0.99186x`
+|`0.09786x`
+
+|Gaussian prior mean
+|`1.00239`
+|`0.00665`
+|`0.08202x`
+|`1.00390x`
+
+|Location-MSE prior
+|`1.00428`
+|`-0.00355`
+|`0.09942x`
+|`1.00544x`
+|===
+
+The location-only path carries less than `10%` of original RMS, remains
+uncorrelated with the held-out suffix, and is worse than macro context on every
+aggregate fit measure. Energy tracking falls from the Gaussian mean's `0.34344`
+to `0.12325`; spectral tracking rises from `0.52262` to `0.60773`, but this does
+not compensate for near-silent, uncorrelated output.
+
+== Boundary
+
+This arm shows that removing diagonal scale from the objective is insufficient
+to fix deterministic continuation under the matched one-epoch regimen. The
+unchanged 64-channel causal location head does not learn a useful continuation
+under either Gaussian NLL or direct MSE in that regimen.
+
+Choosing the next deterministic lever is an architecture boundary. Candidate
+changes include location-head capacity, longer effective history, and a
+representation or objective that preserves decoded audio level. Select one
+falsifiable change against this pinned location-only baseline before another
+WGPU arm; do not couple that decision to a new uncertainty parameterization.
+
+== Qualified evidence recreation
+
+The affine location-only arm was recreated from clean revision
+`b50dcbeb025175a5bcdc8e336d600fba7f76ef52` against the recreated teacher and
+macro-attention chain. The run completed the fixed 96-excerpt, 3,072-example
+WGPU epoch and the nine-cell, 32-token deterministic evaluation without sample
+seeds.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Recipe
+|`sha256:26118f14f91fe136594dce9bbd93e62b70abc51a2dacdbd8d3164e3c6abe466d`
+
+|Checkpoint sidecar
+|`sha256:666b3d921b6fee12ffe224c810a23b7c792aafffe47488b4bf5b46963c4e6b05`
+
+|Checkpoint weights
+|`sha256:9f368745655a8b162e539ea1dc53ea0f6147d9f9f5b96f5f7f15344613899ac3`
+
+|Training report
+|`sha256:18ff3636199be1c1e1216808ee6c37d2d036889a82533c7680901e0f9f921b7d`
+
+|Training log
+|`sha256:fa08efef9ff7f97d37826eafbc0be50d736994a578ce13d99bf9b4510e477c16`
+
+|Evaluation report
+|`sha256:975c71d526ca1d351ed385ef1adaa912277728d93ef840943c5b5c0e80a12584`
+|===
+
+The recreated objective change improves teacher-forced mean location RMS error
+from the recreated Gaussian pilot's `0.93646` to `0.90541` and token-one error
+from `1.16707` to `1.12390`. Autoregressive mean location error changes only
+`0.89167 -> 0.88937`; positions 2 through 32 change
+`0.88279 -> 0.88181`.
+
+Decoded continuation remains a central-code attractor. Reconstruction level is
+`0.08498x` original RMS, residual correlation is `-0.00202`, normalized
+residual error is `1.00297`, and error is `1.00416x` original RMS. The
+teacher-forced path reaches correlation `0.11681`, but its level remains only
+`0.23738x` and its error remains `1.00483x` original RMS. This checkpoint is
+rejected as a deterministic basis for uncertainty modeling. The next matched
+arm may test the already selected nonlinear location-head capacity lever; it
+must not change the objective, history, denominator, or evaluation extent.

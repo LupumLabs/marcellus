@@ -71,7 +71,7 @@ pub struct BoxCoercivityPruningParams {
     pub l_hi_den: u64,
 }
 
-/// Exact audit outcome for [`verify_box_coercivity_pruning`].
+/// Exact audit outcome for [`verify_box_coercivity_pruning`](super::verify_box_coercivity_pruning).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoxCoercivityPruningAudit {
     /// Whether `r < 585/64`, certifying `{w : R(w) <= r}` is empty unconditionally under FTC.
@@ -211,7 +211,7 @@ pub struct OctreeFortinBudgetParams {
     pub budget_den: u64,
 }
 
-/// Exact audit outcome for [`verify_octree_fortin_budget`].
+/// Exact audit outcome for [`verify_octree_fortin_budget`](super::verify_octree_fortin_budget).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OctreeFortinBudgetAudit {
     /// Whether `r + sqrt(536 a^2 + 67 (1 + r)^2) <= B`.
@@ -370,7 +370,7 @@ pub struct ExactBaseRadiiParams {
     pub lambda_den: u128,
 }
 
-/// Exact audit outcome for [`verify_exact_base_radii_contraction`].
+/// Exact audit outcome for [`verify_exact_base_radii_contraction`](super::verify_exact_base_radii_contraction).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExactBaseRadiiAudit {
     /// Whether `r <= r_max`.

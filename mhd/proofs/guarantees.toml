@@ -262,6 +262,301 @@ audit = "Mhd.Kyp.Hall.Audit.Obstructions"
 "Mhd.Kyp.Hall.Model.Cycle.Physical.Affine.Adjoint.radius_iff_gauge" = "For m ≥ 3 at zero contrast, a radius lies below both physical minima exactly when some complementary polynomials have total gauge at most one and endpoint score at least 2/3."
 "Mhd.Kyp.Hall.Model.Cycle.Physical.Affine.Adjoint.not_closed_iff_gauge" = "For m ≥ 2 closed affine infeasibility is equivalent to the existence of complementary polynomials with total gauge at most one and endpoint score strictly above 2/3."
 
+[checkpoint]
+audit = "Mhd.Restart.CheckpointAudit"
+captures = ["checkpoint"]
+
+[checkpoint.correspondence]
+"Mhd.Checkpoint.fits_spec" = "Acceptance is equivalent to positive sites and stride, sites within the cap and exact frame size 104 + sites times stride within the byte limit, for arbitrary u64 inputs."
+"Mhd.Checkpoint.finite_spec" = "The extracted finite-word check accepts exactly binary64 words with exponent field below 2047."
+"Mhd.Checkpoint.gauge_spec" = "The extracted kinematic gauge check accepts exactly the two zero words."
+"Mhd.Checkpoint.within_spec" = "The extracted order check accepts exactly nonnegative finite encodings ordered by sign-stripped magnitude, allowing either signed zero."
+"Mhd.Checkpoint.within_units" = "For the nonnegative finite encodings, the order check is equivalent to the order of exact counts in units of the least positive subnormal."
+"Mhd.Checkpoint.limit_spec" = "With a zero lower end, the extracted check accepts exactly the nonnegative finite bounds including negative zero."
+
+[checkpoint.theorem]
+"Mhd.Checkpoint.units_strict" = "The unsigned magnitude formula in least-subnormal units increases strictly, including transitions between exponent fields."
+"Mhd.Checkpoint.block_fits" = "For an accepted size the 72-byte header, any prefix of complete sites and the 32-byte checksum fit the byte budget."
+
+[dyadic]
+audit = "Mhd.Restart.DyadicAudit"
+captures = ["dyadic", "checkpoint", "hall-ct-energy-balance"]
+
+[dyadic.correspondence]
+"Mhd.Checkpoint.split_spec" = "On every word the extracted split returns its signed significand and the shift from the least subnormal exponent. The finite input check is separate."
+"Mhd.Checkpoint.split_value" = "For a finite word, the returned pair reconstructs both the signed integer count and the same real binary64 value as the CT energy replay."
+"Mhd.Checkpoint.split_bounds" = "Finite splits have fewer than 2^53 significand units, shift at most 2045 and the hidden bit when the shift is positive."
+"Mhd.Checkpoint.finite_units" = "Every word passing the extracted finiteness check has magnitude below 2^2098 least-subnormal units."
+
+[dyadic.theorem]
+"Mhd.Checkpoint.value_in_units" = "The real value in the CT replay is the signed count scaled by 2^-1074."
+"Mhd.Checkpoint.magnitude_units" = "The signed count has the magnitude assigned by the ordered checkpoint decoder, including either zero."
+"Mhd.Checkpoint.sum_fits" = "Summing any subset of a finite field of at most 2^64 words in least-subnormal units fits 36 signed 64-bit limbs."
+"Mhd.Checkpoint.pressure_iff" = "For a nonempty field of finite pressure words and an admitted limit, the exact integer test is equivalent to bounding the absolute real mean."
+
+[dyadic.end-to-end]
+"Mhd.Checkpoint.pressure_from_words" = "For a nonempty field passing the captured finiteness check and a nonnegative finite limit, the integer inequality on the extracted split outputs is equivalent to the absolute real pressure-mean bound. Byte assembly, traversal, limb arithmetic and final BigInt operations remain trusted."
+
+[eddy-pulse]
+audit = "Mhd.Eddy.PulseAudit"
+captures = ["eddy-midpoint"]
+
+[eddy-pulse.correspondence]
+"Mhd.Eddy.Pulse.next_current" = "For positive inductance, resistance and step, the interpreted one-loop kernels give the affine midpoint recurrence and the exact split of net electrical work into storage change and heat."
+"Mhd.Eddy.Pulse.phase" = "Iterating those kernels for any number of steps of fixed positive duration with positive inductance and resistance gives the constant-voltage response, nonnegative heat and the cumulative energy equality."
+
+[eddy-pulse.theorem]
+"Mhd.Eddy.Pulse.factor_bounds" = "For positive inductance, resistance and step, the relaxation factor lies strictly between minus one and one. It is nonnegative precisely when dt R is at most 2 L."
+"Mhd.Eddy.Pulse.stiff_reversal" = "For positive inductance, resistance, step and initial current, a free midpoint step with dt R above 2 L reverses and reduces the current."
+
+[eddy-pulse.end-to-end]
+"Mhd.Eddy.Pulse.pulse" = "With positive L, R and fixed dt, a constant net drive from rest and subsequent free decay have a closed terminal current and a telescoping work balance over both phases in the interpreted one-loop model. Reduction, scalar backend, time control, mesh assembly and readout remain trusted."
+
+[word-sum]
+audit = "Mhd.Restart.WordSumAudit"
+captures = ["word-sum", "dyadic", "checkpoint", "hall-ct-energy-balance"]
+
+[word-sum.correspondence]
+"Mhd.WordSum.combine_spec" = "The extracted digit operation reports the carry or borrow and the low word of the signed update."
+"Mhd.WordSum.loop_spec" = "The extracted loop terminates and propagates the carry or borrow through the remaining limbs modulo 2^2304."
+"Mhd.WordSum.deposit_spec" = "An aligned magnitude below 2^116 at a starting limb below 32 is applied exactly modulo 2^2304, with the supplied sign."
+"Mhd.WordSum.add_spec" = "A 53-bit signed significand at a shift up to 2045 is placed exactly in the two's-complement accumulator modulo 2^2304."
+
+[word-sum.theorem]
+"Mhd.WordSum.zero" = "The initial all-zero limbs represent zero."
+
+[word-sum.end-to-end]
+"Mhd.WordSum.exact_sum" = "Folding the extracted split and update over up to 2^64 finite words returns the exact signed sum in least subnormal units."
+"Mhd.WordSum.real_sum" = "Rescaling the signed integer encoded by the final limbs gives the sum of the exact binary64 source values."
+"Mhd.WordSum.pressure" = "Using the signed limb value in the pressure comparison admits exactly the fields with absolute real mean within the supplied nonnegative cap."
+
+[coupled-drift]
+audit = "Mhd.Hall.DriftAudit"
+captures = ["drift-upper", "coupled-arithmetic", "checkpoint", "dyadic", "hall-ct-energy-balance"]
+
+[coupled-drift.correspondence]
+"Mhd.Drift.least" = "Given the leading bits and sticky bit of an integer in least-subnormal units, the captured encoder returns the least finite covering word or refuses if every finite word underestimates."
+"Mhd.Drift.overflow_iff" = "For valid parts, refusal is equivalent to exceeding the largest finite positive binary64 value."
+"Mhd.Drift.readout" = "The real value of an accepted word covers the exact scaled count and every lower nonnegative encoding falls short."
+"Mhd.Drift.energy" = "Per-step bounds on the interpreted balance imply a cumulative bound on total energy change plus both accumulated losses."
+
+[coupled-drift.theorem]
+"Mhd.Drift.parts_of_bits" = "Shifting off all but the leading 53 bits and testing the discarded suffix establishes the encoder input contract."
+"Mhd.Drift.binade" = "The packed exponent and significand decode to the exact integer count, including carries into the next binade."
+"Mhd.Drift.positive_units" = "For a finite unsigned word the CT replay value equals the unsigned count in least-subnormal units."
+"Mhd.Drift.divergence_step" = "A componentwise bound on the non-curl residual limits the change of any cell divergence to six times that bound."
+"Mhd.Drift.divergence" = "Each cell divergence drifts by at most six times the sum of the per-step flux residual bounds."
+"Mhd.Drift.flux_step" = "The residual bound also bounds the mean normal flux change on every periodic Cartesian cut."
+"Mhd.Drift.flux" = "Every cut mean drifts by at most the sum of the per-step flux residual bounds."
+"Mhd.Drift.scaled_total" = "An accepted encoding of a scaled sum of exact counts bounds the corresponding scaled sum of real receipt values."
+
+[coupled-drift.end-to-end]
+"Mhd.Drift.trajectory" = "For a contiguous segment with sound per-step flux and energy enclosures, the three encoded outputs bound cut-mean drift, cell divergence change and energy imbalance. Receipt provenance, native enclosures, fixed-limb arithmetic and leading-bit extraction remain trusted."
+
+[hall-waves]
+audit = "Mhd.Hall.WavesAudit"
+captures = ["coupled-arithmetic"]
+
+[hall-waves.correspondence]
+"Mhd.Waves.damped_inverse" = "On a real circular mode with unit magnetic amplitude and the transverse quarter turn acting as i, the extracted block inverse with equal nonnegative diagonal damping gives the same complex midpoint factor on both components."
+
+[hall-waves.theorem]
+"Mhd.Waves.signed_modes" = "For nonzero Alfven coupling the positive and negative signed roots and their respective velocity ratios are circular modes."
+"Mhd.Waves.midpoint_equations" = "Reflecting the scaled midpoint with positive denominator and nonnegative damping gives the real and imaginary parts of the endpoint factor."
+"Mhd.Waves.gain" = "For nonnegative damping the squared norm of the endpoint factor is the ratio of the two shifted squared moduli and is at most one."
+"Mhd.Waves.midpoint_loss" = "Loss of squared amplitude on a normalized step equals four times nonnegative half-step damping times squared midpoint amplitude."
+"Mhd.Waves.signed_phase" = "For nonnegative damping the sign of the imaginary component equals that of the signed half-step frequency."
+"Mhd.Waves.helicity_layer" = "For a nonidentity rotation on the unit circle an explicit transverse primitive advances by (y,-x), with pairing equal to minus half the cotangent of the half-angle times squared amplitude."
+
+[periodic-helicity]
+audit = "Mhd.Helicity.PeriodicAudit"
+captures = ["periodic-helicity"]
+
+[periodic-helicity.correspondence]
+"Mhd.PeriodicHelicity.advance_spec" = "The interpreted step integrates the signed transverse components along the long direction."
+"Mhd.PeriodicHelicity.curl_spec" = "The extracted circulation gives both oriented face fluxes from the eight transverse edge values."
+"Mhd.PeriodicHelicity.interior" = "Three neighboring interpreted updates recover both transverse fluxes and advance the longitudinal flux by discrete continuity."
+"Mhd.PeriodicHelicity.pair_spec" = "The extracted pairing returns the four weighted edge products for one axis."
+"Mhd.PeriodicHelicity.omit_zero" = "An all-zero set of four parallel edges contributes exactly zero, justifying omission away from the longitudinal cut."
+"Mhd.PeriodicHelicity.evaluate_spec" = "Composing the three captured curls and three pairings on arbitrary edge integrals yields 72 times the six-tetrahedron Whitney helicity."
+
+[periodic-helicity.theorem]
+"Mhd.PeriodicHelicity.closed" = "The sum of outward circulations vanishes for every cube."
+"Mhd.PeriodicHelicity.seam" = "The cut absorbs the full line sums and recovers both transverse components at the seam."
+"Mhd.PeriodicHelicity.reduction" = "The 12-edge quadratic formula equals the sum of the six oriented Whitney contributions after accounting for the 72 and 108 normalizations."
+"Mhd.PeriodicHelicity.jump" = "The periodic difference of a partial sum subtracts the full sum exactly at the cut."
+"Mhd.PeriodicHelicity.telescope" = "The partial sum of forward differences recovers displacement from the origin."
+"Mhd.PeriodicHelicity.plane_zero" = "Every normal plane sum of a centered, divergence-free periodic field is zero."
+"Mhd.PeriodicHelicity.transverse" = "Summing along one axis leaves a two-dimensional divergence-free transverse field."
+"Mhd.PeriodicHelicity.Solenoidal.turn" = "Cyclic permutation preserves discrete closure."
+"Mhd.PeriodicHelicity.Centered.turn" = "Cyclic permutation preserves zero total."
+"Mhd.PeriodicHelicity.boundary_jump" = "The two-dimensional primitive on the last longitudinal edge has exactly the required signed transverse differences."
+"Mhd.PeriodicHelicity.recovered_transverse" = "The periodic primitive recovers the two transverse components, including at the wrapping edge."
+"Mhd.PeriodicHelicity.recovered_longitudinal" = "Discrete continuity and the two offsets recover the longitudinal component on every line."
+"Mhd.PeriodicHelicity.centered" = "Multiplying by the site count and removing the total gives a zero-sum numerator."
+"Mhd.PeriodicHelicity.centered_closed" = "Removing the mean in common-denominator integer coordinates preserves discrete closure."
+
+[periodic-helicity.end-to-end]
+"Mhd.PeriodicHelicity.total" = "Over a finite family of cubes the interpreted curl and pairing outputs sum to the oriented Kuhn Whitney result with exact normalization. The edge selection, integer backend and traversal are trusted."
+"Mhd.PeriodicHelicity.reconstruction" = "On every nonempty periodic rectangular grid, applying the captured curls to the specified edge primitive recovers every lower face of an exactly divergence-free input after mean subtraction in common-denominator coordinates. Rust input decoding, index traversal, integer operations, discrepancy checks and rounding remain trusted."
+
+[periodic-gauge]
+audit = "Mhd.Helicity.GaugeAudit"
+captures = ["periodic-helicity"]
+
+[periodic-gauge.theorem]
+"Mhd.PeriodicHelicity.cycle" = "Summed forward differences vanish on every nonempty cyclic axis."
+"Mhd.PeriodicHelicity.local_stokes" = "The antisymmetric part of the mixed cube stencil is a signed sum of traces on opposite faces."
+"Mhd.PeriodicHelicity.reciprocal" = "The mixed pairing on a periodic rectangular grid is symmetric."
+"Mhd.PeriodicHelicity.same_flux" = "Equal lower-face circulations give the same pairing with every test potential."
+"Mhd.PeriodicHelicity.gauge_invariant" = "The integer self-pairing depends only on the curl, including for potentials differing by a harmonic field."
+"Mhd.PeriodicHelicity.normalization" = "Three times the self-pairing equals twice the oriented six-tetrahedron numerator."
+"Mhd.PeriodicHelicity.primitive_represents" = "For exactly divergence-free data the constructed periodic primitive has the specified centered curl."
+
+[periodic-gauge.end-to-end]
+"Mhd.PeriodicHelicity.independent_total" = "For an exactly divergence-free field the interpreted captured stencil on the primitive gives the same normalized periodic total as the oriented six-tetrahedron sum on any potential for its centered curl. Input conversion, traversal, integer operations and rounding remain trusted."
+
+[oblique-restart]
+audit = "Mhd.Helicity.ObliqueAudit"
+captures = ["periodic-helicity"]
+
+[oblique-restart.correspondence]
+"Mhd.Oblique.measured" = "At every site the interpreted captured curl and pairing on the oblique potential return the signed integer numerator −36."
+
+[oblique-restart.theorem]
+"Mhd.Oblique.stencil" = "On the 4³ periodic grid, the twelve sampled edges depend only on the sum of the three coordinates modulo four."
+"Mhd.Oblique.eigenmode" = "At each phase the three face circulations give the forward curl, whose backward curl is six times the edge potential."
+"Mhd.Oblique.plane" = "Each run of four consecutive phases has zero net fluctuation in every flux component."
+"Mhd.Oblique.energy" = "The four flux triples have total squared norm 48 in the reference integer units."
+"Mhd.Oblique.represented" = "The sampled wave potential represents the three prescribed face components on every site."
+"Mhd.Oblique.signed_total" = "Every periodic integer potential with these face circulations gives the same signed total −2304 in the local stencil and −3456 in the six-tetrahedron normalization."
+"Mhd.Oblique.units" = "For a real amplitude the reference energy and helicity factors in the physical units of this fixture are 3/8 and −1/32 times its square."
+"Mhd.Oblique.step_iff" = "For a nonnegative duration, the forced scalar midpoint equation holds exactly when the deviation from equilibrium advances by the stated gain."
+"Mhd.Oblique.free" = "With zero drive the geometric amplitude step satisfies the scalar midpoint equation."
+"Mhd.Oblique.held" = "Starting at the driven equilibrium the only scalar midpoint endpoint for a nonnegative duration is the same amplitude."
+"Mhd.Oblique.work" = "The scalar midpoint equation implies that magnetic energy change plus Ohmic loss equals the prescribed drive work."
+
+[axial-helicity]
+audit = "Mhd.Helicity.AxialAudit"
+captures = ["axial-helicity"]
+
+[axial-helicity.correspondence]
+"Mhd.Axial.fluctuation_spec" = "Under integer arithmetic the extracted centering kernel returns n times the plane sum minus the whole sum."
+"Mhd.Axial.guide_invariant" = "A common additive plane offset and the corresponding change to the total cancel in the extracted centering kernel."
+"Mhd.Axial.accumulate_spec" = "Under integer arithmetic the extracted step integrates transverse flux and adds the pairing with the incoming potential."
+"Mhd.Axial.scan_spec" = "Iterating the extracted step over an integer list gives the integrated potential and accumulated pairing. The six-tetrahedron sum with the specified layer edges equals 108 times the pairing."
+
+[axial-helicity.theorem]
+"Mhd.Axial.mean_difference" = "For n positive layers of m positive sites, dividing the scaled integer numerator by n*m gives the difference of the two rational means."
+"Mhd.Axial.centered" = "The centered plane sums have zero total in both transverse components."
+"Mhd.Axial.kuhn_cube" = "The six explicit oriented Kuhn edge vectors with lower potential (a,b) and upper potential (a+y,b-x) give 108 times the lower potential paired with (x,y)."
+"Mhd.Axial.shift" = "Shifting the initial potential changes the pairing only by the shift paired with the total transverse flux."
+"Mhd.Axial.physical_scale" = "For positive layer and site counts, accounting for m identical cubes per layer cancels one site factor in the quadratic denominator."
+
+[axial-helicity.end-to-end]
+"Mhd.Axial.projected_helicity" = "For a list of transverse integer plane sums, composing the interpreted kernels closes the primitive and recovers the scaled six-tetrahedron sum for any constant initial potential. Flux decoding, traversal, integer backend, edge layout and final rounding are trusted."
+
+[shear-mode]
+audit = "Mhd.Joule.ShearAudit"
+captures = ["transverse-slots"]
+
+[shear-mode.correspondence]
+"Mhd.ResolvedShear.captured_row" = "For three in-block offsets in a representable block the captured signed weights combine the supplied backward, central and forward real values into the shear gather."
+
+[shear-mode.theorem]
+"Mhd.ResolvedShear.projected_current" = "For commuting shifts and a simultaneous second-difference mode with nonzero summed eigenvalue, an explicit potential closes the unit circuit with the projected x current."
+"Mhd.ResolvedShear.current_unique" = "On a finite periodic grid any two closing potentials for one drive give identical x currents."
+"Mhd.ResolvedShear.projected_heat" = "For a simultaneous mode under finite commuting shifts and nonzero summed eigenvalue, every closed potential gives the same projected heat."
+"Mhd.ResolvedShear.mid_gain" = "The squared midpoint gain of a finite x mode with second-difference eigenvalue a is 1 − a/4."
+"Mhd.ResolvedShear.quadratic_gain" = "The squared oriented quadratic gain of a finite x mode is 1 − (3/4)(a/4)²."
+"Mhd.ResolvedShear.mode_force" = "For a simultaneous mode, finite commuting shifts, nonzero summed eigenvalue and closed potentials, both transpose loads are scalar multiples of the mode."
+"Mhd.ResolvedShear.transfer_response" = "Under the same finite mode, commuting shifts, nonzero summed eigenvalue and closure hypotheses, both heats equal the squared norm times the transfer gain and the charge projection factor."
+
+[case-scaling]
+audit = "Mhd.Case.Audit"
+captures = ["case-scaling", "eddy-midpoint"]
+
+[case-scaling.correspondence]
+"Mhd.Case.shear_eval" = "Over rationals the extracted shear formulas return kinematic viscosity and squared magnetic induction."
+"Mhd.Case.wave_eval" = "The extracted diffusion, wave and conductivity expressions compute the displayed rational formulas before rounding."
+"Mhd.Case.shear_groups" = "For positive SI scales, Ha, N and conductivity, the exact coefficients recover Ha squared, N and Re = Ha squared divided by N."
+"Mhd.Case.wave_groups" = "For positive scales, Rm, S and permeability, the exact coefficients recover Rm, S squared and the squared Hall product. The Hall coefficient vanishes exactly at zero Hall length."
+"Mhd.Case.ring_groups" = "For positive length, speed, Rm and permeability, exact conductivity and diffusivity satisfy μση = 1 and recover Rm."
+
+[case-scaling.theorem]
+"Mhd.Case.uniform_damping" = "For positive scales, Ha, N, conductivity and duration, the exact uniform transverse backward-Euler formula with the extracted coefficients contracts and splits energy loss into Joule and temporal terms."
+"Mhd.Case.ring_refinement" = "For positive material scales, Rm, area and segment count, substituting ideal series conductances into the one-loop formula removes all dependence on segment count."
+
+[eddy-midpoint]
+audit = "Mhd.Eddy.Audit"
+captures = ["eddy-midpoint", "transverse-slots"]
+
+[eddy-midpoint.correspondence]
+"Mhd.Eddy.assembly" = "The extracted coefficient and load give the entries of the midpoint increment system over exact rationals."
+"Mhd.Eddy.advance" = "Reflecting the extracted increment gives an endpoint with the solved midpoint."
+"Mhd.Eddy.faraday_iff" = "The captured flux check accepts exactly the signed Faraday law."
+"Mhd.Eddy.restored_iff" = "The captured face check tests the physical current including source, motion and induction."
+"Mhd.Eddy.heat_spec" = "For positive duration and conductance the extracted heat is nonnegative and equals duration times squared current divided by conductance."
+"Mhd.Eddy.balanced_iff" = "The extracted ledger predicate requires both energy balance and equality of deposited and link losses."
+"Mhd.Eddy.loop_law" = "For positive resistance and duration and nonnegative inductance the one-loop formula solves the implicit midpoint equation."
+
+[eddy-midpoint.theorem]
+"Mhd.Eddy.Winding.continuity" = "Closing each turn column gives zero net inflow at every cell for all loop currents."
+"Mhd.Eddy.Winding.midpoint_energy" = "For reciprocal inductance the endpoint energy difference is midpoint current paired with flux change."
+"Mhd.Eddy.Winding.magnetic" = "With reciprocal inductance and midpoint currents, accepted Faraday rows using the transpose winding give magnetic gain opposite to induced work."
+"Mhd.Eddy.Winding.electrical" = "Closed columns, positive conductances and accepted link laws equate electrical work to the summed link losses."
+"Mhd.Eddy.Winding.balance" = "For closed columns, reciprocal inductance, positive duration and conductances, and midpoint currents, the local Ohm and Faraday checks imply exact energy balance and equality of link and deposited heat."
+"Mhd.Eddy.Winding.rest" = "With closed columns, positive duration and conductances, and passive reciprocal inductance, the homogeneous midpoint laws from rest imply zero physical current."
+"Mhd.Eddy.Winding.unique_link" = "For the same initial state, drive and positive duration, closed columns, positive conductances and passive reciprocal inductance give unique physical link currents under the local midpoint laws, even with redundant columns."
+"Mhd.Eddy.Fixture.forward" = "In the rational two-cell fixture the midpoint current is 2 A, the induced voltages are (−1, 0) V, linkage increases by 1/4 Wb and 5/2 J supplies 1/2 J each of magnetic and mechanical work plus 3/2 J of heat."
+"Mhd.Eddy.Fixture.reverse" = "Reversing all signed data preserves the two-cell heat and energy changes."
+"Mhd.Eddy.Fixture.open_winding_at_rest" = "The missing unit turn fails winding closure even though both aggregate currents vanish."
+"Mhd.Eddy.Fixture.refuse_inconsistent" = "Stale linkage, wrong restored current and double heat allocation fail their respective extracted tests."
+
+[hall-coupled]
+audit = "Mhd.Hall.CoupledAudit"
+captures = ["coupled-arithmetic", "coupled-pairing", "native-ct-replay", "hall-replay"]
+
+[hall-coupled.correspondence]
+"Mhd.CoupledArithmetic.motion_match" = "Under exact real operations, each extracted cyclic gather equals the native doubled motional voltage."
+"Mhd.CoupledArithmetic.inverse_spec" = "The extracted transverse numerators satisfy all eight real block identities with a positive denominator for positive diagonal factors."
+"Mhd.CoupledArithmetic.modal_step" = "On a circular eigenmode with nonzero Alfven coupling, the lossless extracted inverse rotates both endpoint amplitudes through the predicted signed midpoint angle."
+"Mhd.CoupledBinder.check_iff" = "The extracted checked i128 predicate accepts exactly NativeCtReplay.Balanced, including both loss signs and all five work identities."
+"Mhd.CoupledBinder.keep_iff" = "Given exact residual comparisons and parity, the extracted correction retains precisely the nearest-even interval."
+"Mhd.CoupledBinder.nearest" = "With those comparisons and a positive unit, no integer is closer than a retained candidate."
+
+[hall-coupled.theorem]
+"Mhd.CoupledArithmetic.dispersion" = "Both signed circular frequencies solve their quadratics, with product equal to the squared Alfven frequency and difference equal to the signed Hall frequency."
+"Mhd.CoupledArithmetic.circular_mode" = "Nonzero Alfven coupling gives the positive branch and its energy-normalized velocity ratio."
+"Mhd.CoupledArithmetic.phase_angle" = "The midpoint quadratures are the cosine and sine of twice the arctangent of the scaled frequency."
+"Mhd.CoupledArithmetic.phase" = "The signed quadratures solve the midpoint oscillator equations and conserve squared amplitude."
+"Mhd.CoupledStep.divergence" = "An exact staggered circulation update preserves cellwise divergence on commuting periodic wraps."
+"Mhd.CoupledStep.flux" = "Every oriented Cartesian cut keeps its integrated magnetic flux under the same update."
+"Mhd.CoupledStep.exchange" = "The real native motional gather and Lorentz scatter cancel in work for arbitrary guide and edge current."
+"Mhd.CoupledStep.midpoint_delta" = "The weighted midpoint pairing gives the exact endpoint energy difference."
+"Mhd.CoupledStep.midpoint_balance" = "The two tested midpoint equations and zero midpoint velocity divergence imply zero extracted real balance including both losses."
+
+[native-quantization]
+audit = "Mhd.Bridges.CoupledWordsAudit"
+captures = ["coupled-pairing", "dyadic", "drift-upper", "checkpoint", "hall-ct-energy-balance", "native-ct-replay", "hall-replay"]
+
+[native-quantization.correspondence]
+"Mhd.CoupledRounding.nearest_spec" = "For numerators below 2^69 in magnitude and positive divisors below 2^54, extracted i128 division and correction give the nearest-even cell and absolute remainder."
+"Mhd.CoupledRounding.source" = "The captured split of a finite word has the required significand and shift bounds and recovers the exact binary64 value in least subnormal units."
+"Mhd.CoupledRounding.quantize_spec" = "The extracted quantizer succeeds on valid splits with a positive unit and returns the correct refusal or a signed count and exact dyadic residual."
+"Mhd.CoupledRounding.residual_spec" = "For a dyadic residual below 2^53 significand units and shift at most 2045, the extracted encoder terminates with an exact nonnegative finite word."
+"Mhd.CoupledRounding.residual_value" = "The encoded residual decodes to the original real value even at zero and across subnormal transitions."
+
+[native-quantization.theorem]
+"Mhd.CoupledRounding.Cell.scale" = "Common positive integer scaling preserves a nearest-even cell."
+"Mhd.CoupledRounding.Cell.fits" = "The nearest-even count fits i16 exactly for ratios in [-32768.5, 32767.5)."
+"Mhd.CoupledRounding.too_large" = "A source shift more than sixteen above the unit shift rules out a signed count."
+"Mhd.CoupledRounding.too_small" = "A unit shift more than one above the source shift makes zero strictly closest."
+
+[native-quantization.end-to-end]
+"Mhd.CoupledRounding.from_words" = "Starting from finite binary64 words with positive unit, the captured splits and quantizer reject exactly outside the signed range or return a globally nearest count with even ties and an exact residual split. The caller additionally checks finite reconstruction."
+"Mhd.CoupledRounding.reported_bits" = "From finite source and positive unit words, the returned count minimizes distance over all integers with even ties. The returned error word decodes to the exact absolute distance. Floating reconstruction and row assembly remain caller responsibilities."
+
 [hall-residual]
 audit = "Mhd.Kyp.Hall.Audit.Residual"
 captures = ["hall-residual"]

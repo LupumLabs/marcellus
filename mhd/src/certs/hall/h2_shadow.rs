@@ -3,13 +3,13 @@
 //! bounds, short-rational `X_2` radii polynomials, staged Q64 two-block space-time Schur
 //! certificates, and neutral-mode drift budgets.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain
 //! errors and sealed receipts borrowing their verified inputs.
 
 use core::fmt;
 
 pub mod builders;
-pub mod kernel;
+mod kernel;
 
 pub use builders::{
     CertifiedQ2Bound, FourierShiftContractSummary, FourierShiftOperator,
@@ -22,12 +22,12 @@ pub use kernel::{
     BlockSchurMajorantParams, ChebyshevNormalResidualParams, DecoupledHighKypParams,
     DecoupledHighKypSummary, DriftHighModeParams, FractionalThetaGateParams, H2MixedInverseParams,
     HallSharpDiscriminantParams, HssRightResidualParams, IDEAL_WITNESS_CELLS, IDEAL_WITNESS_LEN,
-    IDEAL_WITNESS_N, IdealNegativeEnergyScratch, IdealNegativeEnergySummary, MAX_COMPARISON_DIM,
-    MAX_QUANT_BUDGET_GRID_N, MAX_QUANT_FRACTION_BITS, MAX_RESIDUAL_POWER_STEPS,
-    MAX_SHARP_HALL_GRID_N, MidpointEnergyGainParams, NeutralBoundaryMode,
-    PreconditionedX2RadiiParams, QuantizationBudgetParams, QuantizationBudgetRegime,
-    RadiiQ64Inputs, ShadowCertReject, StagedSchurQ64Inputs, U256, WeightedCommutatorParams,
-    WeightedGramRadiiParams, X2RadiiShortParams,
+    IDEAL_WITNESS_N, IdealNegativeEnergySummary, MAX_COMPARISON_DIM, MAX_QUANT_BUDGET_GRID_N,
+    MAX_QUANT_FRACTION_BITS, MAX_RESIDUAL_POWER_STEPS, MAX_SHARP_HALL_GRID_N,
+    MidpointEnergyGainParams, NeutralBoundaryMode, PreconditionedX2RadiiParams,
+    QuantizationBudgetParams, QuantizationBudgetRegime, RadiiQ64Inputs, ShadowCertReject,
+    StagedSchurQ64Inputs, U256, WeightedCommutatorParams, WeightedGramRadiiParams,
+    X2RadiiShortParams,
 };
 
 /// Typed domain error returned by `hall_h2_shadow_cert` boundary verifiers.

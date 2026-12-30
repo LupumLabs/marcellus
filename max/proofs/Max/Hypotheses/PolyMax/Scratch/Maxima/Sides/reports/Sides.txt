@@ -1,0 +1,426 @@
+PolyMax, session 15 (19 Dec 2026), round two.  Target: THE SIDE COUNT (S2)  M_+ <= m_+ + 1.
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.uQiZQVNJ   (nothing under /Users/alp/max was touched)
+
+=====================================================================================================
+0. OUTCOME IN SHORT
+=====================================================================================================
+S2 is NOT proved here and no counterexample to it was found.  It contains the open statement T1 (case
+m_+ = 0).  What this report gives:
+
+ * an exact reduction of the step m_+ -> m_+ + 1 to a one-parameter problem (the POLE FAMILY
+   f_q = f_0 + q/r_p), with complete proofs (section 2, claims P1 to P10): the maxima of f_q for all q
+   at once are the "max-arcs" of the ridges of f_0 on the circles about p; on each max-arc the charge
+   Q = r^2 d f_0/dr decreases with r; the count is N(q) = number of max-arcs whose Q-interval contains q;
+ * algebraic kernels of these proofs checked in Lean (section 3, file PoleKernel.lean);
+ * Float evidence for S2 with m_+ = 1 (N(q) <= 2 for a far background) from a scan that finds all
+   max-arcs of a pole by one-dimensional root finding (section 4), a sharpness check for m_+ = 2, and
+   targeted adversarial scans (pole positions on grids; symmetric backgrounds with the pole on the axis);
+ * natural lemmas REFUTED with explicit configurations (section 5): "a pole on a far background has at
+   most two max-arcs", "one max-arc per ridge branch", "one maximum per ridge branch for one q", "one
+   maximum per piece cut out by line ap, line bp and circle abp";
+ * the precise gap (section 6) and what was tried and failed (section 7).
+
+Labels: Paper = complete proof written here.  Lean = checked by `lake env lean`.  Float = numerical
+evidence only (program and command given).  Sketch = argument with a step not written out.
+Conjecture = open.  Refuted = counterexample given.
+
+=====================================================================================================
+1. SETTING
+=====================================================================================================
+PI the plane, a = (-1,0), b = (1,0) with charges -alpha, -beta (alpha, beta > 0), positive sites p_k =
+(xi_k, eta_k), q_k > 0, f = sum q_k/r_k - alpha/r_a - beta/r_b on PI.  H+ = {y > 0}.  A positive site is
+NEAR if eta_k > 0, FAR if eta_k < 0.  m_+ = number of near sites, M_+ = number of nondegenerate local
+maxima of f in H+.   T1: m_+ = 0 => M_+ <= 1 (open).   S2: M_+ <= m_+ + 1 (open; target).
+
+POLE FAMILY.  f_0 = any function of the above form (the "background", gamma = (alpha, beta) fixed),
+p a point of H+ which is not a site of f_0, q > 0,
+      f_q(x) = f_0(x) + q / r,      r = |x - p|,  e = (x - p)/r,  e' = e rotated by +90 degrees.
+phi(r, theta) = f_0(p + r e(theta)).  H_0 = Hess f_0(x), entries in the frame (e, e'):
+      a0 = e.H_0 e,  b0 = e.H_0 e',  c0 = e'.H_0 e'.      w = q / r^3.
+N(q) = number of nondegenerate local maxima of f_q in H+.
+S2 for m_+ = 1 is the statement:  f_0 far background  =>  N(q) <= 2 for all q > 0.
+The step of S2 from m_+ to m_+ + 1 is the same statement with a background having m_+ near sites and
+bound m_+ + 2.
+
+=====================================================================================================
+2. PAPER CLAIMS (complete proofs)
+=====================================================================================================
+All claims of this section hold for ANY background f_0 (any number of near and far sites) unless said.
+
+P1 (critical set).  grad f_q = grad f_0 - (q/r^2) e.  Hence x is critical for f_q iff
+      Theta(x) := e'.grad f_0(x) = 0     and     Q(x) := r^2 e.grad f_0(x) = q.
+Gamma := {Theta = 0} is the set of critical points of f_0 on the circles about p, and each point of
+Gamma with Q > 0 is critical for exactly one charge q = Q(x).  On Gamma, grad f_0 = (e.grad f_0) e, so
+at a critical point of f_q:  |grad f_0(x)| = q / r^2.                                    [Paper]
+Proof.  grad(1/r) = -e/r^2; split grad f_0 along e and e'.  QED
+
+P2 (Hessian; necessary conditions).  Hess(q/r) = w (3 e e^T - I) = diag(2w, -w) in the frame (e, e').
+So  Hess f_q = [[a0 + 2w, b0], [b0, c0 - w]],  and x (critical for f_q) is a nondegenerate maximum iff
+      c0 - w < 0   and   (a0 + 2w)(c0 - w) - b0^2 > 0.
+Consequences at every maximum x of f_q (w = |grad f_0|/r by P1):
+      e.H_0 e < -2 |grad f_0(x)| / r,     e'.H_0 e' < |grad f_0(x)| / r,     2 |grad f_0(x)| < r ||H_0(x)||.
+In particular no maximum of f_q, for any q > 0, lies in a ball B(p, rho) on which
+|grad f_0| >= g > 0, ||Hess f_0|| <= h and rho <= 2g/h: a near charge never creates a maximum next to
+itself; the radial direction at a maximum is a direction in which the BACKGROUND is strictly concave.
+                                                                                        [Paper]
+Proof.  Hess(1/r) = (3 e e^T - I)/r^3.  2x2 negative definiteness = lower right entry negative and
+determinant positive.  Then a0 + 2w < 0 gives the first inequality, c0 - w < 0 the second, and
+|a0| <= ||H_0|| the third.  QED
+
+P3 (ridge form).  phi_theta = r Theta,  phi_r = e.grad f_0,  phi_rr = a0,
+      phi_theta,theta = r^2 c0 - r e.grad f_0,        phi_r,theta = e'.grad f_0 + r b0.
+At a critical point of f_q (phi_theta = 0, phi_r = q/r^2):
+      phi_theta,theta = r^2 (c0 - w),   phi_r,theta = r b0,   phi_rr = a0.
+A RIDGE POINT is a point with phi_theta = 0, phi_theta,theta < 0 (nondegenerate local maximum of f_0 on
+its circle about p).  Through a ridge point passes a unique analytic branch theta = t(r) of ridge points
+(implicit function theorem, t' = -phi_r,theta / phi_theta,theta).  RIDGE FUNCTION G(r) := phi(r, t(r)).
+Then  G' = phi_r,   G'' = phi_rr - phi_r,theta^2 / phi_theta,theta,   Q = r^2 G'(r)  along the branch, and
+      (r^2 G')' = r^2 ( phi_rr + 2 phi_r / r - phi_r,theta^2 / phi_theta,theta ).
+THEOREM.  x is a nondegenerate local maximum of f_q  iff  x is a ridge point, r^2 G'(r) = q and
+(r^2 G')'(r) < 0 at r = r(x), G the ridge function of the branch through x.
+In sigma = 1/r, with Gh(sigma) = G(1/sigma):  Gh' = -Q,  Gh'' = r^2 (r^2 G')'.  So the maxima of f_q are
+exactly the nondegenerate local maxima of  sigma -> Gh(sigma) + q sigma  along the ridge branches (the
+maximal branches of the Cerf diagram are the Legendre transforms of the concave arcs of the ridge
+functions).                                                                              [Paper]
+Proof.  The formulas for the derivatives of phi follow from d e/d theta = e', d e'/d theta = -e.  The
+envelope rule gives G' = phi_r; differentiating again, G'' = phi_rr + phi_r,theta t'.  By P2 with
+c0 - w = phi_theta,theta / r^2 < 0, the determinant condition is equivalent to
+a0 + 2w - b0^2/(c0 - w) < 0 (Schur complement; Lean: ridge_kernel), and
+a0 + 2w - b0^2/(c0 - w) = phi_rr + 2 phi_r/r - phi_r,theta^2/phi_theta,theta = (r^2 G')'/r^2.  QED
+
+P4 (max-arcs and the count).  A MAX-ARC is a maximal arc of a ridge branch on which Q > 0 and
+(r^2 G')' < 0.  Each max-arc is a graph over an interval of radii (it meets each circle about p at most
+once), Q maps it diffeomorphically and decreasingly in r onto an open interval I, and
+      N(q) = #{max-arcs A in H+ : q in I_A}          for every q > 0.
+The DEPTH of the pole is max_q N(q).  S2 (m_+ = 1) says: depth <= 2 for every far background and every
+pole.                                                                                    [Paper]
+Proof.  P3; Q' = (r^2 G')' < 0 on a max-arc.  QED
+
+P5 (monotonicity and convexity along maximal branches).  Let q -> x(q) be a C^1 branch of nondegenerate
+critical points of f_q and h(q) = f_q(x(q)).  Then
+      h'(q) = 1 / r(x(q)),     h''(q) = - grad(1/r)^T (Hess f_q)^{-1} grad(1/r).
+On a branch of maxima h'' > 0: as the charge at p grows, each maximum moves strictly towards p (in
+distance) and its level is a convex increasing function of q with slope 1/r.               [Paper]
+Proof.  d f_q/dq = 1/r and grad f_q = 0 give h'.  Differentiating grad f_q(x(q)) = 0:
+Hess f_q x' = -grad(1/r), and h'' = grad(1/r).x'.  Hess f_q < 0 and grad(1/r) != 0.  QED
+
+P6 (well family).  g_t := f_0 - (t/2)|x - p|^2, t > 0.  Then
+ (i)  x is critical for f_q iff x is critical for g_t with t = q/r^3 (q = t r^3);
+ (ii) with A = Hess g_t = H_0 - t I:  Hess f_q = A + 3 t e e^T, and
+      Hess f_q < 0   iff   A < 0 and 1 + 3 t e.A^{-1} e > 0;
+ (iii) along a branch x(t) of nondegenerate critical points of g_t:  d(r^2)/dt = 2 r^2 e.A^{-1}e and
+      dq/dt = r^3 (1 + 3 t e.A^{-1} e).
+So x is a nondegenerate maximum of f_q iff it is a nondegenerate maximum of g_t (t = q/r^3) and
+q = t r(t)^3 is increasing at t along the branch, i.e. B(t) = t^{2/3} r(t)^2 is increasing.  The value
+m(t) = g_t(x(t)) has m' = -r^2/2 and is convex on branches of maxima.  (For a quadratic f_0 this is the
+function B(t) = t^{2/3} sum L_i^2/(t - mu_i)^2 of the round-one local model L1.)         [Paper]
+Proof.  (i) grad g_t = grad f_0 - t r e, grad f_q = grad f_0 - (q/r^2) e.  (ii) Hess(q/r) =
+t(3 e e^T - I).  det(A + 3t e e^T) = det A (1 + 3t e.A^{-1}e) (Lean: well_det); if A < 0 and this
+determinant is positive then A + 3t e e^T < 0 because its form is negative on e' (Lean: well_kernel);
+conversely Hess f_q < 0 gives A = Hess f_q - 3t e e^T < 0.  (iii) A x' = x - p = r e, so
+d(r^2)/dt = 2 (x - p).x' = 2 r^2 e.A^{-1}e, and dq/dt = r^3 + (3/2) t r d(r^2)/dt (Lean: well_fold).  QED
+
+P7 (the arcs issued from the old maxima; conditional bound).  Every nondegenerate local maximum
+x_0 != p of f_0 in H+ lies in the closure of exactly one max-arc, and Q -> 0 along it ("B arc").
+Call the other max-arcs "A arcs", N = N_B + N_A the corresponding split of the count.  Then
+      N_B(q) <= M_+(f_0)   for every q > 0.
+Hence, if T1 holds for a far background, N_B <= 1 and S2 for m_+ = 1 is equivalent to
+      N_A(q) + N_B(q) <= 2  for all q:  "at most one maximum not connected to q = 0 through maxima, or
+      two such maxima only when the continuation of the old maximum has already disappeared".
+                                                                                          [Paper]
+(Sketch, not used: an A arc is born at a fold with Q > 0, or runs to the boundary, i.e. the line ab or
+infinity, or to a degenerate critical point of f_0.)
+Proof.  Implicit function theorem for (x, q) -> grad f_q(x) at (x_0, 0): for |q| < delta there is exactly
+one critical point of f_q in a neighbourhood U of x_0, it depends continuously on q and is a
+nondegenerate maximum.  This gives the arc; and any max-arc with x_0 in its closure has points in U with
+Q small (Q is continuous and Q(x_0) = 0), which are these critical points.  Each maximum of f_q lies on
+exactly one max-arc (P4) and each B arc meets {Q = q} at most once.  QED
+
+P8 (orbit space; any configuration).  s = (s_a, s_b) = (r_a^2, r_b^2) on the orbit space of the rotations
+about the axis ab, D = {s : rho(s)^2 >= 0}, rho^2 = (s_a + s_b)/2 - 1 - (s_a - s_b)^2/16 (D is convex and
+rho is concave on D).  For the point of the orbit with second coordinate z in [-rho, rho]:
+r_k^2 = l_k(s) - 2 eta_k z with l_k affine.  P(s, z) = sum q_k (l_k(s) - 2 eta_k z)^{-1/2},
+N(s) = alpha s_a^{-1/2} + beta s_b^{-1/2},  P_*(s) = min_{|z| <= rho(s)} P(s, z),  V_* = P_* - N.  Then
+ (i)   P is jointly convex and P^{-2} is jointly concave in (s, z); P_* is convex and P_*^{-2} is concave
+       on D;  (h + N)^{-2} is concave in s for every h >= 0;
+ (ii)  dP/dz = Y := sum q_k eta_k / r_k^3; on D_+ := {x in H+ : Y(x) <= 0} one has P_*(s(x)) = P(x) and
+       V_*(s(x)) = f(x);
+ (iii) every local maximum of f in H+ with negative trace of the Hessian lies in {Y < 0}; so the maxima
+       of f in H+ are the local maxima of V_* = (convex) - (convex) at points of D whose minimizing z
+       is +rho; the same with -rho for the other side;
+ (iv)  on D_+:  Hess_s P = (3/4) sum q_k r_k^{-5} grad_s r_k^2 grad_s r_k^2^T + Y Hess_s y  >= 0
+       (y = rho(s)).                                                                     [Paper]
+Proof.  x = (s_a - s_b)/4 and x^2 + rho^2 = (s_a + s_b)/2 - 1 are affine in s, so (x - xi_k)^2 + rho^2 +
+eta_k^2 is affine in s and r_k^2 = that - 2 eta_k z.  (i) t -> t^{-1/2} is convex, so P is convex in
+(s, z); the power mean (sum q_k t_k^{-1/2})^{-2} is concave and increasing on the positive orthant, so
+P^{-2} is concave; the set {|z| <= rho(s)} is convex because rho is concave; partial minimisation of a
+jointly convex function (partial maximisation of a jointly concave one) over a convex set is convex
+(concave).  (h + N)^{-2} is the same power mean of (1, s_a, s_b) with weights (h, alpha, beta).
+(ii) P is convex in z, so its minimum over [-rho, rho] is at z = rho iff dP/dz <= 0 there.  (iii) f_y =
+Y - W y with W = trace of the planar Hessian (V is harmonic in space), so at a critical point Y = W y,
+and W < 0 at a maximum.  (iv) chain rule with z = y(s); Hess_s y <= 0 and Y <= 0.  QED
+
+P9 (Green decomposition).  For p near and its mirror image p~:  1/|x - p| = 1/|x - p~| + G_p(x) on the
+closed upper half plane, G_p >= 0, G_p = 0 on the line ab, G_p the Dirichlet Green function of the half
+space {y > 0} of R^3 restricted to PI.  So f = (a one-sided potential, all positives far) + sum over
+near sites of q_k G_{p_k}:  S2 says that adding m_+ half-space Green functions to a one-sided potential
+adds at most m_+ maxima in H+.                                                 [Paper; an identity]
+
+P10 (anisotropic quadratic model, pole on the descending axis).  f_0 = c + (mu1 x1^2 + mu2 x2^2)/2,
+mu1 < 0, pole at (d, 0), d > 0.  For 0 < s < d the point (s, 0) is critical for f_q iff
+q = |mu1| s (d - s)^2, and it is a nondegenerate maximum iff
+      3 s < d     and     mu2 (d - s) < |mu1| s.
+If mu2 > 0 (saddle) such s exist iff |mu1| > 2 mu2; with rho = |mu1|/(|mu1| + mu2) the charges are
+      q / (|mu1| d^3)  in  ( rho^2 (1 - rho),  4/27 )
+and the maximum is at distance between 2d/3 and rho d from the pole ("A arc": a new maximum between the
+pole and a saddle of the background).  If mu2 < 0 (maximum at the origin) this is the B arc,
+q in (0, (4/27)|mu1| d^3), which folds at s = d/3.                    [Paper, for the model only]
+Proof.  P1 with e = (-1, 0): Q = r^2 |mu1| s.  P2: radial entry mu1 + 2q/r^3 = |mu1|(3s - d)/(d - s)
+(Lean: model_radial), tangential entry mu2 - q/r^3 = mu2 - |mu1| s/(d - s), b0 = 0.  q is increasing in
+s on (0, d/3).  QED
+
+=====================================================================================================
+3. LEAN (checked)
+=====================================================================================================
+File PoleKernel.lean in my directory.  Command (exit code 0, no message):
+   cd /Users/alp/max/proofs && lake env lean /Volumes/helio-clytie/scratch/max/tmp/max.uQiZQVNJ/PoleKernel.lean
+   theorem ridge_kernel (a b c w : R) (hc : c - w < 0) :
+       0 < (a + 2*w)*(c - w) - b^2  <->  a + 2*w - b^2/(c - w) < 0
+   theorem well_det (a b c t e1 e2 : R) :
+       (a + 3*t*e1^2)*(c + 3*t*e2^2) - (b + 3*t*e1*e2)^2
+         = (a*c - b^2) + 3*t*(c*e1^2 - 2*b*e1*e2 + a*e2^2)
+   theorem well_kernel (a b c t e1 e2 : R) (ha : a < 0) (hA : 0 < a*c - b^2)
+       (hdet : 0 < (a + 3*t*e1^2)*(c + 3*t*e2^2) - (b + 3*t*e1*e2)^2) : a + 3*t*e1^2 < 0
+   theorem well_fold (r t s : R) : r^3 + (3/2)*t*r*(2*r^2*s) = r^3*(1 + 3*t*s)
+   theorem model_radial (m s d : R) (hm : 0 < m) (hsd : s < d) :
+       -m + 2*(m*s*(d - s)^2)/(d - s)^3 < 0  <->  3*s < d
+These are only the algebraic kernels of P3, P6, P10.  The analytic statements P1 to P7 are not in Lean.
+
+=====================================================================================================
+4. FLOAT EVIDENCE (Lean 4.31 Float programs; evidence, not proof)
+=====================================================================================================
+Build (pinned toolchain):  ./mk.sh NAME BIN parts...   e.g.
+   ./mk.sh Gam gam PLib.lean KCore.lean Tools.lean GamLib.lean GamMain.lean
+   ./mk.sh Grid grid PLib.lean KCore.lean Tools.lean GamLib.lean GridMain.lean
+   ./mk.sh Sym sym PLib.lean KCore.lean Tools.lean GamLib.lean SymMain.lean
+   ./mk.sh Dump dump PLib.lean KCore.lean Tools.lean GamLib.lean DumpMain.lean
+   ./mk.sh Cen cen PLib.lean KCore.lean Tools.lean CenMain.lean
+(PLib, KCore, mk.sh are unchanged copies from round one; Tools, GamLib and the *Main files are mine.)
+
+THE GAMMA SCAN (GamLib.lean).  For a pole p and radii r = rmin ratio^k it finds on each circle the sign
+changes + to - of d f_0/d theta on a grid of NTH angles (ridge points), refines them by bisection,
+computes Q = r^2 d f_0/dr and keeps the points with Q > 0 at which Hess f_0 + (Q/r^3)(3ee^T - I) < 0
+(P2).  Points of consecutive radii are linked into max-arcs; "depth" is the largest number of arcs (with
+at least 3 radii) whose Q-intervals share a value.  By P4 depth = max_q N(q).
+LIMITS: features narrower than 2 pi/NTH in angle or shorter than three radii are missed, so the scan can
+only undercount; see F6.
+
+F1 (S2 is attained for m_+ = 2).  File sym3.txt: equilateral background (alpha = beta = 1/(3 sqrt 3),
+charge 1 at (0, -sqrt 3)) plus charges 2.2188e-5 at (+-1.062079, 2.219286).
+   ./cen sym3.txt 0 4000   ->   m+=2  M+=3  (maxima (0, 1.733176), (+-1.053839, 2.074159)), 7 light saddles
+   in H+.  So M_+ = m_+ + 1.                                                                 [Float]
+
+F2 (bed gadB_m2, m_+ = 1, M_+ = 2).  Far background alpha = beta = 1, charge 50.911688 at (0, -7.485281)
+(file gadB_far.txt), pole (-0.0599, 0.6599):
+   ./gam file ../max.Img9lYq6/gadB_m2.txt 0 3 0 1e-5 40 1.01 1440
+   -> two max-arcs: A, q in [3.7313e-5, 4.3269e-5], r in [0.0402, 0.0490]; B, q in (0, 9.43e-4],
+   r in [0.2507, 0.3447]; depth 2.  The bed charge 4.2e-5 lies in the A window.               [Float]
+
+F3 (random far backgrounds, one pole; S2 for m_+ = 1).  Far charges at x in [-3,3], y = -10^[-1.7,0.5],
+charges 10^[-2,1]; gamma = F(x0) at a random point x0 (in K when one is found); 12 random poles each
+(x in [-3,3], y = 10^[-1.5,0.5]); radii 1e-4 .. 40.
+   ./gam rand 1 0 600 11 12 600 1.03 1 > gam_1_0_s11.txt    (m = 2)
+        depth histogram [4612, 2460, 8, 0, ...]   number of arcs [4612, 2435, 33, 0, ...]
+   ./gam rand 2 0 600 12 12 600 1.03 1 > gam_2_0_s12.txt    (m = 3)
+        depth histogram [4710, 2446, 8, 0, ...]   number of arcs [4710, 2432, 22, 0, ...]
+   ./gam rand 3 0 400 13 12 600 1.03 1 > gam_3_0_s13.txt    (m = 4)
+        depth histogram [3158, 1635, 7, 0, ...]   number of arcs [3158, 1622, 20, 0, ...]
+   19 044 poles: depth never exceeds 2.  The 23 poles of depth 2 are listed in the files; in the four
+   examined (ex_1_0.txt lines 0, 1, 2, 4; ./cen ex_1_0.txt i 3000) the background has one maximum and
+   three light saddles in H+, and the second arc lies between the pole and a light saddle with
+   |mu1| much larger than 2 mu2 (P10), e.g. saddle (0.1712, 1.0655), eigenvalues (-0.3232, 0.0256),
+   pole (0.1225, 1.0530).                                                                     [Float]
+
+F4 (pole positions on a grid, equilateral background equi.txt; maximum (0, 1.732051), light saddles
+(0, 0.942333) with eigenvalues (-0.1397, 0.0436) and (+-1.056122, 2.019375) with (-0.0204, 0.0059)).
+   ./grid equi.txt 0 -3 3 0.1 4 61 40 720 1.03 1e-3            > grid_equi.txt
+        2440 poles: depth histogram [0, 2410, 30], at most 2 arcs
+   ./grid equi.txt 0 -1.4 -0.6 0.3 1.9 81 33 720 1.03 1e-3     > grid_equi_b.txt
+        2673 poles: depth [0, 2602, 71], arcs [0, 2583, 90]
+   ./grid equi.txt 0 -1.08 -0.94 0.5 0.75 71 26 900 1.02 1e-3  > grid_equi_c.txt
+        1846 poles: depth [0, 1618, 228], arcs [0, 1471, 373, 2]
+   ./grid equi.txt 0 -1.046 -1.030 0.59 0.63 5 5 3000 1.006 0.3 2 > grid_equi_d.txt
+        25 poles: depth [0, 13, 12], arcs [0, 2, 19, 4]
+   Depth 2 occurs for poles on the descending axes of the light saddles (the vertical lines x = +-1.05
+   above and below the side saddles; beside the axis saddle at height 0.9).  Depth 3 never.
+   Independent check by the two-dimensional census (file chk3.txt, ./cen chk3.txt i 3000):
+   pole (-1.042, 0.61), q = 0.0186: M+ = 2, maxima (-0.267291, 1.186515), (-0.983852, 1.329083), 5 light
+   saddles;  pole (-1.038, 0.61): q = 0.0187: M+ = 1;  q = 0.0198: M+ = 1;  q = 0.0183: M+ = 0;
+   in agreement with the arcs of the scan.                                                    [Float]
+
+F5 (adversarial: one pole serving two mirror saddles).  A pole on the symmetry axis of a symmetric
+background would create an off-axis maximum together with its mirror image, and a third maximum on
+the axis would contradict S2 for m_+ = 1.  Symmetric backgrounds, alpha = beta, 60 to 100 poles
+(0, y), y in [0.03, 8]:
+   ./sym 1 30 1 100 720 1.03 > sym_1_s1.txt    one far charge on the axis:   3000 poles, depth [801, 2199]
+   ./sym 2 40 21 60 720 1.03 > sym_2_s21.txt   a far mirror pair:            2400 poles, depth [730, 1670]
+   ./sym 3 30 31 60 720 1.03 > sym_3_s31.txt   both:                         1800 poles, depth [443, 1357]
+   No off-axis max-arc at all in 7200 axis poles; depth <= 1; at most 2 arcs (4 poles).  In these
+   examples the descending axis of an axis saddle is horizontal and the descending axes of the side
+   saddles do not meet the symmetry axis, so an axis pole serves no saddle.                   [Float]
+
+F6 (resolution of the scan).  Same 60 configurations at two resolutions:
+   ./gam rand 1 0 60 11 12 600 1.03 1  > res_lo.txt   depth [453, 254, 1]   arcs [453, 249, 6]
+   ./gam rand 1 0 60 11 12 2400 1.01 1 > res_hi.txt   depth [369, 338, 1]   arcs [369, 332, 7]
+   34 of the 60 configurations have a planted maximum (408 poles, each of which has a B arc by P7).
+   The low resolution sees an arc at 255 poles, the high one at 339: 37 % and 17 % of the B arcs are
+   missed (thin lobes: arcs shorter than three radii or narrower than the angular step; the charges are
+   spread over three decades).  Depth stays <= 2 at both resolutions, but the scans F3 have no power
+   against features below their resolution.  On the equilateral background (F4) every pole shows its
+   B arc (no pole with 0 arcs), so the grids F4 are reliable.                                 [Float]
+
+F7 (m_+ = 2 by the scan: one fixed near charge, one far charge, one pole; bound 3).
+   ./gam rand 1 1 200 41 8 600 1.03 1 > gam_1_1_s41.txt
+        1496 poles: depth [1265, 230, 1], arcs [1265, 230, 1].  Only 51 planted maxima: weak test. [Float]
+
+F8 (index relation on the side, observed).  In every census above the number of saddles in H+ is
+M_+ + 2 + m_+ and there is no minimum:  (M_+, m_+, saddles) = (2, 1, 5), (1, 1, 4), (1, 1, 4),
+(0, 1, 3: two light and one heavy, q = 0.0183 of F4), (3, 2, 7).  It gives no bound on M_+.     [Float]
+
+F9 (every depth-2 case confirmed by the census; sign pieces).  dep2.txt = the 23 depth-2 cases of F3
+and 8 poles of the equilateral background (background + pole on each line).
+   ./mk.sh Sep sep PLib.lean KCore.lean Tools.lean GamLib.lean SepMain.lean
+   ./sep dep2.txt 31 2400 1.01 4000 > sep_out.txt
+   For each line: Gamma scan at 2400 angles and ratio 1.01, q* = middle of the deepest overlap of
+   Q-intervals, two-dimensional census (4000 starts) of the background with charge q* at the pole.
+   30 lines have depth 2 and in all 30 the census finds exactly two maxima in H+, never three (one
+   equilateral pole has depth 1).  For each maximum the program prints the signs of the pole's own
+   charge vector (g_a, g_b) (they change on line bp and line ap) and the side of the circle abp: the
+   two maxima have different sign patterns in 21 cases and THE SAME pattern in 9 cases (see X4). [Float]
+
+=====================================================================================================
+5. REFUTED
+=====================================================================================================
+X1.  "A pole on a far background has at most two max-arcs."   REFUTED.
+     equi.txt, pole (-1.038, 0.61) (grid_equi_d.txt, dump_equi_3arc.txt): three max-arcs
+        q in [0.018631, 0.018824], r in [0.657, 0.745]
+        q in [0.019420, 0.020164], r in [0.891, 0.940]
+        q in [5.0e-5,   0.017913], r in [0.975, 1.527]
+     with pairwise disjoint Q-intervals: N(q) <= 1 for this pole (census: 1, 1, 0 maxima at q = 0.0187,
+     0.0198, 0.0183).  At the neighbouring pole (-1.042, 0.61) the B arc is not interrupted
+     (q in (0, 0.020096]) and the depth is 2.  The interruption is a pair of tangencies of Gamma with the
+     circles about p (a ridge point and a valley point annihilate at r = 0.943 and reappear at
+     r = 0.969; dump_equi_3arc_fine.txt).  So the count that can be bounded is the depth, not the number
+     of arcs, and any proof by "counting folds along the homotopy" must see cancellations.
+
+X2.  "A ridge branch carries at most one max-arc" and "for one q a ridge branch carries at most one
+     maximum."   REFUTED.
+     (a) equi.txt, pole (-1.038, 0.61): the branch issued from the pole carries the first two arcs of X1
+     (types along the branch: saddle for r <= 0.644, max 0.657..0.740, saddle 0.755..0.885, max
+     0.902..0.939; Q = 0.018824, 0.018635, 0.020160, 0.0194 at the turning radii).
+     (b) gadB_far.txt, pole (-0.0599, 0.6599) (dump_gadB.txt): the branch issued from the pole is of
+     saddle type for r <= 0.0379, of max type for r in [0.040, 0.048] (Q from 4.33e-5 down to 3.81e-5),
+     of saddle type for r in [0.051, 0.244] (Q up to 9.40e-4), of max type for r in [0.259, 0.327]
+     (Q down to 0 at the maximum of the background near (0, 1.00)).  For q = 4.2e-5 both maxima of the
+     bed lie on this one branch.  So Q is not unimodal along a ridge and pieces defined by ridge branches do not give
+     one maximum per piece.
+
+X3.  "The new maximum created by a near charge sits where the quadratic model L1 puts it (between 2d/3
+     and rho d from the pole, d the distance to the saddle)."   REFUTED as a global statement.
+     equi.txt, pole (-1.038, 0.61): the A arc is at r in [0.657, 0.745]; the nearest light saddle of the
+     background on that side is (-1.056, 2.019), d = 1.41: r/d in [0.47, 0.53] < 2/3.  (The site a is at
+     distance 0.61 from this pole; the background is far from quadratic on that scale.)
+
+X4.  "Each piece of H+ cut out by line ap, line bp and the circle abp (the curves on which a component
+     of the pole's own charge vector, or its level, changes sign) contains at most one maximum."
+     REFUTED (sep_out.txt, 9 of 30 cases).  Cleanest: dep2.txt line 14,
+        CFG -1 0 0 -0.438802  1 0 0 -1.438302  1.335175 -2.415304 0 7.855172  -1.321313 -0.080478 0 0.022442
+        pole (-1.515844, 2.653815), q = 0.032242 (window [0.032066, 0.032418]):
+        maxima (-0.761991, 1.664171) and (-1.059964, 1.693453),
+     both inside the triangle a p b (polar angles about p: -0.920 and -1.128, between the rays to a at
+     -1.379 and to b at -0.812; both inside the circle abp; g_a < 0, g_b < 0).  Also the equilateral
+     background with pole (0.5, 0.9), q = 0.002354: maxima (0.112043, 1.359775), (0.151864, 1.094992),
+     same piece.  So the decomposition (c) of the task cannot use these pieces.
+
+=====================================================================================================
+6. CONJECTURES AND THE PRECISE GAP
+=====================================================================================================
+C1 (pole lemma, m_+ = 1).  f_0 far background, p in H+: depth <= 2, i.e. N(q) <= 2 for all q > 0.
+     Equivalent to S2 for m_+ = 1 (P4).  Evidence F2 to F6.  Contains T1 (q -> 0).        [Conjecture]
+C2 (pole lemma, general).  Background with m_+ near sites: N(q) <= m_+ + 2.  Equivalent to S2 by
+     induction on m_+ (each step is the statement for all backgrounds with m_+ near sites; the weaker
+     looking "N(q) <= M_+(f_0) + 1" is NOT what the induction needs and is not claimed).  [Conjecture]
+C3.  In all runs N_A(q) + N_B(q) <= 2 came about in one of two ways: one B arc and at most one A arc over
+     q, or (X1) two A arcs over disjoint Q-intervals with the B arc interrupted in between.  Whether
+     N_A <= 1 always holds for a far background is open (no example with N_A = 2).         [Conjecture]
+
+THE GAP.  With P1 to P7, S2 for m_+ = 1 is exactly:
+     for a far background, the Q-intervals of the max-arcs of Gamma have depth at most 2;
+given T1 it is: "over each q there is at most one maximum which is not the continuation of the far
+maximum, unless that continuation has disappeared".  What is missing is ANY global control of the
+function Q = r^2 G' along the ridges: P2 only gives the necessary conditions (radial concavity of the
+background stronger than 2|grad f_0|/r, tangential curvature below |grad f_0|/r), and X1, X2 show that
+Q can turn several times on one ridge and that ridges break.  Nothing in this report uses that the
+background is far, except P7 through T1.  A proof must use the one-sidedness of f_0 in an essential
+way (P8, P9 are the two exact forms of it found here: f = V_* with P_*^{-2} concave in s, and
+near charge = far charge + half-space Green function), and no way to do so was found.
+
+=====================================================================================================
+7. TRIED AND FAILED
+=====================================================================================================
+(a) Induction by switching the charge on, with the local model L1 made global by a fold count.  The
+    homotopy is the pole family; P1 to P7 are its exact structure.  The fold count is not bounded:
+    three max-arcs occur (X1), the A arc leaves the domain of validity of L1 (X3), and nothing prevents
+    further turns of Q in the proofs available.  No bound.
+(b) Inversion at the near site (Lone/Dual: dual, dual_iff, dual_image, dual_image_light).  It turns the
+    charge q into the level: with Phi_h := Kelvin transform at p of (f_0 - h), x is critical for f_q with
+    value h iff its image is critical for Phi_h with value -q, the type of the critical point is kept,
+    and Phi_h has three negative charges (images of a, b and of infinity, the last with charge -h) on a
+    circle with all positive charges inside.  S2 for m_+ = 1 becomes: at most two maxima outside the
+    circle with critical value -q < 0, against at most one with critical value 0 (T1).  This is an exact
+    restatement; "concave plus cone" estimates in the inverted chart gave no bound.            [Sketch]
+(c) Decomposition into m_+ + 1 pieces with a support property.  The natural pieces "continuation of the
+    far maximum" / "the rest" (P7) are not sets of the plane independent of gamma.  Pieces bounded by
+    ridge branches fail (X2).  Pieces cut by the three curves through the pole on which a component of
+    the pole's own charge vector changes sign (line ap, line bp, circle abp) fail: they separate the
+    two maxima in gadB_m2 (line ap) and at the equilateral pole (-1.042, 0.61) (circle abp), but in 9
+    of the 30 depth-2 cases both maxima lie in one piece (X4).  The charge map is not injective on
+    single lobes (round one, k = 2 lobes).  No decomposition found.
+(d) Rims.card_le with a tangency count per lobe.  Near a pole lying in K_0 the set K_q is K_0 minus a
+    neighbourhood of p (P2: no maximum next to the pole), an annulus: the covering argument behind
+    Rim.injOn (simply connected base) does not apply to it, and the number of lobes of K_q was not
+    controlled.  No bound.                                                                     [Sketch]
+(e) Concavity.  If f_0 is concave on a disc about p there is a single ridge there, but (r^2 G')' < 0 does
+    not follow: the profile G'(r) = (1 + eps sin log r)/r^2 has G'' < 0 for eps < 2/sqrt 5 and
+    Q = 1 + eps sin log r turns infinitely often.  Concavity in any chart cannot give the bound alone.
+(f) Topology (superlevel sets, Poincare-Hopf on the half plane with a pole): only the relation F8.
+(g) Method: the random-start census (cerf) missed the thin-lobe maximum of gadB_m2 at 1500 starts;
+    replaced by the Gamma scan.
+
+=====================================================================================================
+8. LEAN-READY STATEMENTS AND THE DECLARATIONS THEY WOULD USE
+=====================================================================================================
+ * P1, P2 (gradient and Hessian of f_0 + q/r in the frame (e, e')): ready; planar Hessian of the
+   Coulomb term as in Offplane/Hessian.lean (crest_iff); kernels in PoleKernel.lean.
+ * P3 (ridge criterion): ready given an implicit-function statement for the ridge branch; kernel
+   ridge_kernel.  P5 and P6(iii) need the same one-parameter implicit function theorem.
+ * P6(i),(ii): ready, pure algebra after P2 (well_det, well_kernel).
+ * P8 (i): ready (convexity of t^(-1/2), concavity of the power mean of order -1/2, partial
+   minimisation over a convex set); P8 (ii)-(iv) ready after the chart s = (r_a^2, r_b^2).
+ * P10: ready (model_radial plus one more sign lemma).
+ * Restatement (b): Lone/Dual.lean (dual, dual_iff, dual_field, dual_mass), Lone/Dual/Level.lean
+   (dual_image, dual_image_light, dual_encard, dual_encard_light).
+ * Not Lean-ready: C1, C2 (open), P7 as a counting statement (needs the definition of max-arcs as a
+   one-dimensional manifold), every Float item.
+
+=====================================================================================================
+9. NEXT STEPS
+=====================================================================================================
+1. Prove T1 first; nothing on the near side can be closed before it (P7).
+2. Look for the invariant behind "depth <= 2": study the function Q on the curve Gamma for a far
+   background through P8/P9 (Gamma is the zero set of sum_k q_k (p_k - p).(x - p)'/r_k^3; Q = r U with
+   U = (x - p).grad f_0 harmonic in space).
+3. Adversarial search with power against thin features: pole grids at NTH >= 3000 near the descending
+   axes of light saddles of backgrounds with several light saddles (m = 3, 4), looking for two A arcs
+   over one q together with the B arc.
+4. Put P1 to P6 and P8 in Lean (section 8).

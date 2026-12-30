@@ -1,0 +1,87 @@
+Independent review of the exact cubic counterexample, 20 December 2026
+Reduction author. Verdict, pass for Corner/Local, Cubic and Family.
+
+I derived at (0,1) the gradient (0,−1) and Hessian diag(−2,t) for P. The mixed entry
+is 3−3y. For the pole −1/r, the gradient is z/r³ and the Hessian is I/r³−3zzᵀ/r⁵.
+They give (0,1) and diag(1,−2) respectively. The sum has zero gradient and diagonal
+Hessian with entries −1 and t−2. The weighted trace of P is identically 2t−2.
+Thus the background exclusion includes t=1. At t=2 the second direction is null, so
+the perturbed nondegenerate maximum no longer qualifies. The point is away from the pole.
+
+I checked the coordinate polynomial and ordinary Euclidean norm in P_eq and g_eq, the
+actual gradient in grad_zero, and both vector arguments in diagonal. The local predicate
+uses IsLocalMax and trivial kernel of the actual Hessian. Local.nondegenerate_iff proves
+both directions at C² points. The passage from pointwise strict quadratic descent to
+uniform strict descent uses compactness of the unit sphere in a proper space. No global
+smoothness at the origin is required. The background proof excludes every nondegenerate
+local maximum everywhere, without claiming exclusion of arbitrary degenerate ones.
+
+Probe's unrestricted cubic claim fails even after the extra background exclusion.
+Family.not_C1 uses t=5/4, where the trace is strictly positive. This example establishes
+neither realization by a finite physical source family nor simultaneous maxima at
+opposite signed heights. It does not refute S1. The numerical cause is a separate issue.
+
+I recompiled all three files in order from proofs with lean -j2 -DwarningAsError=true,
+the project's search path and private objects under max.kjP2QqV3 in TMPDIR. All 29 public
+theorems passed a fresh #print axioms audit with dependencies confined to propext,
+Classical.choice and Quot.sound.
+
+Follow-up review of Corner/Ellipse
+All eight new public results passed independent compilation and the same axiom audit.
+I checked the stationary equations, the weighted trace drop 3y²/r⁵ and the determinant
+expansion. If A is the slope, u the drop, B the mixed entry and s the weighted trace,
+the difference (u−s)² − (4A−s−3u)² − 8B² equals eight times the determinant.
+For planted b=5/2 and t=5/4, the determinant is 1/2. The inequalities in interior are
+strict in the continuous box of cmdCorner with scale 3 and trace cap 0.9 (seed 19).
+This witness lies inside that box. The theorem makes no probabilistic claim about
+sampling or the convergence of any numerical iteration.
+
+Follow-up review of the two-point obstruction
+The paper derivation Opposite.txt and Corner/Radial and Opposite pass. The two files
+recompiled independently in max.kjP2QqV3. All twelve new public closures have only the
+same standard dependencies. I also used exact symbolic polynomial arithmetic in
+CornerOpposite.py under that run directory to recompute all 135 entries of the three
+paper tables, the determinant identity and the extraction of the angular inequality.
+After removing the displayed square, all coefficients are indeed nonnegative.
+
+At a stationary point the background gradient equals −z/|z|³. Substituting this into
+the trapezoid identity, I get the radial terms in cancellation with the same signs.
+The weighted trace of the pole term is −3 y²/|z|⁵. Since v.Hv is negative, a lower
+bound −U on the summed weighted trace gives an upper bound on the test value. The
+determinant identity then forces strict negativity for distinct points. The scaling
+factor s⁴ t⁶ for the cleared angular polynomial is strictly positive. Relabeling the
+two points leaves the test unchanged. At u = −1 the lower bound on d suffices.
+Unlike the strict statement in the paper, the Lean proof also covers a zero height.
+At u = 1 and weakly opposite heights the two vertical components must both vanish,
+and the remaining expression is a square.
+
+The general no_pair assumes only C² at the two points, the endpoint identity, a sign
+on the sum of background traces, distinct points away from the pole and weakly opposite
+heights. The cubic specialization proves that identity. The coincident-point case in
+same_side uses the strict drop from Ellipse, so the open-side conclusion is justified.
+No scaling restriction on the cubic coefficient is used. This certificate for a cubic
+background and a single negative pole imposes an exact endpoint condition. A general
+background from physical charges is not shown to satisfy it.
+
+Follow-up review of exact physical Taylor jets
+Taylor, Moments and Physical pass. The three modules recompiled independently in
+max.kjP2QqV3 and all 29 additional public results passed the same standard-axiom audit.
+
+I checked that the derivatives of orders one, two and three use all ordered vector
+arguments at the nonsingular origin. Kelvin.potential uses the ordinary Euclidean
+distance. For a position z with weight w=q/‖z‖³ the gradient is wz and the Hessian is
+w(3zzᵀ/‖z‖² − I). The third derivative on a vector u is
+w(15⟨z,u⟩³/‖z‖⁴ − 9⟨z,u⟩‖u‖²/‖z‖²). This gives the cubic coefficient w/x for a site
+at (x,0), including the factor 1/6. The axial vector (−10,4,5,1) kills the three moments
+1,x,1/x on the four listed positions. A large positive multiple gives strict signs.
+The antipodal pair supplies mixed Hessian 3Sr. The vertical pair gives vertical
+gradient S(h−k). Both odd cubic effects cancel. Heights at least one keep these two
+vertical sites away from the half-height pair even if the horizontal offset is zero.
+
+With the sole negative site on the axis, all contributions to the weighted trace are
+nonnegative. If it vanishes, every site is axial, forcing both the mixed entry and the
+vertical gradient to vanish. The converse constructors give three or seven positives
+and one negative at (−2,0). In particular family_iff correctly excludes t = 1 and
+realizes every t > 1 at the level of derivatives. The theorem prescribes no additive
+constant, uniform remainder estimate, scaling limit or maximum of the physical
+potential at a chosen nonzero point.

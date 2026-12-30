@@ -20,9 +20,10 @@ pub use log_eval::{
     LogMeanBracket, LogMeanOutcome, LogRatioBracket, LogRatioOutcome, log_mean, log_ratio,
     verify_subshock_cut,
 };
-pub use u256_div::{
-    div_pow2_scaled_round, u256_add, u256_cmp, u256_from_u64, u256_from_u128, u256_is_zero,
-    u256_le, u256_mul, u256_mul_shr_round, u256_mul_u64, u256_shl_checked,
+#[cfg(test)]
+pub(super) use u256_div::{
+    div_pow2_scaled_round, u256_add, u256_cmp, u256_from_u64, u256_from_u128, u256_mul,
+    u256_mul_shr_round, u256_shl_checked,
 };
 
 /// Strict upper bound (`2^62`) on positive integer arguments `a, b` to `log_ratio` and `log_mean`.
@@ -76,7 +77,7 @@ impl LogPrecision {
     }
 }
 
-/// Fail-closed rejection reason for [`log_ratio`] and [`log_mean`].
+/// Fail-closed rejection reason for [`log_ratio`](super::log_ratio) and [`log_mean`](super::log_mean).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogReject {
     /// An argument was zero or `>= ARG_CAP`.
@@ -126,7 +127,7 @@ pub struct SubshockCutQuery {
     pub compression: PositiveRatio,
 }
 
-/// Decision returned by [`verify_subshock_cut`].
+/// Decision returned by [`verify_subshock_cut`](super::verify_subshock_cut).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubshockCutOutcome {
     /// Rigorously proves `m * ln(r) <= (q_right - q_left - q_source) / (flux_den * T_*)`.

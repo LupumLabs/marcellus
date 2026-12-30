@@ -202,7 +202,9 @@ fn shrinking_sphere_extinction_time() {
     assert_eq!(prepared.candidate().time(), bracket.hi);
     assert!((prepared.candidate().grains()[0].position - 0.5992).abs() <= 1e-12);
     assert_eq!(pending.iter().collect::<Vec<_>>(), [id(0)]);
-    assert!(bracket.crossing().is_tight() && bracket.sole() == Some(id(0)));
+    // The tolerance is the promise. Whether the ends are also neighbouring words
+    // depends on how the platform rounds the closed-form seed.
+    assert!(bracket.hi - bracket.lo <= 1e-12 && bracket.sole() == Some(id(0)));
     prepared.commit();
     assert_eq!(sim.state().time(), bracket.hi);
 }

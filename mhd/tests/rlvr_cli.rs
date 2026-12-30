@@ -115,7 +115,7 @@ fn mhd_rlvr_stdio_server_executes_full_lifecycle_and_rejects_oversized_and_non_u
     );
 
     // Extract exported transcript_hex from line 5 and feed it into a brand-new server process
-    // to prove cross-process hermetic replay verification.
+    // to prove cross-process replay verification.
     let marker = "\"transcript_hex\":\"";
     let start = lines[5].find(marker).expect("transcript_hex field") + marker.len();
     let end = lines[5][start..].find('"').expect("closing quote") + start;
@@ -252,6 +252,29 @@ fn mhd_rlvr_cli_verify_and_benchmark_subcommands_enforce_exit_codes_and_json_out
 }
 
 #[test]
+fn mhd_rlvr_keeps_its_exit_codes_when_standard_error_is_closed() {
+    for (args, code) in [
+        (["verify", "-"].as_slice(), 1),
+        (&["verify-batch", "-"], 1),
+        (&["benchmark", "--threads", "0"], 2),
+        (&["bogus"], 2),
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mhd_rlvr"))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(writer.try_clone().unwrap())
+            .stderr(writer)
+            .spawn()
+            .unwrap();
+        // The commands that reject their arguments never read this.
+        let _ = child.stdin.take().unwrap().write_all(b"zz");
+        assert_eq!(child.wait().unwrap().code(), Some(code), "{args:?}");
+    }
+}
+
+#[test]
 fn mhd_rlvr_cli_verify_batch_audits_hex_and_jsonl_datasets_and_catches_forged_verdicts() {
     use mhd::rlvr::{
         Action, BaselinePolicy, Difficulty, EvalSplit, RlvrEnv, RolloutRecord, SolverProposal,
@@ -356,6 +379,49 @@ fn mhd_rlvr_cli_verify_batch_audits_hex_and_jsonl_datasets_and_catches_forged_ve
         fstderr.contains("claimed verdict does not match replayed verdict"),
         "unexpected stderr: {fstderr}"
     );
+    // The report names the first bad line, counting blank ones, and the fields that differ.
+    let batch =
+        format!("{good_jsonl}\n\n{bad_jsonl}\n{forged_jsonl}\n{good_jsonl}\n{forged_jsonl}\n");
+    let (code, stdout, stderr) =
+        run_mhd_rlvr_args(&["verify-batch", "--jsonl", "-"], batch.as_bytes());
+    assert_eq!((code, stdout.as_str()), (1, ""));
+    assert!(stderr.contains("error at line 4: "), "{stderr}");
+    let fields: Vec<_> = stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("  differs: "))
+        .collect();
+    assert_eq!(fields, ["total_work_credits"]);
+
+    // The reason belongs to that line, even if a later record fails in replay.
+    let digest = good_rec.transcript.digest.to_string();
+    let flipped = if digest.starts_with('0') { "1" } else { "0" };
+    let bad_digest = good_jsonl.replace(&digest, &format!("{flipped}{}", &digest[1..]));
+    assert_ne!(bad_digest, good_jsonl);
+    for (batch, line, reason) in [
+        (
+            [&forged_jsonl, &good_jsonl, &bad_digest],
+            1,
+            "claimed verdict",
+        ),
+        (
+            [&good_jsonl, &bad_digest, &forged_jsonl],
+            2,
+            "digest mismatch",
+        ),
+    ] {
+        for threads in ["1", "2", "8"] {
+            let (code, _, stderr) = run_mhd_rlvr_args(
+                &["verify-batch", "--jsonl", "--threads", threads, "-"],
+                batch.map(String::as_str).join("\n").as_bytes(),
+            );
+            assert_eq!(code, 1);
+            assert!(
+                stderr.contains(&format!("error at line {line}: ")),
+                "{stderr}"
+            );
+            assert!(stderr.contains(reason), "{stderr}");
+        }
+    }
 
     // Non-JSON whitespace (U+00A0 NBSP or form feed \x0c) prefixing a JSONL record must fail
     // closed in verify-batch --jsonl, matching RolloutRecord::from_jsonl_line.
@@ -382,6 +448,121 @@ fn mhd_rlvr_cli_verify_batch_audits_hex_and_jsonl_datasets_and_catches_forged_ve
     assert_eq!(ecode, 1);
     let (bad_flag, _, _) = run_mhd_rlvr_args(&["verify-batch", "--threads", "0", "-"], b"");
     assert_eq!(bad_flag, 2);
+}
+
+#[test]
+fn mhd_rlvr_cli_verify_batch_jsonl_reports_exact_line_and_fields_on_malformed_logs() {
+    use mhd::rlvr::{
+        BaselinePolicy, Difficulty, EvalSplit, RlvrEnv, RolloutRecord, SplitOrigin, TaskKind,
+        derive_split_seed,
+    };
+
+    let origin = SplitOrigin {
+        split: EvalSplit::Test,
+        index: 2,
+    };
+    let seed = derive_split_seed(
+        origin.split,
+        TaskKind::BranchWitnessSynthesis,
+        Difficulty::Easy,
+        origin.index,
+    );
+    let mut env =
+        RlvrEnv::from_seed(TaskKind::BranchWitnessSynthesis, Difficulty::Easy, seed).unwrap();
+    let obs = env.observation().unwrap();
+    let act = BaselinePolicy::HeuristicClosedLoop.act(&env, &obs);
+    let _ = env.step(act).unwrap();
+    let rec = RolloutRecord::from_env(&env, Some(origin)).unwrap();
+    let good = rec.to_jsonl_line().unwrap();
+
+    // Malformed lines placed on physical line 3 (after line 1 valid + line 2 blank, CRLF).
+    let truncated_json = good.as_bytes()[..good.len() / 2].to_vec();
+    let odd_hex = good
+        .replacen("\"transcript_hex\":\"", "\"transcript_hex\":\"a", 1)
+        .into_bytes();
+    let mut invalid_utf8 = good.as_bytes().to_vec();
+    invalid_utf8[5] = 0xff;
+    let extra_key = format!("{},\"extra\":1}}", &good[..good.len() - 1]).into_bytes();
+    let bad_split = good
+        .replacen("\"split\":\"test\"", "\"split\":\"train\"", 1)
+        .into_bytes();
+
+    for (label, bad_line, expected_err) in [
+        ("truncated_json", truncated_json, "error at line 3: "),
+        ("odd_hex", odd_hex, "error at line 3: "),
+        ("invalid_utf8", invalid_utf8, "line 3 is not valid UTF-8"),
+        ("extra_key", extra_key, "error at line 3: "),
+        ("bad_split", bad_split, "error at line 3: "),
+    ] {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(good.as_bytes());
+        payload.extend_from_slice(b"\r\n\r\n");
+        payload.extend_from_slice(&bad_line);
+        payload.extend_from_slice(b"\r\n");
+        payload.extend_from_slice(good.as_bytes());
+        payload.extend_from_slice(b"\r\n");
+        for threads in ["1", "2"] {
+            let (code, stdout, stderr) = run_mhd_rlvr_args(
+                &["verify-batch", "--jsonl", "--threads", threads, "-"],
+                &payload,
+            );
+            assert_eq!(code, 1, "{label} threads={threads} stderr={stderr}");
+            assert!(stdout.is_empty(), "{label} stdout={stdout}");
+            assert!(
+                stderr.contains(expected_err),
+                "{label} threads={threads} stderr={stderr}"
+            );
+        }
+    }
+
+    // Multi-field forged verdict on physical line 4 after CRLF and blank line reports exact fields.
+    let mut forged = rec.clone();
+    forged.verdict.total_work_credits += 1;
+    forged.verdict.terminal_objective.progress =
+        forged.verdict.terminal_objective.progress.next_up();
+    forged.verdict.terminal_objective.work_credits += 1;
+    forged.verdict.worst_certified_error = forged.verdict.worst_certified_error.next_up();
+    let forged_line = forged.to_jsonl_line().unwrap();
+    let batch = format!("{good}\r\n\r\n{good}\r\n{forged_line}\r\n{good}\r\n");
+    for threads in ["1", "2"] {
+        let (code, stdout, stderr) = run_mhd_rlvr_args(
+            &["verify-batch", "--jsonl", "--threads", threads, "-"],
+            batch.as_bytes(),
+        );
+        assert_eq!(code, 1, "threads={threads} stderr={stderr}");
+        assert!(stdout.is_empty(), "stdout={stdout}");
+        assert!(
+            stderr.contains("error at line 4: "),
+            "threads={threads} stderr={stderr}"
+        );
+        let fields: Vec<_> = stderr
+            .lines()
+            .filter_map(|l| l.strip_prefix("  differs: "))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                "total_work_credits",
+                "terminal_objective.progress",
+                "terminal_objective.work_credits",
+                "worst_certified_error",
+            ],
+            "threads={threads} stderr={stderr}"
+        );
+    }
+}
+
+#[test]
+fn mhd_rlvr_stdio_terminates_unframed_overflow_stream_without_hanging() {
+    // 2 MiB with no newline exceeds MAX_PROTOCOL_LINE_BYTES + MAX_STDIO_OVERFLOW_DRAIN_BYTES (1 MiB);
+    // the server must emit line_too_long and close the session instead of draining indefinitely.
+    let mut payload = vec![b'x'; 2 * 1024 * 1024];
+    payload.extend_from_slice(b"\n{\"id\":99,\"cmd\":\"describe_schema\"}\n");
+    let (code, stdout, stderr) = run_mhd_rlvr(&payload);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "expected single error line, got: {stdout}");
+    assert!(lines[0].contains("\"kind\":\"line_too_long\""), "{stdout}");
 }
 
 #[cfg(unix)]

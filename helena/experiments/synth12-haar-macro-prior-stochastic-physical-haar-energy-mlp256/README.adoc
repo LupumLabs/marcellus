@@ -1,0 +1,27 @@
+= SYNTH-12 stochastic physical Haar energy-score qualification
+
+This matched arm retains the frozen raw-code context, direct-physical MLP,
+160-token minimum true prefix, 32-token rollout, optimizer, training seed,
+corpus, split, and 3,072-step budget. It adds one bias-free `64 -> 256`
+innovation projection, for exactly 16,384 learned parameters, and trains two
+samples with the physical Haar energy score.
+
+Training and evaluation share the exact versioned ChaCha12 draw policy.
+Evaluation uses eight fixed distinct seeds. Each seed produces one true-prefix
+sample and one physical-feedback autoregressive sample from the same token-wise
+innovation sequence. The stochastic result has no mean control.
+
+Qualification compares the unbiased true-prefix ensemble energy score with the
+frozen direct-physical checkpoint over the same 288 held-out token instances.
+The 95% percentile interval resamples the nine complete source/block cells.
+Qualification requires its stochastic-minus-direct upper bound below zero, all
+samples finite, and maximum suffix RMS within the normalization-derived physical
+output cap. Autoregressive energy, per-seed controls, and previews are bounded
+drift diagnostics and cannot qualify the arm.
+
+Run from a visible Terminal, which is the only supported GPU launch surface:
+
+[source,sh]
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-mlp256/run.command
+----

@@ -1,0 +1,106 @@
+= `helena-model::sampler` — the few-step DDIM + CFG sampler
+:icons: font
+
+The inference-time consumer of the generator subsystem. `DiffusionGenerator` wraps
+a trained `Denoiser`, the run's frozen `LatentNormalization`, a `CosineSchedule`,
+and a `GuidanceSchedule`, and implements `ConditionalGenerator::generate` as a
+short *deterministic* DDIM chain with classifier-free guidance in velocity space.
+It owns the device, the seed RNG, the step loop, and the host↔device boundary; the
+per-step update math is `helena::diffusion`'s, never re-derived here.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the sampler has the shape it
+has*. The module rustdoc (`mod.rs`) is the API-level "what"; the cross-crate
+direction is
+link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`]
+("Sampler and inference profile"); the slice history is `todos.adoc` `GEN~1`
+(`GEN-7` slice 4a, the DDIM sampler + CFG). Source briefs:
+link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[Part 2 — inference cost]
+and link:../../../../docs/lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[Part 1 — CFG].
+====
+
+== Step count is schedule depth, independent of clip length
+
+The brief's inference-cost verdict is the sampler's load-bearing shape: sequential
+cost is `N` denoiser evaluations (`for i in 0..steps`), independent of the canvas
+length `T` frames. `T` widens each tensor; it does not lengthen the chain. The
+target is a few steps (4–16), and `MAX_STEPS` bounds the schedule so a config
+cannot request an unbounded chain. The frozen decoder downstream is the cheap part,
+so a missed faster-than-real-time target is this step budget or the backbone's
+attention footprint, never the codec (cross-link the target-arch note).
+
+== DDIM in velocity space, and why the host owns the chain
+
+Each step predicts `v` on the device, then runs a deterministic DDIM update on the
+*host*: recover the endpoints `x0 = signal_from_velocity(x, v)` and
+`eps = noise_from_velocity(x, v)`, then re-diffuse at the next level
+`x = next_level.diffuse(x0, eps)`. The chain state `x` is a host `Tensor`; only the
+forward pass crosses to the device. Two reasons this boundary sits where it does:
+
+* *One shared kernel.* The three update identities are the same total
+  link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`] functions the
+  trainer's `velocity_target` inverts, so sampling undoes exactly what training
+  learned, by construction rather than by a parallel re-derivation that could
+  drift.
+* *Replay.* The update is deterministic (DDIM, not ancestral sampling), so the only
+  entropy is the initial noise canvas; a `(seed, params)` pair regenerates
+  bit-for-bit. `initial_noise` is the sole randomness source, explicitly seeded or
+  drawn from OS entropy, keeping the effectful surface to one well-named function.
+  At `temperature == 0` it is the zero canvas, the deterministic mode-seeking path.
+
+== CFG is velocity extrapolation, with the null pass paid for only when used
+
+Guidance mixes two velocity estimates, `v_uncond + g·(v_cond − v_uncond)`. Two
+choices keep it correct and cheap:
+
+* *The null pass is truly unconditional.* It drops *all* conditioning, temporal
+  included, so the unconditional score is not secretly conditioned on the source
+  sequence. This mirrors the trainer's condition dropout
+  (link:../../../helena-train/src/diffusion/mod.adoc[`helena-train::diffusion`]),
+  and the two must agree or guidance extrapolates from a null the model never
+  trained.
+* *Neutral guidance short-circuits.* `GuidanceSchedule::guidance_at(level, base)`
+  attenuates the run's scale per level (the diffusion module's scheduled-CFG lever,
+  realized here). Where it returns the neutral `1.0` (a limited interval's off-band,
+  or a ramp's high-noise tail) the unconditional pass is a wasted evaluation, so the
+  step falls through to a single conditional forward. The null buffer is allocated
+  at all only when the *base* scale (its ceiling) is non-neutral, so an unguided run
+  pays for neither pass nor buffer.
+
+== Validation at the boundary, allocation bounded
+
+`generate` is a trust boundary over `GenerationParams` and the conditioning:
+`frame_count` and the `frames × step_width` product are checked against
+`MAX_STEP_ELEMENTS` before any device tensor exists; `check_attention_budget` gates
+the cross-attention workload; a present `z_temporal` against a non-attention
+backbone is an `Error::Unsupported`, never a silent drop (the seam's capability
+rule, enforced here); and the denoiser's returned velocity shape is re-checked each
+step. Bounded resources and fail-closed inputs, per the
+link:../denoiser/mod.adoc[`denoiser`] contract.
+
+== The output boundary: back to codec space, then a finite gate
+
+After the chain, `unstandardize` maps the sample out of the standardized space the
+prior learned in, back to the codec-latent space the decoder expects (the inverse
+of the trainer's `standardize`; the `DOCS.adoc` pipeline diagram shows this inverse
+before `AudioCodec::decode`). A final scan rejects a non-finite latent with a
+diagnostic index, so a diverged denoiser or normalization fails at this edge instead
+of poisoning the decode. `with_guidance` defaults to `GuidanceSchedule::Constant`,
+so an unscheduled generator samples exactly as the run's base scale dictates: the
+additive-slice default.
+
+== Deferred
+
+* *1–2 step sampling* (distillation / rectified flow) is the brief's later
+  cost-reduction phase, not the scarce-data default. The chain is already
+  parameterized by `steps`, so it is a schedule change, not a rewrite.
+* *Continuous only.* An RVQ prior samples by masked-parallel token decoding
+  (`GEN-6`), a different runtime that does not share this DDIM chain.
+
+== References
+
+* link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`] — "Sampler and inference profile".
+* link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[backbone & inference-cost brief]; link:../../../../docs/lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[objective brief] (CFG).
+* PRD FR-035, §11.5, NFR (faster-than-real-time); `todos.adoc` `GEN~1` (`GEN-7` slice 4a).
+* Objective core: link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`]. Seam: link:../denoiser/mod.adoc[`helena-model::denoiser`]. Backbone: link:../unet/mod.adoc[`helena-model::unet`]. Training twin: link:../../../helena-train/src/diffusion/mod.adoc[`helena-train::diffusion`].

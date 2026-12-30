@@ -5,12 +5,14 @@
 //! The affine model r(x) = T(x) - x = b - A x motivates the proposal.
 
 use super::{Error, PeriodicMhd3, StepBudget, filled};
+use crate::portable::norm;
 
 /// Maximum number of independent load differences retained per cycle.
-pub const MAX_COUPLING_DEPTH: usize = 32;
+const MAX_COUPLING_DEPTH: usize = 32;
 
 /// Workspace admission or an ordinary coupled solve failure.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum CouplingError {
     /// Number of history columns outside the supported range.
     #[error("coupling depth {0} is outside 1..={MAX_COUPLING_DEPTH}")]
@@ -42,9 +44,57 @@ impl Pair {
     }
 }
 
-/// Reusable acceleration scratch. A depth d reserves 2d + 4 binary64
-/// values per velocity face. No load history survives a new solve.
-pub struct CouplingWorkspace {
+/// Reusable per-iteration scratch buffers owned by `mhd` during coupled quasi-static steps.
+pub(super) struct StepScratch {
+    pub(super) reconstructed_velocity: Vec<[f64; 3]>,
+    pub(super) induction: Vec<[f64; 3]>,
+    pub(super) cell_heat: Vec<f64>,
+    cells: usize,
+}
+
+impl StepScratch {
+    pub(super) fn for_model(model: &PeriodicMhd3) -> Result<Self, Error> {
+        let faces = model.grid().face_count();
+        let cells = model.grid().cells();
+        let reconstructed_velocity = filled(faces, [0.0; 3])?;
+        let induction = filled(faces, [0.0; 3])?;
+        let mut cell_heat = Vec::new();
+        cell_heat
+            .try_reserve_exact(cells)
+            .map_err(|_| Error::Allocation)?;
+        Ok(Self {
+            reconstructed_velocity,
+            induction,
+            cell_heat,
+            cells,
+        })
+    }
+
+    pub(super) fn check_size(&self, expected_faces: usize) -> Result<(), CouplingError> {
+        let actual = self.reconstructed_velocity.len();
+        if actual != expected_faces {
+            return Err(CouplingError::FaceCount {
+                expected: expected_faces,
+                actual,
+            });
+        }
+        debug_assert_eq!(self.induction.len(), expected_faces);
+        debug_assert!(self.cell_heat.capacity() >= self.cells);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn buffer_ptrs(&self) -> (*const [f64; 3], *const [f64; 3], *const f64, usize) {
+        (
+            self.reconstructed_velocity.as_ptr(),
+            self.induction.as_ptr(),
+            self.cell_heat.as_ptr(),
+            self.cell_heat.capacity(),
+        )
+    }
+}
+
+pub(super) struct AndersonHistory {
     previous: Pair,
     projected: Pair,
     directions: Vec<Pair>,
@@ -53,12 +103,28 @@ pub struct CouplingWorkspace {
     source_rate: f64,
 }
 
-fn max_abs(values: &[f64]) -> f64 {
-    values.iter().fold(0.0_f64, |m, x| m.max(x.abs()))
+/// Reusable acceleration and per-iteration step scratch.
+///
+/// Reserves Anderson history (`2d + 4` binary64 values per velocity face) alongside
+/// per-face velocity/induction and per-cell heat scratch buffers. No load history
+/// survives a new solve.
+pub struct CouplingWorkspace {
+    scratch: StepScratch,
+    history: AndersonHistory,
 }
 
-fn norm(values: &[f64]) -> f64 {
-    values.iter().fold(0.0_f64, |n, &x| n.hypot(x))
+/// Reusable scratch workspace for [`crate::PeriodicMhd3`] (`MhdState` and `OwnedMhdState`).
+///
+/// Reuses `mhd`-owned per-iteration velocity reconstruction, induction override, and
+/// cell-heat buffers across steps and trials (and optional restarted Anderson history
+/// when constructed via [`Self::with_anderson`]).
+pub struct QuasiStaticWorkspace {
+    scratch: StepScratch,
+    history: Option<AndersonHistory>,
+}
+
+fn max_abs(values: &[f64]) -> f64 {
+    values.iter().fold(0.0_f64, |m, x| m.max(x.abs()))
 }
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
@@ -72,8 +138,90 @@ fn add_scaled(dst: &mut [f64], scale: f64, src: &[f64]) {
 }
 
 impl CouplingWorkspace {
-    /// Allocate history for this face count and depth in 1..=MAX_COUPLING_DEPTH.
+    /// Largest supported Anderson history depth.
+    pub const fn max_depth() -> usize {
+        MAX_COUPLING_DEPTH
+    }
+
+    /// Allocate scratch for this model and a positive depth up to [`Self::max_depth`].
     pub fn for_model(model: &PeriodicMhd3, depth: usize) -> Result<Self, CouplingError> {
+        let history = AndersonHistory::for_model(model, depth)?;
+        let scratch = StepScratch::for_model(model)?;
+        Ok(Self { scratch, history })
+    }
+
+    pub(super) fn check_size(&self, expected: usize) -> Result<(), CouplingError> {
+        self.scratch.check_size(expected)
+    }
+
+    pub(super) fn split_mut(&mut self) -> (&mut StepScratch, &mut AndersonHistory) {
+        (&mut self.scratch, &mut self.history)
+    }
+
+    #[cfg(test)]
+    pub(super) fn scratch_ptrs(&self) -> (*const [f64; 3], *const [f64; 3], *const f64, usize) {
+        self.scratch.buffer_ptrs()
+    }
+
+    #[cfg(test)]
+    pub(super) fn reset(&mut self, source: &[f64], timestep: f64) {
+        self.history.reset(source, timestep);
+    }
+
+    #[cfg(test)]
+    pub(super) fn propose(
+        &mut self,
+        trial: &[f64],
+        measured: &[f64],
+        budget: &StepBudget,
+    ) -> Result<Option<Vec<f64>>, Error> {
+        self.history.propose(trial, measured, budget)
+    }
+}
+
+impl QuasiStaticWorkspace {
+    /// Allocate reusable Picard step scratch buffers for `model` without Anderson history.
+    pub fn for_model(model: &PeriodicMhd3) -> Result<Self, Error> {
+        Ok(Self {
+            scratch: StepScratch::for_model(model)?,
+            history: None,
+        })
+    }
+
+    /// Allocate reusable step scratch buffers plus restarted Anderson history of `depth`.
+    pub fn with_anderson(model: &PeriodicMhd3, depth: usize) -> Result<Self, CouplingError> {
+        let history = AndersonHistory::for_model(model, depth)?;
+        let scratch = StepScratch::for_model(model)?;
+        Ok(Self {
+            scratch,
+            history: Some(history),
+        })
+    }
+
+    /// Configured Anderson mixing depth, or `None` when configured for Picard iteration.
+    pub const fn anderson_depth(&self) -> Option<usize> {
+        match &self.history {
+            Some(history) => Some(history.directions.len()),
+            None => None,
+        }
+    }
+
+    pub(super) fn check_size(&self, expected: usize) -> Result<(), CouplingError> {
+        self.scratch.check_size(expected)
+    }
+
+    pub(super) fn split_mut(&mut self) -> (&mut StepScratch, Option<&mut AndersonHistory>) {
+        (&mut self.scratch, self.history.as_mut())
+    }
+
+    #[cfg(test)]
+    pub(super) fn scratch_ptrs(&self) -> (*const [f64; 3], *const [f64; 3], *const f64, usize) {
+        self.scratch.buffer_ptrs()
+    }
+}
+
+impl AndersonHistory {
+    fn for_model(model: &PeriodicMhd3, depth: usize) -> Result<Self, CouplingError> {
         if !(1..=MAX_COUPLING_DEPTH).contains(&depth) {
             return Err(CouplingError::Depth(depth));
         }
@@ -93,14 +241,6 @@ impl CouplingWorkspace {
             relaxation: None,
             source_rate: 0.0,
         })
-    }
-
-    pub(super) fn check_size(&self, expected: usize) -> Result<(), CouplingError> {
-        let actual = self.previous.load.len();
-        if actual != expected {
-            return Err(CouplingError::FaceCount { expected, actual });
-        }
-        Ok(())
     }
 
     pub(super) fn reset(&mut self, source: &[f64], timestep: f64) {

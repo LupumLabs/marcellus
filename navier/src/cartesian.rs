@@ -83,14 +83,14 @@ mod channel;
 mod channel3;
 mod clock;
 mod diffusion;
-mod grid;
 mod grid3;
 mod hanging_face;
-mod projection;
 mod rt0_episode;
 mod rt0_mesh;
 mod rt0_repair;
 mod stokes3;
+#[cfg(test)]
+mod tests;
 mod wavelet;
 
 pub use stokes3::{ABSOLUTE_PATCH_SIGNED_MODES, AbsolutePatchEnclosure, AbsolutePatchReference};
@@ -118,14 +118,16 @@ pub use channel3::{
     StageMomentumSquares3, StageMomentumSquares3Error, StageMomentumSquares3Outcome,
 };
 pub use diffusion::{AmountRates, CellAmounts, Diffusion2, DiffusionError};
-pub use grid::{Axis, Boundary, Face, Grid2, GridError, GridLimits};
 pub use grid3::{Axis3, Face3, Grid3, Grid3Error};
 pub use hanging_face::{
     HangingFaceFluxEnclosure, HangingFaceFluxInterval, HangingFaceFluxSign, HangingFaceNormal,
     HangingFaceObservationWidth, HangingFacePairingInterval, HangingFacePressureAverages,
     HangingFacePressureInterval, HangingFaceSymmetricWitness, enclose_hanging_face_flux,
 };
-pub use projection::{
+#[doc(inline)]
+pub use navier_core::{Axis, Boundary, Face, Grid2, GridError, GridLimits};
+#[doc(inline)]
+pub use navier_core::{
     CellDivergence, CertifiedGradientDefect, FaceGradient, FaceVelocity, GradientDefectClaim,
     GradientDefectError, GradientDefectWitness, GradientWalkStep, PreparedProjection,
     PressurePotential, Projection2, ProjectionBudget, ProjectionError, ProjectionLimits,

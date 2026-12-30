@@ -89,7 +89,7 @@ fn localized_defect_charges_only_active_faces_and_can_refuse() {
                 &mut budget,
             )
             .unwrap();
-        let peak = step.receipt().max_faraday_residual;
+        let peak = step.receipt().max_faraday_residual();
         let result = step.certify_directional(&mut budget);
         if guide == 1.0 {
             // Two centered differences of an impulse give [1,-2,1]/4.

@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU16;
 
-use max::{TetrahedronMotion, TetrahedronMotionError, TickTetrahedron};
+use max::mesh::{TetrahedronMotion, TetrahedronMotionError, TickTetrahedron};
 
 const UNIT: TickTetrahedron = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]];
 

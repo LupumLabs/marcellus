@@ -1,0 +1,67 @@
+= SYNTH-12 cap-64 physical energy plus waveform variogram arm
+
+This matched arm changes only the stochastic training objective. It retains the
+cap-64 topology, frozen macro context, output support, innovation law, corpus,
+split, optimizer, seed, 3,072-step budget, direct baseline, evaluation seeds,
+and 32-token horizon from the qualified energy-score arm.
+
+`physical_haar_energy_variogram_score_v1` preserves the two-sample physical Haar
+energy score and adds the fixed scale-matched order-one waveform variogram
+estimator. The estimator uses the same independent draw pair and the unbiased
+cross-product form. Its lags and inverse-lag weights are versioned code, not run
+parameters.
+
+== Closed decision
+
+The evaluator produces the same nine training-population cells and nine
+held-out cells, each with eight seeds. `analyze_gate.py` authenticates both
+reports and every WAV it consumes against their recorded provenance and
+digests. It analyzes true-prefix output first.
+
+Both true-prefix populations must satisfy all three median ratios against their
+matched four-channel identities:
+
+* spectral flatness `< 20.0x`;
+* zero-crossing rate `< 1.75x`;
+* maximum absolute autocorrelation over lags 32 through 2,048 `> 0.80x`.
+
+The held-out paired 95% upper confidence bound for physical energy score minus
+the authenticated direct baseline must remain below zero. For every successfully
+materialized path, maximum suffix RMS must remain within the topology-derived
+cap. The evaluation report records true-prefix and feedback RMS separately for
+each population so feedback failure cannot be attributed to the first gate.
+Non-finite generated audio cannot inhabit `Pcm`; it is a hard evaluator and run
+failure and therefore produces no scientific gate decision.
+
+Each path-specific RMS check runs before waveform diagnostics. An over-cap path
+is therefore a closed rejection without reading its preview WAVs. Authenticated
+generated PCM that is effectively silent or constant, including saturation
+clamped by WAV export, fails the anti-noise check. The same condition in the
+four-channel identity control invalidates the experiment instead of weakening
+the denominator.
+
+If any one-step check fails, the analyzer emits `one_step_rejected`, does not
+read autoregressive preview audio, and records no feedback result. Only after
+the complete first gate passes does it analyze both feedback populations with
+the same three anti-noise and path-specific RMS thresholds. The
+remaining decisions are `feedback_rejected` and `feedback_stable`; only the last
+passes. Listening is a later blinded boundary and cannot rescue either
+rejection.
+
+== Execution
+
+Run the WGPU arm only from a visible Terminal:
+
+[source,sh]
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-variogram-mlp256-cap64/run.command
+----
+
+The run directory is
+`$HELENA_RUN_ROOT/synth12-haar-macro-prior-stochastic-physical-haar-energy-variogram-mlp256-cap64`
+or the same path under `${HELENA_RUNS:-./helena-runs}` when `HELENA_RUN_ROOT` is unset.
+Completion requires training, both population evaluations, and publication of
+`gate.json`; partial failure leaves no `completed` marker.
+
+The WGPU evidence and recovered postprocessing decision are recorded in
+link:RESULT.adoc[`RESULT.adoc`].

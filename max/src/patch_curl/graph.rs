@@ -4,11 +4,11 @@ use super::WhitneyChartEvidence;
 use super::chain::{SeamCharts, SeamPairs, SeamSystem, WhitneyPatchChainError};
 use super::geometry::WhitneyPatchChainGeometry;
 use super::matrix;
-use crate::tetrahedral::MAX_CELLS;
-use crate::{
+use crate::replay::curl::{
     FrozenWorkCoordinates, FrozenWorkError, FrozenWorkGram, FrozenWorkReceipt, FrozenWorkSource,
     RationalValue, SquaredCurlBudget,
 };
+use crate::tetrahedral::MAX_CELLS;
 
 #[allow(clippy::question_mark)] // Keep the branches explicit for extraction.
 mod kernel;
@@ -25,7 +25,7 @@ const MAX_SEAMS: usize = MAX_CELLS * (MAX_CELLS - 1) / 2;
 /// rooted tree of [`WhitneyPatchTreeGeometry`] is the pair list
 /// `(parent, child)` in increasing order.
 ///
-/// [`WhitneyPatchTreeGeometry`]: crate::WhitneyPatchTreeGeometry
+/// [`WhitneyPatchTreeGeometry`]: crate::replay::whitney::WhitneyPatchTreeGeometry
 #[derive(Clone, Copy, Debug)]
 pub struct WhitneyPatchGraphGeometry<'a> {
     /// Meshes, refinement, dense target cell owners, patch count and tests.
@@ -92,7 +92,7 @@ pub struct WhitneyPatchGraphAdjoint<'a> {
 /// the tree's seams, traces and verdicts, with seams renumbered in
 /// lexicographic order.
 ///
-/// [`WhitneyPatchChainCurlSystem`]: crate::WhitneyPatchChainCurlSystem
+/// [`WhitneyPatchChainCurlSystem`]: crate::replay::whitney::WhitneyPatchChainCurlSystem
 #[derive(Debug)]
 pub struct WhitneyPatchGraphCurlSystem<'a> {
     seams: SeamSystem<'a>,

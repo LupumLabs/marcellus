@@ -1,0 +1,202 @@
+= Result: residual-split 20/4 latent arm is rejected
+
+Training date:: 2026-07-21
+Training revision:: `d3bc9aa706c8c58b873f55ef82ff0c3b20d1a454`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:d8e827fe116e4971050d01033bad6966340aeccd8e7eaf3a5bd825b54e406bab`
+Config:: `sha256:6261416a206e167f4e50b71eac86f521f6b527e58dd192b69595db39cb614568`
+Train report:: `sha256:13561c6c6677d68cb502cda49d5c4b9ca689bf1a5d633c5d1bbaab0dc9deb458`
+Active-rank report:: `sha256:23a114777f7390d9f4ab5223aab2447c7433d24ccd40a0e85ac43a903917c7c6`
+Reconstruction report:: `sha256:c2eb6b64cd285aa78db74e4ce635cb48b480a0cffc1b4cea2c38bbb999d7d3c1`
+Checkpoint sidecar:: `sha256:dd80a5e7291ac04732151d64bc887193cc166bdd5bb855e6dbd5fb0a3eafdd03`
+Checkpoint weights:: `sha256:a8dd08d0f6041d0de2721a0298d6e943f82d3b72a9aea64c648341398a91b9bf`
+Evaluation date:: 2026-07-21
+Evaluation revision:: `adb854583203370b45e8568cbf80d877783688ea`
+Evaluation backend:: CPU
+Evaluation report:: `sha256:d5968baeb09feb2a5bb037146bf325d0bfe12474373448b591ba95438c49b2ff`
+Posterior diagnostic date:: 2026-07-22
+Posterior diagnostic revision:: `109ae9190728fc4e028c597ffb4c4cfd02052ddc`
+Posterior diagnostic backend:: CPU
+Posterior diagnostic report:: `sha256:4d81822eb6fb81399169fcc03972fb18c1808f4a6011b7a153deac0fff4e0655`
+Posterior diagnostic artifact:: `sha256:7858eb01c8041c0ee73e8ca95b641c78b3c9011197d2d79ac8432c0c0be74ddb`
+
+== Outcome
+
+The provenance-gated run completed all 1152 steps over the fixed 384-window,
+three-file denominator. Training took `194.2s` after a `5m08s` isolated release
+build. Every reported loss was finite. Step 1152 was final and best with epoch
+mean loss `3.2421907` over 384 windows; final loss was `3.6804333`.
+
+The arm preserves the accepted 16-coordinate decoder-body path and gives only
+the new four-coordinate suffix to the bounded latent skip. It improves every
+ordinary reconstruction-side quality read. The original rejection inferred
+body collapse and residual invariance from aggregate rank and RMS summaries.
+Partition reconstruction shows that inference was not sound. The subsequent
+suffix-only checkpoint controls nevertheless reject ownership directly.
+
+[cols="3,2,2,2,1",options="header"]
+|===
+|Criterion |Required |Accepted 16-shared |Observed 20/4 split |Result
+
+|Finite training horizon
+|1152 steps
+|1152
+|1152
+|Pass
+
+|Aggregate active rank
+|Diagnostic only
+|`6/16`
+|`1/20`
+|Partition-confounded
+
+|Mean reconstruction RMS ratio
+|At most `0.77393x`
+|`0.77393x`
+|`0.44072x`
+|Pass
+
+|Mean error RMS ratio
+|Below `1.28581x`
+|`1.28581x`
+|`1.10740x`
+|Pass
+
+|Energy tracking
+|Positive
+|`+0.95744`
+|`+0.96901`
+|Pass
+
+|Spectral tracking
+|At least `+0.25451`
+|`+0.25451`
+|`+0.28353`
+|Pass
+
+|Fine-detail RMS relative range
+|Diagnostic only
+|`0.01194%`
+|`0.07543%`
+|Needs controls
+|===
+
+Mean SI-SNR improves from `-44.95 dB` to `-35.14 dB`, and reconstruction
+waveform RMS relative range grows from `1.04197%` to `2.64830%`. These reads do
+not resolve which partition owns the useful variation.
+
+== Partition correction
+
+Reconstructing covariance from the authenticated active-rank artifact separates
+scale from within-partition structure. The decoder-body prefix contains only
+`0.39756%` of global posterior variance but has internal `99%`-energy rank 8.
+The residual suffix contains `99.60244%` of global variance and has internal
+rank 1. The dominant global component places `99.88569%` of its squared loading
+mass in the suffix. Mean KL sums are `63.2214` for the body and `48.6623` for
+the suffix.
+
+Aggregate rank `1/20` therefore says that one high-scale suffix direction
+dominates global covariance. It does not say that the decoder-body prefix has
+collapsed to one internal direction. The prior statement that aggregate rank
+was sufficient to select the next architecture is withdrawn.
+
+== Posterior diagnostic
+
+The provenance-pinned CPU diagnostic encoded all 384 windows from the three
+authenticated corpus files and accumulated 144000 posterior observations. The
+residual suffix has summed posterior-mean variance `0.16171028` and expected
+posterior sampling variance `0.00387352`, a signal-to-noise ratio of
+`41.74759`. Per-coordinate ratios are `25.2062`, `139.4621`, `2.56934`, and
+`5.53022`; sampling variance does not dominate any suffix coordinate.
+
+The body prefix has summed posterior-mean variance `0.000645491` against
+`0.0239732` expected sampling variance, a ratio of `0.0269255`. That does not
+reopen the accepted carrier decision: the carrier passed its separate
+amplitude-and-variation contract, and the suffix-only ownership evaluator held
+the body path fixed. It does show why aggregate latent diagnostics must remain
+partitioned.
+
+The residual failure is therefore semantic, not stochastic suppression. Do not
+build a deterministic version of the same four-coordinate suffix as the next
+arm. The next representation must change how detail targets, codes, and decoder
+consumers acquire ownership.
+
+== Residual evidence
+
+Mean combined fine-detail RMS falls from `0.0010480` to `0.00062838`. Its
+relative range improves `6.32x` over the shared arm but remains `13.3x` below
+the predeclared `1%` floor.
+
+The direct suffix contribution is larger but more invariant. Learned skip-effect
+RMS rises from `8.80e-6` to `0.00064091` as effective gain rises from
+`0.00055898` to `0.00746436`. Its relative range collapses from `0.05511%` to
+`0.0003907%`. At positive maximum gain, effect relative range is only
+`0.0003730%`; the temporally centered weight-only counterfactual reaches only
+`0.03264%`, down from `2.4666%` in the accepted shared arm. These summaries are
+suspicious but cannot distinguish a low-amplitude input-specific waveform from
+an input-independent correction. That distinction requires suffix-only zero,
+temporal-mean, rotation, and mismatch controls while body and conditioning
+remain fixed.
+
+The last sampled raw KL rises from `84.04` to `112.29` with the four added
+posterior coordinates, while beta remains `1e-4`. That is a declared arm
+difference, not evidence that KL alone caused the rank collapse.
+
+== Decision
+
+The provenance-pinned evaluator completed six windows from `000002.flac` with
+the exact step-1152 checkpoint and report identities above. It held the
+decoder-body prefix, frame-energy conditioning, carrier target, and waveform
+target fixed. Carrier maximum absolute and RMS difference are both exactly
+zero across every suffix intervention.
+
+[cols="3,2,2,2",options="header"]
+|===
+|Residual-suffix control |Normalized residual error |Zero-lag correlation |Mean predicted RMS
+
+|Identity
+|`1.00256493x`
+|`+0.00414239`
+|`0.000628369`
+
+|Zero suffix
+|`1.00485041x`
+|`+0.00159801`
+|`0.000883569`
+
+|Per-dimension temporal mean
+|`1.00252765x`
+|`+0.00469475`
+|`0.000627564`
+
+|Residual-dimension rotation
+|`1.00668257x`
+|`+0.00079620`
+|`0.001035712`
+
+|Cyclic next-window mismatch
+|`1.00256281x`
+|`+0.00417908`
+|`0.000628369`
+|===
+
+Identity is worse than predicting a zero residual, and neither time-local nor
+window-local suffix identity helps: temporal mean is slightly better than
+identity, while cyclic mismatch is better by about `0.00000211`
+normalized-error units using unrounded report values and has slightly higher
+correlation. Rotation and zero suffix change the waveform, proving the path is
+live, but sensitivity alone is not target-specific ownership.
+
+The exact latent-skip effect has mean RMS `0.000640907`, normalized residual
+error `1.00264467x`, and correlation `+0.00076497`. Fine detail without the skip
+has normalized error `1.00480826x`. Their combined identity output reaches
+`1.00256493x`, so the learned cancellation still worsens target residual fit
+relative to emitting no residual waveform.
+
+Reject the 20/4 residual-split arm. Preserve the aggregate-rank correction: the
+body did not collapse merely because global rank was one. The direct ownership
+controls, not that confounded diagnostic, justify rejection. Do not sweep
+residual width, KL pressure, gain, correction weight, optimizer, carrier cap, or
+head capacity from this checkpoint. Posterior signal exceeds sampling noise in
+every suffix coordinate, so do not retry the same semantics with a deterministic
+suffix. Choosing the next representation is a new architecture boundary.

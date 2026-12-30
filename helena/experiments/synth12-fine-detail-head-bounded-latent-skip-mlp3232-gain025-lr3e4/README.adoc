@@ -1,0 +1,52 @@
+= SYNTH-12 bounded latent-skip fine-detail head arm
+
+This directory defines the matched WGPU arm for the typed bounded latent mix. It
+is identical to
+`synth12-fine-detail-head-identity-latent-skip-mlp3232-lr3e4` except for
+experiment identity and
+`fine_detail_head = bounded_latent_skip_mlp([32, 32], max_gain = 0.25)`.
+Learning rate, objective, data, seed, 384-window denominator, and 1152-step
+horizon remain fixed.
+
+The quarter-scale logit cap is a falsifiable first heuristic from the identity
+arm's `4.566x` skip-effect to surviving-detail RMS ratio. It is not assumed to
+map linearly to waveform RMS. The arm is supported only if post-bound skip
+effects stop dominating surviving fine detail while retaining material
+source-RMS correlation and avoiding regression against the stable MLP arm in
+reconstruction, active rank, and spectral tracking.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bounded-latent-skip-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-bounded-latent-skip-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same bounded active-rank and attributed reconstruction diagnostics
+without representing training as complete. Evaluation also takes a persistent
+atomic claim before writing; a failed attempt remains claimed so partial evidence
+cannot be overwritten without deliberate cleanup.
+
+After bounded-projection counterfactual reporting is available, run the matched
+reconstruction-only evidence pass with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bounded-latent-skip-mlp3232-gain025-lr3e4/evaluate-projection.command
+----
+
+This evaluator reuses the completed step-1152 checkpoint, recipe, three-file
+corpus, 384-window denominator, six-pair export limit, and WGPU backend. It writes
+to distinct `projection-*` paths and takes its own persistent operation claim, so
+neither the original nor best-checkpoint evidence can be overwritten. Before taking
+that claim, it requires the original completed-run marker and validates the sidecar,
+train report, step, run ID, config hash, recipe, and weights filename against the
+recorded matched-run provenance. The generated report remains staged under the
+claim until its checkpoint, config, recipe, backend, window/batch denominators,
+input paths and digests, pair count, and complete finite two-sided bounded metrics
+are validated. Only then is it published and marked complete.

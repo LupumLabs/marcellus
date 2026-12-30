@@ -1,22 +1,28 @@
 //! Verifiable RLVR environments, procedural task generators, exact work-metered
 //! graders, and parallel batch verifiers for Navier.
 //!
-//! All verification state transitions route through [`navier_core::Owner`] and
-//! [`navier_core::WorkMeter`], bind every accepted receipt to a task's
-//! [`navier_core::CanonicalId`] (an [`action`] bracket to that of its model),
+//! All verification state transitions route through [`hce::Owner`] and
+//! [`hce::WorkMeter`], bind every accepted receipt to a task's
+//! [`hce::CanonicalId`] (an `action` bracket to that of its model),
 //! and keep reward shaping cleanly separated in [`grader`].
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "certificates")]
 pub mod action;
+#[cfg(feature = "certificates")]
 pub mod barrier;
 mod episode;
 pub mod film;
 pub mod grader;
+#[cfg(feature = "certificates")]
 pub mod observation;
 pub mod protocol;
+#[cfg(feature = "certificates")]
 pub mod residue_sign;
+#[cfg(feature = "certificates")]
 pub mod unit_sign;
 
+#[cfg(feature = "certificates")]
 pub use action::{
     ACTION_TASK_ID_TAG, ActionBatchItem, ActionBatchResult, ActionBenchmarkKind, ActionEnv,
     ActionGapGrader, ActionGradedOutcome, ActionGraderError, ActionObservation,
@@ -25,6 +31,7 @@ pub use action::{
     MAX_ACTION_TASK_ID_BYTES, evaluate_action_batch, generate_action_task,
     reference_action_certificates,
 };
+#[cfg(feature = "certificates")]
 pub use barrier::{
     BARRIER_MAX_BOXES_PER_EVAL, BARRIER_MAX_OPS_PER_EVAL, BARRIER_TASK_ID_TAG, BarrierAction,
     BarrierBatchItem, BarrierBatchResult, BarrierEnv, BarrierEnvConfig, BarrierGradedOutcome,
@@ -44,6 +51,7 @@ pub use film::{
 pub use grader::{
     BinaryVerdictGrader, GradedOutcome, GraderError, TaskBoundReceipt, normalized_work_ratio,
 };
+#[cfg(feature = "certificates")]
 pub use observation::{
     DEFAULT_OBSERVATION_BUDGET, GeneratedObservationTask, MAX_OBSERVATION_TASK_ID_BYTES,
     OBSERVATION_MAX_EDGES, OBSERVATION_MAX_ENTRY, OBSERVATION_MAX_GENERATORS,
@@ -58,6 +66,7 @@ pub use protocol::{
     SplitMix64, SplitSeedError, StepOutcome, WORKER_STACK_BYTES, eval_batch_parallel,
     replay_episode, run_on_worker_stack, split_seed, try_split_seed,
 };
+#[cfg(feature = "certificates")]
 pub use residue_sign::{
     DEFAULT_RESIDUE_SIGN_BUDGET, GeneratedResidueSignTask, MAX_RESIDUE_SIGN_TASK_ID_BYTES,
     RESIDUE_SIGN_TASK_ID_TAG, ResidueSignAction, ResidueSignBatchItem, ResidueSignEnv,
@@ -65,6 +74,7 @@ pub use residue_sign::{
     ResidueSignTaskError, ResidueSignVerdict, generate_residue_sign_task,
     verify_residue_sign_batch,
 };
+#[cfg(feature = "certificates")]
 pub use unit_sign::{
     DEFAULT_UNIT_SIGN_BUDGET, GeneratedUnitSignTask, MAX_UNIT_SIGN_TASK_ID_BYTES,
     UNIT_SIGN_TASK_ID_TAG, UnitSignAction, UnitSignBatchItem, UnitSignEnv, UnitSignEnvConfig,
@@ -75,6 +85,6 @@ pub use unit_sign::{
 };
 
 /// Compiles and runs the README's example.
-#[cfg(doctest)]
+#[cfg(all(doctest, feature = "certificates"))]
 #[doc = include_str!("../README.md")]
 struct Readme;

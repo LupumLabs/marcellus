@@ -1,0 +1,124 @@
+= SYNTH-12 fixed-lag donor listening protocol
+:revdate: 2026-07-26
+:status: Predeclared; eligible evidence pinned
+
+== Scope
+
+The review contains 36 independently targeted trials: four lags by three
+sources by three controls. Every trial presents one labeled original reference
+and one anonymous candidate. Within each lag/source cell, a preparation secret
+permutes identity, high-only donor, and high-mid-plus-high donor across three
+non-overlapping target excerpts. Thus each control receives the same 12-cell
+coverage without placing structurally related candidates on one target. The
+secret and mapping remain in a separate private key artifact. The participant
+package contains neither the key nor audio hashes that can be correlated with
+the control-named source report.
+
+Every preparation has a unique public preparation ID derived from the secret.
+The package, key, contract, response, and score must carry that exact ID, so a
+response cannot be unblinded against another preparation.
+
+Rate carrier compatibility, not exact reconstruction:
+
+[cols="1,4",options="header"]
+|===
+|Rating |Meaning
+
+|1 |Conflicting detail
+|2 |Distracting mismatch
+|3 |Plausible variation
+|4 |Compatible variation
+|5 |No perceptible incompatibility
+|===
+
+Do not inspect the separate key artifact until the browser exports
+`response.json`. Free-form notes are optional and bounded to 500 characters per
+trial.
+
+== Acceptance contract
+
+The response is invalid unless anonymous identity receives at least 10 of 12
+ratings of three or higher and has median rating at least four. This calibration
+prevents an inattentive or unsuitable listening setup from rejecting donor
+controls.
+
+A donor mask passes only when all of the following hold:
+
+* at least 10 of 12 ratings are three or higher;
+* no rating is one;
+* each source has at least three of four ratings of three or higher;
+* each lag has at least two of three ratings of three or higher.
+
+Zero is omitted because it has no acceptance criterion and would consume 12
+additional independent targets. Passing admits one mask to training-only
+carrier-keyed atlas design. It does not accept an atlas, authorize evaluation
+donors at runtime, or establish population-level perceptual quality from one
+listener.
+
+== Artifact and response boundary
+
+`listening-review.command prepare` authenticates the distinct-target report at
+`sha256:9396df758e1d6727fe32e4400407517890729fbd88f8af5187d77b8ddb8eef2c`.
+It then revalidates every source WAV digest, copies exactly 72 files under anonymous
+names, and writes the mapping and content-addressed package manifest only to a
+separate mode-`0700` key directory. It refuses a dirty worktree or either
+existing output directory. Target excerpts for one source must not overlap
+across trials, no decoded PCM may repeat across trial boundaries, and anonymous
+candidates may not share any exact four-level Haar band. Each copied WAV
+receives a random lossless RIFF `JUNK` chunk; decoded PCM and layout must remain
+exact while the container hash must differ from its named source. The public
+HTML and trial manifest contain no audio digests.
+
+Preparation assembles package and key in private same-filesystem staging
+directories. The package manifest is derived from retained validated bytes, and
+the complete staged file sets are reauthenticated before atomic directory
+publication. Success markers and the generated contract are published only
+after final source checks. Scoring requires exact public and private completion
+state and rejects a failure marker on either side.
+
+An exclusive preparation lock spans preflight, Python execution, and launcher
+post-checks. A retry against existing outputs exits without mutation. The
+launcher adds post-publication failure markers only after the buffered
+preparation ID proves that the current invocation owns both artifacts.
+
+`HELENA_PARTICIPANT_ROOT` must identify a pre-existing custody directory on a
+different volume from the source evidence. The participant package is its
+direct child; the key cannot be inside that root. A valid blinded review hands
+only this package to a listener who cannot access Helena's source run or private
+key. Same-user listening while retaining source-artifact access is not a valid
+blind review, because an intentional listener can always compare decoded PCM.
+
+Preparation emits a proposed contract containing the package-manifest digest,
+key digest, clean preparation revision, scorer digest, and protocol digest.
+Pin that exact contract in `listening-review-contract.json` through Helen before
+collecting ratings. Score mode fails closed while the tracked contract is absent
+or if the package, key, scorer, protocol, or study identity changes.
+
+The launcher copies the scorer, protocol, HTML, and tracked contract when
+applicable into a private read-only snapshot. It authenticates the clean Git
+revision and source digests before and after Python runs. Python independently
+checks snapshot scorer and protocol digests before and after preparation or
+scoring. A preparation-side drift writes failure markers; score output remains
+buffered and is discarded on drift. A failure before atomic publication leaves
+no final artifact; a launcher-side failure after publication marks both sides.
+
+Open `review.html` locally, complete all ratings, and export `response.json`.
+Then run:
+
+[source,shell]
+----
+listening-review.command score /path/to/response.json
+----
+
+The scorer first authenticates its own implementation and protocol against the
+tracked contract, then authenticates the private key and all 76 public package
+files. Only then does it read the bounded response, require one complete rating
+matrix with no duplicate trials or unknown fields, unblind, and emit the fixed
+contract decision as JSON.
+
+`cargo test -p helena-cli --test listening_review` executes the Python boundary
+tests. They cover end-to-end preparation and scoring, balanced secret-keyed
+assignment, PCM-preserving container randomization, package-only Haar-band
+unlinkability, exact threshold edges, and rejection after package, key,
+contract, protocol, scorer, or response tampering, including mid-operation
+scorer replacement, staged-file replacement, and private failure state.

@@ -3,7 +3,8 @@
 //! [`RolloutRecord`] pairs a canonical [`Transcript`] with its claimed [`EpisodeVerdict`]
 //! and optional [`SplitOrigin`] (`(EvalSplit, index)`). [`audit_rollout_dataset_parallel`]
 //! independently replays every transcript across worker threads and rejects any record whose
-//! digest, split-derived seed, or claimed verdict disagrees with replayed physics.
+//! digest, split-derived seed, or claimed verdict disagrees with replayed physics. Verdicts
+//! are compared without a tolerance. See the [replay scope](crate::rlvr#replay-scope).
 
 use std::fmt::Write as _;
 
@@ -17,7 +18,7 @@ use super::{
         write_episode_verdict,
     },
     reward::{compare_verified_candidates, score_episode},
-    transcript::{replay_and_verify_refs_parallel, write_batch_verification_report},
+    transcript::{aggregate_batch_verification, replay_batch, write_batch_verification_report},
 };
 
 /// Schema version embedded in every serialized [`RolloutRecord`] JSONL line.
@@ -49,7 +50,7 @@ pub struct RolloutRecord {
     pub split_origin: Option<SplitOrigin>,
     /// Canonical replayable v2 transcript.
     pub transcript: Transcript,
-    /// Claimed episode-level verdict checked against hermetic replay during audit.
+    /// Claimed episode-level verdict checked against the replay during audit.
     pub verdict: EpisodeVerdict,
 }
 
@@ -83,14 +84,14 @@ impl RolloutRecord {
     /// Enforces [`MAX_DATASET_LINE_BYTES`], exact schema fields, canonical 64-bit seed and
     /// index agreement, split-seed provenance consistency, hex/binary transcript decoding,
     /// and verdict header consistency. Call [`audit_rollout_dataset_parallel`] to replay
-    /// physics and verify the transcript digest and claimed verdict hermetically.
+    /// physics and verify the transcript digest and claimed verdict.
     pub fn from_jsonl_line(line: &str) -> Result<Self, RlvrError> {
         if line.len() > MAX_DATASET_LINE_BYTES {
             return Err(RlvrError::InvalidJson(
                 "dataset record line exceeds maximum byte limit",
             ));
         }
-        let mut parser = JsonParser::with_limits(line, 32, MAX_TRANSCRIPT_BYTES * 2);
+        let mut parser = JsonParser::with_limits(line, 32, MAX_TRANSCRIPT_BYTES * 2, 128);
         let root = parser.parse_value(0)?;
         parser.skip_ws();
         if !parser.is_eof() {
@@ -170,7 +171,7 @@ impl RolloutRecord {
 /// Aggregate audit report emitted by [`audit_rollout_dataset_parallel`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct DatasetAuditReport {
-    /// Total dataset records hermetically replayed and verified against claimed verdicts.
+    /// Total dataset records replayed and verified against claimed verdicts.
     pub total: usize,
     /// Number of audited records whose verified verdict was `true`.
     pub verified_count: usize,
@@ -178,7 +179,88 @@ pub struct DatasetAuditReport {
     pub batch_report: BatchVerificationReport,
 }
 
+/// Failure of [`DatasetAuditReport::audit`].
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+#[non_exhaustive]
+pub struct DatasetAuditError {
+    /// Index of the rejected record, or `None` if the batch was refused as a whole.
+    pub record: Option<usize>,
+    /// Reason for the refusal.
+    pub error: RlvrError,
+    /// Fields of the claimed verdict that the replay contradicts, as named in the JSONL record.
+    /// Empty if the record was rejected for another reason.
+    pub differing_fields: Vec<&'static str>,
+}
+
+impl DatasetAuditError {
+    fn at(record: usize, error: RlvrError) -> Self {
+        Self {
+            record: Some(record),
+            ..Self::from(error)
+        }
+    }
+}
+
+impl From<RlvrError> for DatasetAuditError {
+    fn from(error: RlvrError) -> Self {
+        Self {
+            record: None,
+            error,
+            differing_fields: Vec::new(),
+        }
+    }
+}
+
 impl DatasetAuditReport {
+    /// Audit like [`audit_rollout_dataset_parallel`], and name the record that a failure rejects.
+    ///
+    /// The headers of all records are checked before any replay. After that, the failure is
+    /// always the one of the first bad record, for every `max_threads`.
+    pub fn audit(records: &[RolloutRecord], max_threads: usize) -> Result<Self, DatasetAuditError> {
+        let total = records.len();
+        if total == 0 || total > MAX_DATASET_RECORDS {
+            return Err(RlvrError::BatchSize {
+                count: total,
+                max: MAX_DATASET_RECORDS,
+            }
+            .into());
+        }
+
+        let mut transcripts = Vec::new();
+        transcripts
+            .try_reserve_exact(total)
+            .map_err(|_| RlvrError::Allocation)?;
+        for (i, rec) in records.iter().enumerate() {
+            validate_record_header(rec).map_err(|error| DatasetAuditError::at(i, error))?;
+            transcripts.push(&rec.transcript);
+        }
+
+        let replay = replay_batch(&transcripts, max_threads)?;
+        for (i, (rec, item)) in records.iter().zip(&replay.items).enumerate() {
+            let differing_fields: Vec<_> =
+                verdict_differences(&rec.verdict, &item.verdict).collect();
+            if !differing_fields.is_empty() {
+                let error =
+                    RlvrError::InvalidTranscript("claimed verdict does not match replayed verdict");
+                return Err(DatasetAuditError {
+                    differing_fields,
+                    ..DatasetAuditError::at(i, error)
+                });
+            }
+        }
+        if let Some(error) = replay.failure {
+            return Err(DatasetAuditError::at(replay.items.len(), error));
+        }
+
+        let batch_report = aggregate_batch_verification(replay.items);
+        Ok(Self {
+            total: batch_report.total,
+            verified_count: batch_report.verified_count,
+            batch_report,
+        })
+    }
+
     /// Serialize this dataset audit report into strict RFC 8259 JSON.
     pub fn to_json(&self) -> Result<String, RlvrError> {
         let cap = 320usize.saturating_add(self.batch_report.items.len().saturating_mul(256));
@@ -198,49 +280,25 @@ impl DatasetAuditReport {
     }
 }
 
-/// Hermetically audit a batch of [`RolloutRecord`]s across up to `max_threads` worker threads.
+/// Audit a batch of [`RolloutRecord`]s across up to `max_threads` worker threads.
 ///
 /// Independently replays every transcript via [`crate::rlvr::replay_and_verify_parallel`], verifies every
 /// `split_origin` against [`derive_split_seed`], and rejects any record whose claimed
 /// [`EpisodeVerdict`] disagrees with the independently replayed physics verdict.
+///
+/// The comparison has no tolerance: floating-point fields must have the same bits, except that
+/// `-0.0` equals `0.0`. One mismatch fails the whole batch. A
+/// [`TaskKind::StokesShearControl`] record written on another operating system or CPU can be
+/// rejected without being forged. See the
+/// [replay scope](crate::rlvr#replay-scope).
 pub fn audit_rollout_dataset_parallel(
     records: &[RolloutRecord],
     max_threads: usize,
 ) -> Result<DatasetAuditReport, RlvrError> {
-    let total = records.len();
-    if total == 0 || total > MAX_DATASET_RECORDS {
-        return Err(RlvrError::BatchSize {
-            count: total,
-            max: MAX_DATASET_RECORDS,
-        });
-    }
-
-    let mut transcript_refs = Vec::new();
-    transcript_refs
-        .try_reserve_exact(total)
-        .map_err(|_| RlvrError::Allocation)?;
-    for rec in records {
-        validate_record_header(rec)?;
-        transcript_refs.push(&rec.transcript);
-    }
-
-    let batch_report = replay_and_verify_refs_parallel(&transcript_refs, max_threads)?;
-    for (rec, item) in records.iter().zip(&batch_report.items) {
-        if !verdict_exact_eq(&rec.verdict, &item.verdict) {
-            return Err(RlvrError::InvalidTranscript(
-                "claimed verdict does not match replayed verdict",
-            ));
-        }
-    }
-
-    Ok(DatasetAuditReport {
-        total: batch_report.total,
-        verified_count: batch_report.verified_count,
-        batch_report,
-    })
+    DatasetAuditReport::audit(records, max_threads).map_err(|failure| failure.error)
 }
 
-/// Audit a rollout dataset hermetically and rank verified record indices best-first under `scheme`.
+/// Audit a rollout dataset and rank verified record indices best-first under `scheme`.
 ///
 /// Each verified episode is scored against its canonical task `budget_credits` reconstructed
 /// from `(task_kind, difficulty, seed)` so caller-supplied budgets cannot distort rankings.
@@ -358,22 +416,50 @@ fn canon_f64_bits(v: f64) -> u64 {
     }
 }
 
-fn verdict_exact_eq(a: &EpisodeVerdict, b: &EpisodeVerdict) -> bool {
-    a.verified == b.verified
-        && a.verdict == b.verdict
-        && a.steps_attempted == b.steps_attempted
-        && a.steps_accepted == b.steps_accepted
-        && a.steps_refused == b.steps_refused
-        && a.total_work_credits == b.total_work_credits
-        && a.terminal_objective.work_credits == b.terminal_objective.work_credits
-        && canon_f64_bits(a.terminal_objective.progress)
-            == canon_f64_bits(b.terminal_objective.progress)
-        && canon_f64_bits(a.terminal_objective.target_error)
-            == canon_f64_bits(b.terminal_objective.target_error)
-        && canon_f64_bits(a.terminal_objective.certificate_margin)
-            == canon_f64_bits(b.terminal_objective.certificate_margin)
-        && canon_f64_bits(a.worst_certified_error) == canon_f64_bits(b.worst_certified_error)
-        && a.transcript_digest == b.transcript_digest
+/// Compare without a tolerance. Only `-0.0` equals `0.0`.
+fn verdict_differences(
+    a: &EpisodeVerdict,
+    b: &EpisodeVerdict,
+) -> impl Iterator<Item = &'static str> {
+    let same = |x: f64, y: f64| canon_f64_bits(x) == canon_f64_bits(y);
+    let (oa, ob) = (&a.terminal_objective, &b.terminal_objective);
+    [
+        ("verified", a.verified == b.verified),
+        ("verdict", a.verdict == b.verdict),
+        ("steps_attempted", a.steps_attempted == b.steps_attempted),
+        ("steps_accepted", a.steps_accepted == b.steps_accepted),
+        ("steps_refused", a.steps_refused == b.steps_refused),
+        (
+            "total_work_credits",
+            a.total_work_credits == b.total_work_credits,
+        ),
+        (
+            "terminal_objective.progress",
+            same(oa.progress, ob.progress),
+        ),
+        (
+            "terminal_objective.target_error",
+            same(oa.target_error, ob.target_error),
+        ),
+        (
+            "terminal_objective.certificate_margin",
+            same(oa.certificate_margin, ob.certificate_margin),
+        ),
+        (
+            "terminal_objective.work_credits",
+            oa.work_credits == ob.work_credits,
+        ),
+        (
+            "worst_certified_error",
+            same(a.worst_certified_error, b.worst_certified_error),
+        ),
+        (
+            "transcript_digest",
+            a.transcript_digest == b.transcript_digest,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, equal)| (!equal).then_some(name))
 }
 
 fn parse_episode_verdict(val: &JsonValue<'_>) -> Result<EpisodeVerdict, RlvrError> {

@@ -6,6 +6,7 @@ use super::{
     HallCtBudget, HallCtError, HallCtModel, HallCtStage, ScaledPairErr, check_finite,
     jacobian::Jacobian, try_vec_filled, whistler::Whistler,
 };
+use crate::portable;
 
 type Row = [f64; 3];
 
@@ -265,7 +266,7 @@ impl Hessenberg {
         for (i, &(c, s)) in self.rotations[..j].iter().enumerate() {
             (col[i], col[i + 1]) = (c * col[i] + s * col[i + 1], c * col[i + 1] - s * col[i]);
         }
-        let diag = finite(col[j].hypot(col[j + 1]))?;
+        let diag = finite(portable::norm(&[col[j], col[j + 1]]))?;
         if diag == 0.0 {
             return Ok(false);
         }

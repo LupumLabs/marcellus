@@ -119,7 +119,7 @@ impl VecEnv {
         }
 
         let count = self.envs.len();
-        let workers = max_threads.clamp(1, count);
+        let workers = super::effective_worker_count(max_threads, count);
 
         // Pre-reserve final flattened output buffer before any lane mutates.
         let mut out = Vec::new();

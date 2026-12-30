@@ -1,0 +1,67 @@
+= SYNTH-12 WGPU throughput multisect
+
+This matrix localizes training-step cost across already qualified decoder-head
+and frame-energy variants. It is a throughput diagnostic, not a quality bakeoff.
+
+The workload is fixed at sixteen 250 ms stereo windows, eight optimizer steps,
+three warmup steps, the WGPU backend, and the same three content-addressed FLAC
+inputs. Cases execute serially. Each child receives the same immutable audio
+snapshot and an isolated checkpoint directory.
+
+[cols="1,3",options="header"]
+|===
+|Case |Question
+
+|`concat_variation`
+|Reference arm with concatenative frame energy and the variation objective.
+
+|`concat`
+|Does the frame-energy variation objective dominate step time?
+
+|`input_film`
+|Does latent-boundary FiLM change the compute profile relative to concatenation?
+
+|`body_film`
+|Does post-upsampling body FiLM change the compute profile?
+
+|`bias_free_skip`
+|Does removing bounded-skip projection bias materially change cost?
+
+|`identity_skip`
+|Combined identity-skip and no-correction-loss arm for locating bounded projection
+or correction-family cost.
+
+|`latent_skip`
+|Combined unbounded latent-skip and no-correction-loss arm.
+
+|`body_head`
+|Body-only MLP and no-correction-loss arm.
+
+|`plain_head`
+|Plain post-body MLP and no-correction-loss arm.
+|===
+
+Interpret only stable post-warmup step time and relative speedup. Process wall
+time includes backend startup, checkpointing, and report publication. A flat
+matrix points away from the fine-detail head and frame-energy objective toward
+the shared encoder, decoder body, synthesis, or spectral reconstruction path.
+Large movement identifies the smallest matched follow-up matrix; it does not by
+itself justify an architecture change.
+
+Run `./run.command` from a clean working tree. The launcher compiles an optimized
+release binary into a fresh private run directory, executes a read-only copy,
+and records the Git revision, executable SHA-256, and plan SHA-256 in
+`provenance.txt`. It revalidates the clean revision around compilation and
+execution, then requires the published summary to report the recorded plan
+hash. The typed schema-v2 plan pins every FLAC by SHA-256; multisect verifies the
+content while creating its bounded immutable snapshot and refuses to claim the
+output directory on a mismatch.
+The atomically replaced `STATE` record distinguishes `running`, `failed`, and
+`complete`, and identifies the phase and exit status of a launcher failure.
+Results are written below
+`$HELENA_RUN_ROOT/synth12-wgpu-throughput-multisect/results`; the command refuses
+to overwrite the parent run directory.
+
+The completed decision and evidence are recorded in `RESULT.adoc`. The tested
+decoder-head variants share one narrow steady timing band, but most are combined
+interventions. The next matched shared-path polysection is specified there.

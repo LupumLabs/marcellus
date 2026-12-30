@@ -1,9 +1,10 @@
-//! Stateful deterministic RLVR environment wrapping `mhd::hall_ct` and its formal verifiers.
+//! Stateful RLVR environment over `mhd::hall_ct`, `mhd::PeriodicMhd3` and their certificate checks.
 
 use std::{num::NonZeroU32, sync::Arc};
 
 use crate::{
     PeriodicMhd3, Stokes3Cancellation,
+    binary64::{nearest, units},
     certs::hall::resistance::hat_moments,
     hall_ct::{
         CancelToken, HallCtBudget, HallCtCheckpoint, HallCtControl, HallCtError, HallCtGridLimits,
@@ -13,7 +14,7 @@ use crate::{
             TemporalError, certify_midpoint_branch,
             wave::{WaveError, WaveRun},
         },
-        fluctuation_energy_for_flux, max_current_density_upper,
+        fluctuation_band_distance, max_current_density_upper,
     },
 };
 
@@ -139,6 +140,8 @@ pub(super) struct HallCtBackend {
     cancellation: CancelToken,
     workspaces: WorkspaceCache,
     emf_scratch: Vec<[f64; 3]>,
+    // Cached payload for the currently installed `state`, cleared whenever `state` mutates.
+    cached_payload: Option<ObservationPayload>,
 }
 
 #[derive(Debug)]
@@ -152,12 +155,18 @@ enum BudgetSnapshot {
     PeriodicStokes(u64),
 }
 
-/// Deterministic, formally verified RLVR environment over `mhd::hall_ct` and `mhd::PeriodicMhd3`.
+/// Seeded RLVR environment over `mhd::hall_ct` and `mhd::PeriodicMhd3`, gated by their
+/// numerical certificates.
+///
+/// This type is not extracted or proved in Lean. The native stencils and outward rounding
+/// behind the gates are trusted.
 ///
 /// Every transition separates hard soundness/certificate gates ([`GateReport`]) from
 /// continuous task metrics ([`ObjectiveScore`]), rolls back the physical state atomically
-/// on any refusal while retaining billed logical work credits, and records a canonical
-/// [`Transcript`] that can be replayed hermetically via [`crate::rlvr::replay_and_verify`].
+/// on any refusal while retaining billed logical work credits, and records the action for a
+/// canonical [`Transcript`]. [`crate::rlvr::replay_and_verify`] accepts transcripts of
+/// seeded tasks only, not of a custom [`TaskSpec`]. See the
+/// [replay scope](crate::rlvr#replay-scope).
 #[derive(Debug)]
 pub struct RlvrEnv {
     pub(super) task: TaskSpec,
@@ -183,7 +192,17 @@ impl RlvrEnv {
     }
 
     /// Construct a fresh environment from an explicit [`TaskSpec`].
+    ///
+    /// Fails if the task is invalid or its initial state has no finite observation. An episode starts
+    /// from an observation, so such a task is refused even if a step would lead to a finite state.
     pub fn new(task: TaskSpec) -> Result<Self, RlvrError> {
+        let mut env = Self::unobserved(task)?;
+        env.refresh_observation()?;
+        Ok(env)
+    }
+
+    /// Construct an environment without checking that its initial state can be observed.
+    pub(super) fn unobserved(task: TaskSpec) -> Result<Self, RlvrError> {
         validate_task_spec(&task)?;
         let initial_state_digest = task.initial_state_digest();
         let backend = match &task.physics {
@@ -224,6 +243,7 @@ impl RlvrEnv {
                     cancellation,
                     workspaces: WorkspaceCache::default(),
                     emf_scratch,
+                    cached_payload: None,
                 }))
             }
             TaskPhysics::PeriodicStokes {
@@ -295,6 +315,7 @@ impl RlvrEnv {
             ws,
             &mut base_budget,
         )?;
+        hall.cached_payload = None;
         let midpoint = ws.midpoint_flux()?.ok_or(RlvrError::InvalidTask)?;
         hall.branch_midpoint = Some(midpoint);
         Ok(())
@@ -321,7 +342,8 @@ impl RlvrEnv {
         }
     }
 
-    /// Shared cooperative cancellation token for this environment.
+    /// Shared cooperative cancellation token for this environment. [`Self::reset`] keeps it
+    /// unless it was cancelled. Forked environments have their own.
     pub fn cancel_token(&self) -> RlvrCancelToken {
         match &self.backend {
             EnvBackend::HallCt(hall) => RlvrCancelToken {
@@ -397,6 +419,9 @@ impl RlvrEnv {
     }
 
     /// Reset the environment to its initial checkpoint in place without recompiling the model.
+    ///
+    /// Earlier [`Self::cancel_token`] handles keep working, unless one of them was cancelled. In
+    /// that case the environment takes a new token, and callers must fetch it again.
     pub fn reset(&mut self) -> Result<Observation, RlvrError> {
         match &mut self.backend {
             EnvBackend::HallCt(hall) => {
@@ -414,11 +439,14 @@ impl RlvrEnv {
                 } else {
                     hall.state.restore_checkpoint(&hall.initial_checkpoint)?;
                 }
-                hall.cancellation = CancelToken::new();
+                if hall.cancellation.is_cancelled() {
+                    hall.cancellation = CancelToken::new();
+                }
                 hall.budget = HallCtBudget::with_cancellation(
                     self.task.budget_credits,
                     hall.cancellation.clone(),
                 );
+                hall.cached_payload = None;
             }
             EnvBackend::PeriodicStokes(stokes) => {
                 stokes.reset(self.task.budget_credits)?;
@@ -435,7 +463,7 @@ impl RlvrEnv {
         self.last_objective = ObjectiveScore::default();
         self.worst_certified_error = 0.0;
         self.prepare_branch_base_if_needed()?;
-        self.observation()
+        self.refresh_observation()
     }
 
     /// Fork an independent sibling environment from the current state, sharing the compiled `Arc` model.
@@ -473,6 +501,7 @@ impl RlvrEnv {
                     cancellation,
                     workspaces: WorkspaceCache::default(),
                     emf_scratch,
+                    cached_payload: hall.cached_payload.clone(),
                 }))
             }
             EnvBackend::PeriodicStokes(stokes) => {
@@ -496,11 +525,18 @@ impl RlvrEnv {
             worst_certified_error: self.worst_certified_error,
         };
         if matches!(forked.task.goal, TaskGoal::BranchWitnessSynthesis { .. }) {
+            let had_cache = matches!(
+                &self.backend,
+                EnvBackend::HallCt(hall) if hall.cached_payload.is_some()
+            );
             // Re-establish committed pre-step provenance because `HallCtState::clone` clears it.
             if let EnvBackend::HallCt(hall) = &mut forked.backend {
                 hall.state.restore_checkpoint(&hall.initial_checkpoint)?;
             }
             forked.prepare_branch_base_if_needed()?;
+            if had_cache {
+                forked.refresh_observation()?;
+            }
         }
         Ok(forked)
     }
@@ -509,12 +545,48 @@ impl RlvrEnv {
     pub fn observation(&self) -> Result<Observation, RlvrError> {
         match &self.backend {
             EnvBackend::HallCt(hall) => {
+                if let Some(payload) = &hall.cached_payload {
+                    return Ok(Observation {
+                        time: hall.state.time(),
+                        step: hall.state.step(),
+                        horizon_time: self.horizon_time(),
+                        remaining_budget: hall.budget.remaining(),
+                        spent_budget: self.total_spent_credits(),
+                        payload: payload.clone(),
+                    });
+                }
                 self.observation_for_hall(&hall.state, hall.budget.remaining())
             }
             EnvBackend::PeriodicStokes(stokes) => {
                 stokes.observation(self.horizon_time(), self.total_spent_credits())
             }
         }
+    }
+
+    /// Recompute and cache the observation payload for the currently installed state.
+    pub(super) fn refresh_observation(&mut self) -> Result<Observation, RlvrError> {
+        match &self.backend {
+            EnvBackend::HallCt(hall) => {
+                let obs = self.observation_for_hall(&hall.state, hall.budget.remaining())?;
+                if let EnvBackend::HallCt(hall_mut) = &mut self.backend {
+                    hall_mut.cached_payload = Some(obs.payload.clone());
+                }
+                Ok(obs)
+            }
+            EnvBackend::PeriodicStokes(stokes) => {
+                stokes.observation(self.horizon_time(), self.total_spent_credits())
+            }
+        }
+    }
+
+    /// Return the cached observation when present, or compute and cache it without mutating physics.
+    fn cached_or_refresh_observation(&mut self) -> Result<Observation, RlvrError> {
+        if let EnvBackend::HallCt(hall) = &self.backend
+            && hall.cached_payload.is_none()
+        {
+            return self.refresh_observation();
+        }
+        self.observation()
     }
 
     fn horizon_time(&self) -> f64 {
@@ -611,7 +683,7 @@ impl RlvrEnv {
         )
     }
 
-    /// Submit one [`Action`], verify all required physical and formal gates, and return a typed [`StepOutcome`].
+    /// Submit one [`Action`], verify all required physical and certificate gates, and return a typed [`StepOutcome`].
     ///
     /// Invalid actions, solver refusals, certificate refusals, safety violations, and budget
     /// exhaustion are returned as structured [`StepOutcome`] data with the physics state rolled
@@ -682,7 +754,7 @@ impl RlvrEnv {
         step_credits: u64,
         force_done: bool,
     ) -> Result<StepOutcome, RlvrError> {
-        let observation = self.observation()?;
+        let observation = self.cached_or_refresh_observation()?;
         let cancelled = matches!(verdict, VerdictKind::Cancelled);
         if cancelled {
             self.was_cancelled = true;
@@ -820,16 +892,24 @@ impl RlvrEnv {
                 );
             }
 
+            let prev_payload = hall.cached_payload.take();
             let _receipt = prepared.commit();
-            (backup, temporal_cert, frozen_cert, hall.state.time())
+            (
+                backup,
+                prev_payload,
+                temporal_cert,
+                frozen_cert,
+                hall.state.time(),
+            )
         };
-        let (backup, temporal_cert, frozen_cert, state_time) = step_res;
+        let (backup, prev_payload, temporal_cert, frozen_cert, state_time) = step_res;
         let credits = self.total_spent_credits().saturating_sub(spent_before);
-        let observation = match self.observation() {
+        let observation = match self.refresh_observation() {
             Ok(obs) => obs,
             Err(err) => {
                 if let EnvBackend::HallCt(hall) = &mut self.backend {
                     hall.state.restore_checkpoint(&backup)?;
+                    hall.cached_payload = prev_payload;
                 }
                 if matches!(err, RlvrError::HallCt(HallCtError::NonFinite(_))) {
                     return self.finish_step_refusal(
@@ -870,7 +950,7 @@ impl RlvrEnv {
         self.last_objective = objective;
         self.last_verdict = VerdictKind::Certified;
 
-        let reached = state_time + 1e-12 * horizon_time >= horizon_time;
+        let reached = reaches_horizon(state_time, horizon_time);
         if reached {
             self.episode_verified = true;
             self.done = true;
@@ -955,7 +1035,7 @@ impl RlvrEnv {
             EnvBackend::PeriodicStokes(_) => return Err(RlvrError::InvalidTask),
         };
         let endpoint_time = current_time + timestep;
-        if !endpoint_time.is_finite() || endpoint_time > horizon_time + 1e-12 * horizon_time {
+        if passes_horizon(endpoint_time, horizon_time) {
             return self.finish_step_refusal(
                 action,
                 VerdictKind::InvalidAction,
@@ -1094,7 +1174,9 @@ impl RlvrEnv {
                 );
             }
 
-            let energy = match fluctuation_energy_for_flux(&hall.model, prepared.candidate_flux()) {
+            let band = [target_energy_lo, target_energy_hi];
+            let distance = fluctuation_band_distance(&hall.model, prepared.candidate_flux(), band);
+            let band_dist = match distance {
                 Ok(val) => val,
                 Err(err) => {
                     prepared.cancel();
@@ -1118,16 +1200,18 @@ impl RlvrEnv {
                 );
             }
 
+            let prev_payload = hall.cached_payload.take();
             let _receipt = prepared.commit();
-            (backup, cert, energy, hall.state.time())
+            (backup, prev_payload, cert, band_dist, hall.state.time())
         };
-        let (backup, cert, energy, state_time) = step_res;
+        let (backup, prev_payload, cert, band_dist, state_time) = step_res;
         let credits = self.total_spent_credits().saturating_sub(spent_before);
-        let observation = match self.observation() {
+        let observation = match self.refresh_observation() {
             Ok(obs) => obs,
             Err(err) => {
                 if let EnvBackend::HallCt(hall) = &mut self.backend {
                     hall.state.restore_checkpoint(&backup)?;
+                    hall.cached_payload = prev_payload;
                 }
                 if matches!(err, RlvrError::HallCt(HallCtError::NonFinite(_))) {
                     return self.finish_step_refusal(
@@ -1148,13 +1232,6 @@ impl RlvrEnv {
         self.steps_accepted += 1;
         self.worst_certified_error = self.worst_certified_error.max(cert.coercivity_deficit);
 
-        let band_dist = if energy < target_energy_lo {
-            target_energy_lo - energy
-        } else if energy > target_energy_hi {
-            energy - target_energy_hi
-        } else {
-            0.0
-        };
         let in_band = band_dist == 0.0;
         let scale = target_energy_hi.max(1e-6);
         let progress = if in_band {
@@ -1171,7 +1248,7 @@ impl RlvrEnv {
         self.last_objective = objective;
         self.last_verdict = VerdictKind::Certified;
 
-        let reached_horizon = state_time + 1e-12 * horizon_time >= horizon_time;
+        let reached_horizon = reaches_horizon(state_time, horizon_time);
         if in_band {
             self.episode_verified = true;
             self.done = true;
@@ -1324,7 +1401,7 @@ impl RlvrEnv {
         }
 
         // Compute observation before recording action or updating counters so any error restores budget cleanly.
-        let observation = self.observation()?;
+        let observation = self.cached_or_refresh_observation()?;
 
         self.actions.push(action);
         self.steps_attempted += 1;
@@ -1443,6 +1520,10 @@ impl RlvrEnv {
             );
         }
 
+        // The defect grows with simulated time. Scale its limit the same way, so that a short
+        // timestep cannot hide a wrong profile. The ratio is one at the longest timestep.
+        let defect_limit = scale_down(max_accumulated_defect, timestep, timestep_bounds[1]);
+
         let spent_before = self.total_spent_credits();
         let grid_limits = HallCtGridLimits { max_sites: n };
         let spec = HallCtSpec {
@@ -1503,7 +1584,7 @@ impl RlvrEnv {
         };
 
         let credits = self.total_spent_credits().saturating_sub(spent_before);
-        if wave_cert.accumulated_defect > max_accumulated_defect {
+        if wave_cert.accumulated_defect > defect_limit {
             let gates = GateReport {
                 faraday_ok: true,
                 divergence_ok: true,
@@ -1518,7 +1599,7 @@ impl RlvrEnv {
                 VerdictKind::Refuted,
                 RefusalReason::ErrorBoundExceeded {
                     bound: wave_cert.accumulated_defect,
-                    limit: max_accumulated_defect,
+                    limit: defect_limit,
                 },
                 gates,
                 credits,
@@ -1545,6 +1626,7 @@ impl RlvrEnv {
 
         if let EnvBackend::HallCt(hall) = &mut self.backend {
             hall.state = candidate_state;
+            hall.cached_payload = Some(observation.payload.clone());
         }
         self.actions.push(action);
         self.steps_attempted += 1;
@@ -1553,8 +1635,8 @@ impl RlvrEnv {
         self.episode_verified = true;
         self.done = true;
 
-        let slack = if max_accumulated_defect > 0.0 {
-            (1.0 - wave_cert.accumulated_defect / max_accumulated_defect).max(0.0)
+        let slack = if defect_limit > 0.0 {
+            (1.0 - wave_cert.accumulated_defect / defect_limit).max(0.0)
         } else {
             1.0
         };
@@ -1590,6 +1672,32 @@ impl RlvrEnv {
             done: true,
             observation,
         })
+    }
+}
+
+/// Relative slack on every task horizon. A clock that adds equal steps rounds each sum, so it can
+/// end a few units in the last place away from the horizon.
+const HORIZON_SLACK: f64 = 1e-12;
+
+/// Whether an episode at `time` has reached its horizon.
+pub(super) fn reaches_horizon(time: f64, horizon: f64) -> bool {
+    time + HORIZON_SLACK * horizon >= horizon
+}
+
+/// Whether a step that ends at `time` would leave the horizon behind.
+pub(super) fn passes_horizon(time: f64, horizon: f64) -> bool {
+    !time.is_finite() || time > horizon + HORIZON_SLACK * horizon
+}
+
+/// Largest binary64 value up to `limit * part / whole`, for `whole > 0`. No comparison with a
+/// binary64 value changes when this replaces the exact product.
+pub(super) fn scale_down(limit: f64, part: f64, whole: f64) -> f64 {
+    let (scaled, whole) = (units(limit) * units(part), units(whole));
+    let near = nearest(scaled.clone(), whole.magnitude(), -1074);
+    if units(near) * whole > scaled {
+        near.next_down()
+    } else {
+        near
     }
 }
 
@@ -1683,6 +1791,8 @@ fn validate_task_spec(task: &TaskSpec) -> Result<(), RlvrError> {
             if model_spec.resistivity != 0.0
                 || !(3..=super::MAX_DESIGN_CELLS).contains(&n)
                 || model_spec.extents != [n, 1, 1]
+                // The candidate model, the hats and the energy norm all assume unit cells.
+                || model_spec.spacing != [1.0; 3]
                 || supplied_hats.len() != n
                 || reference_samples.len() != n
                 || *horizon_steps == 0

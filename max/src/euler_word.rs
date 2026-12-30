@@ -117,15 +117,6 @@ pub enum Error {
     GeneratorDenominator(usize),
     /// The duration denominator is zero at this zero-based step.
     DurationDenominator(usize),
-    /// Former refusal for a cleared equation that exceeds checked arithmetic.
-    ///
-    /// Replay now resolves these rows with exact residue checks.
-    StepOverflow {
-        /// The zero-based step index.
-        step: usize,
-        /// The zero-based row index.
-        row: usize,
-    },
     /// The cleared step equation fails.
     StepIdentity {
         /// The zero-based step index.
@@ -149,9 +140,6 @@ impl fmt::Display for Error {
             }
             Self::DurationDenominator(step) => {
                 write!(f, "step {step} duration denominator is zero")
-            }
-            Self::StepOverflow { step, row } => {
-                write!(f, "step {step} row {row} arithmetic overflow")
             }
             Self::StepIdentity { step, row } => {
                 write!(f, "step {step} row {row} fails the Euler identity")

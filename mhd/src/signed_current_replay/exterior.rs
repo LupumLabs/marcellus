@@ -5,7 +5,7 @@
 //! fractions of the named faces. Source preparation and topology enumeration
 //! precede the per-replay cap on distinct exterior material reads.
 //!
-//! The native seam controls run with `cargo test --test exterior_receipt` in
+//! The native seam controls run with `cargo test --features cert --test exterior_receipt` in
 //! the MHD workspace. The graph controls also run in a standalone replay build.
 
 use std::fmt;

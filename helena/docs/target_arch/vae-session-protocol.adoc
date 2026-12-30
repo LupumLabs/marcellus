@@ -1,0 +1,219 @@
+= VAE session protocol
+:revdate: 2026-09-06
+:status: Consuming session API; lifecycle/Petri bisimulation checked
+
+This specification covers `VaeCodec::open`, `VaeStreamSession::push`,
+`finish`, and abandonment. It strengthens the protocol documented at Helena
+revision `de7b6a5`: push consumes ownership and returns it only on emission or
+unchanged preflight refusal. Execution failure retires the session. This is an
+intentional breaking public API change; successful PCM and `StreamSpec` remain
+unchanged. No channel runtime, configuration, or checkpoint change is introduced.
+
+It follows link:pi-calculus.adoc[the pi-calculus assessment]. The formal consumer
+uses Minerva's labelled transition spine and `PetriSacrum` at
+`76e9604097de85eadeee32b2167dc0173b8e3122`. The pin was deliberately updated after
+a read-only audit of recent bisimulation work. Concurrent occurrence-retention
+proofs and documentation are excluded from the checked snapshot. There is no
+committed name-passing process facade at this pin; the lifecycle LTS is a future
+comparison boundary, not an implementation of process syntax.
+
+== Ownership and input invariants
+
+* A session owns its history, cache, held frame, and emission cursor. Its `Arc`
+  shares immutable model weights; the codec may be dropped first. Opening or
+  abandoning another session cannot advance this session's history.
+* `push(self, ...)` transfers the session into one synchronous call.
+  `PushOutcome::Emitted` returns advanced ownership and PCM; `Refused` returns
+  unchanged ownership and a diagnostic; `Failed` contains no session or PCM.
+  There are no outstanding request IDs or endpoints. No mutable history is
+  shared or cloned, and no allocation or cache clone is needed to return ownership.
+* `LatentBlock<Continuous>` fixes the latent kind. `FrameSeq` has positive width,
+  checked shape arithmetic, and finite values. Blocks carry no `TimeBase`;
+  the caller supplies blocks in the codec's clock and intended order. The session
+  cannot detect a repeated block, a missing block, or a foreign clock.
+* The block length, latent width, sample rate, layout, model, and strategy are
+  fixed at open. Frame-conditioned models can open, but every well-shaped push
+  is refused. Finishing an untouched conditioned session returns empty PCM.
+* `finish(self)` consumes the session on success and error. Drop abandons pending
+  audio without rendering it. Neither operation acknowledges delivery to a sink.
+
+== Successful emission
+
+Let `b` be the block size in latent frames, `u` the decoder's total upsample,
+`h` the synth hop in PCM frames, and `c` the channel count. Each accepted block
+provides `m = b * u` amplitude frames. On an uninterrupted successful trace:
+
+[cols="2,3",options="header"]
+|===
+|Call |Returned PCM frames, each containing `c` samples
+|First push |`(m - 1) * h`
+|Subsequent push |`m * h`
+|Finish after at least one push |`h`
+|Finish before any accepted push |`0`
+|===
+
+The first push is empty exactly when `m = 1`, not merely when `b = 1`.
+After `k > 0` successful pushes, emitted frames total `(k * m - 1) * h`.
+Appending the final tail gives `k * m * h` frames. Every returned block,
+including an empty block, retains the codec's rate and channel layout.
+Concatenation must satisfy `laws::streaming_matches_offline`, including exact
+sample bits. Protocol legality alone does not establish this numerical law.
+
+Incremental execution retains convolution caches and one amplitude frame.
+It is selected only when fine detail and the energy envelope are disabled and
+the carrier gain is one. Other unconditioned configurations recompute from the
+complete latent prefix, emitting only its newly final part. This costs growing
+history memory and quadratic total work in the number of fixed-size blocks;
+there is no session-level duration, allocation, or work budget.
+
+`StreamSpec` currently publishes `lookahead = Frames(1)` on the latent clock.
+The interpolation delay above is one amplitude frame. These coincide only when
+`u = 1`; the published latency is conservative when `u > 1`. This specification
+preserves that compatibility surface and does not claim a hardware deadline.
+
+== Refusal and failure
+
+Preflight runs in this order, before either strategy mutates its state:
+
+[cols="1,3,2",options="header"]
+|Order |Condition |Returned error
+|1 |Block frame count differs from the configured block |`VaePushRefusal::BlockFrames`
+|2 |Latent width differs from the encoder's latent width |`VaePushRefusal::LatentWidth`
+|3 |Frame conditioning is enabled |`VaePushRefusal::FrameConditioning`
+|===
+
+Correcting a refused block and continuing preserves the accepted prefix.
+Repeating a refusal also preserves it, but the same unsupported conditioning
+request cannot succeed without changing capabilities. `preflight(&self)` is
+read-only; only the consuming entry point calls private mutable execution.
+Every returned error from execution becomes `PushOutcome::Failed` regardless
+of whether that particular error can be shown to precede mutation.
+
+The generic `StreamSession::Refusal` associated type keeps implementation-specific
+rejections out of the core vocabulary. `PushOutcome::into_result` is an explicit
+abort-on-error adapter: it drops a refused session and maps its reason to the
+shared error taxonomy. VAE mappings preserve the previous `Validation`, `Shape`,
+and `Unsupported` variants and diagnostics. Code that intends to correct input
+must match `Refused` directly. No caller needs to parse error strings to recover
+ownership. `KindMismatch` and `ClockMismatch` are not session checks.
+
+[cols="2,4",options="header"]
+|Failure site |State that may already have changed
+|Incremental decoder execution
+|Branded cache and input validation precede execution. An internal later-layer
+failure can follow earlier cache updates. Tensor operations can also panic.
+|Incremental PCM collection
+|The cache, held amplitude frame, and rendered-frame cursor have advanced before
+`interleave_pcm` can return output-shape/extraction `Validation` or `NonFinite`.
+No PCM block accompanies the error, even if an emission cursor advanced.
+|Recompute prefix decode
+|Input values and accumulated-frame count are appended before fallible decode.
+The failed session is discarded; replay into that same session is unavailable.
+|Recompute output construction
+|The emission cursor advances before the final `Pcm::new`. A slice of validated
+PCM already satisfies its shape and finiteness checks under the cursor invariant.
+|Finish
+|The session has been consumed. A failed render returns no tail and no session.
+|===
+
+A failed push discards the state before returning its cause. It does not
+roll back accepted input, recover the current PCM block, or render a tail.
+Previously returned PCM remains delivered. Recovery through a fresh session
+would require a separate replay or resynchronization policy.
+
+Panics, aborts, allocation failure, backend/device failures outside `Result`,
+and unchecked long-stream arithmetic are outside the returned-error model.
+An external timeout cannot roll back a synchronous call that has run. There is
+no asynchronous cancellation point in this API. Drop between calls is the
+only modeled abandonment operation; it does not drain audio. Catching a panic
+and continuing does not establish recovery.
+
+== Lifecycle and Petri realization
+
+link:../../proofs/VaeStreamSession.lean[`VaeStreamSession.lean`] imports
+`MinervaOrder.PetriSacrum`. An inductive `Step` relation defines the public
+lifecycle as a `Spine.LTS Phase Action`, independently of the net's pre/post
+incidence functions. Completed push calls are atomic observable labels;
+finish has an ownership-transfer label followed by a result label.
+
+[cols="2,3,2",options="header"]
+|===
+|Source |Action |Destination
+|`ready` |`pushOk`, `refuse` |`ready`
+|`ready` |`pushError` |`failed`
+|`ready` |`finish` |`finishing`
+|`finishing` |`tailOk` |`closed`
+|`finishing` |`tailError` |`failed`
+|`ready` |`abandon` |`abandoned`
+|===
+
+The Petri realization has exactly one token, initially at `ready`, representing
+session ownership or a terminal lifecycle record. Each action consumes that
+token and produces one at its destination. The relation `marking = token phase`
+is a checked `Spine.Bisimulation` between the lifecycle and net systems, in both
+directions with identical labels. The initial states are bisimilar, and
+`Bisimulation.terminal_iff` transports terminality back to the lifecycle.
+This positive certificate gives a future process-calculus interpretation an
+explicit comparison target; no runtime Petri interpreter is introduced.
+
+`closed`, `failed`, and `abandoned` are distinct terminal phases. The former
+`uncertain` phase and its continuation actions are intentionally removed:
+execution failure now consumes the Rust session. Finishing errors also lead to
+`failed`, distinguishing their result from successful closure. This changes
+permitted control traces; no old/new protocol equivalence is claimed.
+
+Conditioning and error details are abstracted: enabled labels do not assert that
+every configuration can produce every outcome. Tensor payloads, duration,
+sample counters, and refusal fields are absent. The bisimulation relates two
+handwritten abstractions, not Rust execution to Lean or PCM to a waveform model.
+
+The checked theorems establish:
+
+* exact lifecycle steps, net enabledness, and successor markings;
+* strong lifecycle/net bisimulation and initial-state bisimilarity;
+* preservation of a single owner along every run and every reachable marking,
+  with one-token capacity at every place;
+* terminality exactly at `closed`, `failed`, or `abandoned` among those markings,
+  transported to the lifecycle;
+* refusal self-loops, terminal push/tail failure, and exclusion of a ready-state
+  push once finish has taken ownership.
+
+Refusals are real steps despite unchanged markings. Ready self-loops preclude
+unconditional termination. Rust can drop a returned session or outcome; even
+`#[must_use]` does not establish mandatory tail delivery. No source-level Drop
+correspondence or asynchronous cancellation theorem is claimed.
+
+`PetriSacrum.coupled` supplies a total local update. Minerva's Rust
+`PetriFiring::apply` prepares a fresh local value before committing marking and
+local state. Neither rolls back VAE caches mutated through closure effects.
+Consuming failure is Helena's explicit policy, independently of that executor.
+
+== Verification and next boundary
+
+See link:../../proofs/README.adoc[proof verification] for the pinned sibling
+dependency and commands. The Lean declarations carry exact axiom guards.
+The Rust `vae::tests::stream_protocol` module checks bounded generated request
+traces against a refusal-free session and offline PCM, plus named empty-emission,
+conditioning-refusal, and abandonment cases. Both streaming strategies and
+upsample geometries are exercised. These tests and the Lean net are independently
+written evidence; they do not establish an extracted implementation relation.
+
+Fault tests inject returned errors after incremental cache/held-frame/cursor
+advancement and after recompute input append. They check terminal outcomes and
+release of the last model owner, including finish errors. An armed execution
+fault survives preflight refusal and fires on the corrected request. The tests
+also check the abort adapter's diagnostic mapping and session release. A
+compile-fail rustdoc example rejects reuse of the consumed session.
+
+Focused commands are `cargo test --offline -p helena-infer --lib streaming`
+and `cargo test --offline -p helena --doc`. Minerva's provider-cancellation
+contract is unchanged; it does not imply transactional VAE decoding. The Lean
+check runs from an isolated archive of the committed Minerva evidence pin,
+using its toolchain and dependency manifest.
+
+The next formal boundary is an observation/refinement contract for a concrete
+process-calculus consumer once Minerva exposes that facade. Control labels alone
+do not determine input identity, delivered PCM, or replay semantics. Resource
+budgets, live replacement, and asynchronous cancellation require separate
+policies. The current slice introduces no such policy and preserves successful
+waveform emission and the published `StreamSpec`.

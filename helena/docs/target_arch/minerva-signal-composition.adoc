@@ -1,0 +1,218 @@
+= Minerva and discrete signal composition
+:revdate: 2026-09-06
+:status: Assessment; no runtime or dependency adoption
+
+Minerva can help describe discrete dependencies, progress, and composition
+history. Helena should retain ownership of signal meaning, clocks, numeric
+operations, and streaming execution. The strongest immediate transfer is a
+checked composition description with separate execution state. Direct Minerva
+adoption needs a consumer whose semantics match the selected Minerva boundary.
+
+The follow-up link:pi-calculus.adoc[pi-calculus assessment] examines session
+protocols, mobile endpoints, and the distinction from fixed-rate signal flow.
+The subsequent link:vae-session-protocol.adoc[VAE session specification] uses
+Minerva's transition spine for a lifecycle LTS and a bisimilar Petri realization.
+
+== Scope and evidence
+
+This assessment reads the sibling Minerva checkout at
+`6fdd29b330aa56e793aa1924040e6e6bf48d9051` and Helena at `7b64d20`,
+including their public Rust implementations. Minerva's concurrent uncommitted
+proof work is excluded. Its imagined-primitives charter is prospective evidence,
+not an available API. No claim here qualifies a learned audio representation.
+
+The VAE follow-up updates its checked evidence to Minerva `76e9604`: ordinary
+token-consuming execution, the `PetriSacrum` spine adapter, and bounded silent
+evaluation are now implemented. The older inventory below remains scoped to
+its original revision; it is not a complete inventory of current Minerva.
+
+`src/metis/petri.rs` and `src/metis/petri/execution.rs` separate bounded checked
+syntax, owned execution, and an exclusive prepared firing. Provider refusal or
+dropping that firing preserves the owned marking, local state, and budget.
+Successful `apply` installs a fresh local value and marking together, returning
+the retired value. External effects and interior mutation are outside rollback.
+Budget exhaustion is not terminality. `PetriSacrum.lean` preserves exact P/T
+paths, terminality, and outcomes; neither it nor the executor establishes
+Rust-source correspondence or VAE cache rollback. This ordinary consuming
+boundary is a better session model than monotone ranked progress.
+
+Here, _discrete_ means separately identified operations or blocks on exact
+clocks. Their samples and latents remain continuous-valued. This agrees with
+link:detail-representation.adoc[`detail-representation.adoc`]:
+preserve the ordered `[frames, latent_dim]` field; RVQ remains deferred.
+
+== Invariants before machinery
+
+* Identity, dependency order, and sample position are separate facts. An event
+  number or HLC stamp cannot stand in for a sample offset or latent frame index.
+* Each edge carries its signal domain and checked geometry. Equal dimensions do
+  not establish equal clock, channel layout, normalization, or model provenance.
+* A binary signal operation requires aligned extents, including their origin.
+  Equal rates and lengths alone do not prove alignment. Resampling, trimming,
+  padding, and alignment delays must be explicit operations.
+* Readiness is not completion. A dependency witness proves that an operation may
+  run; only successful execution can establish that its output exists.
+* A legal scheduling permutation need not preserve a numeric result. Independent
+  nodes may execute in either order when their state and outputs are disjoint;
+  a reduction must retain its declared operand order and grouping. Floating-point
+  addition is not associative, and nonlinear latent decoding is not additive.
+* A session owns its progress and caches under one immutable checked composition.
+  Bounds cover nodes, edges, retained samples, and work. Failure after a partial
+  step must either preserve a resumable state or consume/poison the session;
+  retrying a stateful operation is not automatically idempotent.
+
+== Implemented candidates
+
+Paths below are relative to the sibling `minerva` repository.
+
+[cols="2,3,3",options="header"]
+|===
+|Primitive and source |Useful meaning |Boundary for Helena
+
+|`CausalHistory`, `HistoryWalk`, `ClosedCut`
+(`src/metis/history/`, `src/metis/attest/closure.rs`)
+|A validated finite causal history, ready frontier, and traversals that preserve
+dependency closure. Walks borrow the history and own independent positions;
+refused delivery leaves the cursor unchanged.
+|Good reference and possible offline oracle for block dependency traces.
+Dependencies are vector prefixes, not arbitrary signal edges. The caller owns
+the shared-history identity; `ClosedCut` carries no session brand. A walk records
+delivery, not successful synthesis. Frontier reads are quadratic; general
+schedule counting may be exponential. The event-count budget is not a byte or
+input-iterator work bound.
+
+|`Gate`, `And<A, B>`, `AndProgress`, `Ideal`
+(`src/metis/gate/`, `src/metis/ideal/`)
+|Separates release rules from the buffer. Conjunction combines readiness rules;
+product progress makes crossed coordinates incomparable. This is directly useful
+for reasoning about independent carrier/detail or source/control progress.
+|The stale region must be terminal and disjoint from delivery; stable states
+must stay stable as progress rises. These are implementer obligations, not Rust
+type proofs. `Ideal` uses stamps to choose among currently ready events, which
+does not define a sample schedule or a globally fixed order for future arrivals.
+Audio deadlines and recovery from underrun remain Helena policy.
+
+|`RankedProgram`, `RankedExecution`, `RankedLimits`
+(`src/metis/ranked.rs`, `src/metis/ranked/`)
+|Immutable borrowed syntax, one owner per bounded integer coordinate, checked
+descending blocker ranks, bounded unit selections, explicit demand completion.
+Useful for finite progress/demand experiments or a control-plane planning oracle.
+|Coordinates only rise by one. Numeric expressions are constants, reads,
+min/max, and capped addition; they do not process samples. Numeric dependencies
+may cycle, but blocker ranks must descend. `Complete` is a mathematical
+observation, not an audio output or durable publication receipt. The full
+production interpreter's correspondence proof remains incomplete.
+
+|`Dot`, `DotSet`, `VersionVector`
+(`src/metis/dot.rs`, `src/metis/dot_set/`, `src/metis/version_vector/`)
+|Distinct occurrence identity, exact possibly sparse membership, and prefix-based
+causal knowledge. Useful when separately authored events actually need those
+three different meanings.
+|A high-water mark cannot prove that every earlier block is present. Station
+identity is not a stream/model brand; a dot is not content authentication.
+A local immutable graph can use graph-owned node indices without replica clocks.
+
+|`Rhapsody`, `Composer`, `DotMap`, `Spot`
+(`src/metis/rhapsody/`, `src/metis/composer/`, `src/metis/spot/`)
+|Replicated sequence identity and causally merged structured editing state.
+Potentially useful for a collaboratively edited score, clip arrangement, or
+composition description.
+|`Composer` composes causal deltas. It does not compose waveforms.
+`Rhapsody` owns sequence identities, with signal payloads kept separately.
+`Spot` preserves concurrent kind plurality; executable DSP needs an unambiguous
+validated interpretation before rendering. This is a future authoring boundary.
+
+|`Influence`
+(`src/metis/influence.rs`)
+|Heap-free composition of reflexive Boolean influence relations over at most
+64 stations. Could answer which inputs may structurally reach which outputs
+through a declared sequence of stages.
+|Reflexivity models retained information. This is an influence bound, not an
+exact transfer function, a latency calculation, or evidence of audible effect.
+It does not model coefficient cancellation, nonlinear gain, or absent self-edges.
+|===
+
+Minerva's internal `Span` is not public and describes nonempty one-based runs
+of station dots. Borrow its checked interval discipline if useful; audio ranges
+need their own zero-based, clocked extent semantics.
+
+== Recommended shape in Helena
+
+The existing foundations already implement much of the desired discipline:
+`helena::time` separates samples and frames; `PcmBlock::concat` checks rate and
+layout; `CausalPlan::check` produces a non-serializable `CheckedPlan`;
+`StreamSession::finish(self)` consumes the session; `CausalStack` owns layer
+order and brands caches; the internal VAE `Composition::check` owns
+cross-component geometry.
+Extend those boundaries only when a concrete composition requires it.
+
+`helena::probe::{Probe, Layer, Stratum}` is the most concrete first consumer
+to evaluate: it already describes discrete acoustic layers, renders each solo,
+and promises their exact left-fold sum. A composition experiment there has a
+defined numerical oracle without changing learned-codec behavior. Its current
+list representation may already suffice; a graph must earn its added structure.
+
+A candidate description has a small closed operation vocabulary, explicit
+clocked edges, and a pure validation pass. The checked result owns an immutable
+execution order and resource facts; each execution borrows that result and owns
+its buffers and progress. For a static acyclic composition, topological
+validation is simpler than encoding nodes as replica events. Use a trait only
+if an actual independently evolving operation or test boundary needs one.
+
+Distinguish three operations rather than calling all of them `compose`:
+
+* Sequential processing connects a compatible output to an input.
+* Temporal concatenation joins consecutive extents on one clock.
+* Parallel mixing combines aligned PCM contributions with explicit gains and
+  a fixed reduction order. Latent combination has a separate semantic contract.
+
+For example, a block's carrier and detail contributions can be independent
+predecessors of an aligned PCM sum. Their preparation may commute, while the
+sum waits for both. This diagram describes dependency structure only:
+
+[source,text]
+----
+carrier block k ----+
+                   +-- aligned PCM sum k --> output block k
+detail block k -----+
+----
+
+The existing synthesis path determines whether these are actually additive
+contributions. A graph must not introduce that behavior merely to fit the diagram.
+Likewise, readiness for block `k + 1` includes any real stream-state dependence
+on block `k`; equal block widths do not make a stateful decoder parallel.
+
+== Decision and next slice
+
+Do not add a Minerva runtime dependency or a general graph API from this review.
+No accepted Helena plan currently requires replicated authoring, vector-clock
+delivery, or a ranked-demand engine. This is an architectural boundary, not a
+dependency-size objection.
+
+The next coherent implementation, after choosing one actual composition
+consumer, is a host-only checked description of that existing path and a single
+interpreter using its current operations. Preserve numerical order, checkpoints,
+configuration, clocks, and streaming behavior. Test refusal of incompatible
+domains/extents, foreign-session state, missing inputs, and resource overflow;
+use proptest for chunk partition equivalence and legal independent scheduling
+permutations where the operation contract promises them. Cancellation and retry
+tests must name the stateful operation's actual failure boundary.
+
+Adopt Minerva directly only if the resulting consumer needs its particular
+history or progress algebra. Keep it outside the sample-processing loop unless
+its bounded cost and memory model have been measured for that loop. A separate
+future collaborative-authoring feature would be a much stronger reason to use
+its CRDT stores.
+
+== Verification of the assessment
+
+Existing invariant tests passed on the inspected source:
+
+* Minerva: `cargo test --offline --no-default-features --lib metis::tests::ranked`
+  (10), `metis::tests::gate` (21), and `metis::tests::history::examples` (13),
+  using the same command prefix for each filter.
+* Helena: `cargo test --offline -p helena --lib` (273), including exact probe
+  superposition, clock conversion, plan validation, and PCM concatenation.
+
+These checks substantiate the existing mechanisms. They do not test a Helena
+integration, establish callback deadlines, or complete Minerva's proof obligations.

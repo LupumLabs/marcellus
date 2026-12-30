@@ -9,10 +9,10 @@
 use super::{CriticalEndpointKypSteinReject, abs_u64};
 use crate::exact_limbs::{u256_le, u256_mul_u128_exact};
 
-/// Maximum integer parameter accepted by [`verify_critical_endpoint_riccati_and_hall`].
+/// Maximum integer parameter accepted by [`verify_critical_endpoint_riccati_and_hall`](super::super::verify_critical_endpoint_riccati_and_hall).
 pub const MAX_ENDPOINT_HALL_PARAM: u64 = 10_000;
 
-/// Parameters for [`verify_critical_endpoint_riccati_and_hall`].
+/// Parameters for [`verify_critical_endpoint_riccati_and_hall`](super::super::verify_critical_endpoint_riccati_and_hall).
 ///
 /// Encodes:
 /// - Jordan multiplicity `m >= 1` and ambient state dimension `d_dim >= 4 * m` (enforcing the
@@ -72,7 +72,7 @@ pub struct CriticalEndpointHallParams {
     pub c_num: i64,
 }
 
-/// Audit record for [`verify_critical_endpoint_riccati_and_hall`].
+/// Audit record for [`verify_critical_endpoint_riccati_and_hall`](super::super::verify_critical_endpoint_riccati_and_hall).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CriticalEndpointHallAudit {
     /// Exact scaled determinant `scale^2 * det(P) = p00 * p11 - p01^2 > 0`.
@@ -84,7 +84,7 @@ pub struct CriticalEndpointHallAudit {
     /// True iff the candidate conditioning ratio respects the treewidth-1 obstruction
     /// `(K^2 + 1) / 16 <= cond_num / cond_den` (false flags an impossible conditioning claim!).
     pub respects_treewidth1_obstruction: bool,
-    /// Exact scaled denominator `D = hall_den^4 * lam * (lam^2 + a^2 * (a^2 + c^2)) > 0`
+    /// Exact scaled denominator `D = hall_den^6 * lam * (lam^2 + a^2 * (a^2 + c^2)) > 0`
     /// of the `3 x 3` tangential Hall inverse `M_skew(lam, a, c)^{-1}`.
     pub hall_inverse_det_scaled: i128,
     /// True iff `M_skew(lam, a, c) * M_adj == D * I_3` and paired `c <-> -c` sums cancel all four

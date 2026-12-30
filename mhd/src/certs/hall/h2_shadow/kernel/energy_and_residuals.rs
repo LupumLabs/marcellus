@@ -11,15 +11,15 @@ use crate::exact_limbs::{
 
 use super::ShadowCertReject;
 
-/// Maximum fixed-power iteration count in [`verify_hss_right_residual_bound`] and
-/// [`verify_chebyshev_normal_residual_bound`] (bounds `while` loop iterations and bit growth).
+/// Maximum fixed-power iteration count in [`verify_hss_right_residual_bound`](super::super::verify_hss_right_residual_bound) and
+/// [`verify_chebyshev_normal_residual_bound`](super::super::verify_chebyshev_normal_residual_bound) (bounds `while` loop iterations and bit growth).
 pub const MAX_RESIDUAL_POWER_STEPS: u32 = 32;
 
 // ---------------------------------------------------------------------------
 // 1. Fractional Theta = 7/4 vs Theta = 2 Gate
 // ---------------------------------------------------------------------------
 
-/// Input contract for [`verify_fractional_theta_7_over_4_gate`] (`(E6)` at `theta = 7/4`).
+/// Input contract for [`verify_fractional_theta_7_over_4_gate`](super::super::verify_fractional_theta_7_over_4_gate) (`(E6)` at `theta = 7/4`).
 ///
 /// Compares the chosen radii upper-bound envelopes under `T_theta^2 <= S_2^theta * (S_2^*)^(2 - theta)`:
 /// the `theta = 7/4` upper bound strictly beats the `theta = 2` upper bound iff
@@ -128,7 +128,7 @@ pub const fn verify_fractional_theta_7_over_4_gate(
 // 2. Skew-Independent Midpoint Energy Space-Time Gains (ST5-ST6)
 // ---------------------------------------------------------------------------
 
-/// Input contract for [`verify_midpoint_energy_gain`] (`(ST5)-(ST6)`).
+/// Input contract for [`verify_midpoint_energy_gain`](super::super::verify_midpoint_energy_gain) (`(ST5)-(ST6)`).
 ///
 /// For the forced implicit-midpoint recurrence `(e_j - e_{j-1}) + Z_j (e_j + e_{j-1}) / 2 = d_j`
 /// with zero initial error `e_0 = 0`, midpoint average `a_j = (e_j + e_{j-1}) / 2`, uniform
@@ -223,7 +223,7 @@ pub const fn verify_midpoint_energy_gain(
 // 3. HSS Right-Residual & Chebyshev Normal-Equation Residual Bounds
 // ---------------------------------------------------------------------------
 
-/// Input contract for [`verify_hss_right_residual_bound`].
+/// Input contract for [`verify_hss_right_residual_bound`](super::super::verify_hss_right_residual_bound).
 ///
 /// Conditional on `0 < mu I <= H <= L I` (`H = Sym(A_V)`), verifies after `steps` exact HSS
 /// iterations with shift `alpha > 0` started from the zero approximate inverse (`M_0 = 0`, where
@@ -309,7 +309,7 @@ pub const fn verify_hss_right_residual_bound(
     }
 }
 
-/// Input contract for [`verify_chebyshev_normal_residual_bound`].
+/// Input contract for [`verify_chebyshev_normal_residual_bound`](super::super::verify_chebyshev_normal_residual_bound).
 ///
 /// Conditional on `0 < gamma <= sigma_min(A_V) <= sigma_max(A_V) <= L_A` (same scale as `A_V`),
 /// verifies after `steps` exact Chebyshev normal-equation iterations configured with the matching

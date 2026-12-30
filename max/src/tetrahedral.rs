@@ -416,5 +416,5 @@ fn check_coverage(
     Ok(())
 }
 
-#[cfg(feature = "cert-whitney")]
+#[cfg(any(test, feature = "proof-capture"))]
 pub(crate) use kernel::oriented_six_volume;

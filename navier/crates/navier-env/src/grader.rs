@@ -7,11 +7,13 @@
 
 use core::convert::Infallible;
 
-use navier_core::{CanonicalId, Verdict, WorkBudget, WorkUsage};
-use num_bigint::BigUint;
-use num_integer::Integer;
-use num_traits::{ToPrimitive, Zero};
+use hce::{CanonicalId, Verdict, WorkBudget, WorkUsage};
 use thiserror::Error;
+#[cfg(feature = "certificates")]
+use {
+    navier_rounding::{Divisor, RangeRefusal},
+    num_bigint::{BigInt, BigUint},
+};
 
 /// Invalid configuration for a reward grader.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -169,59 +171,14 @@ pub fn normalized_work_ratio(usage: WorkUsage, budget: WorkBudget) -> f64 {
     }
 }
 
-/// Converts an exact positive rational `0 < num <= den` to `f64` with a single
-/// correctly rounded IEEE-754 round-to-nearest-even rounding. Because RNE is
-/// monotone non-decreasing, exact rational ordering is never inverted.
-pub(crate) fn unit_ratio_to_f64_rne(num: &BigUint, den: &BigUint) -> f64 {
-    debug_assert!(!num.is_zero() && num <= den);
-    if num == den {
-        return 1.0;
-    }
-    let n_bits = num.bits();
-    let d_bits = den.bits();
-    let k = d_bits.saturating_sub(n_bits);
-    if k > 1076 {
-        return 0.0;
-    }
-    let shifted_k = num << (k as usize);
-    let mut exp: i32 = if &shifted_k >= den {
-        -(k as i32)
-    } else {
-        -(k as i32) - 1
-    };
-    if exp < -1075 {
-        return 0.0;
-    }
-
-    let is_normal = exp >= -1022;
-    let shift: usize = if is_normal { (52 - exp) as usize } else { 1074 };
-    let scaled_num = num << shift;
-    let (q_big, rem) = scaled_num.div_rem(den);
-    let mut q = q_big
-        .to_u64()
-        .expect("unit ratio scaled to <= 53 bits fits u64");
-
-    // Round to nearest, ties to even: compare `2 * rem` against `den`.
-    let twice_rem = rem << 1usize;
-    match twice_rem.cmp(den) {
-        core::cmp::Ordering::Greater => q += 1,
-        core::cmp::Ordering::Equal if (q & 1) == 1 => q += 1,
-        _ => {}
-    }
-
-    if is_normal {
-        if q == (1u64 << 53) {
-            q >>= 1;
-            exp += 1;
-        }
-        if exp == 0 && q == (1u64 << 52) {
-            return 1.0;
-        }
-        let biased = (exp + 1023) as u64;
-        f64::from_bits((biased << 52) | (q & 0x000f_ffff_ffff_ffff))
-    } else {
-        f64::from_bits(q)
-    }
+/// `num / den` rounded once to the nearest `f64`, ties to even: monotone, so the
+/// order of two exact ratios is never inverted.
+#[cfg(feature = "certificates")]
+pub(crate) fn nearest_f64(num: &BigInt, den: &BigUint) -> f64 {
+    Divisor::new(den)
+        .expect("positive denominator")
+        .round(num, 0)
+        .unwrap_or_else(RangeRefusal::ieee_word)
 }
 
 #[cfg(test)]
@@ -262,84 +219,7 @@ mod tests {
         assert!(out.reward >= 0.5);
     }
 
-    /// `x * 2^1074`, an integer for every finite nonnegative `f64`.
-    fn units(x: f64) -> BigUint {
-        let bits = x.to_bits();
-        let fraction = bits & ((1 << 52) - 1);
-        match bits >> 52 {
-            0 => BigUint::from(fraction),
-            exponent => BigUint::from(fraction | 1 << 52) << (exponent - 1),
-        }
-    }
-
-    /// Definition of round-to-nearest-even: `num / den` lies between the exact
-    /// midpoints around `x`, touching one only if the significand of `x` is even.
-    fn is_nearest_even(num: &BigUint, den: &BigUint, x: f64) -> bool {
-        let value = num << 1075usize;
-        let even = x.to_bits() & 1 == 0;
-        let within = |inner: &BigUint, outer: &BigUint| inner < outer || (even && inner == outer);
-        within(&value, &((units(x) + units(x.next_up())) * den))
-            && (x == 0.0 || within(&((units(x) + units(x.next_down())) * den), &value))
-    }
-
-    /// `(2q + 1) / 2^shift + nudge / (3 * 2^shift)`: a midpoint of adjacent
-    /// `f64`s when `nudge == 0`, and just off one otherwise.
-    fn near_midpoint(q: u64, shift: usize, nudge: i8) -> (BigUint, BigUint) {
-        let num = BigUint::from(2 * u128::from(q) + 1) * 3u8;
-        let num = match nudge {
-            0 => num,
-            1.. => num + 1u8,
-            _ => num - 1u8,
-        };
-        (num, BigUint::from(3u8) << shift)
-    }
-
-    #[test]
-    fn unit_ratio_rounds_boundary_values_to_nearest_even() {
-        const MIN_NORMAL: u64 = 1 << 52;
-        // Subnormal midpoints: zero, the smallest subnormals, and the step into
-        // the normal range. Normal midpoints: both ends of a binade, up to 1.
-        let subnormal = [0, 1, 2, MIN_NORMAL - 2, MIN_NORMAL - 1].map(|q| (q, 1075));
-        let normal = [MIN_NORMAL, MIN_NORMAL + 1, 2 * MIN_NORMAL - 1]
-            .into_iter()
-            .flat_map(|q| [54, 55, 700, 1074].map(|shift| (q, shift)));
-        for (q, shift) in subnormal.into_iter().chain(normal) {
-            for nudge in [-1, 0, 1] {
-                let (num, den) = near_midpoint(q, shift, nudge);
-                let x = unit_ratio_to_f64_rne(&num, &den);
-                assert!(is_nearest_even(&num, &den, x), "{q} {shift} {nudge}: {x:e}");
-            }
-        }
-        // Far below the smallest subnormal, and exactly one.
-        let one = BigUint::from(1u8);
-        assert_eq!(unit_ratio_to_f64_rne(&one, &(&one << 5000usize)), 0.0);
-        assert_eq!(unit_ratio_to_f64_rne(&one, &one), 1.0);
-        // The oracle itself rejects both neighbours of a correct rounding.
-        let three = BigUint::from(3u8);
-        assert!(is_nearest_even(&one, &three, 1.0 / 3.0));
-        assert!(!is_nearest_even(&one, &three, (1.0f64 / 3.0).next_up()));
-        assert!(!is_nearest_even(&one, &three, (1.0f64 / 3.0).next_down()));
-    }
-
     proptest! {
-        #[test]
-        fn unit_ratio_is_the_nearest_even_f64(
-            a in 1u128..,
-            b in 1u128..,
-            shift in 0usize..1200,
-            q in 0u64..(1 << 53),
-            midpoint_shift in 54usize..=1075,
-            nudge in -1i8..=1,
-        ) {
-            let (num, den) = (BigUint::from(a.min(b)), BigUint::from(a.max(b)) << shift);
-            let x = unit_ratio_to_f64_rne(&num, &den);
-            prop_assert!(is_nearest_even(&num, &den, x), "{num} / {den} -> {x:e}");
-
-            let (num, den) = near_midpoint(q, midpoint_shift, nudge);
-            let x = unit_ratio_to_f64_rne(&num, &den);
-            prop_assert!(is_nearest_even(&num, &den, x), "{num} / {den} -> {x:e}");
-        }
-
         #[test]
         fn reward_never_increases_with_work_and_stops_at_the_floor(
             settled_reward in 1e-3f64..1e3,

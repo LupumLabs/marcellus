@@ -12,11 +12,11 @@
 
 use core::f64::consts::PI;
 
+use hce::{Verdict, WorkBudget, WorkUsage};
 use navier_arith::unit_sign::{
     DyadicLeaf, LeafProposalFailure, UNIT_SIGN_MAX_DEGREE, UNIT_SIGN_MAX_DEPTH,
     UNIT_SIGN_MAX_LEAVES, propose_leaves,
 };
-use navier_core::{Verdict, WorkBudget, WorkUsage};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -82,7 +82,7 @@ pub enum ProducerError {
 impl ProducerError {
     /// Cumulative trusted-checker replay usage spent before this error was returned.
     ///
-    /// Callers integrating with [`navier_core::Owner`] should debit this usage
+    /// Callers integrating with [`hce::Owner`] should debit this usage
     /// even on refusal so retries cannot reuse spent replay allowance.
     pub fn replay_usage(&self) -> WorkUsage {
         match self {

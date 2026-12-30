@@ -35,7 +35,7 @@ pub struct WoodburyCertificateInput {
     pub gamma_lower_f44: i64,
 }
 
-/// Verified conditional diagnostics returned by [`verify_two_sided_woodbury_certificate`].
+/// Verified conditional diagnostics returned by [`verify_two_sided_woodbury_certificate`](super::super::verify_two_sided_woodbury_certificate).
 ///
 /// The singular-value lower bound `gamma_lower_f44 / 2^44 <= sigma_min(A_tilde)` is conditional on
 /// the caller's separate accretivity, norm, and residual premises in [`WoodburyCertificateInput`].
@@ -51,7 +51,7 @@ pub struct WoodburyCertificateSummary {
     pub cleared_margin_f176: U256,
 }
 
-/// Outcome of [`verify_two_sided_woodbury_certificate`].
+/// Kernel outcome used by [`verify_two_sided_woodbury_certificate`](super::super::verify_two_sided_woodbury_certificate).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WoodburyOutcome {
     /// Exact division-free inequality certifies `gamma_lower_f44 / 2^44 <= sigma_min(A_tilde)` conditional on premises.

@@ -1,0 +1,208 @@
+= SYNTH-12 fixed-lag Haar donor-band diagnostic result
+:revdate: 2026-07-26
+:status: Human review stopped; no donor mask admitted
+
+== Decision
+
+Retain high-band and cumulative high-mid-plus-high transplantation for a bounded
+listening-preview gate. Reject low-band and all-band transplantation: both are
+worse than zero detail at every tested lag. Do not infer a useful temporal
+compatibility radius from this sweep. The normalized errors are effectively
+flat from 0.125 through 1 second for every retained higher-band mask.
+
+This is diagnostic evidence, not a retrieval result. Every donor comes from the
+evaluation partition and the query is fixed lag rather than carrier-matched.
+No donor control is valid held-out prediction or an admissible runtime policy.
+
+== Pinned evidence
+
+The corrected evaluation ran from Git revision
+`2e5aee7b0436a9ce4ade4e7466776e7f4ce907fe`. It used 96 authenticated
+evaluation windows and published report
+`sha256:fd64996fe4f09271e64e3a5b713206106842f8083057979cae544edef387ccfc`.
+All metrics are finite. Each lag cell carries identity and zero controls on its
+exact ordered target-pair denominator, including repeated targets.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Lag |Seconds |Ordered pairs |Identity |Zero
+
+|1 |`0.125` |174 |`0.119712` |`1.000000`
+|2 |`0.250` |156 |`0.119770` |`1.000000`
+|4 |`0.500` |120 |`0.119436` |`1.000000`
+|8 |`1.000` |48 |`0.118394` |`0.999999`
+|===
+
+The differing pair counts follow the declared same-source, same-block fixed-lag
+construction. Cross-lag comparisons use the matched controls above, not the
+global 96-window controls.
+
+The bounded comparison export ran from revision
+`c296bf7a438938838c55fa46c737f9c2ef49a04c` and published report
+`sha256:609eece1df2fd583b2b62cde92105661942f330d45cc2b3de3f164894242dba8`.
+Its controls and complete donor-lag sweep are exactly equal to the matched
+metric report. The report binds 60 WAV digests across 12 selected pairs. Every
+file is 48 kHz, stereo, 12,000 frames, and 16-bit PCM; their total size is
+2,882,640 bytes. The completed evidence directory is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-lag-band-sweep-listening-v3`.
+This artifact is retained as authenticated evidence but is not eligible for the
+blinded acceptance review. Reusing each source's target excerpt at all four lags
+makes original, identity, and zero PCM linkable across trials.
+
+== Band transplantation
+
+Values are normalized residual-fit error. Parentheses give the increase over
+matched identity on the same ordered target-pair denominator.
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Donor bands |0.125 s |0.250 s |0.500 s |1.000 s
+
+|Low
+|`1.402817 (+1.283106)`
+|`1.403505 (+1.283735)`
+|`1.391832 (+1.272396)`
+|`1.447955 (+1.329561)`
+
+|Low-mid
+|`0.153605 (+0.033893)`
+|`0.155892 (+0.036122)`
+|`0.155547 (+0.036111)`
+|`0.154250 (+0.035855)`
+
+|High-mid
+|`0.129605 (+0.009893)`
+|`0.130895 (+0.011125)`
+|`0.129329 (+0.009893)`
+|`0.127270 (+0.008876)`
+
+|High
+|`0.126518 (+0.006807)`
+|`0.127145 (+0.007375)`
+|`0.126929 (+0.007493)`
+|`0.125877 (+0.007482)`
+
+|High-mid + high
+|`0.135829 (+0.016118)`
+|`0.137457 (+0.017687)`
+|`0.136206 (+0.016770)`
+|`0.134249 (+0.015855)`
+
+|Low-mid + high-mid + high
+|`0.166009 (+0.046298)`
+|`0.169111 (+0.049341)`
+|`0.168210 (+0.048774)`
+|`0.166356 (+0.047962)`
+
+|All
+|`1.409333 (+1.289622)`
+|`1.409629 (+1.289859)`
+|`1.398343 (+1.278907)`
+|`1.455609 (+1.337215)`
+|===
+
+High-only transplantation is the least destructive non-identity control at
+every lag. Adding high-mid remains close to identity. Adding low-mid raises the
+penalty, while any mask containing low is dominated by zero detail. The low
+band therefore remains carrier-owned for the next retrieval experiment.
+
+The sweep does not show monotonic temporal decay. That result does not prove
+arbitrary temporal interchangeability: the measured range is short, the donors
+remain within one evaluation block, and waveform fidelity does not establish
+perceptual plausibility.
+
+== Boundary
+
+The `listening-v3` set is not valid blinded evidence. Each lag uses the same
+earliest target in evaluation block zero for each source. A participant can
+therefore cluster decoded PCM across trials and distinguish the repeated
+controls from the donor candidates without the key.
+
+[cols="1,1,1,1",options="header"]
+|===
+|Lag |Source |Target start |Donor start
+
+|1 |0 |`3240000` |`3246000`
+|1 |1 |`4824000` |`4830000`
+|1 |2 |`6018000` |`6024000`
+|2 |0 |`3240000` |`3252000`
+|2 |1 |`4824000` |`4836000`
+|2 |2 |`6018000` |`6030000`
+|4 |0 |`3240000` |`3264000`
+|4 |1 |`4824000` |`4848000`
+|4 |2 |`6018000` |`6042000`
+|8 |0 |`3240000` |`3288000`
+|8 |1 |`4824000` |`4872000`
+|8 |2 |`6018000` |`6066000`
+|===
+
+The replacement exporter chooses three distinct non-overlapping targets in
+every lag/source cell, for 36 source entries. Preparation secretly assigns one
+of identity, high, and high-mid-plus-high to each target and publishes only that
+candidate with its reference. The launcher and package preparer reject
+cross-trial decoded-PCM duplicates, and preparation also rejects exact candidate
+Haar-band reuse.
+
+The replacement completed from revision
+`31ca52d5f06b3e78d6b93d81d04aaccf2a9095d1` and published report
+`sha256:9396df758e1d6727fe32e4400407517890729fbd88f8af5187d77b8ddb8eef2c`.
+Its metric controls and donor sweep exactly equal v3 and the matched-denominator
+report. The 36 entries bind 144 WAVs totaling 6,918,336 bytes. All files are
+48 kHz stereo, 12,000 frames, and 16-bit PCM. The launcher authenticated exact
+lag/source/slot coverage, non-overlapping targets, fixed-lag provenance,
+content, containment, layout, and cross-trial PCM uniqueness. The completed
+evidence directory is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-lag-band-sweep-listening-v4`.
+
+The blinded participant package and private key were prepared from revision
+`018349403062ed93a1993f7a418a65c1c287e257`. The package contains 36 trials, 72
+anonymous WAVs, and 76 authenticated files. Its preparation ID is
+`sha256:b3ce7de32300d606903968f4833455ef766d80cf2ba4f0462547df230ce69519`,
+package-manifest digest is
+`sha256:50457838f9d8dcfe2d59ac8e0ed153b364fff8806f3f1e318c77b44ffdf60520`,
+and private-key digest is
+`sha256:eb8b5209037eb321b622dc8ab9a0fb718a0aabae9740185e7010592ff14433a4`.
+Both completion markers, exact file counts, modes `0700`/`0600`, and absence of
+failure markers passed. The participant manifest exposes no control names.
+
+== Stopped listening decision
+
+The participant stopped the review without exporting a response. Opening 72
+individual 250 ms WAVs imposed unreasonable interaction cost, while most heard
+pairs were perceptually indistinguishable. The scorer was not run. No donor
+mask passes or fails the predeclared thresholds, and the training-only atlas is
+not admitted.
+
+After stopping the blinded review, a targeted diagnostic unblinded trial 27.
+`listening_review_diagnostic.py` authenticates the tracked contract, complete
+participant package, private key, source report, and named source WAVs before
+comparing decoded PCM. Its output is pinned in
+`listening-review-diagnostic-v1.json` at
+`sha256:961d7b20f3aa8bbd6b62a6e1c3ff0ef4fb017cec29f62d5e6944294bcf94cc70`.
+Its reference-to-candidate error has RMS `597.957` PCM units and peak `17528`;
+`50.33%` of its squared error lies in one 10 ms interval beginning at about
+`42.17` ms. The matched identity reconstruction already has RMS `567.090`, peak
+`17718`, and `52.97%` of its squared error in the same interval. The complete
+donor substitution differs from identity by RMS `194.699` and peak `3326`.
+The report also counts exact full-scale PCM samples without treating rail
+contact as proof of clipping. Their limited incidence does not explain the
+concentrated error. The conspicuous transient is principally a reconstruction
+failure already present in the identity path, not evidence of useful donor
+variation.
+
+An informal derivative montage preserves the participant WAV PCM and orders
+all 36 reference/candidate pairs in one 29.7-second file. It is outside the
+authenticated package at
+`${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-haar-detail-donor-lag-band-sweep-diagnostic-montage-v1`.
+Its manifest digest is
+`sha256:7fe53bfa7607f0e43b0fa6a3fccb9f3e7f231521dcb43dae0d1664fb6d323761`.
+The montage is a usability aid and is not eligible for blinded scoring.
+
+Do not design the training-only atlas. A later perceptual experiment must first
+demonstrate useful, detectable variation separately from carrier compatibility,
+using a single continuous presentation and longer coherent excerpts. Low-band
+donor retrieval remains out of scope.
+
+`LISTENING_REVIEW.adoc` fixes the blinded trial layout, five-point scale,
+identity calibration, donor acceptance thresholds, response schema, and
+unblinding boundary before any ratings are collected.

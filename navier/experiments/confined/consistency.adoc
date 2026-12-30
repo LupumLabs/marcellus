@@ -1,0 +1,215 @@
+= Tangential consistency and fixed-graph startup
+:revdate: 2026-09-27
+:stem: latexmath
+
+== Decision and scope
+
+Positive graph weights preserve inventory and concentration bounds, but do
+not establish consistency with diffusion on sphere-cut cells. This comparison
+tests periodic axial fields independently of the radial basis used to fit
+the bulk and surface reconstructions. It also separates backward-Euler
+startup error from the response of the same finite Robin graph.
+
+The physical geometry, original unforced evolution and production Rust APIs
+are unchanged. `AxialCosine` gains a bounded phase, propagated through its
+volume, surface, energy and face-flux observations. Phase zero preserves
+the existing preparation. The manufactured problem adds explicit signed
+forcing for verification; that forcing is not a new dissolution closure.
+
+== Periodic manufactured balance
+
+For axial coordinate `x`, cylindrical radius `r`, period `L`, mode `n` and
+phase `phi`, use the stationary concentration
+
+[stem]
+++++
+c(x,r)=\mu+A\cos(kx+\phi),\qquad k=2\pi n/L.
+++++
+
+It is periodic, has zero flux at the circular channel wall and has no
+physical radial flux. On the sphere of radius `a`, its inward liquid flux
+is `q=A k (x/a) sin(kx+phi)`. It solves the forced diffusion problem
+
+[stem]
+++++
+c_t=\Delta c+f,\qquad f=k^2(c-\mu),\qquad
+q=k_s(1-c_\Gamma)+g,\qquad g=q-k_s(1-c_\Gamma).
+++++
+
+The continuum forcing is defined before choosing a graph. Volume forcing
+uses positive quadrature of the actual liquid cell averages. Sphere
+concentration and flux are integrated independently over each cut patch
+using `dS=2 pi a dx`. Midpoint trigonometric formulas avoid subtracting
+nearly equal primitives on small patches. Tests compare these formulas
+against separate adaptive integrals.
+
+Let `C_i` be the cell average, `Q_i` the exact patch flux, `G_i` the patch
+integral of `g`, and `r_i` the selected surface resistance. Eliminating the
+forced Robin trace gives
+
+[stem]
+++++
+J_i=\frac{k_s S_i(1-C_i)+G_i}{1+k_s r_i}.
+++++
+
+The boundary forcing must acquire the same denominator as the reaction
+term. Using an unscaled forcing with a reconstructed trace would test a
+different boundary problem. The manufactured surface may supply or remove
+material; these signed transfers are retained in the ledger.
+
+With the positive graph Laplacian `L_h` and diagonal volume matrix `V`,
+the diagnostics separate
+
+[stem]
+++++
+\rho_{\rm bulk}=-L_h C+Q+Vf,\qquad
+\rho_{\rm surface}=J-Q,\qquad
+\rho=\rho_{\rm bulk}+\rho_{\rm surface}.
+++++
+
+The bulk defect is independent of the surface reconstruction. A constant
+field has zero manufactured defect. An axial field has zero physical flux
+on radial faces, but cut cells on either side may have different axial
+centroids. Their different averages can drive a false radial graph flux.
+Fitting a scalar conductance to a radial harmonic field does not eliminate
+that tangential consistency issue.
+
+One forced implicit step starts from `C` with step size 0.1. Its exact
+continuum target is still `C`, so there is no time truncation defect on
+that stationary target. The experiment reports cell error, signed-source
+ledger, separate solve residual and fixed-window errors against the
+piecewise constant projected target. Those window errors exclude the
+projection's own error against the continuous field. Solved manufactured
+values are reported without clipping or an assumed maximum principle for
+arbitrary signed forcing.
+
+== Exact-real defect contract
+
+`FixedResidual.lean` uses the existing Minerva-backed `FixedDiffusion.Model`.
+For the same graph and boundary coefficient, define the signed step defect
+
+[stem]
+++++
+\mathcal D_i(c^n,c^{n+1})
+=V_i(c_i^{n+1}-c_i^n)-\Delta t\,\operatorname{robin}_i(c^{n+1}).
+++++
+
+If two candidates' initial concentration difference is at most `E` and
+their defect difference satisfies `|D_i(c)-D_i(d)| <= V_i eta`, the theorem
+gives `|c_i^{n+1}-d_i^{n+1}| <= E+eta`. The proof uses the
+diffusion signs at a maximum and minimum and nonnegative Robin damping;
+it needs neither nonnegative candidate concentrations nor a spectral gap.
+The existing positive-volume window contract gives the same bound for
+each reconstructed window mean.
+
+For the manufactured step, the reported bound diagnostic is
+`dt max_i |rho_i|/V_i` plus the volume-scaled solve residual. Its exact-real
+shape follows from the theorem. Computed quadrature and floating residuals
+are not enclosed, so the displayed number is not a certified PDE or
+floating-execution bound. Geometry, projection and physical model errors
+remain separate.
+
+== Startup reference
+
+For each fixed unforced Robin graph, write `B=diag(b_i)` for the effective
+reaction matrix. The symmetric matrix
+
+[stem]
+++++
+H=V^{-1/2}(L_h+B)V^{-1/2}
+++++
+
+has eigenpairs used to evaluate
+
+[stem]
+++++
+c(t)=1-V^{-1/2}\exp(-tH)V^{1/2}(1-c_0).
+++++
+
+`StartupReference` binds the initial field to the exact graph owner. It
+admits at most 1024 cells and times in [0,1], checks eigenpair residuals
+and orthogonality, rejects every negative decay rate, and retains the
+numerical concentration range. A relative residual cannot justify a growing
+mode in an exponential, even when the operator scale is large. `expm1`
+preserves short-time changes and `exprel` evaluates integrated release
+without dividing by a small eigenvalue. No eigenvalues or concentrations
+are clipped. Saturation and the initial field are recovered exactly in
+the named regressions.
+
+This is a bounded-size library calculation, not a certified eigensolver or
+a continuum oracle. Backward Euler is compared with it on the same graph.
+Its rate at zero is also compared with the continuum initial Robin rate
+for the declared preparation, exposing any initial surface-reconstruction
+bias. That initial-rate comparison supplies no positive-time continuum
+trajectory bound.
+
+== Reproduction
+
+[source,shell]
+----
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B -m unittest discover -s experiments/confined -v
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B experiments/confined/consistency.py --output NEW_DIRECTORY
+----
+
+The manufactured matrix uses grading 0, 1, 2 and 3; 8, 16, 24 and 32 radial
+cells; four times as many axial cells; both bulk choices; both surface
+choices; and three periodic preparations. These are cosine mode 1, sine
+mode 1 and mode 2 shifted by pi/4. Every seam face is included.
+
+Startup uses grading 0 and 2 and 8, 12 and 16 radial cells. Both bulk and
+surface choices evolve zero and sine preparations. Spectral readouts are
+at 0, 0.0001, 0.001, 0.01 and 0.1. Temporal comparisons use 8, 16 and 32
+steps to the same horizon 0.01. The runner refuses output replacement and
+checks computational and local proof-source identities after the matrix.
+
+== Recorded comparison
+
+The 2026-09-27 matrix completed 192 manufactured cases, 48 spectral startup
+cases and 144 backward-Euler comparisons. All computational and local
+proof-source hashes remained unchanged during the run. Maximum manufactured
+ledger discrepancy was `5.13e-14`; the independently constructed continuum
+forcing balance was below `1.89e-15`. Quadrature changes were below
+`3.34e-16`. These floating diagnostics do not supply outward enclosures.
+
+For the sine preparation and spherical surface reconstruction, the finest
+32-radial-cell manufactured step errors are:
+
+[cols="1,1,1",options="header"]
+|===
+|Grading |Nominal bulk maximum cell error |Fitted bulk maximum cell error
+|0 |0.00405841 |0.00286661
+|1 |0.00293332 |0.00216671
+|2 |0.00206903 |0.00142694
+|3 |0.00129804 |0.000951210
+|===
+
+Those particular field errors improve, while the false radial face flux
+can grow: on the finest uniform grid its maximum is `0.004458` for nominal
+weights and `0.008032` for fitted weights. The total bulk amount-defect norm
+also grows from about `0.048323` to `0.061194`. These are distinct metrics;
+the fit has not resolved the tangential gradient approximation. Finite
+resolution counterexamples do not by themselves prove nonconvergence.
+
+Across all startup cases, maximum cell errors decrease with each time
+refinement. The final amount-error ratios lie in [1.97335,1.97648], consistent
+with first-order backward Euler on these fixed graphs. The spectral
+eigenpair residual is below `2.15e-15` and its amount/release discrepancy
+below `7.28e-13`.
+
+At 16 radial cells the empty-bath initial-rate bias of the spherical surface
+reconstruction is about `-0.262291` on the uniform mesh and `-0.157807` at
+grading 2, against continuum initial rate `2.513274`. The cell trace has
+zero bias for this initial observation. Time-step refinement cannot change
+either graph's rate at zero. This distinguishes a surface approximation
+issue from the measured temporal convergence without selecting a positive-
+time continuum solution.
+
+The next numerical boundary is a geometry-aware gradient reconstruction
+tested against these independent tangential and startup cases. Positivity,
+shared-face conservation and reconstruction accuracy must be assessed
+together. No production choice or universal tolerance follows from the
+present finite matrix.
+
+The subsequent link:correction.adoc[geometry-aware correction experiment]
+implements that reconstruction and a conservative range limiter. Its
+temporal limitations are recorded separately from the spatial improvement.

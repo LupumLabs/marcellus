@@ -18,7 +18,7 @@ use crate::free_surface::response::{
     TubeStart,
 };
 use core::fmt;
-use num_bigint::Sign;
+use navier_rounding::Divisor;
 use num_rational::BigRational;
 
 /// Why a tube radius has no reading.
@@ -80,54 +80,17 @@ fn record(tube: &ResponseTube, cell: usize) -> Result<&TubeCell, TubeReadingRefu
     Ok(tube.cells().get(cell).ok_or(TubeRefusal::Cell)?)
 }
 
-/// The binary64 word of `m 2^e`, `0 < m < 2^53`, if it is one, built from
-/// its fields: normal, subnormal when the low bits it drops are zero.
-fn binary64(m: u64, e: i32) -> Option<u64> {
-    let lead = m.leading_zeros() - 11;
-    let (m, e) = (m << lead, e - lead as i32);
-    let field = e.checked_add(1075)?;
-    if field >= 2047 {
-        return None;
-    }
-    if field >= 1 {
-        return Some(((field as u64) << 52) | (m & ((1 << 52) - 1)));
-    }
-    let shift = 1 - i64::from(field);
-    if shift >= 64 || m & ((1 << shift) - 1) != 0 {
-        return None;
-    }
-    Some(m >> shift)
-}
-
 /// The exact sum of binary64 words as its binary64 word, `+0` for a zero
 /// sum; `None` for a nonfinite word or a sum that is no binary64 value.
 fn exact_sum(words: impl IntoIterator<Item = u64>) -> Option<u64> {
-    let exact = |word: u64| BigRational::from_float(f64::from_bits(word));
     let mut sum = BigRational::default();
     for word in words {
-        sum += exact(word)?;
+        sum += BigRational::from_float(f64::from_bits(word))?;
     }
-    // A sum of binary64 values is dyadic, `odd 2^(zeros - scale)`.
-    let numerator = sum.numer();
-    let Some(zeros) = numerator.trailing_zeros() else {
-        return Some(0);
-    };
-    let (sign, digits) = (numerator >> zeros).to_u64_digits();
-    let [magnitude] = digits[..] else {
-        return None;
-    };
-    if magnitude >= 1 << 53 {
-        return None;
-    }
-    let scale = sum.denom().trailing_zeros()?;
-    let exponent = i32::try_from(i128::from(zeros) - i128::from(scale)).ok()?;
-    let word = binary64(magnitude, exponent)?;
-    let word = if sign == Sign::Minus {
-        word | 1 << 63
-    } else {
-        word
-    };
-    (exact(word) == Some(sum)).then_some(word)
+    let (lower, upper) = Divisor::new(sum.denom().magnitude())
+        .expect("nonzero rational denominator")
+        .bounds(sum.numer(), 0);
+    (lower == upper).then_some(lower.to_bits())
 }
 
 /// `t_0 + sum_(j < cell) D_j` exactly, as its binary64 word; `t_0` itself,

@@ -17,16 +17,19 @@ impl Scratch {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let path = crate::publication_directory::fixture_temp_dir().join(name);
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&path).unwrap();
+        crate::publication_directory::create_fixture_dir(&path);
         Self(path)
     }
+}
+
+/// Makes a file that no other account may write to, whatever the umask.
+fn create_file(path: &Path, contents: &str) {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path).unwrap();
+    file.write_all(contents.as_bytes()).unwrap();
 }
 
 impl Drop for Scratch {
@@ -333,8 +336,9 @@ fn a_conflicting_existing_generation_is_preserved_and_refused() {
 
     let candidate = fixture(&[("anchor-1.lean", "expected")]);
     let unknown = target(root, &candidate);
-    fs::create_dir(&unknown).unwrap();
-    fs::write(unknown.join("anchor-1.lean"), "conflict").unwrap();
+    crate::publication_directory::create_fixture_dir(&unknown);
+    let conflict = unknown.join("anchor-1.lean");
+    create_file(&conflict, "conflict");
     let before = generations(root);
 
     assert_eq!(

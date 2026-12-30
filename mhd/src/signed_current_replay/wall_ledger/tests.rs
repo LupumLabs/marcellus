@@ -358,7 +358,7 @@ fn interval_products_and_squares_cover_all_sign_cases() {
             let interval = Interval::new(lower, upper).unwrap();
             let squares = (lower..=upper).map(|value| value * value);
             assert_eq!(
-                interval.square().unwrap().bounds(),
+                interval.checked_square().unwrap().bounds(),
                 (squares.clone().min().unwrap(), squares.max().unwrap())
             );
             for other_lower in -3..=3 {
@@ -368,7 +368,7 @@ fn interval_products_and_squares_cover_all_sign_cases() {
                         (other_lower..=other_upper).map(move |other| value * other)
                     });
                     assert_eq!(
-                        interval.mul(other).unwrap().bounds(),
+                        interval.checked_mul(other).unwrap().bounds(),
                         (products.clone().min().unwrap(), products.max().unwrap())
                     );
                 }

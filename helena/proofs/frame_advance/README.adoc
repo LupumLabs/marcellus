@@ -1,0 +1,155 @@
+= Source-backed bounded frame advancement
+
+This lane lowers the actual production file
+`crates/helena/src/time/advance.rs` directly through pinned Charon and Aeneas.
+Its generated body is not edited or replaced by a handwritten implementation.
+`FrameSpan::new` and `FrameCursor::prepare` use that integer admission kernel.
+
+`Proofs.lean` establishes, for every three `u64` inputs:
+
+* The generated call returns normally, with no failure or divergence.
+* Success occurs exactly when the count is positive, the position is no later
+  than the limit, and the count fits the remaining range.
+* The returned endpoint is the exact natural-number sum, strictly advances the
+  position, and does not exceed the limit. Neither subtraction nor addition
+  overflows on its reached branch.
+* Refusal occurs exactly when admission fails.
+* Two actual admitted returns accumulate their counts from the original position.
+
+The verifier compiles a separate Lean module that imports `Proofs` and checks
+exact axiom guards for all six expected declarations. Their axiom footprint is
+`propext`, `Classical.choice`, and `Quot.sound`.
+
+The Rust constructor's field privacy, exclusive prepared borrow, consuming
+commit, and unchanged owner on preparation refusal are outside the extracted
+leaf. This lane proves no floating-point, waveform, GPU execution, rollback,
+Drop, or timing property. Transfer to Rust semantics remains conditional on the
+trusted Charon/Aeneas translation and Aeneas's scalar library.
+
+== Verify
+
+The proof runner requires a POSIX host with process groups, non-reaping
+`waitid`, and publication locking. The pinned translator binaries are for
+arm64 macOS.
+
+Set `AENEAS_ROOT` to a checkout with these source revisions and the
+translator binaries whose SHA-256 hashes are pinned in the verifier:
+
+* Aeneas: `daa85d7e89400fa978be83fedbc7e475a83f0889`.
+* Its Charon checkout: `340b1af4df92608d0911fc2ba26eef3fd3a30ab4`.
+* Charon Rust compiler: `nightly-2026-06-01`.
+* Lean: `leanprover/lean4:v4.31.0`.
+
+The verifier copies Aeneas, the Charon launcher, and `charon-driver` into
+private scratch and hashes the bytes it copies before running them. Each
+translator must be a regular file no larger than 128 MiB. The launcher and
+driver stay adjacent. The verifier checks the Rust and Lean compiler commit
+identities and replaces inherited toolchain selection and Charon, Lean, and
+Lake overrides.
+It clears inherited Git environment variables before checking the selected
+repositories and their pinned objects.
+
+Provision the Aeneas Lean backend's dependencies from its committed
+`backends/lean/lake-manifest.json`. Their `HEAD` revisions must match the
+manifest. The pinned toolchains must be available locally, with `lake` from
+the pinned Elan installation.
+
+The verifier reads the Aeneas Lean backend and its manifest-pinned dependencies
+directly from their Git commits into private scratch. It follows authenticated
+commit and tree references and checks each object's Git SHA-1 against the raw
+bytes it reads, including the blob bytes copied into scratch. A missing or
+mismatched object aborts before Lake runs. Revision and object queries leave
+the worktree index untouched, and local edits have no effect on the build.
+Lake builds the `Aeneas` target and its imports there with empty build
+directories and caches disabled.
+A cold dependency build can take several minutes.
+The generated definitions, Helena proofs, and axiom guards compile against that
+build with warnings treated as errors. The verifier hashes private copies of
+the Rust leaf and `Proofs.lean` and passes those same copies to Charon and Lean.
+The command hashes the verifier source snapshot that it compiles and executes.
+
+From the Helena repository root:
+
+[source,sh]
+----
+python3 proofs/verify_frame_advance.py check
+python3 -B -m unittest discover -s proofs -p test_verify_frame_advance.py
+----
+
+The default Cargo and Helena Rust checks do not execute this separate proof
+lane. Run `check` whenever the Rust leaf, proof, or verifier changes; a passing
+workspace gate does not establish these theorems. The lightweight Python suite
+checks recorded input and generated-source freshness, input snapshots, and the
+proof source lint. It also exercises executable and verifier source replacement,
+foreign Git repository and index settings, a checkout configured with an
+fsmonitor hook, launch failures, tool cancellation, and concurrent publication.
+The dependency tests cover mismatched Git objects, edits hidden from Git
+status, and stale build artifacts. When the pinned Lean toolchain is installed,
+the suite checks compiled fixtures for a missing declaration and a disallowed
+axiom behind commented-out guards. Fresh extraction and Lean compilation
+through `check` remain authoritative.
+
+`--aeneas-root` can supply the checkout instead of the environment variable.
+`--output /absolute/new/directory` retains the input and translator copies,
+LLBC, generated Lean, dependency sources, compiler logs, compiled artifacts
+and extraction record for inspection. Each tool's POSIX group is stopped
+before its leader is reaped. The runner streams output through nonblocking
+pipes into bounded scratch files and stops the group when an output limit is
+exceeded. It also limits the drain after the group stops. Compiler steps have
+a 16 MiB combined stdout and stderr limit, and text probes have a 64 KiB
+combined limit. Each Git object command has a 128 MiB binary stdout limit and
+a 64 KiB stderr limit. The largest committed payload is Mathlib's roughly
+95 MiB batch of blobs. A raw Git commit or tree can be up to 1 MiB, and each
+source tree can have up to 16,384 entries. Git failure logs capture stderr.
+Saving the full compiler log can temporarily use up to 32 MiB including its
+scratch spools.
+
+Failed tool probes write `tool-failure.log` when possible. Launch failures
+include the executable name and OS error in the step or probe log. Failed
+exits, timeouts, output limit failures, cleanup failures, and rejected proof
+output report the available status and a bounded diagnostic tail. The CLI
+prints the log path when `--output` retains a successfully written log. The
+default mode removes its private scratch after the run and points to
+`--output` for retaining logs.
+
+The check rejects changed Rust/proof/verifier inputs, off-pin translator binary
+copies or source checkouts, an unexpected generated file set, generated drift
+and axiom drift.
+Recorded generated Lean must match fresh checked translation byte for byte.
+The record uses repository-relative paths and content hashes.
+It is UTF-8 JSON with unique keys in every object and an integer schema of 1.
+
+After an intentional source or theorem change, use `generate`. It publishes new
+generated files and their record after successful extraction, proof compilation,
+and execution of the generated axiom guards. Before publication, it checks the
+live inputs against the captured hashes.
+
+[source,sh]
+----
+python3 proofs/verify_frame_advance.py generate
+python3 proofs/verify_frame_advance.py check
+----
+
+`generate` stages the Lean pair and extraction record as one immutable directory
+under `generations/`, named by the record's SHA-256. It publishes the complete
+set by atomically replacing the relative `current` symlink. `Source/Funs.lean`,
+`Source/Types.lean`, and `extraction.json` are stable aliases through `current`.
+The checkout needs to preserve these relative symlinks.
+Publishers hold the lane's `.publish.lock` across the final live-input check
+and pointer swap. The lock file stays in place between runs.
+`check` reads `current` once and checks the record and both files from that
+generation. It opens the generation and its source directory by descriptor and
+accepts only regular files within the 16 KiB record and 1 MiB source limits.
+The same 1 MiB bound applies to the Rust leaf, proof, and verifier input. The
+LLBC limit is 8 MiB. Other readers comparing all three retained files can bind
+`current` in the same way.
+
+A failure before the switch preserves the previous active generation. After the
+switch, the new complete generation remains available even if the command is
+interrupted. The final directory sync can also report an error after publication.
+Complete generations are retained for readers and retries. Older generations can
+be removed when no readers or publishers are active.
+
+Review the Rust, generated Lean, proof and record changes together. A source-built
+translator whose binary hash differs needs a separately reviewed pin change;
+there is no bypass for a mismatched tool or an unsupported translation.

@@ -1,7 +1,7 @@
 // Preserve the checked arithmetic branches in extraction.
 #![allow(clippy::question_mark)]
 
-use crate::work_curl::kernel::dot;
+use crate::strided::dot;
 
 pub(super) fn equation_matches(
     left_laplacian: &[i32],

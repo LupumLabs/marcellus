@@ -7,10 +7,10 @@
 use super::HallPollutionKypCycleReject;
 use crate::exact_limbs::{U256, u256_add, u256_lt, u256_mul_u128_exact};
 
-/// Maximum integer numerator/denominator accepted by [`verify_jacobi_pontryagin_pollution`].
+/// Maximum integer numerator/denominator accepted by [`verify_jacobi_pontryagin_pollution`](super::super::verify_jacobi_pontryagin_pollution).
 pub const MAX_JACOBI_PARAM: u64 = 10_000;
 
-/// Maximum integer magnitude/denominator accepted by [`classify_commuting_damping_stability`].
+/// Maximum integer magnitude/denominator accepted by [`classify_commuting_damping_stability`](super::super::classify_commuting_damping_stability).
 pub const MAX_DAMPING_PARAM: u64 = 1_000;
 
 /// Explicit self-adjoint realization of the limit-circle Jacobi expression `J_e` (`a_n = r^n`,
@@ -78,7 +78,7 @@ pub enum JacobiInfiniteRegime {
     NonrealZeroModeRealization,
 }
 
-/// Exact certification record for [`verify_jacobi_pontryagin_pollution`].
+/// Exact certification record for [`verify_jacobi_pontryagin_pollution`](super::super::verify_jacobi_pontryagin_pollution).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JacobiPollutionAudit {
     /// Realization-dependent classification of the infinite operator `S`.

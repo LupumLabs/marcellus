@@ -1,0 +1,190 @@
+= Conservative moving-shell experiment
+:revdate: 2026-09-27
+:stem: latexmath
+
+This experiment implements the fixed-order shell family assessed in
+the moving-reduction model. It retains the existing
+anchored radial reference as an independent comparator. It changes no
+production Rust model, public API, material law or dependency. The
+link:coupling.adoc[disjoint coupling experiment] reuses its numerical operator
+with a moving local region and a fixed exterior, while preserving the physical
+outer boundary.
+
+[source,sh]
+----
+python3 -B -m unittest discover -s experiments/radial -p 'test_shells.py' -v
+python3 -B experiments/radial/run_shells.py /path/to/new-output-directory
+----
+
+== State and geometry
+
+An immutable `Partition` binds a fixed outer radius to increasing volume
+faces `0=x_0<...<x_m=1`. `Model` additionally binds the solubility ratio,
+finite intrinsic kinetics and controlled or closed bath. `State` contains
+solid stock, liquid shell amounts and signed outer exchange. It validates
+amounts against capacities derived from that same model and stock.
+Radius and volumes are observations, not independently advanced states.
+
+[stem]
+++++
+\alpha^3=3\epsilon S,\quad
+r_i^3=3\epsilon S(1-x_i)+B^3x_i,\quad
+V_i=(x_i-x_{i-1})(B^3/3-\epsilon S),\quad c_i=n_i/V_i.
+++++
+
+For each shell with edges `l,h`, the harmonic moment is
+`xi=3(h+l)/(2(h^2+hl+l^2))`. Conductances join these moments to each other
+and to the two physical boundaries. Positive half-shell resistances are
+added before inversion, avoiding subtraction of nearby moments. These are
+total-transfer conductances; no extra face-area factor is applied.
+The resulting frozen geometry reproduces true shell averages of `A+B/r`.
+This exact harmonic consistency does not establish transient accuracy.
+
+The continuous intrinsic observation solves
+
+[stem]
+++++
+T_\Gamma(\chi-c_1)=\alpha^2\kappa(1-\epsilon\chi)(1-\chi).
+++++
+
+Its rationalized quadratic is evaluated in the deficit `w=1-chi`, retaining
+small positive rates near saturation. The observation carries no material
+inventory. A positive trace above a zero-amount initial liquid is a closure
+startup error, not hidden initial mass.
+
+== Implicit amount step
+
+A trial new stock defines the geometry and the integrated inward sweep
+`b_i=epsilon(1-x_i)(S_old-S_new)`. This uses the exact volume-coordinate
+identity, not a radius-velocity approximation. Interior transfer is
+`dt T_i(c_i-c_(i+1))+b_i c_i`. The outer transfer is signed for a controlled
+bath and zero for a closed wall.
+
+The existing intrinsic trace elimination supplies one interface transfer
+to a tridiagonal backward-Euler system. The scalar bracket solve matches
+solid loss to `dt alpha_new^2 kappa(1-chi)`. Its kinetic upper bound and
+positive-radius floor bound the search, followed by at most 32 safeguarded
+Illinois iterations. No uniqueness theorem for the coupled implicit stock
+root is claimed. A failed bracket, unresolved geometry, exhausted work,
+invalid range or excessive transfer residual refuses the step. The accepted
+input state is immutable.
+
+Near saturation, the same factorization solves a concentration-deficit
+system. Concentrations are never clipped. Every solve charges the inherited
+cell-solve budget. The diagnostic admits 1 to 4096 shells, `B` in `[1.25,65]`,
+`epsilon` in `[1e-4,0.25]`, `kappa` in `[1e-6,1e6]` and radius at least 0.5.
+Time-step, horizon and step-count limits follow the existing moving reference.
+
+The stock-root tolerance is `8 ulp(S_old)+1e-11 abs(release)`. A transfer
+smaller than stock-word resolution can therefore coexist with unchanged
+encoded stock. Signed and accumulated absolute interface residuals remain
+observable; they are not corrected by manufacturing or removing inventory.
+Per-cell balance, kinetic balance and full trajectory-ledger diagnostics
+check different obligations. None is an outward-rounded certificate.
+Each accepted step checks the full ledger using the returned state's encoded
+exchange delta. If a large existing exchange balance absorbs a small new
+transfer through rounding, that lost transfer counts against admission.
+
+== Verification and comparison meaning
+
+`MovingShells.lean` proves the volume-coordinate identities, shared-sweep
+geometric conservation, positive volume and harmonic resistance properties,
+the intrinsic stock closure and continuous trace uniqueness. It reuses
+`MovingKinetics` for eliminated kinetics and the Minerva-backed `MovingRadial`
+account for signed material conservation. The conservation theorem requires
+an exact amount update; measured floating residuals do not discharge that
+premise. These proofs do not establish Python refinement, nonlinear step
+existence, a PDE limit or a continuum error bound.
+
+The tests include 200 seeded geometries checked against exact rational
+shell integrals, harmonic transfer and resistance telescoping, constant-field
+geometric conservation, intrinsic trace equations across the admitted kinetic
+range, signed influx, closed capacity, exact saturated equilibrium, startup,
+time refinement and bounded refusal. Near-saturation tests retain positive
+deficits while exposing stock quantization.
+
+The comparison matrix uses nested one-, two-, three-, four-, eight- and
+sixteen-shell partitions, controlled and closed baths, clean initial liquid,
+and equal-amount enriched/depleted preparations. Bands either align with
+some coarse faces or cut across them. Initial means come from conservative
+projection of the reference field, with encoded amount discrepancies retained.
+
+Every matched observation separates:
+
+. Projected-reference minus original-reference release: preparation loss.
+. Reduced minus projected-reference release: dynamic closure discrepancy.
+. Reduced minus original-reference release: their signed sum.
+
+Independent 256/512-step and 128/256-cell reference comparisons record
+temporal and spatial sensitivity. Shell trajectories also use 256/512 steps.
+These differences are empirical indicators, not error enclosures. Cumulative
+release and release averaged over bins of width `0.015625` are both retained.
+The report records cell-solve counts without claiming matched-accuracy speedup;
+observable tolerances and preparation classes must be chosen before that claim.
+
+Source hashes are captured before and after the matrix. The output directory
+must be new. Progress and failure diagnostics go to the console; redirect
+stdout and stderr to retain a log. The machine-readable report is written
+only on success and includes all compared histories and the Python version.
+
+== First comparison, 2026-09-27
+
+The matrix completes 120 reduced and 120 cached reference trajectories.
+It uses `epsilon=0.2`, `kappa=1`, `B=5`, horizon `0.25`, and concentration
+`0.25` for the controlled bath. Non-clean preparations redistribute amount
+around a uniform concentration of `0.25`.
+The largest absolute discrepancies over ten preparation/bath cases and all
+16 observation times are below. Release is normalized by `4 pi a_initial^3
+c_sat`; bin rate uses the same amount divided by normalized time.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Shells |Preparation loss |Dynamic discrepancy |Total release discrepancy |Total bin-rate discrepancy
+|1 |0.01249 |0.04200 |0.04373 |0.3669
+|2 |0.01249 |0.01409 |0.02305 |0.2624
+|3 |0.002472 |0.004605 |0.006454 |0.1352
+|4 |0.0006206 |0.001522 |0.001616 |0.04362
+|8 |0.0001329 |0.0003628 |0.0003729 |0.01115
+|16 |0.00009056 |0.0001134 |0.0001391 |0.002368
+|===
+
+Columns are separate maxima; their sums need not equal the maximum total.
+Even within a case, preparation and dynamic discrepancies can cancel.
+For the controlled, unaligned enriched case, three shells give a maximum
+total release discrepancy of about `0.000411` despite preparation and dynamic
+maxima of `0.002472` and `0.002833`. Total agreement alone would overstate
+the quality of the retained state.
+
+For clean initial liquid with a controlled bath, preparation loss is zero.
+The maximum release discrepancy falls from `0.041999` at one shell to
+`0.001522`, `0.000337` and `0.0000676` at four, eight and sixteen shells.
+This supports refinement of the family, not a universal four-state closure.
+
+Maximum shell time sensitivity is `2.97e-5`; original-reference time and
+space sensitivities are `2.85e-5` and `1.37e-5`. These matter at sixteen
+shells. The maximum reduced trajectory ledger discrepancy is `1.09e-12`,
+accumulated absolute stock-interface residual `1.08e-12`, kinetic residual
+`2.65e-16` and individual cell residual `4.03e-15`. Initial amount encoding
+differs by at most `1.78e-15`.
+
+A 24-trajectory follow-up refines four representative sixteen-shell cases
+to 1024/2048 steps and projected references to 256/512 cells. The maximum
+remaining shell and reference time changes are `6.95e-6` and `6.84e-6`;
+the maximum reference space change is `9.91e-6`. Clean-start dynamic
+discrepancy remains `5.53e-5`. Unaligned enriched/depleted preparations still
+show separate preparation and dynamic contributions, with maximum dynamic
+discrepancy `6.48e-5`. These tests reduce numerical ambiguity without
+establishing a continuum error enclosure.
+
+At 512 time steps, the shell model uses 3072 cell-solves at order one,
+12288 at order four and 32768 to 49152 at order sixteen. The 128-cell
+reference uses 393216. These are work counts at equal step counts, not
+speedup measurements at equal error. Radius-floor handling, startup
+resolution, observable tolerances and more general kinetic or geometric
+regimes remain qualification work.
+
+The link:handoff.adoc[handoff continuation diagnostic] now compares original
+fine, reconstructed fine and coarse trajectories across intermediate-time
+reductions. Exact amount-encoding receipts, strict fine-capacity refusals and
+inherited preparation ambiguity qualify the reduction separately from the
+fixed-order dynamics above.

@@ -4,15 +4,15 @@
 
 use super::{CertReject, I256, MAX_WALL_NODES, WALL_FIELD_CAP};
 
-/// Verified summary for [`verify_1d_wall_staggered_work`] and [`verify_1d_wall_sbp_work`].
+/// Verified summary for [`verify_1d_wall_staggered_work`](super::super::verify_1d_wall_staggered_work) and [`verify_1d_wall_sbp_work`](super::super::verify_1d_wall_sbp_work).
 ///
 /// Both verifiers report integrated powers multiplied by [`Self::power_scale`] so integer
 /// arithmetic remains division-free:
-/// - [`verify_1d_wall_staggered_work`] sets `power_scale = 2`:
+/// - [`verify_1d_wall_staggered_work`](super::super::verify_1d_wall_staggered_work) sets `power_scale = 2`:
 ///   `kinetic_power_scaled = sum_{k=1}^{n-1} u[k] * force_scaled2[k - 1] = 2 * sum h u_k F_k` and
 ///   `magnetic_power_scaled = sum_{i=0}^{n-1} b[i] * b_dot_scaled2[i] = 2 * sum h b_i b_dot_i`,
 ///   so integrated physical powers are `kinetic_power_scaled / 2` and `magnetic_power_scaled / 2`.
-/// - [`verify_1d_wall_sbp_work`] sets `power_scale = 8` (combining `w_i = 2 W_i / h in {1, 2}`
+/// - [`verify_1d_wall_sbp_work`](super::super::verify_1d_wall_sbp_work) sets `power_scale = 8` (combining `w_i = 2 W_i / h in {1, 2}`
 ///   with `force_scaled4[i] = 4 h F_i` and `b_dot_scaled4[i] = 4 h b_dot_i`):
 ///   `kinetic_power_scaled = sum_{i=0}^{n-1} w_i * u[i] * force_scaled4[i] = 8 * sum W_i u_i F_i`
 ///   and `magnetic_power_scaled = sum_{i=0}^{n-1} w_i * b[i] * b_dot_scaled4[i] = 8 * sum W_i b_i b_dot_i`,

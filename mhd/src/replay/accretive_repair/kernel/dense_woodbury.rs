@@ -8,7 +8,7 @@ use super::woodbury::{
 use super::{ENDPOINT_CAP, FRAC_BITS, MAX_DENSE_DIM, RepairReject, U256};
 use crate::exact_limbs::{U512, u256_mul_wide, u512_add, u512_le};
 
-/// Verified conditional diagnostics returned by [`verify_dense_two_sided_woodbury_repair`].
+/// Verified conditional diagnostics returned by [`verify_dense_two_sided_woodbury_repair`](super::super::verify_dense_two_sided_woodbury_repair).
 ///
 /// The norms (`U`, `Y`, `Z`, `T`), solve residuals (`U - B Y`, `U - B^T Z`), and coarse defect
 /// (`I_r - T (I_r - (beta_f44 / 2^44) U^T Y)`) are unconditionally verified on the supplied F44
@@ -39,7 +39,7 @@ pub struct DenseWoodburySummary {
     pub cert: WoodburyCertificateSummary,
 }
 
-/// Outcome of [`verify_dense_two_sided_woodbury_repair`].
+/// Kernel outcome used by [`verify_dense_two_sided_woodbury_repair`](super::super::verify_dense_two_sided_woodbury_repair).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DenseWoodburyOutcome {
     /// Dense witness passed all residual, norm, margin, and conditional singular-value checks.

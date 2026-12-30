@@ -1,0 +1,108 @@
+= SYNTH-12 cap-64 local-innovation variogram arm
+
+This matched arm changes the stochastic parameterization while retaining the
+strongest tested local-dependence objective. Context owns the existing dense
+physical-token center. A separate bias-free causal filter maps the unchanged
+64-coordinate innovation into the packed 64-frame token and adds it before the
+existing cap-64 bound. Zero innovation is therefore exactly the context center.
+
+The filter is `1 -> 32 -> 32 -> 16`, uses kernel width `5` and dilations
+`[1, 4, 16]`, and has exactly `7,840` learned weights. Its receptive field spans
+the complete token without increasing innovation dimension or changing the
+versioned draw order. Bias is structurally absent, so the excitation branch
+cannot own an input-independent waveform.
+
+The frozen context, support, corpus, split, optimizer, seed, 3,072-step budget,
+eight evaluation seeds, direct baseline, and 32-token horizon remain unchanged.
+The objective remains `physical_haar_energy_variogram_score_v1`. Schema 12 binds
+the distinct
+`stochastic_physical_haar_local_innovation_mlp256_cap64_v1` topology; schema 11
+retains its closed historical vocabulary.
+
+== Closed decision
+
+The arm reuses the reviewed ordered analyzer from the matched variogram arm.
+Training and held-out true-prefix populations must each pass spectral flatness
+`< 20.0x`, zero-crossing rate `< 1.75x`, bounded-lag autocorrelation `> 0.80x`,
+and the path-local RMS cap. The held-out physical energy-score paired 95% upper
+bound must remain below the authenticated direct baseline. Feedback remains
+unread unless the complete one-step gate passes. The closed decisions remain
+`one_step_rejected`, `feedback_rejected`, and `feedback_stable`.
+
+== Execution
+
+Run only from a visible Terminal:
+
+[source,sh]
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-variogram-local-innovation-mlp256-cap64/run.command
+----
+
+The run directory is
+`$HELENA_RUN_ROOT/synth12-haar-macro-prior-stochastic-physical-haar-energy-variogram-local-innovation-mlp256-cap64`,
+or the same path under `${HELENA_RUNS:-./helena-runs}` when `HELENA_RUN_ROOT` is unset.
+Partial failure leaves no `completed` marker.
+
+== Listening review
+
+link:RESULT.adoc[`RESULT.adoc`] records the result; link:LISTENING_REVIEW.adoc[`LISTENING_REVIEW.adoc`] predeclares three cells, eight seeds, both arms, and controls.
+
+Preparation completed from clean revision `d62f185a` on the owner-only separate custody
+volume. The retained public package is
+`${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-local-innovation-architecture-listening-quality-v1`;
+link:listening-review-contract.json[`listening-review-contract.json`] pins preparation
+`sha256:c7a16dda...c3489d` and quality manifest `sha256:6237a637...19fa4`.
+
+That preparation is no longer eligible for handoff. The mounted custody device no
+longer matches the contract, and the private key plus both authenticated evaluation
+run directories are absent. The package is an orphaned historical artifact, not
+listening evidence. Recreate the two reports and their complete WAV grids before
+preparing a new versioned package from clean committed source. Do not weaken the
+device, key, or source checks to recover this preparation.
+
+The recreated reports and complete WAV grids are now pinned. Preparation from
+clean revision `a4b1824` created the disjoint `quality-v2` and
+`listening-key-v2` artifacts on custody device `16777243`; the retained version
+1 paths remain untouched. The current public package is
+`${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-local-innovation-architecture-listening-quality-v2`.
+The tracked preparation contract pins preparation `sha256:82d89dca...02962`,
+quality manifest `sha256:df934639...3a5f9`, and deferred ensemble manifest
+`sha256:3cd61d57...1b4da`.
+
+The reproducible preparation invocation is:
+
+----
+export HELENA_PARTICIPANT_ROOT=${HELENA_LISTENING_DIR:-./helena-listening-participant}
+./listening-review.command prepare
+----
+
+Do not rerun preparation or hand off the retained version 1 quality audio. Hand
+off only the version 2 package after the generated preparation contract is
+committed.
+
+The report-only blind triage tool can inspect the public package without the
+unblinding key:
+
+[source,sh]
+----
+/usr/bin/python3 -B \
+  ../synth12-haar-macro-prior-stochastic-physical-haar-energy-mlp256-cap64/clip_triage.py \
+  --package ${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-local-innovation-architecture-listening-quality-v2 \
+  --contract ./listening-review-contract.json \
+  --pretty > /tmp/synth12-local-innovation-clip-triage.json
+----
+
+Its attention queue is advisory only and preserves the blinded study. It cannot
+qualify either architecture or replace the declared ratings.
+
+After the listener returns a complete quality response, run:
+
+----
+./listening-review.command commit-quality /path/outside/repository/quality-response.json
+./listening-review.command publish-ensembles
+./listening-review.command commit-ensemble /path/outside/repository/ensemble-response.json
+./listening-review.command score
+----
+
+Keep generated responses outside the clean worktree. Every invocation requires `0700` custody; pin each contract before its next phase. The scorer
+rejects source, replacement, partial-response, mode/ACL, and device drift; the launcher maps modes.

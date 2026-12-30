@@ -132,6 +132,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "hce"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e72166aa26c6dce0d26b142e00d7d335fb0fbf707529d0fa13bcae20d4a9ee6"
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -155,7 +161,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "max"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "max-arith"
@@ -169,13 +175,15 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "mhd"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "max",
  "navier",
  "num-bigint",
+ "num-complex",
+ "num-rational",
+ "num-traits",
  "proptest",
- "rustfft",
  "thiserror",
 ]
 
@@ -193,11 +201,12 @@ dependencies = [
 
 [[package]]
 name = "navier"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "libc",
  "minerva",
  "navier-arith",
+ "navier-core",
  "navier-rounding",
  "num-bigint",
  "num-rational",
@@ -210,10 +219,10 @@ dependencies = [
 
 [[package]]
 name = "navier-action"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "hce",
  "navier-arith",
- "navier-core",
  "num-bigint",
  "num-integer",
  "num-rational",
@@ -233,19 +242,23 @@ dependencies = [
 
 [[package]]
 name = "navier-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "num-bigint",
+ "num-rational",
  "proptest",
+ "thiserror",
 ]
 
 [[package]]
 name = "navier-env"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
+ "hce",
  "navier",
  "navier-action",
  "navier-arith",
- "navier-core",
+ "navier-rounding",
  "num-bigint",
  "num-integer",
  "num-rational",
@@ -256,8 +269,9 @@ dependencies = [
 
 [[package]]
 name = "navier-rounding"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "hce",
  "num-bigint",
  "num-rational",
  "num-traits",

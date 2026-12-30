@@ -3,6 +3,7 @@
 mod action;
 mod convert;
 mod env;
+mod flow;
 mod hom_poly;
 mod simulation;
 mod unit_sign;
@@ -101,5 +102,6 @@ fn native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
 
     env::register(module)?;
+    flow::register(module)?;
     Ok(())
 }

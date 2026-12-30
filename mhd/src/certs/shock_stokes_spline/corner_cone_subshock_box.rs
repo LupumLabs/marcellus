@@ -11,13 +11,13 @@
 //! - Analytical conducting-box coercivity floor `R >= 135/16` and tightened sublevel `(M, L)`
 //!   pruning certificates (`1.211 < M < 2.1`, `L < 6.951` at `r = 10521/1000`).
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller-premise contracts. Companion real-analytic theorems reside in
 //! `proofs/Mhd/Frontiers/SharpKypBandwidthIrrationalSteinCornerCone.lean`.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     CONDUCTING_BOX_FLOOR_DEN, CONDUCTING_BOX_FLOOR_NUM, CORNER_3D_LOWER_DEN_SQ,

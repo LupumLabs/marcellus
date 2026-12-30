@@ -1,0 +1,98 @@
+= Result: frozen residual ownership is falsified
+
+Training date:: 2026-07-20
+Held-out evaluation date:: 2026-07-21
+Evaluation revision:: `d149e7f42023d487d0676682289aa06947525c1c`
+Training backend:: WGPU through Terminal
+Probe recipe:: `sha256:1f7b85655620203ff3b66ec6cdab632f729754a5cbdf953c3998fed5973ecfb0`
+WGPU evaluation report:: `sha256:5e71168f5e967a0dddbcf7e6bd41768b67d88bae608380a52eddb933f9bd35e1`
+CPU diagnostic report:: `sha256:e98efbf683f0899aea4f9c7f058b74b2b4c2b2257b1899936395f33d42597b9a`
+
+== Outcome
+
+The provenance-pinned held-out evaluator used six windows from reserved source
+group `000002`. WGPU froze the six windows as one batch in `22.3s`. The report
+passed recipe, checkpoint, source-weight, audio-digest, denominator, control,
+and finite-number validation, then failed closed because one-frame streaming did
+not agree with full WGPU decoding: maximum absolute difference was
+`5.92731e-4` and RMS difference was `1.37248e-4`, against the declared `1e-5`
+maximum tolerance. The failed marker and report are retained as evidence.
+
+A same-revision CPU diagnostic completed the entire freeze, five controls,
+attribution, and streaming evaluation in `9.55s` wall time and `17.27s` CPU
+time. Its Rayon-backed freeze path therefore avoided the former single-core
+bottleneck and was faster than WGPU for this small bounded workload. CPU full
+and one-frame streaming output were bit-exact. CPU and WGPU ownership metrics
+otherwise agree within backend floating-point variance.
+
+The CPU reads below are used for the decision because they satisfy the streaming
+contract. The WGPU reads lead to the same ownership conclusion.
+
+[cols="3,2,2,1",options="header"]
+|===
+|Criterion |Required |Observed |Result
+
+|Mean reconstruction error ratio
+|Below `1.28581x`
+|`1.18346x`
+|Pass
+
+|Energy tracking
+|At least `+0.95744`
+|`+0.99530`
+|Pass
+
+|Spectral tracking
+|At least `+0.25451`
+|`+0.80935`
+|Pass
+
+|Residual-RMS relative range
+|At least `1%`
+|`0.0000368%`
+|Fail
+
+|Signed residual fit
+|Materially better than zero latent
+|Identity `1.000934x`; zero `1.000867x`
+|Fail
+
+|Weight-conditioned ownership
+|Exceeds bias-only behavior
+|Effect RMS `0.0002042`; bias RMS `0.0003109`
+|Fail
+
+|Full/streaming equivalence
+|Maximum difference at most `1e-5`
+|CPU `0`; WGPU `5.92731e-4`
+|Backend-dependent
+|===
+
+== Control evidence
+
+The learned residual is effectively invariant. Identity residual RMS varies by
+only `3.67635e-7` of its mean across the six held-out windows. Pairing each
+carrier with the next window's latent changes mean reconstruction error RMS by
+only `3.16e-9`. Temporal averaging and latent-dimension rotation are likewise
+indistinguishable at the decision scale.
+
+Identity residual fit is slightly worse than zero latent by `6.64e-5` normalized
+error, and both have near-zero negative correlation with the signed target
+residual. The weight-conditioned effect is `0.6567x` bias-only RMS. Its isolated
+fit is marginally less poor than the bias component, but their full composition
+does not beat zero and contains no material held-out variation. The strong
+reconstruction energy and spectral tracking therefore come from the retained
+carrier, not learned residual ownership.
+
+== Decision
+
+Reject the independently owned causal residual decoder as the SYNTH-12 residual
+architecture. Do not extend training, sweep its optimizer or width, or retain
+its checkpoint as a baseline. Preserve the immutable run and evaluation reports
+as negative evidence.
+
+Use the Rayon CPU path for small bounded residual evaluations; WGPU startup and
+kernel initialization dominate at this scale. The WGPU streaming discrepancy is
+not worth repairing for this rejected probe. Any future architecture that reuses
+this causal stack on WGPU must first add a backend-specific full/streaming
+equivalence test and satisfy it before publication.

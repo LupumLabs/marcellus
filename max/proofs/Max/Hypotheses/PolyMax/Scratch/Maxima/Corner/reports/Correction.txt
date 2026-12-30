@@ -1,0 +1,88 @@
+Cubic corner correction, 20 December 2026
+=========================================
+
+Source. Probe/reports/Probe.txt, sections 3.3 and C. Original files preserved.
+Checks ran in /Volumes/helio-clytie/scratch/max/tmp/max.IMw1LlKX.
+See Corner/README.md for the commands.
+
+1. Exact result [Lean proved]
+
+Write the cubic coefficients in the order c, h1, h2, h3, l1, l2 used by Probe.
+The choice (1, -2, 3, t, -3/2, -(t+1)) gives weighted trace 2t-2 everywhere.
+It has no nondegenerate background maximum for t >= 1. The gradient after
+subtracting the inverse distance vanishes at (0,1). The Hessian there is
+diag(-1,t-2), so this is a nondegenerate maximum exactly when t < 2. It is
+also a strict local maximum in that range. The t=1 member is already present
+in the independent CheckCorner program and CheckCornerAlgebra file in Probe.
+The strict-trace member t=5/4 refutes C1 even with background exclusion imposed.
+
+The proofs use IsLocalMax and trivial left kernel of the actual iterated
+Frechet derivative. The latter is the plane version of the library test
+specialized there to three-space. A general C2 test in a proper normed space
+proves the equivalence with stationarity and a negative definite Hessian.
+All 37 public theorems in Local, Cubic, Family and Ellipse compile with
+warnings as errors and depend only on propext, Classical.choice and Quot.sound.
+
+2. Why a random search could miss it
+
+[Lean proved] Replace h2 by b and l1 by 3/2-b. The same point is a maximum
+exactly for (b-3)^2 < 2-t. At b=5/2 and t=5/4 the Hessian determinant is
+1/2. All five free continuous parameters are strictly inside the scale 3,
+trace cap 0.9 sampling box used for seed 19. The original family requires
+h2=3, at the upper endpoint of that box. The planted example inside the box
+shows that the cutoff alone cannot explain the null histogram.
+
+At a nonzero point z=(x,y), let s=h1+2h3, q=1/r^3, U=3y^2/r^5,
+A=h3-3cx+q and B=h2-3cy-3xy/r^5. The model Hessian has diagonal entries
+s-2A+U and A-U and mixed entry B. For a maximum the two linear coefficients
+are fixed by the gradient. The exact remaining test is
+  s < U,    (4A-s-3U)^2 + 8B^2 < (U-s)^2.
+This is the open ellipse proved in Ellipse.max_iff. Planting by solving for
+the linear coefficients substantially changes the sampling distribution.
+
+[Historical audit] The published table lists eight runs of 1500, totalling
+12000 models, of which 9000 were cubic and 3000 had a quartic term. The eight
+logs matching *corner*log in max.QVR01JJm corroborate these counts. Each has
+zero rejections and 1500 entries in the zero-maxima bin. I found no ninth
+run justifying the headline 13500. The generator's draw count changed between
+the first runs and the current source, as documented by Probe/README.md.
+The checked-in cmdCorner counts single maxima in its histogram but only
+prints individual models with maxima on both sides.
+
+[Float] Replay with Probe's pitJet and pitMaxima found no background maximum
+and one model maximum within 3e-16 of (0,1) for (b,t)=(3,1), (3,1.25),
+(3,1.75) and (2.5,1.25). The detector recognizes these examples. The
+independent CheckCorner program also found the t=1 member. With 100000
+planted candidates at cap 0.9 and seed 20261220, CheckCorner kept 875.
+All 875 fit the scale 3 box. It found no opposite-side partner. These
+observations do not certify coverage of any Newton scan.
+
+[Paper method, Float estimate] Fix the quadratic and cubic parts. Sending a
+proposed point to the linear part needed for stationarity has derivative
+minus the Hessian. On the negative definite locus this map is locally
+invertible. The change of variables with multiplicity integrates det H over
+points whose solved linear coefficients are in the box. Dividing by the area
+4*scale^4 gives the mean number of nondegenerate maxima under uniform linear
+sampling. Sampling a uniform angle and uniform log radius from 1/8 to 8 adds
+the area weight 2*pi*log(64)*r^2. The remaining parameters are sampled as in
+the cubic boxes. This computes a count on that annulus only.
+
+Sampling with 10 million proposals per box and seed 60798 gave
+  scale   trace cap   Hessian passed    also in box   mean       nominal SE
+    1         0           56239               0       0          --
+    0.3       0           56406               0       0          --
+    3         0           57484           57484       0.000425   0.000002
+    1         1           46501               0       0          --
+    0.3       0.9         47624               0       0          --
+    3         0.9         48505           48505       0.000327   0.000002
+The smaller seed-20261220 run gave 0.000427 and 0.000329. At 1500 draws per
+box the larger run suggests roughly 1.13 maxima across all six cubic runs
+on this annulus. The estimates are consistent with a search of limited
+power. Zero sampled weight is no proof of impossibility. These estimates
+do not determine how many maxima the historical draws actually had.
+
+3. Scope
+
+One maximum in a cubic model leaves the simultaneous opposite-side question
+and S1 open. A physical limit also needs a construction or obstruction for
+the attainable rescaled derivatives. The quartic branch is a separate issue.

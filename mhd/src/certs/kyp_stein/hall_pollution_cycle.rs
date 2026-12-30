@@ -11,12 +11,12 @@
 //!   real/complex transformed-correlation cycle product law, and 32-byte complex-interval
 //!   streaming memory budgets against 1 GiB.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     AnticommutingNoGainAudit, AnticommutingNoGainParams, Chordal3x3Audit, Chordal3x3Params,

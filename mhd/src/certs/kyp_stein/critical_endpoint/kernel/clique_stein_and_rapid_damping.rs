@@ -8,10 +8,10 @@
 use super::{CriticalEndpointKypSteinReject, abs_u64};
 use crate::exact_limbs::{u256_le, u256_lt, u256_mul_u128_exact};
 
-/// Maximum integer parameter accepted by [`verify_clique_stein_and_rapid_damping`].
+/// Maximum integer parameter accepted by [`verify_clique_stein_and_rapid_damping`](super::super::verify_clique_stein_and_rapid_damping).
 pub const MAX_CLIQUE_STEIN_PARAM: u64 = 10_000;
 
-/// Parameters for [`verify_clique_stein_and_rapid_damping`].
+/// Parameters for [`verify_clique_stein_and_rapid_damping`](super::super::verify_clique_stein_and_rapid_damping).
 ///
 /// Fixes all four `fixed_verify.cpp` defects:
 /// 1. Fully parametric (no hardcoded single tuple);
@@ -77,7 +77,7 @@ pub struct CliqueSteinDampingParams {
     pub m_odd_den: u64,
 }
 
-/// Audit record for [`verify_clique_stein_and_rapid_damping`].
+/// Audit record for [`verify_clique_stein_and_rapid_damping`](super::super::verify_clique_stein_and_rapid_damping).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CliqueSteinDampingAudit {
     /// Exact strictly positive leading principal minors `[det_1, det_2, det_3]` of `r_mat`.

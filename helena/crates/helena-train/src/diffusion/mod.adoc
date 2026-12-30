@@ -1,0 +1,105 @@
+= `helena-train::diffusion` — the diffusion training step
+:icons: font
+
+The training-time consumer of the generator subsystem. `DiffusionTrainer` is a
+single `TrainStep` that turns the variance-preserving objective into one autodiff
+optimization step; the generic `Trainer::run` loop drives it for cadence, logging,
+run metrics, and checkpoint scheduling. It owns the fallible step boundary, the
+seeded host RNG, optimizer state, and checkpoint projection. The objective
+identities are `helena::diffusion`'s and the network is any `Denoiser`.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the trainer has the shape it
+has*. The module rustdoc (`mod.rs`) is the API-level "what"; the cross-crate
+direction is
+link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`]
+(slice 2, "Diffusion `TrainStep`", and the objective-interior section); the slice
+history is `todos.adoc` `GEN~1` (`GEN-7` slice 3·train, slice 4b checkpoint;
+`GEN-9`/`GEN-10`/`GEN-11` levers). Source briefs:
+link:../../../../docs/lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[Part 1 — objective]
+and link:../../../../docs/lit-review/objective-design-scarce-data-latent-diffusion-prior.md[Part 1.5 — scarce-data interior].
+====
+
+== A `TrainStep`, not a loop
+
+The diffusion objective is exactly one `train_step`; everything around it (step
+cadence, loss logging, run-metric pooling, checkpoint scheduling) is the generic
+`Trainer` loop, reused unchanged. The loop treats metrics as best-effort (it warns
+and continues when output-latent statistics cannot be pooled) and never branches on
+the objective: the kind-specific decisions live in the step. So a new objective is a
+new `TrainStep`, not a new trainer, and the diffusion trainer additionally
+implements `SaveCheckpoint` to publish recoverable checkpoints on the loop's
+cadence. This is the seam payoff: the trainer composes with the same loop the L2
+baseline uses.
+
+== One v-MSE step; the scarce-data levers fold in without forking the graph
+
+The core step is the variance-preserving objective made concrete: standardize the
+target (`LatentNormalization`), draw a level, `diffuse` to `x_t`, regress the
+`velocity_target` with the velocity MSE `mean((v_hat − v_target)²)`, backward,
+optimizer step. The two scarce-data levers are `Option`s that default to *off*:
+
+* Min-SNR-γ weighting (`GEN-9`) is a `mul_scalar(velocity_min_snr_weight(clip))`
+  applied only when `Some`; when `None` the multiply is *absent from the graph*,
+  byte-identical to a plain MSE.
+* The logit-normal timestep density (`GEN-10`) biases the drawn level toward the
+  mid-SNR band when `Some`; when `None` it is the uniform `random_range` draw.
+
+Defaulting each to its identity is what lets the objective bakeoff vary one lever at
+a time against an unchanged baseline graph (the additive-slice doctrine, and the
+levers as defined in link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`]).
+The levers are that module's total functions; the trainer only chooses whether to
+apply them.
+
+== Fixed RNG draw order is a replay invariant
+
+The seeded `StdRng` makes a run reproducible only if the draw *sequence* is fixed:
+dropout flag, then schedule time, then the noise canvas, in that order, every step.
+The density lever is deliberately built so that its `None` arm preserves the legacy
+uniform draw byte-for-byte, so turning the density on perturbs *where* the level
+lands without silently shifting a baseline run's downstream noise draws.
+Reproducibility here is a property of a fixed draw order over a seeded generator,
+not an afterthought.
+
+== Condition dropout drops everything, and validates first
+
+The condition dropout that trains the null score (for the sampler's CFG to
+extrapolate from) drops *all* conditioning, temporal included, so the trained null
+is truly unconditional and matches the sampler's null pass
+(link:../../../helena-model/src/sampler/mod.adoc[`helena-model::sampler`]).
+Conditioning is validated before dropout so a dropped batch cannot hide malformed
+input. The loss must be finite before `backward`. At least one parameter gradient
+must exist, and all parameter gradients and their squares must be finite before
+Adam updates the denoiser and the trainer commits its RNG draws.
+
+== Training and inference devices
+
+`SteppableModule` owns the denoiser across by-value optimizer steps.
+`from_denoiser` checks the configuration, then validates both the visited
+parameters and the backbone's own state on its F32 autodiff device.
+
+`trained_denoiser` builds an inference snapshot with `Module::valid` and
+`Denoiser::project_unvisited_tensors`. It checks the complete projection on
+the same hardware without autodiff. Failure leaves the trainer usable.
+
+== Checkpoint projection
+
+`save_checkpoint` requires a valid inference snapshot before staging any
+files. It persists the denoiser's keyed weights, `LatentNorm`, and
+`CosineSchedule` together so the sampler recovers the trained target space.
+
+== Boundaries
+
+* The trainer owns RNG, optimizer state, autodiff, and checkpoint projection. The
+  objective math is link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`]'s
+  and the network is any `Denoiser`.
+* Continuous targets only: a non-`Continuous` target is an `Error::Unsupported`. The
+  RVQ objective (`GEN-6`) is a separate token-likelihood `TrainStep`.
+
+== References
+
+* link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`] — slice 2 (Diffusion `TrainStep`) and the objective interior.
+* link:../../../../docs/lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[objective brief]; link:../../../../docs/lit-review/objective-design-scarce-data-latent-diffusion-prior.md[scarce-data interior] (the levers).
+* PRD FR-035, §11.4, §12.2, NFR-010; `todos.adoc` `GEN~1` (`GEN-7` slice 3·train, slice 4b; `GEN-9`/`GEN-10`/`GEN-11`).
+* Objective core: link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`]. Inference twin: link:../../../helena-model/src/sampler/mod.adoc[`helena-model::sampler`]. Seam: link:../../../helena-model/src/denoiser/mod.adoc[`helena-model::denoiser`]. Backbone: link:../../../helena-model/src/unet/mod.adoc[`helena-model::unet`].

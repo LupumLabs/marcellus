@@ -1,0 +1,123 @@
+= SYNTH-12 bounded continuous-latent history profile
+:toc: macro
+:toclevels: 2
+:icons: font
+
+This report-only profile measures whether bounded causal history in an
+authenticated continuous codec latent carries information that is absent from a
+one-frame history and a source-preserving shuffled control. It is separate from
+the rejected phase-complete waveform/Haar macro prior and from its PCA
+tokenization profile. No waveform token, Haar coefficient, or FFT bin enters the
+regression target.
+
+toc::[]
+
+== Representation contract
+
+Each input is an exported `Latent<Continuous>` sidecar whose payload is finite
+`[frames, latent_dim]`. All sidecars must have the same positive shape and
+`TimeBase`; width and clock are derived from the authenticated sidecars rather
+than repeated in the manifest. Latent frames remain ordered. Flattening occurs
+only inside one fixed-history regression row and never changes the stored
+representation identity.
+
+The caller authenticates the manifest, codec artifact, and codec-evidence report
+before invocation. The profile records the consumed manifest digest and the two
+declared artifact digests, then authenticates the sidecars it reads. It does not
+locate or independently interpret the external codec artifacts.
+
+The manifest schema is closed:
+
+[source,json]
+----
+{
+  "schema_version": 1,
+  "codec_artifact_sha256": "<64 lowercase hex>",
+  "codec_evidence_sha256": "<64 lowercase hex>",
+  "sequences": [
+    {
+      "id": "train-0",
+      "source": "source-0",
+      "session": "session-0",
+      "population": "training",
+      "path": "train-0.latent.json",
+      "sha256": "<64 lowercase hex>"
+    }
+  ]
+}
+----
+
+Paths are normalized POSIX paths relative to `--latent-root`. Every path
+component must be non-symlink, and each sidecar must be a single-link regular
+file. Reads are performed through a no-follow file descriptor and are bounded
+before JSON parsing. The profile authenticates file bytes, hashes canonical
+shape/clock/float32 content to reject latent reuse, and requires training and
+held-out sessions to be disjoint. Each held-out source needs two sequences so
+the negative control can be a source-preserving derangement.
+
+The manifest is limited to one MiB, each sidecar to 64 MiB, the population to
+4,096 sequences and 16,777,216 scalar values, and the largest ridge input to
+2,048 features. Each materialized history matrix is additionally capped at
+8,388,608 elements before lag expansion. Oversized work fails before matrix
+construction.
+
+== Causal comparison
+
+The closed history set is `1`, `2`, `4`, `8`, `16`, and `32` latent frames.
+Every history predicts the frame at index `t` from `[t-H, t)` with zero
+lookahead. All comparisons begin at frame `32`, so candidate histories have the
+same targets and denominators.
+
+Per-dimension normalization and every ridge weight are fit on training frames
+only. Held-out paths are:
+
+* the standardized training mean;
+* the previous latent frame;
+* ridge prediction from the true causal prefix;
+* the same frozen ridge weights driven by a different held-out sequence from
+  the same source at the same frame index.
+
+Reports retain standardized MSE by sequence, overall and per-source true-prefix
+advantage, the effective ridge penalty, exact observation counts, and the true
+predictor's unexplained latent innovation. Innovation is characterized by
+standardized RMS, per-coordinate variance, and lag-1 first-difference scale. It
+is not named noise and receives no stochastic model.
+
+== Predeclared evidence floor
+
+This profile cannot replace codec qualification. The `codec_evidence_sha256`
+must bind an independently accepted report covering reconstruction, spectral
+preservation, responsiveness, latent stability, and full/stream equivalence.
+
+Before a learned temporal-prior arm, at least one history longer than one frame
+must show strictly positive true-prefix advantage over both the one-frame ridge
+history and the source-preserving shuffled prefix, overall and for every
+held-out source. This is a causal-information floor, not a model selection or
+quality claim. Equality, an overall-only improvement, or a source-local reversal
+does not clear the floor.
+
+The output has no `passes`, selected-history, representation-selection, or
+promotion field. `latent_bounded_history_profile_v1` does not select a block
+size, history mechanism, stochastic objective, or convolution topology and does
+not authorize a WGPU run.
+
+== Running
+
+The profile requires NumPy `1.26.2`:
+
+The command below assumes the workspace-provisioned `/usr/bin/python3`, including
+the pinned NumPy version. The executable fails closed if that exact version is
+not available; it does not fall back to an unpinned environment.
+
+[source,sh]
+----
+/usr/bin/python3 -B latent_history_profile.py \
+  --manifest /absolute/path/latent-history-manifest.json \
+  --latent-root /absolute/path/latents \
+  > /absolute/path/outside-inputs/latent-history-report.json
+----
+
+No authenticated replay is claimed by this implementation slice. Synthetic
+tests establish custody rejection, split isolation, zero-lookahead slicing,
+train-only fitting, source-preserving shuffling, bounded work, and recovery of a
+known second-order latent process.

@@ -1,5 +1,5 @@
 //! End-to-end RLVR showcase exercising all five verifiable `mhd::rlvr` task families,
-//! GRPO-style sibling rollout branching via `VecEnv::fork_group`, hermetic SHA-256
+//! GRPO-style sibling rollout branching via `VecEnv::fork_group`, SHA-256
 //! transcript replay via `replay_and_verify`, split-safe `BenchmarkSuite` evaluation,
 //! and the zero-dependency JSON agent interface.
 

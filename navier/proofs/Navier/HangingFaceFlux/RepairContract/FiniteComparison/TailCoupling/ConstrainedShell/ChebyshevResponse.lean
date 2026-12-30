@@ -140,11 +140,15 @@ theorem chebyshev_weightedResidual_le (n : ℕ) {θ β x : ℝ} (hθ : 0 ≤ θ)
       rw [div_mul_eq_div_div, div_pow]
       ring
 
-private def chebyshevRationalPair (x : ℚ) : ℕ → ℚ × ℚ
-  | 0 => (1, x)
-  | n + 1 =>
-    let values := chebyshevRationalPair x n
-    (values.2, 2 * x * values.2 - values.1)
+-- Kernel reduction alone checks this witness. Avoid generating an unsafe recursive twin.
+private noncomputable def chebyshevRationalPair (x : ℚ) (n : ℕ) : ℚ × ℚ :=
+  Nat.rec (motive := fun _ => ℚ × ℚ) (1, x)
+    (fun _ values => (values.2, 2 * x * values.2 - values.1)) n
+
+private theorem chebyshevRationalPair_succ (x : ℚ) (n : ℕ) :
+    chebyshevRationalPair x (n + 1) =
+      ((chebyshevRationalPair x n).2, 2 * x * (chebyshevRationalPair x n).2 -
+        (chebyshevRationalPair x n).1) := rfl
 
 private theorem chebyshevRationalPair_cast (x : ℚ) (n : ℕ) :
     ((chebyshevRationalPair x n).1 : ℝ) = (Chebyshev.T ℝ n).eval (x : ℝ) ∧
@@ -153,9 +157,9 @@ private theorem chebyshevRationalPair_cast (x : ℚ) (n : ℕ) :
   | zero => simp [chebyshevRationalPair]
   | succ n ih =>
     constructor
-    · simpa [chebyshevRationalPair, Int.natCast_succ] using ih.2
+    · simpa [chebyshevRationalPair_succ, Int.natCast_succ] using ih.2
     · rw [Int.natCast_succ, show (n : ℤ) + 1 + 1 = (n : ℤ) + 2 by omega, Chebyshev.T_add_two]
-      simp [chebyshevRationalPair, ih.1, ih.2]
+      simp [chebyshevRationalPair_succ, ih.1, ih.2]
 
 theorem preferredChebyshevBudget_eq :
     chebyshevBudget 26 (27 / 100) (11 / 40) =

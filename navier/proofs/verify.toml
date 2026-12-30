@@ -65,3 +65,171 @@ targets = [
     "Navier.ShearSchurCapture.Certificate",
     "Navier.ShearJetCapture.Certificate",
 ]
+
+[suite.exact-sum-proofs]
+captures = ["exact-sum", "exact-round", "wide-normalize"]
+
+[suite.exact-sum-proofs.lean]
+dir = "proofs"
+targets = [
+    "Navier.ExactRoundCapture.Binary",
+    "Navier.ExactSumCapture.ScaledTotal",
+    "Navier.ExactSumCapture.Population",
+    "Navier.ExactSumCapture.GroupUpdates",
+    "Navier.ExactSumCapture.Extrema",
+    "Navier.ExactSumCapture.RatePermutation",
+    "Navier.ExactSumCapture.SquareReport",
+    "Navier.WideCapture.Finite",
+    "Navier.WideCapture.Roundoff",
+    "Navier.WideCapture.FromSum",
+]
+
+[suite.staggered-proofs]
+captures = ["staggered", "flow-rk3", "flow-peak", "exact-sum", "exact-round", "wide-normalize"]
+
+[suite.staggered-proofs.lean]
+dir = "proofs"
+targets = [
+    "Navier.RK3Capture.BinaryAdvance",
+    "Navier.RK3Capture.InflowBalance",
+    "Navier.RK3Capture.ScalarResidual",
+    "Navier.RK3Capture.ScalarRates",
+    "Navier.RK3Capture.ScalarMass",
+    "Navier.RK3Capture.ScalarReadings",
+    "Navier.StaggeredCapture.HeldGradient",
+    "Navier.RK3Capture.WallArea",
+    "Navier.RK3Capture.ProjectionWork",
+    "Navier.RK3Capture.ProjectionCases",
+    "Navier.RK3Capture.ProjectionMean",
+    "Navier.RK3Capture.PeakEnergy",
+    "Navier.RK3Capture.MomentumPeaks",
+    "Navier.RK3Capture.MomentumAgreement",
+    "Navier.RK3Capture.EnergyLedger",
+    "Navier.RK3Capture.CertifiedEnergy",
+    "Navier.RK3Capture.Inviscid",
+    "Navier.RK3Capture.WideInputs",
+    "Navier.RK3Capture.WideArithmetic",
+    "Navier.RK3Capture.RateLayers",
+    "Navier.WideCapture.SquareRows",
+    "Navier.StaggeredCapture.Corner",
+    "Navier.StaggeredCapture.FluxRow",
+    "Navier.StaggeredCapture.SourcedRow",
+    "Navier.StaggeredCapture.ConvectionRow",
+    "Navier.StaggeredCapture.ViscosityRow",
+    "Navier.StaggeredCapture.BinaryMomentum",
+    "Navier.StaggeredCapture.MomentumGrid",
+    "Navier.StaggeredCapture.BinaryGradient",
+    "Navier.StaggeredCapture.BinaryDivergence",
+    "Navier.StaggeredCapture.MeasuredDivergence",
+]
+
+[suite.step-limit-proofs]
+captures = ["step-reciprocal", "step-significand", "step-roots", "step-envelope", "flow-rk3", "staggered", "exact-sum", "exact-round"]
+
+[suite.step-limit-proofs.lean]
+dir = "proofs"
+targets = [
+    "Navier.StepEnvelopeCapture.Certified",
+    "Navier.StepEnvelopeCapture.Spatial.Driven",
+]
+
+[suite.checkpoint-proofs]
+captures = ["checkpoint", "checkpoint-crc"]
+
+[suite.checkpoint-proofs.lean]
+dir = "proofs"
+targets = ["Navier.CheckpointCapture.Admission", "Navier.CrcCapture.Stream"]
+
+[suite.drag-proofs]
+captures = [
+    "drag", "staggered", "exact-sum", "exact-round", "flow-peak", "flow-rk3",
+    "step-reciprocal", "step-significand", "step-roots", "step-envelope",
+]
+
+[suite.drag-proofs.lean]
+dir = "proofs"
+targets = ["Navier.DragCapture.Report", "Navier.DragCapture.Envelope"]
+
+[suite.layout-proofs]
+captures = ["layout"]
+
+[suite.layout-proofs.lean]
+dir = "proofs"
+targets = ["Navier.LayoutCapture.Stencil"]
+
+[suite.probe-proofs]
+captures = [
+    "probe", "staggered", "exact-sum", "exact-round", "wide-normalize", "flow-rk3",
+    "step-reciprocal", "step-significand", "step-roots", "step-envelope",
+]
+
+[suite.probe-proofs.lean]
+dir = "proofs"
+targets = ["Navier.ProbeCapture.Wall"]
+
+[suite.ratio-proofs]
+captures = ["ratio", "exact-sum", "exact-round", "wide-normalize"]
+
+[suite.ratio-proofs.lean]
+dir = "proofs"
+targets = ["Navier.RatioCapture.Products", "Navier.RatioCapture.Flux"]
+
+[suite.line-proofs]
+captures = [
+    "line", "probe", "staggered", "exact-sum", "exact-round", "wide-normalize",
+    "flow-rk3", "step-reciprocal", "step-significand", "step-roots", "step-envelope",
+]
+
+[suite.line-proofs.lean]
+dir = "proofs"
+targets = ["Navier.LineCapture.Bounds"]
+
+[suite.cell-proofs]
+captures = [
+    "cell", "probe", "staggered", "exact-sum", "exact-round", "wide-normalize",
+    "flow-rk3", "step-reciprocal", "step-significand", "step-roots", "step-envelope",
+]
+
+[suite.cell-proofs.lean]
+dir = "proofs"
+targets = ["Navier.CellCapture.Binary"]
+
+[suite.statistics-proofs]
+captures = [
+    "statistics", "trace", "cell", "drag", "probe", "staggered", "exact-sum", "exact-round", "wide-normalize",
+    "flow-rk3", "step-reciprocal", "step-significand", "step-roots", "step-envelope",
+]
+
+[suite.statistics-proofs.lean]
+dir = "proofs"
+targets = [
+    "Navier.StatisticsCapture.Binary", "Navier.StatisticsCapture.Mixing",
+    "Navier.ExactSumCapture.Population",
+]
+
+[suite.sampling-proofs]
+captures = ["sampling", "exact-sum", "exact-round", "wide-normalize"]
+
+[suite.sampling-proofs.lean]
+dir = "proofs"
+targets = ["Navier.SamplingCapture.Resolution"]
+
+[suite.trace-proofs]
+captures = [
+    "trace", "ratio", "drag", "probe", "staggered", "exact-sum", "exact-round", "wide-normalize",
+    "flow-rk3", "step-reciprocal", "step-significand", "step-roots", "step-envelope",
+]
+
+[suite.trace-proofs.lean]
+dir = "proofs"
+targets = ["Navier.TraceCapture.Decision", "Navier.TraceCapture.TimeReport"]
+
+[suite.poisson-proofs]
+captures = [
+    "poisson", "probe", "staggered", "exact-sum", "exact-round", "wide-normalize",
+    "flow-rk3", "step-reciprocal", "step-significand", "step-roots", "step-envelope",
+]
+
+[suite.poisson-proofs.lean]
+dir = "proofs"
+targets = ["Navier.PoissonCapture.Projection", "Navier.PoissonCapture.Binary"]

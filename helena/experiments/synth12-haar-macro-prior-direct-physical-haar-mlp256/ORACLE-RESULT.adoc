@@ -1,0 +1,142 @@
+= Oracle result: gain and shape are independently disqualifying
+
+Status: *SELECT FACTORIZED TRUE-PREFIX ARM*.
+
+The frozen direct-physical checkpoint was evaluated at clean revision
+`719c42b6c566872e3cfee4491845096b21f7f352`. The launcher authenticated the
+original training, baseline evaluation, qualification, checkpoint, split,
+experiment, and corpus artifacts before scoring the same nine held-out cells,
+32 teacher-forced tokens per cell, two audio channels, and four Haar bands. It
+completed in `10m44s` with no failure marker.
+
+This diagnostic selects a mechanically identifiable gain-times-unit-RMS-shape
+training arm. It does not qualify the frozen checkpoint and does not select
+autoregressive training. Oracle shape repairs local error and correlation but
+retains the predicted level deficit. Oracle gain repairs level but exposes that
+the predicted shape remains locally inadequate. Both components therefore need
+an explicit, non-interchangeable learning contract.
+
+== Pinned evidence
+
+[cols="2,5",options="header"]
+|===
+|Artifact |Identity
+
+|Source revision
+|`719c42b6c566872e3cfee4491845096b21f7f352`
+
+|Frozen checkpoint recipe
+|`sha256:e5714cc1764af42583dd69df638936b58b910266846edcf329f3858b39b11cc3`
+
+|Frozen checkpoint weights
+|`sha256:ff0052333ad187ae207a145b0bb1d434e11ba57aa7778fe6653d9b238ff77c5b`
+
+|Oracle evaluation report
+|`sha256:2ca5a7e356f9c74d0e86979f898ce732824405939437d45c2d77739dc329a49f`
+
+|Oracle decision
+|`sha256:8b85988764eb36103e421832971b26c5a0662d3a37b27c52efc73c0a3f263919`
+|===
+
+The durable artifacts are
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-macro-prior-direct-physical-haar-mlp256/oracle-evaluation-report.json`
+and
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-macro-prior-direct-physical-haar-mlp256/oracle-evaluation-decision.json`.
+
+== Scored counterfactuals
+
+[cols="3,1,1,1,3",options="header"]
+|===
+|Teacher-forced control |Normalized error |Correlation |Reconstruction level |Reading
+
+|Direct physical baseline
+|`0.98128`
+|`0.14059`
+|`0.28299x`
+|Fails error and level.
+
+|Per-token nonnegative least-squares band gain
+|`0.90861`
+|`0.26895`
+|`0.27707x`
+|Passes error and correlation, but level remains disqualifying.
+
+|Predicted gain with oracle unit-RMS shape
+|`0.78494`
+|`0.83724`
+|`0.28157x`
+|Shape replacement strongly repairs fidelity while preserving the level deficit.
+
+|Oracle gain with predicted unit-RMS shape
+|`1.25091`
+|`0.15319`
+|`1.00133x`
+|Level replacement repairs amplitude and retains correlation, but magnifies shape error.
+|===
+
+The predeclared decision marks scale as material when the
+oracle-gain/predicted-shape control closes normalized error or reconstruction
+level while correlation stays within `0.01` of the baseline. It marks shape by
+the same rule on predicted-gain/oracle-shape. Both conditions are true, so
+`select_gain_times_unit_rms_shape_training = true`.
+
+== Band evidence
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Band |Target RMS |Predicted RMS |Predicted/target |Cosine |Oracle gain mean `[min, max]`
+
+|Low
+|`0.47532`
+|`0.13300`
+|`0.27981x`
+|`0.24064`
+|`0.79836 [0, 6.26075]`
+
+|Low-mid
+|`0.04770`
+|`0.00473`
+|`0.09915x`
+|`0.01927`
+|`0.37473 [0, 2.48877]`
+
+|High-mid
+|`0.02427`
+|`0.00233`
+|`0.09618x`
+|`0.00663`
+|`0.16871 [0, 4.07166]`
+
+|High
+|`0.01992`
+|`0.00177`
+|`0.08885x`
+|`0.01385`
+|`0.39367 [0, 3.61335]`
+|===
+
+Every band contains exactly `147,456` coefficients and 288 token instances.
+No target or prediction token has zero band energy. The low band retains some
+directional information, while the three higher bands are roughly `0.09x` to
+`0.10x` target RMS with near-zero cosine. The mean nonnegative least-squares
+gains remain below one because many token-band predictions point weakly or
+negatively toward the target; simply amplifying the monolithic output is not a
+solution.
+
+== Boundary
+
+The result supports the research brief's mixed local-identifiability diagnosis.
+The existing head has neither a sufficient level estimate nor a sufficient
+unit-shape estimate, and the two defects are obscured when 1,024 physical values
+share one unconstrained output. The next arm may change only that output
+parameterization. It must retain the frozen raw-code context, true-prefix
+one-step training, head capacity budget, physical objective, split, corpus,
+optimizer, and qualification controls.
+
+The representation boundary must expose one positive or nonnegative gain per
+token and Haar band, shared across audio lanes, plus one band shape normalized
+to unit RMS across both lanes and all coefficient frames. Gain and shape must be
+distinct types after validation; the physical token is their sole composition.
+The design must state a total zero-energy policy, bounded finite gain mapping,
+initialization, and loss terms before implementation. Do not add rollout,
+stochasticity, a learned decoder, or a new context network to this arm.

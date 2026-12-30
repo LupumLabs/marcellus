@@ -30,11 +30,34 @@ pub struct PeriodicMhd3 {
 pub struct MhdState<'a> {
     model: &'a PeriodicMhd3,
     fluid: StokesState3<'a>,
+    // The native Stokes frame starts at step zero on each restart.
+    step: u64,
     divergence: f64,
+    /// Lorentz load that the last accepted step measured at the installed velocity.
+    load: Option<(LoadKey, FaceAcceleration3<'a>)>,
+}
+
+/// With the model and the installed velocity, these inputs fix an electric load bit for bit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LoadKey {
+    induction: [u64; 3],
+    tolerance_amperes: u64,
+    max_iterations: usize,
+}
+
+impl LoadKey {
+    fn new(induction: [f64; 3], electric: SolveOptions) -> Self {
+        Self {
+            induction: induction.map(f64::to_bits),
+            tolerance_amperes: electric.tolerance_amperes.to_bits(),
+            max_iterations: electric.max_iterations,
+        }
+    }
 }
 
 /// Accuracy and iteration limits for a coupled step.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct StepLimits {
     /// Native Stokes tolerances and workspace bound. The momentum and work
     /// balance tolerances also apply with the candidate's own Lorentz load.
@@ -66,6 +89,8 @@ pub struct StepBudget {
     cancellation: Option<Stokes3Cancellation>,
     #[cfg(test)]
     before_commit: Option<fn(&Stokes3Cancellation)>,
+    #[cfg(test)]
+    potential_solves: std::sync::atomic::AtomicU32,
 }
 
 impl StepBudget {
@@ -76,6 +101,8 @@ impl StepBudget {
             cancellation: None,
             #[cfg(test)]
             before_commit: None,
+            #[cfg(test)]
+            potential_solves: Default::default(),
         }
     }
 
@@ -90,6 +117,8 @@ impl StepBudget {
             cancellation: Some(cancellation),
             #[cfg(test)]
             before_commit: None,
+            #[cfg(test)]
+            potential_solves: Default::default(),
         }
     }
 
@@ -121,8 +150,11 @@ impl StepBudget {
 mod acceleration;
 mod owned;
 mod receipt;
-pub use acceleration::{CouplingError, CouplingWorkspace, MAX_COUPLING_DEPTH};
-pub use owned::{CheckpointError, MhdCheckpoint, OwnedMhdState, OwnedStepReceipt, ReplayStepError};
+use acceleration::{AndersonHistory, StepScratch};
+pub use acceleration::{CouplingError, CouplingWorkspace, QuasiStaticWorkspace};
+#[cfg(any(test, feature = "cert"))]
+pub use owned::ReplayStepError;
+pub use owned::{CheckpointError, MhdCheckpoint, OwnedMhdState, OwnedStepReceipt};
 pub use receipt::StepReceipt;
 
 fn compute_base_fingerprint(
@@ -303,9 +335,27 @@ impl PeriodicMhd3 {
         if !nonnegative(divergence_limit) {
             return Err(Error::Limits);
         }
-        let fluid = self
-            .stokes
-            .state(velocity, filled(self.grid().cells(), 0.0)?, time)?;
+        self.admit_at(
+            velocity,
+            filled(self.grid().cells(), 0.0)?,
+            time,
+            0,
+            divergence_limit,
+        )
+    }
+
+    pub(crate) fn admit_at(
+        &self,
+        velocity: Vec<f64>,
+        pressure: Vec<f64>,
+        time: f64,
+        step: u64,
+        divergence_limit: f64,
+    ) -> Result<MhdState<'_>, Error> {
+        if !nonnegative(divergence_limit) {
+            return Err(Error::Limits);
+        }
+        let fluid = self.stokes.state(velocity, pressure, time)?;
         let divergence = self
             .stokes
             .divergence(fluid.current().velocity())?
@@ -316,7 +366,34 @@ impl PeriodicMhd3 {
         Ok(MhdState {
             model: self,
             fluid,
+            step,
             divergence,
+            load: None,
+        })
+    }
+
+    /// Build a transient [`MhdState`] reusing a divergence already measured for `velocity`.
+    pub(super) fn state_with_divergence(
+        &self,
+        velocity: Vec<f64>,
+        time: f64,
+        step: u64,
+        divergence: f64,
+        divergence_limit: f64,
+    ) -> Result<MhdState<'_>, Error> {
+        if !nonnegative(divergence_limit) {
+            return Err(Error::Limits);
+        }
+        check_divergence(divergence, divergence_limit)?;
+        let fluid = self
+            .stokes
+            .state(velocity, filled(self.grid().cells(), 0.0)?, time)?;
+        Ok(MhdState {
+            model: self,
+            fluid,
+            step,
+            divergence,
+            load: None,
         })
     }
 
@@ -348,6 +425,20 @@ impl PeriodicMhd3 {
         }
         check_divergence(source_divergence, limits.fluid.divergence)?;
         budget.check_cancellation()?;
+        let (endpoint_work, trial_work) = self.trial_work()?;
+        budget.require_work(trial_work)?;
+        Ok((endpoint_work, trial_work))
+    }
+
+    /// Native work credits sufficient for the given number of complete trials.
+    /// Electric iterations and numerical workspace have separate limits.
+    pub fn step_work_credits(&self, trials: NonZeroU32) -> Result<u64, Stokes3Error> {
+        let (_, work) = self.trial_work()?;
+        work.checked_mul(u64::from(trials.get()))
+            .ok_or(Stokes3Error::Work)
+    }
+
+    fn trial_work(&self) -> Result<(u64, u64), Stokes3Error> {
         let cells = u64::try_from(self.grid().cells()).map_err(|_| Stokes3Error::Work)?;
         // The endpoint measures three faces and one divergence per cell and
         // closes the balance against one deposit per cell.
@@ -357,7 +448,6 @@ impl PeriodicMhd3 {
             .prepare_work_credits()?
             .checked_add(endpoint_work)
             .ok_or(Stokes3Error::Work)?;
-        budget.require_work(trial_work)?;
         Ok((endpoint_work, trial_work))
     }
 
@@ -368,20 +458,28 @@ impl PeriodicMhd3 {
         options: SolveOptions,
         budget: &StepBudget,
     ) -> Result<ElectricEndpoint<'_>, Error> {
-        self.electric_with_induction(native, &self.induction, options, budget)
+        self.electric_with_induction(native, &self.induction, None, options, budget)
     }
 
     fn electric_with_induction(
         &self,
         native: &[f64],
         induction: &[[f64; 3]],
+        velocity_scratch: Option<&mut [[f64; 3]]>,
         options: SolveOptions,
         budget: &StepBudget,
     ) -> Result<ElectricEndpoint<'_>, Error> {
-        let velocity = transfer::reconstruct(self.grid(), self.transfer, native)?;
-        self.solve_and_scatter_with_induction(&velocity, induction, budget, |inputs| {
-            self.circuit.solve_potential(inputs, options)
-        })
+        if let Some(velocity) = velocity_scratch {
+            transfer::reconstruct_into(self.grid(), self.transfer, native, velocity)?;
+            self.solve_and_scatter_with_induction(velocity, induction, budget, |inputs| {
+                self.circuit.solve_potential(inputs, options)
+            })
+        } else {
+            let velocity = transfer::reconstruct(self.grid(), self.transfer, native)?;
+            self.solve_and_scatter_with_induction(&velocity, induction, budget, |inputs| {
+                self.circuit.solve_potential(inputs, options)
+            })
+        }
     }
 
     #[cfg(test)]
@@ -408,6 +506,10 @@ impl PeriodicMhd3 {
             boundary_inflow: &self.zero_inflow,
         };
         budget.check_cancellation()?;
+        #[cfg(test)]
+        budget
+            .potential_solves
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let result = solve(inputs);
         budget.check_cancellation()?;
         let solution = result?;
@@ -423,14 +525,24 @@ impl PeriodicMhd3 {
 }
 
 impl<'a> MhdState<'a> {
+    /// Geometry and material parameters of this trajectory.
+    pub const fn model(&self) -> &'a PeriodicMhd3 {
+        self.model
+    }
+
     /// Current time in s.
     pub fn time(&self) -> f64 {
         self.fluid.current().time()
     }
 
     /// Number of installed steps.
-    pub fn step(&self) -> u64 {
-        self.fluid.current().step()
+    pub const fn step(&self) -> u64 {
+        self.step
+    }
+
+    /// Maximum measured absolute velocity divergence of the installed state in 1/s.
+    pub const fn divergence(&self) -> f64 {
+        self.divergence
     }
 
     /// Current normal velocities in native face order, in m/s.
@@ -445,7 +557,9 @@ impl<'a> MhdState<'a> {
 
     /// Advance one backward-Euler step with a positive finite `timestep` in seconds.
     ///
-    /// Picard iteration starts from the installed velocity. Acceptance installs
+    /// Picard iteration starts from the electric load at the installed velocity.
+    /// A load that the previous step measured with the same induction and electric
+    /// options is reused. Acceptance installs
     /// the velocity, pressure and time together, after checking the candidate
     /// with its own electric load. The divergence limit applies to the
     /// installed source before any native work is charged.
@@ -465,7 +579,7 @@ impl<'a> MhdState<'a> {
         limits: StepLimits,
         budget: &mut StepBudget,
     ) -> Result<StepReceipt<'a>, Error> {
-        self.advance_inner(timestep, None, limits, budget, None)
+        self.advance_inner(timestep, None, limits, budget, None, None)
     }
 
     /// Advance one backward-Euler step using an explicit per-step uniform imposed
@@ -479,7 +593,45 @@ impl<'a> MhdState<'a> {
         limits: StepLimits,
         budget: &mut StepBudget,
     ) -> Result<StepReceipt<'a>, Error> {
-        self.advance_inner(timestep, Some(induction), limits, budget, None)
+        self.advance_inner(timestep, Some(induction), limits, budget, None, None)
+    }
+
+    /// Advance one backward-Euler step reusing `mhd`-owned scratch buffers from `workspace`.
+    ///
+    /// Uses Picard iteration when `workspace` was created with [`QuasiStaticWorkspace::for_model`]
+    /// and restarted Anderson mixing when created with [`QuasiStaticWorkspace::with_anderson`].
+    pub fn advance_with_workspace(
+        &mut self,
+        timestep: f64,
+        limits: StepLimits,
+        workspace: &mut QuasiStaticWorkspace,
+        budget: &mut StepBudget,
+    ) -> Result<StepReceipt<'a>, CouplingError> {
+        workspace.check_size(self.velocity().len())?;
+        let (scratch, history) = workspace.split_mut();
+        Ok(self.advance_inner(timestep, None, limits, budget, Some(scratch), history)?)
+    }
+
+    /// Advance one backward-Euler step under an explicit per-step induction `[Bx, By, Bz]` in T,
+    /// reusing `mhd`-owned scratch buffers from `workspace`.
+    pub fn advance_with_induction_and_workspace(
+        &mut self,
+        timestep: f64,
+        induction: [f64; 3],
+        limits: StepLimits,
+        workspace: &mut QuasiStaticWorkspace,
+        budget: &mut StepBudget,
+    ) -> Result<StepReceipt<'a>, CouplingError> {
+        workspace.check_size(self.velocity().len())?;
+        let (scratch, history) = workspace.split_mut();
+        Ok(self.advance_inner(
+            timestep,
+            Some(induction),
+            limits,
+            budget,
+            Some(scratch),
+            history,
+        )?)
     }
 
     /// Accelerate the coupled load equation with restarted Anderson mixing.
@@ -502,7 +654,8 @@ impl<'a> MhdState<'a> {
         budget: &mut StepBudget,
     ) -> Result<StepReceipt<'a>, CouplingError> {
         workspace.check_size(self.velocity().len())?;
-        Ok(self.advance_inner(timestep, None, limits, budget, Some(workspace))?)
+        let (scratch, history) = workspace.split_mut();
+        Ok(self.advance_inner(timestep, None, limits, budget, Some(scratch), Some(history))?)
     }
 
     /// Accelerate a step with restarted Anderson mixing under an explicit per-step
@@ -516,7 +669,15 @@ impl<'a> MhdState<'a> {
         budget: &mut StepBudget,
     ) -> Result<StepReceipt<'a>, CouplingError> {
         workspace.check_size(self.velocity().len())?;
-        Ok(self.advance_inner(timestep, Some(induction), limits, budget, Some(workspace))?)
+        let (scratch, history) = workspace.split_mut();
+        Ok(self.advance_inner(
+            timestep,
+            Some(induction),
+            limits,
+            budget,
+            Some(scratch),
+            Some(history),
+        )?)
     }
 
     fn advance_inner(
@@ -525,10 +686,12 @@ impl<'a> MhdState<'a> {
         induction_override: Option<[f64; 3]>,
         limits: StepLimits,
         budget: &mut StepBudget,
-        mut mixer: Option<&mut CouplingWorkspace>,
+        scratch: Option<&mut StepScratch>,
+        mut mixer: Option<&mut AndersonHistory>,
     ) -> Result<StepReceipt<'a>, Error> {
         let model = self.model;
         let source_time = self.time();
+        let next_step = self.step.checked_add(1).ok_or(Stokes3Error::Time)?;
         let (endpoint_work, trial_work) = model.preflight_step(
             source_time,
             self.divergence,
@@ -537,20 +700,47 @@ impl<'a> MhdState<'a> {
             limits,
             budget,
         )?;
-        let induction_owned = match induction_override {
-            Some(b) => Some(filled(model.grid().face_count(), b)?),
-            None => None,
+        let (mut velocity_scratch, induction_scratch, mut heat_scratch) = match scratch {
+            Some(s) => (
+                Some(s.reconstructed_velocity.as_mut_slice()),
+                Some(s.induction.as_mut_slice()),
+                Some(&mut s.cell_heat),
+            ),
+            None => (None, None, None),
         };
-        let induction_slice: &[[f64; 3]] = induction_owned.as_deref().unwrap_or(&model.induction);
+        let induction_owned;
+        let induction_slice: &[[f64; 3]] = match (induction_override, induction_scratch) {
+            (Some(b), Some(buf)) => {
+                buf.fill(b);
+                buf
+            }
+            (Some(b), None) => {
+                induction_owned = filled(model.grid().face_count(), b)?;
+                &induction_owned
+            }
+            (None, _) => &model.induction,
+        };
 
+        let key = LoadKey::new(
+            induction_override.unwrap_or(model.default_induction),
+            limits.electric,
+        );
         let mut acceleration = if let Some(history) = &mut mixer {
             history.reset(self.velocity(), timestep);
             model
                 .stokes
                 .force(filled(model.grid().face_count(), 0.0)?)?
+        } else if let Some((_, load)) = self.load.take_if(|(last, _)| *last == key) {
+            load
         } else {
             model
-                .electric_with_induction(self.velocity(), induction_slice, limits.electric, budget)?
+                .electric_with_induction(
+                    self.velocity(),
+                    induction_slice,
+                    velocity_scratch.as_deref_mut(),
+                    limits.electric,
+                    budget,
+                )?
                 .acceleration
         };
         let mut iteration = 0;
@@ -565,6 +755,7 @@ impl<'a> MhdState<'a> {
             let endpoint = model.electric_with_induction(
                 candidate.velocity().as_slice(),
                 induction_slice,
+                velocity_scratch.as_deref_mut(),
                 limits.electric,
                 budget,
             )?;
@@ -593,6 +784,23 @@ impl<'a> MhdState<'a> {
                     limit: limits.fluid.work_balance,
                 }
                 .into())
+            } else if let Some(heat_buf) = heat_scratch.as_deref_mut() {
+                energy::account_into(
+                    model.grid(),
+                    &endpoint.solution,
+                    &diagnostic,
+                    limits.energy_joules,
+                    budget,
+                    heat_buf,
+                )
+                .and_then(|(energy, ceiling)| {
+                    let mut owned_heat = Vec::new();
+                    owned_heat
+                        .try_reserve_exact(heat_buf.len())
+                        .map_err(|_| Error::Allocation)?;
+                    owned_heat.extend_from_slice(heat_buf);
+                    Ok((energy, ceiling, owned_heat))
+                })
             } else {
                 energy::account(
                     model.grid(),
@@ -608,7 +816,7 @@ impl<'a> MhdState<'a> {
                     let receipt = StepReceipt {
                         source_time,
                         endpoint_time: candidate.time(),
-                        step: candidate.step(),
+                        step: next_step,
                         coupling_iterations: iteration,
                         max_momentum_residual: momentum,
                         max_divergence: diagnostic.maximum_divergence,
@@ -626,7 +834,9 @@ impl<'a> MhdState<'a> {
                     }
                     budget.check_cancellation()?;
                     trial.commit();
+                    self.step = next_step;
                     self.divergence = receipt.max_divergence;
+                    self.load = Some((key, endpoint.acceleration));
                     return Ok(receipt);
                 }
                 Err(
@@ -659,6 +869,24 @@ impl<'a> MhdState<'a> {
 }
 
 impl StepLimits {
+    /// Use explicit Stokes and potential solver settings. Tolerances must be
+    /// finite and nonnegative. Stepping rechecks them after any edits.
+    pub fn new(
+        fluid: Stokes3Limits,
+        electric: SolveOptions,
+        coupling_iterations: NonZeroU32,
+        energy_joules: f64,
+    ) -> Result<Self, Error> {
+        let limits = Self {
+            fluid,
+            electric,
+            coupling_iterations,
+            energy_joules,
+        };
+        limits.validate()?;
+        Ok(limits)
+    }
+
     pub(super) fn validate(self) -> Result<(), Error> {
         if [
             self.fluid.momentum,

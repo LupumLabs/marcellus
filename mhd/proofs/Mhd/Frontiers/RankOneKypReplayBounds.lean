@@ -92,6 +92,9 @@ private theorem diagonal (hx : u.Holds x) (h : 0 ≤ x) :
   obtain ⟨_, _, hp, hn, rfl⟩ := hx
   exact_mod_cast hn.1.trans ((sub_nonneg.mp h).trans hp.2)
 
+private theorem floor (hx : u.Holds x) (h : 0 ≤ x) : (u.plus.lo : ℝ) ≤ x := by
+  simpa only [max_eq_left h] using hx.plus.1
+
 theorem minor_false (hx : u.Holds x) (hy : v.Holds y) (hz : w.Holds z)
     {i' j' : Signed} {a b : ℝ} (ha : i'.Holds a) (hb : j'.Holds b)
     (h : 0 ≤ x ∧ 0 ≤ y ∧ 0 ≤ x * y - z ^ 2) (hx' : x ≤ a) (hy' : y ≤ b) :
@@ -106,9 +109,13 @@ theorem minor_false (hx : u.Holds x) (hy : v.Holds y) (hz : w.Holds z)
   have yu : y ≤ ((min v.plus.hi j'.plus.hi : Nat) : ℝ) := by
     rw [Nat.cast_min]
     exact le_min hv' (hy'.trans hj')
+  have fu : u.plus.lo ≤ i'.plus.hi := by
+    exact_mod_cast (floor hx h.1).trans (hx'.trans hi')
+  have fv : v.plus.lo ≤ j'.plus.hi := by
+    exact_mod_cast (floor hy h.2.1).trans (hy'.trans hj')
   have hd : w.sq.lo ≤ min u.plus.hi i'.plus.hi * min v.plus.hi j'.plus.hi := by
     exact_mod_cast hz.sq.1.trans ((sub_nonneg.mp h.2.2).trans
       (mul_le_mul xu yu h.2.1 (Nat.cast_nonneg _)))
-  simp [minor, hu.not_gt, hv.not_gt, hi.not_gt, hj.not_gt, hd.not_gt]
+  simp [minor, hu.not_gt, hv.not_gt, hi.not_gt, hj.not_gt, fu.not_gt, fv.not_gt, hd.not_gt]
 
 end Mhd.RankOneKypReplay

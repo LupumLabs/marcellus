@@ -88,7 +88,7 @@ pub struct TwoTempSonicResonanceParams {
     pub a_den: u64,
 }
 
-/// Exact audit outcome for [`verify_two_temp_sonic_and_resonance`].
+/// Exact audit outcome for [`verify_two_temp_sonic_and_resonance`](super::verify_two_temp_sonic_and_resonance).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwoTempSonicResonanceAudit {
     /// Exact downstream sonic regime (`s < 19/15`, `s == 19/15`, or `s > 19/15`).
@@ -223,7 +223,7 @@ pub struct IsothermalSubshockParams {
     pub u_den: u64,
 }
 
-/// Exact audit outcome for [`audit_isothermal_subshock_necessary_conditions`].
+/// Exact audit outcome for [`audit_isothermal_subshock_necessary_conditions`](super::audit_isothermal_subshock_necessary_conditions).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IsothermalSubshockAudit {
     /// Whether `D(u_R, T_j) < 0` and `D(u_L, T_j) > 0`, which (by convexity of `8 u^2 - 5 J u + 2 T_j`)
@@ -350,7 +350,7 @@ pub struct Corner3dEnvelopeParams {
     pub target_den: u64,
 }
 
-/// Exact audit outcome for [`verify_corner_3d_inf_sup_envelope`].
+/// Exact audit outcome for [`verify_corner_3d_inf_sup_envelope`](super::verify_corner_3d_inf_sup_envelope).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corner3dEnvelopeAudit {
     /// Active branch realizing `min(1, b/sqrt(a), c/sqrt(b))`.
@@ -490,7 +490,7 @@ pub struct Corner3dPowerLawConeParams {
     pub p3_den: u64,
 }
 
-/// Exact audit outcome for [`verify_corner_3d_power_law_cone`].
+/// Exact audit outcome for [`verify_corner_3d_power_law_cone`](super::verify_corner_3d_power_law_cone).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corner3dPowerLawConeAudit {
     /// Whether `(p_1, p_2, p_3)` lies in the exact uniform 3D stability cone
@@ -605,7 +605,7 @@ pub struct ConductingBoxSublevelParams {
     pub l_hi_den: u64,
 }
 
-/// Exact audit outcome for [`verify_conducting_box_sublevel_pruning`].
+/// Exact audit outcome for [`verify_conducting_box_sublevel_pruning`](super::verify_conducting_box_sublevel_pruning).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConductingBoxSublevelAudit {
     /// Whether `r < 135/16`, in which case the admissible sublevel `{w : R(w) <= r}` is empty.

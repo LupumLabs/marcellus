@@ -9,29 +9,23 @@ mod workspace;
 pub use newton::MAX_KRYLOV_DIMENSION;
 pub use workspace::HallCtWorkspace;
 
-use std::{
-    num::NonZeroU32,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+use std::{num::NonZeroU32, sync::Arc};
+
+#[cfg(any(test, feature = "cert"))]
+use super::certify::{
+    LayerCertificate, LayerError, LayerWitness, MaterialCertificate, MaterialError, check_layered,
+    check_material,
 };
-
-static NEXT_RUN_ID: AtomicU64 = AtomicU64::new(1);
-
-fn next_run_id() -> u64 {
-    NEXT_RUN_ID.fetch_add(1, Ordering::Relaxed)
-}
+use super::try_vec_filled;
 
 use super::{
     HallCtBudget, HallCtControl, HallCtError, HallCtModel, HallCtStage,
     arith::{ScaledPairErr, ScaledVal, exact_mul_pair, midpoint_exact},
     certify::{
         CertifyError, DirectionalCertificate, DirectionalError, FrozenCertificate, FrozenCriterion,
-        FrozenError, LayerCertificate, LayerError, LayerWitness, MaterialCertificate,
-        MaterialError, ResistiveCoercivityCertificate, TemporalCertificate, TemporalError,
-        TemporalInput, TemporalScratch, check_directional, check_frozen, check_layered,
-        check_material, check_resistive_coercivity,
+        FrozenError, ResistiveCoercivityCertificate, TemporalCertificate, TemporalError,
+        TemporalInput, TemporalScratch, check_directional, check_frozen,
+        check_resistive_coercivity,
     },
     check_finite,
     energy_replay::{EnergyCheck, TrialEnergy},
@@ -40,7 +34,6 @@ use super::{
         external_work, forward_curl_exact, forward_curl_f64_terms, magnetic_energy, max_abs_scaled,
         max_divergence, model_volume_exact,
     },
-    try_vec_filled,
 };
 
 /// Maximum Anderson acceleration history depth supported by [`HallCtWorkspace`].
@@ -76,40 +69,136 @@ impl HallCtLimits {
     }
 }
 
-/// Measured diagnostics for one accepted Hall-CT midpoint step (`'static`).
+/// Measurements for a Hall-CT midpoint step that passed acceptance checks.
+///
+/// A prepared step can still be cancelled. Only [`PreparedHallStep::commit`]
+/// installs its endpoint.
+///
+/// ```compile_fail,E0616
+/// fn rewrite_energy_defect(receipt: &mut mhd::hall_ct::HallCtReceipt) {
+///     receipt.energy_defect = 0.0;
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HallCtReceipt {
+    source_time: f64,
+    endpoint_time: f64,
+    duration: f64,
+    step: u64,
+    iterations: u32,
+    max_faraday_residual: f64,
+    max_divergence: f64,
+    magnetic_energy_before: f64,
+    magnetic_energy_after: f64,
+    ohmic_dissipation: f64,
+    external_work: f64,
+    energy_defect: f64,
+    guide_flux: [f64; 3],
+    midpoint_norm_inf: f64,
+}
+
+impl HallCtReceipt {
     /// Time before the step in seconds.
-    pub source_time: f64,
-    /// Installed endpoint time in seconds.
-    pub endpoint_time: f64,
+    pub const fn source_time(&self) -> f64 {
+        self.source_time
+    }
+
+    /// Endpoint time in seconds.
+    pub const fn endpoint_time(&self) -> f64 {
+        self.endpoint_time
+    }
+
     /// Timestep duration in seconds.
-    pub duration: f64,
-    /// Monotone installed step number, starting at one.
-    pub step: u64,
+    pub const fn duration(&self) -> f64 {
+        self.duration
+    }
+
+    /// Endpoint step number, starting at one.
+    pub const fn step(&self) -> u64 {
+        self.step
+    }
+
     /// Nonlinear midpoint iterations needed to accept the step.
-    pub iterations: u32,
+    pub const fn iterations(&self) -> u32 {
+        self.iterations
+    }
+
     /// Maximum absolute Faraday residual `|b_1 - b_0 + dt * curl(E(m))|` in Wb.
-    pub max_faraday_residual: f64,
+    pub const fn max_faraday_residual(&self) -> f64 {
+        self.max_faraday_residual
+    }
+
     /// Maximum absolute cell flux divergence at the endpoint in Wb.
-    pub max_divergence: f64,
+    pub const fn max_divergence(&self) -> f64 {
+        self.max_divergence
+    }
+
     /// Discrete Hodge magnetic energy before the step.
-    pub magnetic_energy_before: f64,
+    pub const fn magnetic_energy_before(&self) -> f64 {
+        self.magnetic_energy_before
+    }
+
     /// Discrete Hodge magnetic energy after the step.
-    pub magnetic_energy_after: f64,
+    pub const fn magnetic_energy_after(&self) -> f64 {
+        self.magnetic_energy_after
+    }
+
     /// Integrated discrete Ohmic dissipation `dt * P_ohmic(m) >= 0`.
-    pub ohmic_dissipation: f64,
+    pub const fn ohmic_dissipation(&self) -> f64 {
+        self.ohmic_dissipation
+    }
+
     /// Signed work injected by external edge EMF `dt * P_ext(m)`.
-    pub external_work: f64,
+    pub const fn external_work(&self) -> f64 {
+        self.external_work
+    }
+
     /// Signed discrete energy balance residual `(E_1 - E_0) + dt * P_ohmic - dt * P_ext`.
-    pub energy_defect: f64,
-    /// Mean endpoint face-integrated guide flux `[gx, gy, gz]`.
+    pub const fn energy_defect(&self) -> f64 {
+        self.energy_defect
+    }
+
+    /// Rounded endpoint means of the face-integrated fluxes `[gx, gy, gz]`.
     ///
-    /// Preserved identically when `faraday_residual == 0`; nonzero `faraday_residual`
-    /// allows componentwise mean drift up to `faraday_residual`.
-    pub guide_flux: [f64; 3],
+    /// An exact Faraday solve preserves each mean. The residual limit bounds
+    /// the drift of each exact mean. Separately rounded means can differ by more.
+    pub const fn guide_flux(&self) -> [f64; 3] {
+        self.guide_flux
+    }
+
     /// Infinity norm `||m||_inf` of the converged midpoint flux.
-    pub midpoint_norm_inf: f64,
+    pub const fn midpoint_norm_inf(&self) -> f64 {
+        self.midpoint_norm_inf
+    }
+}
+
+/// Only a committed step of this run can supply replay evidence.
+#[cfg(any(test, feature = "cert"))]
+#[derive(Debug)]
+struct ReplayHistory {
+    run_id: u64,
+    previous_flux: Vec<[f64; 3]>,
+    last: Option<CommittedStep>,
+}
+
+#[cfg(any(test, feature = "cert"))]
+#[derive(Debug)]
+struct CommittedStep {
+    duration: f64,
+    unforced: bool,
+}
+
+#[cfg(any(test, feature = "cert"))]
+impl ReplayHistory {
+    fn fresh(previous_flux: Vec<[f64; 3]>) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_RUN_ID: AtomicU64 = AtomicU64::new(1);
+        Self {
+            run_id: NEXT_RUN_ID.fetch_add(1, Ordering::Relaxed),
+            previous_flux,
+            last: None,
+        }
+    }
 }
 
 /// Evolving `'static` Hall-CT state owning a shared `Arc<HallCtModel>`.
@@ -117,14 +206,11 @@ pub struct HallCtReceipt {
 pub struct HallCtState {
     model: Arc<HallCtModel>,
     flux: Vec<[f64; 3]>,
-    previous_flux: Vec<[f64; 3]>,
-    has_previous_flux: bool,
     time: f64,
     step: u64,
     divergence: f64,
-    run_id: u64,
-    last_step_duration: Option<f64>,
-    last_step_unforced: bool,
+    #[cfg(any(test, feature = "cert"))]
+    history: ReplayHistory,
 }
 
 impl Clone for HallCtState {
@@ -132,20 +218,11 @@ impl Clone for HallCtState {
         Self {
             model: Arc::clone(&self.model),
             flux: self.flux.clone(),
-            previous_flux: if self.model.resistivity() == 0.0 {
-                vec![[0.0; 3]; self.flux.len()]
-            } else {
-                Vec::new()
-            },
-            has_previous_flux: false,
             time: self.time,
             step: self.step,
             divergence: self.divergence,
-            // Mint a fresh run identity so a cloned branch cannot graft predecessor receipts
-            // or claim pre-clone transition provenance.
-            run_id: next_run_id(),
-            last_step_duration: None,
-            last_step_unforced: false,
+            #[cfg(any(test, feature = "cert"))]
+            history: ReplayHistory::fresh(vec![[0.0; 3]; self.history.previous_flux.len()]),
         }
     }
 }
@@ -177,6 +254,7 @@ impl<'s, 'w> PreparedHallStep<'s, 'w> {
     pub const fn receipt(&self) -> &HallCtReceipt {
         &self.receipt
     }
+    #[cfg(any(test, feature = "cert"))]
     pub(in crate::hall_ct) fn source_flux(&self) -> &[[f64; 3]] {
         self.state.flux()
     }
@@ -207,6 +285,7 @@ impl<'s, 'w> PreparedHallStep<'s, 'w> {
         Ok((self, certificate))
     }
 
+    #[cfg(any(test, feature = "cert"))]
     /// Check a periodic x-line witness against this unforced, pure Hall transition.
     ///
     /// Bills one line pass and one grid pass. The installed field and material
@@ -231,6 +310,7 @@ impl<'s, 'w> PreparedHallStep<'s, 'w> {
         Ok((self, certificate))
     }
 
+    #[cfg(any(test, feature = "cert"))]
     /// Compare this unforced pure Hall model with a registered periodic
     /// reciprocal profile. Each chain must fit `max_prefix` in units of
     /// `2 dx / sampling.scale()`, including input and rounding uncertainty.
@@ -311,7 +391,8 @@ impl<'s, 'w> PreparedHallStep<'s, 'w> {
     /// because step-constant external EMF drops out of `dF(m)`. Reuses the exact
     /// midpoint current already assembled during preparation with zero heap
     /// allocation, billing one grid pass when `hall_coeff_sup > 0`. Refusal drops
-    /// the candidate while retaining billed credits.
+    /// the candidate while retaining billed credits. Success does not establish
+    /// time accuracy.
     pub fn certify_resistive_coercivity(
         self,
         budget: &mut HallCtBudget,
@@ -332,19 +413,21 @@ impl<'s, 'w> PreparedHallStep<'s, 'w> {
     /// dropping `PreparedHallStep` without committing leaves the installed
     /// state untouched while retaining charged budget credits.
     pub fn commit(self) -> HallCtReceipt {
-        if !self.state.previous_flux.is_empty() {
-            std::mem::swap(&mut self.state.previous_flux, &mut self.state.flux);
-            std::mem::swap(&mut self.state.flux, self.candidate_flux);
-            self.state.has_previous_flux = true;
-        } else {
-            std::mem::swap(&mut self.state.flux, self.candidate_flux);
-            self.state.has_previous_flux = false;
+        #[cfg(any(test, feature = "cert"))]
+        {
+            let history = &mut self.state.history;
+            if !history.previous_flux.is_empty() {
+                std::mem::swap(&mut history.previous_flux, &mut self.state.flux);
+            }
+            history.last = Some(CommittedStep {
+                duration: self.receipt.duration,
+                unforced: self.unforced,
+            });
         }
+        std::mem::swap(&mut self.state.flux, self.candidate_flux);
         self.state.time = self.receipt.endpoint_time;
         self.state.step = self.receipt.step;
         self.state.divergence = self.receipt.max_divergence;
-        self.state.last_step_duration = Some(self.receipt.duration);
-        self.state.last_step_unforced = self.unforced;
         *self.has_valid_midpoint = true;
         self.receipt
     }
@@ -384,6 +467,16 @@ impl HallCtState {
         time: f64,
         divergence_limit: f64,
     ) -> Result<Self, HallCtError> {
+        Self::admit_at(model, flux, time, 0, divergence_limit)
+    }
+
+    pub(crate) fn admit_at(
+        model: Arc<HallCtModel>,
+        flux: Vec<[f64; 3]>,
+        time: f64,
+        step: u64,
+        divergence_limit: f64,
+    ) -> Result<Self, HallCtError> {
         validate_state_inputs(model.site_count(), &flux, time, divergence_limit)?;
         let divergence = max_divergence(&model, &flux)?;
         if divergence > divergence_limit {
@@ -392,23 +485,7 @@ impl HallCtState {
                 limit: divergence_limit,
             });
         }
-        let previous_flux = if model.resistivity() == 0.0 {
-            try_vec_filled(model.site_count(), [0.0; 3])?
-        } else {
-            Vec::new()
-        };
-        Ok(Self {
-            model,
-            flux,
-            previous_flux,
-            has_previous_flux: false,
-            time,
-            step: 0,
-            divergence,
-            run_id: next_run_id(),
-            last_step_duration: None,
-            last_step_unforced: false,
-        })
+        Self::from_validated(model, flux, time, step, divergence)
     }
 
     /// Shared immutable model.
@@ -431,18 +508,23 @@ impl HallCtState {
     pub const fn divergence(&self) -> f64 {
         self.divergence
     }
-    pub(crate) fn previous_flux(&self) -> Option<&[[f64; 3]]> {
-        self.has_previous_flux
-            .then_some(self.previous_flux.as_slice())
+    #[cfg(any(test, feature = "cert"))]
+    pub(super) fn previous_flux(&self) -> Option<&[[f64; 3]]> {
+        let history = &self.history;
+        history.last.as_ref()?;
+        (!history.previous_flux.is_empty()).then_some(history.previous_flux.as_slice())
     }
-    pub(crate) const fn run_id(&self) -> u64 {
-        self.run_id
+    #[cfg(any(test, feature = "cert"))]
+    pub(super) const fn run_id(&self) -> u64 {
+        self.history.run_id
     }
-    pub(crate) const fn last_step_duration(&self) -> Option<f64> {
-        self.last_step_duration
+    #[cfg(any(test, feature = "cert"))]
+    pub(super) fn last_step_duration(&self) -> Option<f64> {
+        self.history.last.as_ref().map(|step| step.duration)
     }
-    pub(crate) const fn last_step_unforced(&self) -> bool {
-        self.last_step_unforced
+    #[cfg(any(test, feature = "cert"))]
+    pub(super) fn last_step_unforced(&self) -> bool {
+        self.history.last.as_ref().is_some_and(|step| step.unforced)
     }
     pub(crate) fn restore_validated_in_place(
         &mut self,
@@ -452,14 +534,14 @@ impl HallCtState {
         divergence: f64,
     ) {
         self.flux.copy_from_slice(flux);
-        self.has_previous_flux = false;
         self.time = time;
         self.step = step;
         self.divergence = divergence;
-        // Mint a fresh run identity so restored branches cannot claim prior step provenance.
-        self.run_id = next_run_id();
-        self.last_step_duration = None;
-        self.last_step_unforced = false;
+        #[cfg(any(test, feature = "cert"))]
+        {
+            let storage = std::mem::take(&mut self.history.previous_flux);
+            self.history = ReplayHistory::fresh(storage);
+        }
     }
 
     pub(crate) fn from_validated(
@@ -469,6 +551,7 @@ impl HallCtState {
         step: u64,
         divergence: f64,
     ) -> Result<Self, HallCtError> {
+        #[cfg(any(test, feature = "cert"))]
         let previous_flux = if model.resistivity() == 0.0 {
             try_vec_filled(model.site_count(), [0.0; 3])?
         } else {
@@ -477,14 +560,11 @@ impl HallCtState {
         Ok(Self {
             model,
             flux,
-            previous_flux,
-            has_previous_flux: false,
             time,
             step,
             divergence,
-            run_id: next_run_id(),
-            last_step_duration: None,
-            last_step_unforced: false,
+            #[cfg(any(test, feature = "cert"))]
+            history: ReplayHistory::fresh(previous_flux),
         })
     }
 
@@ -646,6 +726,7 @@ impl HallCtState {
                 }
                 ScaledPairErr::sum_exact_vals(&vals[..n], err)
             };
+            let newton = workspace.newton.is_some();
             let mut max_faraday = ScaledVal::ZERO;
             let mut fixed_point = true;
             for site in 0..sites {
@@ -667,9 +748,6 @@ impl HallCtState {
                         ScaledPairErr::from_f64(b0[a]),
                         ScaledPairErr::from_f64(b1[a]),
                     );
-                    let hall_dt = hall_dt_v2.div_exact(v2_ex);
-                    g_row[a] = sum_ext(&[b0_s, res_dt.neg(), hall_dt.neg()], ext4, true);
-                    fixed_point = fixed_point && g_row[a] == b1_s;
                     let non_hall_res = sum_ext(&[b1_s, b0_s.neg(), res_dt], ext4, false);
                     let res = if hall_dt_v2 == ScaledPairErr::ZERO {
                         non_hall_res
@@ -677,9 +755,13 @@ impl HallCtState {
                         ScaledPairErr::sum_slice(&[non_hall_res.mul_exact(v2_ex), hall_dt_v2])
                             .div_exact(v2_ex)
                     };
-                    if workspace.newton.is_some() {
-                        // Form -R directly, before rounding a fixed-point update.
+                    if newton {
+                        // Newton corrects by -R. A zero residual is its fixed point.
                         g_row[a] = res.neg();
+                    } else {
+                        let hall_dt = hall_dt_v2.div_exact(v2_ex);
+                        g_row[a] = sum_ext(&[b0_s, res_dt.neg(), hall_dt.neg()], ext4, true);
+                        fixed_point = fixed_point && g_row[a] == b1_s;
                     }
                     // The curl has been consumed. Keep this trial's actual defect
                     // independently of the proposal engine's residual convention.

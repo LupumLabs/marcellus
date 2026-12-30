@@ -1,6 +1,8 @@
 //! Fixed unit cube and one circularly polarized wave. Compare sufficient
 //! uniqueness tests on the same candidate, without installing the step.
 
+#![allow(clippy::disallowed_methods)]
+
 use mhd::hall_ct::{
     HallCtBudget, HallCtControl, HallCtGridLimits, HallCtLimits, HallCtSpec, HallCtState,
     HallCtWorkspace,
@@ -43,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &mut budget,
         )?;
         let (step, proof) = step.certify_directional(&mut budget)?;
-        let iters = step.receipt().iterations;
+        let iters = step.receipt().iterations();
         let peak = match step.certify_frozen(FrozenCriterion::MidpointCurrent, &mut budget) {
             Ok((_, c)) => c.contraction_upper,
             Err(FrozenError::NotContractive { upper }) => upper,

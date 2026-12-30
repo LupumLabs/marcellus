@@ -17,7 +17,7 @@ pub const MAX_STEIN_SMALL_ENTRY: i64 = 4;
 /// Maximum drift strength parameter `|k_num|, k_den` for treewidth-2 checks (`10_000`).
 pub const MAX_TW2_K_PARAM: u64 = 10_000;
 
-/// Parameters for [`verify_periodic_transient_stein`].
+/// Parameters for [`verify_periodic_transient_stein`](super::super::verify_periodic_transient_stein).
 ///
 /// Rational convention:
 /// - Propagators `T_j = A_j / d_t` (`1 <= d_t <= 16`, `|A_j[i][k]| <= 16`),
@@ -54,7 +54,7 @@ pub struct PeriodicTransientSteinParams {
     pub hi_shift: i64,
 }
 
-/// Audit record for [`verify_periodic_transient_stein`].
+/// Audit record for [`verify_periodic_transient_stein`](super::super::verify_periodic_transient_stein).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeriodicTransientSteinAudit {
     /// Leading principal minors `[d1, d2, d3]` of `N_0` and `N_1`.
@@ -71,7 +71,7 @@ pub struct PeriodicTransientSteinAudit {
     pub no_common_metric_dual_verified: bool,
 }
 
-/// Parameters for [`verify_treewidth2_total_collapse_d4`].
+/// Parameters for [`verify_treewidth2_total_collapse_d4`](super::super::verify_treewidth2_total_collapse_d4).
 ///
 /// Audits the unimodular `4 x 4` integer matrix `W_4` (`W_4 * W_4_inv = I_4`), two-frequency skew
 /// matrix `J_4 = diag(J_2, 2 J_2)`, generator `S_4 = W_4_inv * J_4 * W_4`, uniform `K_4`
@@ -93,7 +93,7 @@ pub struct Treewidth2CollapseParams {
     pub k_den: u64,
 }
 
-/// Audit record for [`verify_treewidth2_total_collapse_d4`].
+/// Audit record for [`verify_treewidth2_total_collapse_d4`](super::super::verify_treewidth2_total_collapse_d4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Treewidth2CollapseAudit {
     /// Minimum entry across all 16 entries of `U^T U` (must be `>= 1` for collapse).

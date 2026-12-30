@@ -9,13 +9,13 @@
 //! - Scale-free local verification of coordinate-diagonal dyadic-rescaled `2 x 2` period-5 Stein
 //!   certificates `N_j = D_j M_j D_j` with `O(1)` mantissa bit-width.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller-premise contracts. Companion real-analytic theorems reside in
 //! `Mhd.Frontiers.UniversalRmsKypCornerPowerLawAndDyadicSteinFrontiers`.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     DyadicRescaledPeriod5Stein2Audit, DyadicRescaledPeriod5Stein2Params, MAX_DYADIC_A_ENTRY,

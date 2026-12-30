@@ -1,0 +1,24 @@
+= SYNTH-12 frozen-decoder physical-objective qualification
+
+This matched WGPU arm retains the accepted four-channel representation, frozen
+causal context, `64 -> 256 -> 1024` GELU prediction head, 160-token minimum true
+prefix, 32-token rollout, optimizer, seed, corpus, and split. It replaces only
+code-space location MSE with a quadratic through the authenticated frozen Haar
+decoder.
+
+Each predicted token is decoded with the exact six code frames required by the
+decoder's causal receptive field. The detached target is the same target code
+token decoded under the same true prefix. Per-band normalized errors are weighted
+by the squared fitted normalization scales, then the whole objective is divided
+by their mean. That global factor changes gradient scale, not the optimum or
+relative physical-band geometry.
+
+Code MSE is diagnostic only. The arm qualifies only when both the one-step
+teacher-forced decoded control and the 32-token autoregressive decoded control
+have normalized residual error below `0.95`, residual correlation of at least
+`0.1`, and reconstruction RMS of at least `0.5x` original RMS. These joint gates
+cannot credit a louder prediction that is worse than the zero-prediction floor.
+
+A failed arm rejects this frozen-decoder physical objective as sufficient under
+the pinned regimen. It does not prove that every decoder-mediated objective is
+ineffective or that deterministic continuation is identifiable.

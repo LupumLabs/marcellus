@@ -220,6 +220,107 @@ def geometry.check (g : geometry.Grid) : Result (Option geometry.Factors) := do
                         else ok none
                       else ok none
 
+/-- [mhd::integer]:
+    Source: 'src/hall_ct/certify/layer/kernel/mod.rs', lines 9:0-14:1 -/
+def integer (coefficient : Std.I128) : Result number.Number := do
+  ok { coefficient, exponent := 0#i32 }
+
+/-- [mhd::exact]:
+    Source: 'src/hall_ct/certify/layer/kernel/mod.rs', lines 16:0-21:1 -/
+def exact
+  (unit : number.Number) (code : Std.I32) (physical : number.Number) :
+  Result Bool
+  := do
+  let i ← lift (core.convert.num.FromI128I32.from code)
+  let n ← integer i
+  let o ← number.mul unit n
+  match o with
+  | none => ok false
+  | some expected =>
+    let b ← number.le physical expected
+    if b
+    then number.le expected physical
+    else ok false
+
+/-- [mhd::axis]:
+    Source: 'src/hall_ct/certify/layer/kernel/mod.rs', lines 24:0-44:1 -/
+def axis
+  (unit : number.Number) (initial : Std.I32) (trial : Std.I32)
+  (allowance : Std.U32) (before : number.Number) (after : number.Number) :
+  Result Bool
+  := do
+  let b ← exact unit initial before
+  if b
+  then
+    let i ← lift (core.convert.num.FromI128I32.from trial)
+    let i1 ← 2#i128 * i
+    let i2 ← lift (core.convert.num.FromI128I32.from initial)
+    let endpoint ← i1 - i2
+    let width ← lift (UScalar.hcast .I128 allowance)
+    let i3 ← endpoint - width
+    let n ← integer i3
+    let o ← number.mul unit n
+    match o with
+    | none => ok false
+    | some lo =>
+      let i4 ← endpoint + width
+      let n1 ← integer i4
+      let o1 ← number.mul unit n1
+      match o1 with
+      | none => ok false
+      | some hi =>
+        let b1 ← number.le lo after
+        if b1
+        then number.le after hi
+        else ok false
+  else ok false
+
+/-- [mhd::reciprocal]:
+    Source: 'src/hall_ct/certify/layer/kernel/mod.rs', lines 49:0-67:1 -/
+def reciprocal
+  (x : number.Number) (scale : Std.U64) (lower : Std.U64) (upper : Std.U64) :
+  Result Bool
+  := do
+  if x.coefficient <= 0#i128
+  then ok false
+  else
+    if scale = 0#u64
+    then ok false
+    else
+      if lower > upper
+      then ok false
+      else
+        let i ← lift (UScalar.hcast .I128 scale)
+        let target ← integer i
+        let i1 ← lift (UScalar.hcast .I128 lower)
+        let n ← integer i1
+        let o ← number.mul n x
+        match o with
+        | none => ok false
+        | some lo =>
+          if lower = upper
+          then
+            let b ← number.le lo target
+            if b
+            then number.le target lo
+            else ok false
+          else
+            let i2 ← upper - lower
+            if i2 != 1#u64
+            then ok false
+            else
+              let i3 ← lift (UScalar.hcast .I128 upper)
+              let n1 ← integer i3
+              let o1 ← number.mul n1 x
+              match o1 with
+              | none => ok false
+              | some hi =>
+                let b ← number.le target lo
+                if b
+                then ok false
+                else let b1 ← number.le hi target
+                     ok (¬ b1)
+
 /-- [mhd::number::normalize]: loop body 0:
     Source: 'src/hall_ct/certify/layer/kernel/number.rs', lines 15:4-21:5 -/
 @[rust_loop_body]
@@ -259,11 +360,6 @@ def number.normalize (x : number.Number) : Result number.Number := do
     Source: 'src/hall_ct/certify/layer/kernel/ratio.rs', lines 5:0-5:28 -/
 @[global_simps, irreducible]
 def ratio.LIMIT : Result Std.U128 := 1#u128 <<< 96#i32
-
-/-- [mhd::integer]:
-    Source: 'src/hall_ct/certify/layer/kernel.rs', lines 11:0-16:1 -/
-def integer (coefficient : Std.I128) : Result number.Number := do
-  ok { coefficient, exponent := 0#i32 }
 
 /-- [mhd::ratio::check]:
     Source: 'src/hall_ct/certify/layer/kernel/ratio.rs', lines 8:0-36:1 -/
@@ -333,101 +429,5 @@ def ratio.check
                         then number.le divisor x
                         else ok false
                       else ok false
-
-/-- [mhd::exact]:
-    Source: 'src/hall_ct/certify/layer/kernel.rs', lines 18:0-23:1 -/
-def exact
-  (unit : number.Number) (code : Std.I32) (physical : number.Number) :
-  Result Bool
-  := do
-  let i ← lift (core.convert.num.FromI128I32.from code)
-  let n ← integer i
-  let o ← number.mul unit n
-  match o with
-  | none => ok false
-  | some expected =>
-    let b ← number.le physical expected
-    if b
-    then number.le expected physical
-    else ok false
-
-/-- [mhd::axis]:
-    Source: 'src/hall_ct/certify/layer/kernel.rs', lines 26:0-46:1 -/
-def axis
-  (unit : number.Number) (initial : Std.I32) (trial : Std.I32)
-  (allowance : Std.U32) (before : number.Number) (after : number.Number) :
-  Result Bool
-  := do
-  let b ← exact unit initial before
-  if b
-  then
-    let i ← lift (core.convert.num.FromI128I32.from trial)
-    let i1 ← 2#i128 * i
-    let i2 ← lift (core.convert.num.FromI128I32.from initial)
-    let endpoint ← i1 - i2
-    let width ← lift (UScalar.hcast .I128 allowance)
-    let i3 ← endpoint - width
-    let n ← integer i3
-    let o ← number.mul unit n
-    match o with
-    | none => ok false
-    | some lo =>
-      let i4 ← endpoint + width
-      let n1 ← integer i4
-      let o1 ← number.mul unit n1
-      match o1 with
-      | none => ok false
-      | some hi =>
-        let b1 ← number.le lo after
-        if b1
-        then number.le after hi
-        else ok false
-  else ok false
-
-/-- [mhd::reciprocal]:
-    Source: 'src/hall_ct/certify/layer/kernel.rs', lines 51:0-69:1 -/
-def reciprocal
-  (x : number.Number) (scale : Std.U64) (lower : Std.U64) (upper : Std.U64) :
-  Result Bool
-  := do
-  if x.coefficient <= 0#i128
-  then ok false
-  else
-    if scale = 0#u64
-    then ok false
-    else
-      if lower > upper
-      then ok false
-      else
-        let i ← lift (UScalar.hcast .I128 scale)
-        let target ← integer i
-        let i1 ← lift (UScalar.hcast .I128 lower)
-        let n ← integer i1
-        let o ← number.mul n x
-        match o with
-        | none => ok false
-        | some lo =>
-          if lower = upper
-          then
-            let b ← number.le lo target
-            if b
-            then number.le target lo
-            else ok false
-          else
-            let i2 ← upper - lower
-            if i2 != 1#u64
-            then ok false
-            else
-              let i3 ← lift (UScalar.hcast .I128 upper)
-              let n1 ← integer i3
-              let o1 ← number.mul n1 x
-              match o1 with
-              | none => ok false
-              | some hi =>
-                let b ← number.le target lo
-                if b
-                then ok false
-                else let b1 ← number.le hi target
-                     ok (¬ b1)
 
 end Mhd.Generated.HallBinding

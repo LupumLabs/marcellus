@@ -1,0 +1,40 @@
+= SYNTH-12 local-innovation architecture listening protocol
+:revdate: 2026-08-13
+
+== Scope
+
+This study tests absolute quality/diversity and local versus dense innovation on block 1,
+sources 0-2 and eight seeds per arm/cell; ensembles stay keyed until valid quality is pinned.
+
+== Ratings
+
+[cols="1,5",options="header"]
+|===
+|Dimension |Ordered anchors
+|Plausibility, 1-5 |Structurally implausible; distracting artifact or mismatch; plausible continuation; convincing continuation; natural continuation
+|Carrier adherence, 1-5 |Conflicts with prefix; clear discontinuity or drift; compatible continuation; strongly preserves carrier; seamless carrier continuation
+|Failure severity, 0-4 |No failure; minor defect; noticeable but usable defect; major failure; catastrophic failure
+|Ensemble diversity, 1-5 |Effectively collapsed; limited variation; useful compatible variation; broad compatible variation; broad variation without repetition. Notes are optional, maximum 500 characters
+|===
+
+== Decision contract
+
+The first complete response commits before calibration; macro-context requires plausibility/adherence >=4 and severity <=1; identity cannot rescue.
+Absolute pass requires local plausibility/adherence >=3 on 18/24, no severity 4, at most two severity >=3, each cell median plausibility/adherence >=3 and severity <=1, strict plausibility wins and adherence nonlosses versus direct in two cells, and diversity >=3.
+Architecture pass requires joint plausibility/adherence/lower-severity wins on the same 18/24 pairs, joint median wins in the same two cells, and higher diversity in two cells.
+Invalid calibration is terminal no-result. Otherwise outcomes are `listening_rejected`, `listening_accepted_architecture_superiority`, and `listening_accepted_architecture_inconclusive`.
+Failure permits no selection/retuning; all cell, architecture, and seed ratings remain.
+
+== Artifact boundary
+
+Preparation authenticates local `sha256:19df4efabf51a4a58fa6d428ac49b75b5fd28553ed29f25950a51464c15e009c` and dense `sha256:76e870ee003c83853d60e980ab7e1ffc39e2131b4329f4a13337467db6686915` reports.
+Source WAVs reside off participant custody. Ensembles/key use owner `0700` directories,
+`0600` single-link files, no ACL, and descriptor verification. WAV metadata is stripped.
+Responses commit separately. Publication needs valid quality; scoring needs complete ensemble and matching listener.
+Partial/invalid/drifted states are terminal; staging stays outside the key tree; all publication state syncs.
+Each phase requires isolated Python, fixed layout, and clean-`HEAD` path/mode/content for scorer,
+engine, launcher, and protocol; modules, bytecode, direct execution, ambient Git, and replacements cannot weaken it.
+The scorer holds the kernel lock through source recheck; contracts descend without bundle drift, and failures authenticate then mark before output.
+Preparation preflights all destinations and binds reports, identities, revision, manifests, key, scorer, protocol, and custody device. Pin each contract before its next phase.
+Version 2 uses distinct quality, ensemble, key, and lock namespaces. Version 1
+artifacts are historical and cannot satisfy this protocol.

@@ -10,7 +10,7 @@ use crate::exact_limbs::{
 };
 use crate::outward_log::kernel::U256;
 
-/// Input contract for [`verify_general_radii_ball`].
+/// Input contract for [`verify_general_radii_ball`](super::super::verify_general_radii_ball).
 ///
 /// Represents bounds on the preconditioned fixed-point map `T(e) = e - P F(x + e)`:
 /// `Z = z_num / d_den < 1` (`||I - P DF(x)|| <= Z`), `Y = y1_num / d_den` (`||T(0)|| <= Y`),
@@ -32,7 +32,7 @@ pub struct RadiiBallParams {
     pub h_den: u64,
 }
 
-/// Verified diagnostics returned by [`verify_general_radii_ball`].
+/// Verified diagnostics returned by [`verify_general_radii_ball`](super::super::verify_general_radii_ball).
 ///
 /// Reports the exact certified Banach Lipschitz contraction ratio
 /// `Z + 2 A r = lipschitz_num / lipschitz_den < 1` for the fixed-point map `T(e) = e - P F(x + e)`
@@ -104,7 +104,7 @@ pub const fn verify_general_radii_ball(p: RadiiBallParams) -> Result<RadiiBallSu
     })
 }
 
-/// Input contract for [`verify_hall_ct_energy_discriminant`].
+/// Input contract for [`verify_hall_ct_energy_discriminant`](super::super::verify_hall_ct_energy_discriminant).
 ///
 /// For the unpreconditioned periodic unit-torus (`[0, 1]^3`, `h = 1 / n`, `n >= 3`) face-flux
 /// midpoint residual `F(m) = m - B^- + (tau / 2) * (eta * Delta_h m + Q(m, m))` on `V = ker(D_2)`
@@ -234,7 +234,7 @@ pub const fn verify_hall_ct_energy_discriminant(
     }
 }
 
-/// Input contract for [`verify_two_endpoint_step_enclosure`].
+/// Input contract for [`verify_two_endpoint_step_enclosure`](super::super::verify_two_endpoint_step_enclosure).
 ///
 /// All quantities are independently verified in the same discrete Hodge / energy norm `||.||_W` on
 /// `V = ker(D_2)` (assuming trial endpoints, exact endpoints, and the midpoint step preserve `V`,
@@ -438,7 +438,7 @@ pub const fn verify_one_sided_cayley_gain(
     }
 }
 
-/// Input contract for [`verify_horizon_step`] (the reference horizon-step enclosure, fixing
+/// Input contract for [`verify_horizon_step`](super::super::verify_horizon_step) (the reference horizon-step enclosure, fixing
 /// `q_den == 0`).
 ///
 /// Radii and defect share the common denominator `step_den > 0`:

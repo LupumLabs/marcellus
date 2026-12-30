@@ -1,0 +1,308 @@
+ADVERSARIAL VERIFICATION of /Volumes/helio-clytie/scratch/max/tmp/max.QMxaxmiE/REPORT.txt ("sheets")
+Verifier directory: /Volumes/helio-clytie/scratch/max/tmp/max.9oZCM9Ay   (19 Dec 2026)
+Nothing under /Users/alp/max was edited. No Python. Programs: V.lean (binaries v, vb, vc, vd are
+successive builds of the same file; vd has every mode), Ax.lean (ax), Ya.lean (ya). Build:
+  L=$HOME/.elan/toolchains/leanprover--lean4---v4.31.0/bin; $L/lean -c Vd.c V.lean && $L/leanc -O2
+    Vd.c -o vd
+Frame of all my programs: a = (0,0), b = (d,0) = (2,0); x = (xi,eta); notation of the checked
+  report.
+Labels: Paper (complete proof here), Float (evidence; program and command), Refuted.
+The machine had load average 200-280 during the session; searches are therefore moderate.
+
+SUMMARY
+Every claim labelled Paper was re-derived by hand, line by line, and checked numerically with an
+independent implementation. I found no error in P1, P2, P3/P4, P9, P10, P11, P15, E1, B1, A1, A2,
+  L1.
+One statement is wrong: in the compactness corollary (P5-P8) the sentence "if Y(a) = 0 a component
+of K can reach a" is false (V1 below: K misses a punctured disc at a and at b with no hypothesis on
+Y(a), Y(b)); the appeal to Line.injOn_crease for that case is also unfounded. The corollary itself
+(under its stated hypotheses) is valid, and V1 shows that two of its three hypotheses are
+  superfluous.
+Two overstatements in sections 8-9 of the checked report: P4 does NOT supply the field `rim` of the
+Lean structure Rims, and the "equivalent form" of C1 is a consequence, not an equivalence.
+S1/S2 are sketches and stay sketches (verdict gap); the parts I could check are listed.
+C3 (maxima on one side only) was attacked with three searches; no counterexample.
+
+A. PAPER CLAIMS OF THE CHECKED REPORT
+
+P1  VALID. grad f = -sum w_k (x-p_k) + A(x-a) + B(x-b); second coordinate gives eta W = Y. tr H = W
+    because the planar Laplacian of 1/r is 1/r^3. Caveat (not an error): the consequences are for
+    nondegenerate maxima; a degenerate local maximum only gives eta*Y <= 0. One-sided case is clean:
+    Y > 0 everywhere, so W > 0 at every equilibrium of H+ (no local maximum at all, degenerate or
+      not).
+    Float: ./v ident m 2000 100 seed (m = 3,1,6): 600 000 random points of two-sided configurations,
+    max relative error of eta W = Y: 4.5e-15; of tr H = W: 1.3e-15.
+
+P2  VALID. Checked: xi affine in t, eta^2 = t_a - xi(t)^2, |x-p_k|^2 = S_k(t) - 2 eta_k eta, r =
+  |eta| is
+    the square root of a concave quadratic with Hess r negative DEFINITE (grad q is never parallel
+      to
+    grad xi: (1 - xi/d, xi/d) against (1,-1)); Hess_t P = (3/4) sum q_k l_k^(-5/2) grad l_k grad
+      l_k^T
+    - (+-)Y Hess r; Cauchy-Schwarz gives the first term >= (3/P) g g^T. Only slip: "det Hess r =
+      1/(4 r^4)"
+    is the determinant in the coordinates (xi, zeta); in t it is 1/(16 d^2 r^4). Immaterial.
+    Float (chain-rule Hessian in t, independent of the report's formula): ./v ident ...: on the 263
+      384
+    points with eta*Y <= 0, min eig(Hess_t P - 3 g g^T/P)/scale = +1.6e-9 (never negative); on the
+    points with eta*Y > 0 it reaches -2e2, so the sign condition is needed.
+
+P3 (+P4)  VALID. n^T H n = 3 sum w_k (e_k.n)^2 - W - 3B (e_b.n)^2 for n orthogonal to x-a (formula
+    checked to 2e-15); (e_b.n)^2 = d^2 eta^2/(r_a^2 r_b^2) > 0 off the line. D_x F = J^(-T) H:
+      checked
+    (H = J^T Hess_u P J at the charges F(x), D_u F = Hess_u P). 2142 random K points: alpha, beta >
+      0
+    at all. Wording: "fold points only" means det DF = 0, not Whitney folds (cusps are on the
+      frontier).
+    Overstatement elsewhere in the report (sections 8, 9): "P4 feeds the field rim". It does not:
+    Rims.rim is `frontier K = U_i range (x i)` for 2 pi-periodic loops whose images have derivatives
+    (Rims.image); det DF = 0 on the frontier gives no parametrisation, no finiteness and no
+    differentiability of F o x_i. Only opn, compact, cont (and loc, by the inverse function theorem
+    since det H > 0 on K) follow from P3-P8.
+
+P5-P8  MAIN COROLLARY VALID; LAST SENTENCE FALSE.
+    P5: A/r_a^2 + B/r_b^2 = (W+ - W) g2 + E1 g1 re-derived; H_etaeta formula checked to 2e-15. Near
+      a
+        compact piece of the line without sites c+ -> 3 sum q_k eta_k^2/r_k^5 > 0 (needs: no
+          positive
+        site on the line, which is assumed), 1 - 3 eta^2 g2 > 0, the last term is O(eta^2). OK.
+    P6: B = (E2 xi - E1 eta)/(d eta), 3B(e_b.n)^2 = 3 d eta (E2 xi - E1 eta)/(r_a^2 r_b^2), whose
+      modulus
+        is <= 3 d |sin phi| (|E1|+|E2|)/r_b^2; the report's bound has 1/|sin phi| in place of |sin
+          phi|,
+        which is weaker and still true. 263 384 points with W < 0: 0 violations (min slack +2.5e-2).
+    P7: W = Y/eta -> +infinity at a positive site off the line. OK.
+    P8: E2 xi - E1 eta = sum w_k (xi_k eta - eta_k xi) = O(R^-2) uniformly; -W ~ |Q1|/(R^4 |sin
+      phi|)
+        against 3B(e_b.n)^2 = O(R^-5 |sin phi|). OK.
+    So: Y(a), Y(b), Q1 nonzero and no positive site on the line => closure(K) is a compact subset of
+    PI minus (line ab and sites), K is open, F is continuous on closure(K). These are exactly
+    Rims.opn, Rims.compact, Rims.cont (I read Rims.lean; the hypotheses match).
+    FALSE PART: "If Y(a) = 0 a component of K can reach a; its image hugs {alpha = 0}; use
+    Line.injOn_crease". See V1: K misses a punctured disc at a whether or not Y(a) = 0. Also
+    Line.injOn_crease needs a map G with invertible strict derivative at the point that agrees with
+      F
+    on closure(K) near it; at a, F is not defined and alpha = A rho^3 has zero derivative, so the
+      lemma
+    could not apply there in any case.
+
+V1 (verifier's claim) [Paper]. Hypotheses: some positive site is off the line ab; no positive site
+  at
+    a. Then K misses a punctured disc at a (same at b). No hypothesis on Y(a).
+    Proof. If Y(a) != 0 this is P6. Let Y(a) = 0, x = rho (cos phi, sin phi), n = (-sin phi, cos
+      phi).
+    Exact: n^T H n = 3 sum w_k (e_k.n)^2 - W - (3d/r_b^2) sin phi (E2 cos phi - E1 sin phi).
+    (i) Near the line: as (rho, sin phi) -> 0 the first term tends to 3 sigma,
+        sigma := sum_k w_k(a) sin^2 theta_k > 0 (theta_k the polar angle of p_k at a), the last term
+        tends to 0, and -W >= 0 when W <= 0. So there are rho0, delta > 0 with no point of K in
+        {rho < rho0, |sin phi| < delta}.
+    (ii) On |sin phi| >= delta: E2(a) = -Y(a) = 0, so A + B = E2(x)/(rho sin phi) = kappa(phi) +
+      O(rho/delta)
+        with kappa = -(P_xieta cot phi + P_etaeta)(a); B = (E2 cot phi - E1)/d = B0 + O(rho/delta),
+        B0 = P_xi(a)/d; A = A0(phi) + O(rho/delta), A0 = kappa - B0. So H(x) = H0(phi) +
+          O(rho/delta),
+        H0 = Hess P(a) - A0 (3 e e^T - I) - B0 diag(2,-1). Put c = P_xieta(a), t = A0 + B0 +
+          P_etaeta(a)
+        = -c cot phi. A direct computation (n is proportional to (c, t)) gives
+            n^T H0 n = [ t^3 + 3 c^2 (A0 + sigma) ] / (c^2 + t^2),
+        using P_xixi + P_etaeta = W+ and P_etaeta = 3 sigma - W+. If x is in K then W < 0, A > 0, B
+          > 0
+        (P3), so up to O(rho/delta): t = 3 sigma - W0 >= 3 sigma > 0 and A0 >= 0, hence
+        n^T H0 n >= t^3/(c^2 + t^2) >= 8 sigma^3/(c^2 + 4 sigma^2) > 0 (t^3/(c^2+t^2) increases with
+          t, and
+        t >= 2 sigma for rho small; c = 0 would force t = 0, i.e. W0 = 3 sigma > 0). So n^T H n > 0
+          for rho small: x is not in K. QED.
+    Consequence: in the compactness corollary the hypotheses Y(a) != 0, Y(b) != 0 can be dropped;
+    only Q1 = sum q_k eta_k != 0 and "no positive site on line ab" remain.
+    Float: ./ya 20000 s m (m = 2,3,4; s = 1,2,3): 60 000 configurations with Y(a) = 0 (last charge
+    solved for), sites near a at low elevation: the limiting cone {phi : H0(phi) < 0} is empty in
+      all.
+    ./vb ya 300 1: 300 configurations m = 2 with Y(a) = 0, circles rho = 1e-2, 1e-4, 1e-6 about a,
+    7200 angles each: no point of K. (./vb yam 2|3|5 1500 s: see the end of this file.)
+
+P9  VALID. f, grad f, Hess f as monopole, dipole, quadrupole of the inverted charges: direct. Zero
+  mass
+    and zero first moment of sum m_k delta_{y_k} - m_a delta_{a*} - m_b delta_{b*} - v delta_0 give
+      the
+    barycentric weights (a*, b*, 0 affinely independent off the line); second moment = -D; Hess = 3
+      S2
+    - tr(S2) I. The cone lambda_min(D) > tr D/3 is {tr D > 3 sqrt((D11-D22)^2 + 4 D12^2)}: round,
+      convex.
+    Float: -H/3 = D - (tr D/3) I to 4.7e-15, m_a = sum m_k beta_a(y_k) to 2.8e-14 (600 000 points).
+
+P10 VALID. cosh d = 1 + |z-w|^2/(2 Im z Im w) gives cosh^2(d/2) = |z - conj w|^2/(4 Im z Im w) and
+    sinh^2(d/2) = |z-w|^2/(4 Im z Im w); Busemann functions; lines in t are the circles centred on
+      the
+    line ab and the vertical lines. (Delta + 1/4) sech(d/2) = -(1/4) sech^3(d/2), (Delta + 1/4)
+      csch(d/2)
+    = +(1/4) csch^3(d/2), (Delta + 1/4) y^(1/2) = 0: recomputed by hand. Float: sech/csch formula to
+      3e-9
+    (acosh cancellation) on 600 000 points.
+
+P11 VALID. A = -2 dG/dt_a from grad_t f = 0; strictly convex G on the convex T (P2) has an injective
+    gradient; x -> t is injective on a half-plane with image T.
+
+P15 VALID, with two tacit conditions: the u-segment must lie in U (U is not convex), and "at most
+  one
+    maximum" means nondegenerate maxima (points of K); a degenerate maximum lies on the frontier.
+    Lean statement Scratch.grad_injOn_of_strictConcave typechecks and is true (strict concavity
+      gives
+    P v < P u + P'u (v-u) and P u < P v + P'v (u-v); add). I did not write the Lean proof.
+
+E1  VALID. Chain rule and Euler re-derived; G(y) := y_c^(-1/2) P(y_a/y_c, y_b/y_c) is the
+  homogeneous
+    extension. Stmt.lean compiles: only the two announced sorry warnings (lines 59, 67); edge_form
+      and
+    triangle_form_pos have no sorry (my run: cd /Users/alp/max/proofs && lake env lean <copy of
+      Stmt.lean>,
+    output in stmt.out). "E_b + E_c > 0" and "e1(E) > 0" (used in B1) are equivalent given e2(E) >
+      0.
+    Float, independent: eps^T Hess_u P eps = -4 [E_c (da-db)^2 + E_b da^2 + E_a db^2] at 600 000
+      random
+    points and directions, relative error <= 2.2e-13; criterion against tr < 0, det > 0: 0
+      mismatches
+    (2142 points of K among them); all three E > 0 at 916 points, all in K.
+
+B1  VALID. Poisson kernel of the half-space {eta > 0} in R^3 is eta_p/(2 pi |omega-p|^3); 1/|. - x|
+  is
+    bounded harmonic there for x in the open lower half-plane, and the case eta_x = 0 follows by
+    monotone convergence. Stewart identity re-derived. The cone statement: lam_a + lam_b = 1 and
+    d^2 lam_a lam_b + lam_c (lam_a + lam_b) = zeta0^2. Float (the check the author did not run):
+    ./v poisson 6 600 1 (poisson.txt): quadrature in (phi, theta), rho = eta_p tan phi; relative
+      errors
+    3e-7 .. 1e-6 at N = 1200, decreasing by 4 from N = 600 (second-order rule): the formula holds.
+
+A1  VALID. lam >= 0 iff 0 <= xi0 <= d and zeta0^2 >= xi0(d - xi0). Each term is a weighted power
+  mean
+    of order -2 of (u_a, u_b, 1), concave on the quadrant; with all lam_i > 0 the E1 form
+    c_a c_b (da-db)^2 + c_a c_c da^2 + c_b c_c db^2 is positive definite, so P is strictly concave
+      on
+    the whole (convex) quadrant; critical points of f in an open half-plane are the solutions of
+    grad_u P = (alpha, beta). Scratch.elevated_concave typechecks (sorry) and is a true statement.
+    Not run by me: ./s8 off 2 3 30 35.
+
+A2  VALID for the single-point statement: e2(E) = kappa^2 c_a c_b c_c (c_a + c_b + c_c), kappa > 0,
+    c_a + c_b + c_c = lam.y > 0. The last sentence ("the lobe is where the part over the ideal
+      triangle
+    beats the part in the lunes") is an interpretation, not a statement with a proof.
+
+L1  VALID as a statement about the model h. Re-derived: w_i = L_i/(t - mu_i); det formula; the
+    polynomial N (expanded from L1^2 tau^3 (2 tau - delta + 3 mu2) + L2^2 (tau+delta)^3 (2 tau + 3
+      mu2));
+    a maximum needs t > mu2 because M - tI + 3t w w^T/|w|^2 >= M - tI; sign patterns: (ii) +,?,+,+,+
+    (at most 2 positive roots, one interval of N < 0), (iii) +,?,?,?,- with at most 3 changes and
+    N(0) < 0 (two intervals); on an interval where B' > 0 the equation B = eps^(2/3) has one root.
+    Not said in the report: when L_i = 0 there are extra critical points with t = mu_i that are not
+    roots of B; they are never maxima (t = mu1 > 0 gives tr > 0; t = mu2 > 0 gives
+    det = 3 mu2 (mu1 - mu2) w_2^2/|w|^2 < 0). Float: ./v loc 20000 3000 1 (loc.txt): sign(B') =
+      sign(-N)
+    in 20 000 of 20 000; det formula to 2.7e-13; counts of maxima (0,1,2,3,4+): (i) [6722,0,0,0,0],
+    (ii) [4443,8,0,0,0], (iii) [3097,5730,0,0,0]; N has up to 3 sign changes on tau > 0.
+    It remains a local model: nothing about f itself follows (the report says so).
+
+B. SKETCHES
+S1/S2  GAP (as labelled). Checked parts: (1) Kelvin inversion at b: 1/|x-s| = |y-b|/(|s-b| |y-s*|)
+  gives
+    f(x) - v = |y-b| (f'(y) - beta) with a charge -v at b, and nondegenerate maxima go to
+    nondegenerate maxima (Hess(g h) = g Hess h where h = 0 = grad h); "equal footing" needs v > 0,
+    which is not proved (true on the 24 beds). (2) Psi has no local minimum: valid (a local minimum
+      of
+    Psi at t0 makes the minimising point of the circle a local minimum of the harmonic V in R^3).
+    For a one-sided configuration the minimum over the circle is at the point of H- for every site
+      at
+    once, so Psi = f on H- there; for two-sided configurations Psi is not f on one sheet.
+    Not proved and not checked: "superlevel components are simply connected", "every saddle of H-
+    joins two components", and the identity maxima = 1 + saddles - (components born on the line),
+      where
+    "born on the line" is not defined. No bound is claimed from it.
+
+C. FLOAT, CONJECTURE AND REFUTED ITEMS (spot checks only)
+F-side   Reproduced for one bed (./s1 id gadD_m3.txt 0 20000 1 gives (m+,m-) = (1,2), (M+,M-) =
+  (0,3)); the
+         48 lines of id_beds.txt tabulate to 24 beds, all with the big charge alone on one side and
+         all maxima on the other. Scout files and fam runs not rerun.
+F-convex / C1  Independent test with wider ranges than the author's (x in (-8,10), heights
+  0.011..12,
+         charges e^-5..e^5; two-level raster; midpoint in u tested exactly, including membership of
+           U):
+         ./vd c1 1 80 240 200 4000 1 -> 42 configurations, 168 000 pairs, 0 failures;
+         ./vd c1 2 80 240 200 4000 2 -> 54 configurations, 216 000 pairs, 0 failures;
+         ./vd c1 4 80 240 200 4000 3 -> 64 configurations, 256 000 pairs, 0 failures.
+         C1 stands as a conjecture. Its "equivalent form" (P(x2) <= alpha(x1) u_a(x2) + beta(x1)
+           u_b(x2)
+         + v(x1) for x1, x2 in K) FOLLOWS from u-convexity of K; the converse is not shown (the
+         inequality says P|K lies under its tangent planes, which does not make u(K) convex).
+R4       CONFIRMED: ./vd r4 300 300 5000: for the stated configuration K lies in H+ (16 765 raster
+         points), 413 of 5000 u-midpoints are inside U and outside K.
+R7       CONFIRMED by hand: U = {1/u_a + 1/u_b > d, |1/u_a - 1/u_b| < d}; (10, 0.52) and (0.52, 10)
+  are
+         in U (d = 2), their midpoint is not.
+R1       The inference is sound once there are 3 frontier loops, and needs less than the report
+  uses:
+         n.gamma' has at least 2 zeros per period on EVERY loop (maximum and minimum of a periodic
+         function), so 3 loops already give Lambda >= 6 > 5 = 2m+1. The input "at least 3 lobes on
+         gadD_m2" is the scouts' and was not rechecked.
+R2, R3, R5, R6, C1', C2  not rechecked.
+C3       Attacked, not refuted. Structural remark (Paper): W(x) + W(x~) > 0 for mirror points x, x~
+         (it equals sum q_k eta_k (r_k(x)^-3 - r_k(x~)^-3)/eta), so K+ and the mirror image of K-
+           are
+         disjoint; in particular a mirror-symmetric configuration has K empty. This does not give
+           C3.
+         (1) Axis family, a = (-1,0), b = (1,0), alpha = beta, m sites on the axis xi = 0 (one each
+           side
+             at least): on the axis H is diagonal, H_xixi = -W+ - 2 alpha (2 -
+               eta^2)/(1+eta^2)^(5/2),
+             H_etaeta = g''. Solve g'(eta1) = g'(eta2) = 0 (eta1 > 0 > eta2) for two charges, test
+               the
+             four second derivatives. ./ax 3000000 1 2; ./ax 4000000 2 3; ./ax 4000000 3 4;
+             ./ax 4000000 4 5: about 4 million admissible charge solutions, 0 with maxima on both
+               sides.
+         (2) Point-symmetric family p1 = (x1,h), p2 = (2-x1,-h), q1 = q2: K+ = rot(K-), F(K+) = swap
+           F(K-),
+             so a point of K- with alpha = beta would refute C3. ./v psym 30 20 360: K- nonempty in
+               405
+             of 600 configurations; alpha < beta on all of K- in every one (log(alpha/beta) tends to
+               0
+             only as h -> 0, where K- shrinks to a few cells).
+         (3) Random two-sided configurations, raster of K in both half-planes, F binned in
+             (log alpha, log beta), Newton confirmation: ./v c3 2 300 480 1 2 (12 with K on both
+               sides);
+             ./v c3 2 1500 300 5 2 (58 with K on both sides, 2 with neighbouring bins, 0 confirmed);
+             ./v c3 3 1000 300 6 2 (31, 1, 0). Refined image distances: see the end of this file.
+         No pair of maxima on opposite sides was found.
+
+D. WHAT I TRIED THAT FAILED
+- Refuting C3 by the bump gadget: a light saddle on the big charge's side would be needed; for a
+  hierarchical bed the set {eta Y < 0} on that side is empty or of the size of the small site's
+  height, where P5 excludes K (the local model at a point of the line has mu1 + 2 mu2 = 0, the
+  borderline of L1 (i)). So no scale separation is available; only O(1) searches remain.
+- Counting components of K on gadD_m2 to recheck the input of R1: not done (needs a frame change and
+  a resolution adapted to a charge 4e-5).
+
+E. RESULTS THAT ARRIVED LAST (files in this directory)
+yam (V1, direct): ./vb yam 2 1500 1; ./vb yam 3 1500 2; ./vb yam 5 1500 3: 4500 configurations with
+    Y(a) = 0, circles of radius 1e-3, 1e-5, 1e-7 about a, 3600 angles each: K meets none of them.
+c3f (C3, refined): two-level rasters (40 000 - 60 000 points of K per side), minimal distance in
+    (log alpha, log beta) between F(K+) and F(K-), Newton from the closest pair.
+    ./vc c3f 3 700 200 300 6 2 (c3f_m3_s6.txt): K on both sides in 18 configurations; smallest
+    distance 0.0420; the distances do not move under refinement (e.g. 0.05882 -> 0.05860,
+    0.04208 -> 0.04200), so the two images are disjoint with a positive gap in each; 0 confirmed.
+    ./vd c3f 2 1500 200 300 5 2 (c3f_m2_s5.txt): K on both sides in 50; smallest distance 0.0391; 0
+      confirmed.
+c3opt (C3, hill-climb on that distance over positions and charges, K+ and K- kept >= 200 raster
+  points):
+    ./ve c3opt 1 400 140 140 2 (c3opt_1.txt): 0.0586 -> 0.0307 after 400 steps, no hit.
+    ./ve c3opt 0 400 140 140 1 (c3opt_0.txt): 0.0420 -> 0.0290 at step 192; still running when this
+    report was closed; no hit so far.
+    Reading: the images come within 3 per cent of each other in both charges and a crude optimiser
+    does not close the gap. This is evidence for C3, and a warning that a proof must be sharp.
+
+F. VERDICTS
+P1 valid | P2 valid | P3 (+P4) valid ("fold points" = det DF = 0) | P5-P8 corollary valid, sentence
+  on
+Y(a) = 0 false (V1), crease remark unfounded | P9 valid | P10 valid | P11 valid | P15 valid |
+E1 valid (Lean compiles) | B1 valid (Poisson formula checked numerically) | A1 valid | A2 valid |
+L1 valid (model only) | S1 gap (sketch) | F-side, F-convex: corroborated in part, not fully rerun |
+C1, C1', C2, C3: conjectures, no counterexample found (C1: 640 000 new pairs; C3: three searches) |
+R1 inference sound, input not rechecked | R4 confirmed | R7 confirmed | R2, R3, R5, R6 not
+  rechecked.

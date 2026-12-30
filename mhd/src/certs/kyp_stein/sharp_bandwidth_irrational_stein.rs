@@ -8,13 +8,13 @@
 //! - Finite-slab Combes-Thomas grad-div Yee Hall coercivity strip (`41/160` perturbation ceiling,
 //!   `119/160` coercivity floor).
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller-premise contracts. Companion real-analytic theorems reside in
 //! `proofs/Mhd/Frontiers/SharpKypBandwidthIrrationalSteinCornerCone.lean`.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     CombesThomasYeeSlabAudit, CombesThomasYeeSlabParams, CommutantEdgeSurvivalAudit,

@@ -2,16 +2,16 @@
 //!
 //! Synthesizes untrusted polynomial dual and primal witnesses, verifies every
 //! sign obligation through `navier_arith::unit_sign`, and commits each certified
-//! bracket through `navier_core::Owner` under a single shared `WorkBudget`.
+//! bracket through `hce::Owner` under a single shared `WorkBudget`.
 
 use std::process::ExitCode;
 
+use hce::{BuildError, Owner, WorkBudget, WorkUsage};
 use navier_action::CertifiedBracket;
 use navier_action::benchmarks::{
     run_anisotropic_corner, run_forced_jump, run_one_cell_radial, run_two_cell_stopping,
 };
 use navier_action::producer::ProducerError;
-use navier_core::{Owner, PrepareError, WorkBudget, WorkUsage};
 
 type BenchmarkFn =
     fn(WorkBudget) -> Result<(CertifiedBracket, WorkUsage, WorkUsage), ProducerError>;
@@ -44,12 +44,12 @@ fn main() -> ExitCode {
                     Err(err) => {
                         meter
                             .charge(err.replay_usage())
-                            .map_err(PrepareError::Budget)?;
-                        return Err(PrepareError::Rejected(err));
+                            .map_err(BuildError::Budget)?;
+                        return Err(BuildError::Rejected(err));
                     }
                 };
-                meter.charge(u_lo).map_err(PrepareError::Budget)?;
-                meter.charge(u_hi).map_err(PrepareError::Budget)?;
+                meter.charge(u_lo).map_err(BuildError::Budget)?;
+                meter.charge(u_hi).map_err(BuildError::Budget)?;
                 let mut next = state.clone();
                 next.push((name, bracket));
                 Ok((next, ()))

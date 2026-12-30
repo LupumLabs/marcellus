@@ -1,0 +1,173 @@
+= Result: nonlinear location capacity does not qualify continuation
+:revdate: 2026-07-29
+:status: Rejected qualification
+
+== Decision
+
+Reject location-head capacity as sufficient under the matched one-epoch regimen.
+The `64 -> 256 -> 1024` GELU head misses every predeclared qualification gate:
+teacher-forced location RMS remains above `0.81302`, decoded continuation remains
+below `0.5x` original RMS, and residual correlation remains below `0.1`.
+
+Do not widen or deepen the location head, extend training, change effective
+history, or add uncertainty next. Select a representation or objective coupling
+that makes decoded audio level part of deterministic qualification.
+
+== Pinned evidence
+
+The WGPU trainer and evaluator ran from clean Git revision
+`1570865d9418604105c514e9fc1910931e559c95`. The launcher reauthenticated the
+same source VAE, four-channel Haar teacher, macro-attention checkpoint, split,
+and three audio inputs as the affine location arm. It retained 96 training
+excerpts, 3,072 teacher-forced suffix examples, nine held-out source/block cells,
+a 160-token true prefix, and a 32-token autoregressive suffix.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Prior recipe
+|`sha256:03b0ce1de8dd984a6062ac7ff6e3614d26a685e1a904348b79481ddf697c4ef9`
+
+|Prior weights
+|`sha256:e9126d0077871cc744a0198246f405e76a4bc20042ae51674aaa1961831f9d35`
+
+|Checkpoint sidecar
+|`sha256:b16060e1a5f63d8b658dcb0e39810a0e3c498f3edd0a3249802242c0bb159c1e`
+
+|Training report
+|`sha256:2c5d99e1cfac532260cb463a5d359d9c06c797cf8fafca9ba3ea0dc64c8ea216`
+
+|Evaluation report
+|`sha256:37b9782f2ad030f87ac6f354f60c3a80c8f27a4a3581d753e3cee2dd0c84c343`
+|===
+
+Corpus freezing completed in `35.72s`; training completed all 3,072 finite steps
+in `1255.1s`. The sole epoch had mean location MSE `1.29167`, versus `1.37559`
+for the affine location arm. The final sampled loss was `0.17733`, versus
+`0.19542`. Lower training loss does not establish held-out continuation quality.
+
+== Location qualification
+
+[cols="2,1,1,1",options="header"]
+|===
+|Path |Mean location RMS error |Token-one error |Positions 2-32 mean
+
+|Affine teacher forced
+|`0.90335`
+|`1.12061`
+|`0.89634`
+
+|MLP teacher forced
+|`0.87744`
+|`1.09414`
+|`0.87045`
+
+|Affine deterministic rollout
+|`0.89043`
+|`1.12061`
+|`0.88301`
+
+|MLP deterministic rollout
+|`0.89372`
+|`1.09414`
+|`0.88725`
+|===
+
+The nonlinear head improves teacher-forced mean location error by `2.87%` and
+token-one error by `2.36%`, far short of the required 10% improvement. Its
+autoregressive mean location error worsens by `0.37%`; positions 2 through 32
+worsen by `0.48%`. Additional head capacity fits the training and teacher-forced
+paths slightly better without improving deterministic rollout.
+
+== Decoded continuation
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation
+|Reconstruction/original RMS |Error/original RMS
+
+|True-code macro context
+|`0.08787`
+|`0.99350`
+|`0.99186x`
+|`0.09786x`
+
+|Affine location prior
+|`1.00428`
+|`-0.00355`
+|`0.09942x`
+|`1.00544x`
+
+|MLP location prior
+|`1.01777`
+|`-0.01156`
+|`0.19723x`
+|`1.02211x`
+|===
+
+The MLP nearly doubles decoded level relative to the affine arm but still carries
+only `19.7%` of original RMS. The additional energy is not target-aligned:
+residual correlation becomes more negative, normalized error rises by `1.34%`,
+and error exceeds original RMS. Energy tracking improves `0.12325 -> 0.25173`,
+while spectral tracking falls `0.60773 -> 0.44634`.
+
+== Boundary
+
+The affine head was a real capacity restriction, but relaxing it is not enough
+to escape the central-code attractor. The small teacher-forced gain, flat
+autoregressive error, and uncorrelated increase in decoded level reject another
+head-width or depth arm.
+
+The remaining plan-backed lever is representation/objective coupling. The next
+architecture decision must make decoded deterministic audio level observable to
+the training contract without reintroducing uncertainty or changing history.
+Choose one falsifiable coupling against this pinned MLP result before another
+WGPU arm.
+
+== Qualified evidence recreation
+
+The nonlinear capacity arm was recreated from clean revision
+`4501112261d5e7c5e81ed83c3d7c45249718ad9f` against the recreated affine
+location baseline and its qualified parent chain. The sole model change remains
+the `64 -> 256 -> 1024` GELU location head. The run completed the fixed
+96-excerpt, 3,072-example WGPU epoch and nine-cell, 32-token deterministic
+evaluation without sample seeds.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Recipe
+|`sha256:150712c9fb0234d43dea6a43ebdcc40527c10876469a0310c3d315f1d446662a`
+
+|Checkpoint sidecar
+|`sha256:a35c09ba4a181b69860de591961e1a110bbbbe7d8b801ffeb9dd2f52e5f2d34e`
+
+|Checkpoint weights
+|`sha256:01e9456048a85e93648d1ab41c0273180d260dd018fbbcd3b3e346a51047a27f`
+
+|Training report
+|`sha256:4b734e4a81395c7dbcf84584573bd0859b1b0e0ff0686dfd4f7ecb7fed11ebb6`
+
+|Training log
+|`sha256:6eb945cbe772ca83019409d7d9e0cd50c4103115e9a43b056734613b2e33222d`
+
+|Evaluation report
+|`sha256:b7fc25051db428340a63d9fdf0a49dd394afb4a1b030bfb5d85ae17849b69166`
+|===
+
+The recreated arm misses every predeclared gate. Teacher-forced location RMS
+improves only `0.90541 -> 0.87979`, above the required `0.81302`. Token-one
+error improves `1.12390 -> 1.09817`, while autoregressive mean location error
+worsens `0.88937 -> 0.89267` and positions 2 through 32 worsen
+`0.88181 -> 0.88604`.
+
+Decoded level rises `0.08498x -> 0.18615x`, below the required `0.5x`, while
+correlation falls `-0.00202 -> -0.01785`, below the required `0.1`.
+Normalized residual error worsens `1.00297 -> 1.01655`, error rises to
+`1.02078x` original RMS, energy tracking falls `0.14742 -> 0.07474`, and
+spectral tracking falls `0.62336 -> 0.43040`. Added capacity produces more
+audio energy without useful continuation. Reject further head widening or depth;
+the next slice must use the selected representation or objective coupling that
+makes deterministic decoded audio level part of training.

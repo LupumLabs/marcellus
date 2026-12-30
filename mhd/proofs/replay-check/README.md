@@ -114,17 +114,21 @@ pressure in the fixture.
 
 ## Standalone verification
 
-Install Rust with `rustup`, including `nightly-2026-06-01` for the standalone
-Rust tests and extraction. The check also uses Elan, Git, curl, and the pinned
-Charon and Aeneas binaries. Run from the checkout root:
+Install `merci`, Elan, Git and curl. Use `rustup` to install Rust 1.98 or later for the
+tests and `nightly-2026-06-01` for extraction. Check out Max and Navier as `../max` and
+`../navier`. The extraction pins in [`capture.toml`](../capture.toml) are for Apple
+silicon macOS. The `aeneas` binary also loads Homebrew's zstd and GMP libraries,
+which must match the pins there. Set `MERCI_AENEAS_ROOT` to the pinned Charon and Aeneas
+bundle, then run from the checkout root:
 
 ```sh
-CHARON=/path/to/charon AENEAS=/path/to/aeneas sh proofs/replay-check/check.sh
+merci verify run replay --repo-root .
 ```
 
-The check compiles `src/signed_current_replay.rs` directly as a standalone Rust
-test crate, regenerates the checked-in Lean kernels for byte comparison, and builds
-their correspondence under the pinned Aeneas and Mathlib lock. The Lean package
+The suite runs the `signed_current_replay` Rust tests, extracts the Lean kernels
+again in temporary storage, compares them with the checked-in files, and builds their
+correspondence under the pinned Aeneas and Mathlib lock. After moving a captured kernel,
+[refresh its capture](../README.md#refreshing-a-capture). The Lean package
 uses Mathlib's official cache for the required imports. Use a checkout on a
 volume with room for the dependencies and their build artifacts. Reuse trusts
 the dependency checkouts, their repository-local Git settings and attributes,

@@ -1,0 +1,40 @@
+= Result: failed training arm with step-384 evaluation
+
+Run date:: 2026-07-12
+Git revision:: `9a15924b033f02720e0319d91c0f87b3f349b68d`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:682a1044ad8422e3e976f09fcfa68cad0dc9ad7ae470163927dff233d10687b7`
+
+== Outcome
+
+Training published a best checkpoint after the first 384-window epoch, then
+failed closed during epoch two because the total loss became `NaN`. The trainer
+did not apply the non-finite optimizer step. There is no final train report and
+the run must not be represented as a completed 1152-step arm.
+
+The best checkpoint was evaluated over the same three files and 384 balanced
+windows. Active rank was `7/16` over 144,000 observations. Across six exported
+reconstruction pairs, mean original RMS was `0.0080168`, mean reconstruction RMS
+was `0.0248421` (`3.5285x` original), and mean error RMS was `3.6948x` original.
+The dedicated direct-waveform branch carried mean RMS `0.0022124`, or `0.08906x`
+the final waveform RMS. Energy tracking was `0.53582`; spectral tracking was
+`-0.36895`; mean SI-SNR was `-37.85 dB`.
+
+== Interpretation
+
+The early checkpoint is a real capacity signal: relative to the completed
+shared-head arm, the dedicated head raised active rank (`2 -> 7`) and residual
+RMS (`~0.00138 -> 0.00221`). It did not yet learn input-specific detail. Residual
+RMS varied by less than `4.4e-8` across the six pairs, reconstructed RMS was also
+nearly constant, and spectral tracking was negative. Training then diverged.
+
+This is not a matched quality comparison because the horizons differ (`384`
+versus `1152` steps), and the old ignored experiment config was unavailable for
+byte-for-byte comparison. The tracked definition reconstructs the documented
+three-file architecture, objective, and window denominator, but uses a new
+experiment identity.
+
+The next run needs an explicit stabilization decision: a lower learning rate,
+gradient clipping, or a bounded/normalized dedicated head. A blind same-recipe
+retry is not justified by this result.
+

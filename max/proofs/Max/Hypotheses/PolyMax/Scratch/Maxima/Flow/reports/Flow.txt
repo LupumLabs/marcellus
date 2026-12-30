@@ -1,0 +1,608 @@
+REPORT - angle FLOW AND TOPOLOGY - attack on M <= m
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.JVwtkogh
+Date: 19 December 2026.  All numerics are Lean 4 Float programs in this directory (sources
+  *Main.lean,
+shared PLib.lean and KCore.lean copied unchanged from the verifier's directory max.lXX9Hzzk; build
+  with
+./mk.sh NAME BIN part1.lean part2.lean ...).  Nothing under /Users/alp/max was touched.
+
+STATUS.  M <= m is NOT proved.  What is new here:
+  (1) an exact reduction of the case "all positive charges on one side of the line ab" to ONE
+    convexity
+      statement (U) about the crest region, with a three-line proof of M <= 1 from (U) that is
+        checked
+      against Mathlib (lean/Cap.lean), and (U) verified without exception on 2257 random
+        configurations
+      (1.83 million pairs of points);
+  (2) exact identities behind it (variance form of the planar Hessian, the charge map as a gradient
+    in the
+      coordinates u = (1/r_a, 1/r_b), the level as a third charge);
+  (3) a Poincare-Hopf relation on each half-plane for one-sided configurations (S_light = M + 2);
+  (4) a Descartes bound, independent of m, on the number of critical points of V along hyperbolic
+      geodesics, and for one-sided configurations along every semicircle centred on the line ab;
+  (5) a two-step route for the general case: (S1) all maxima lie on one side of the line ab, (S2)
+    the
+      number of maxima on a side is at most 1 + (number of positive sites on that side); (S1)+(S2)
+        give
+      M <= m by a one-line argument; both are supported by Float searches and unproved;
+  (6) a list of statements tried and refuted, with programs.
+
+Labels: Paper = complete written proof below; Sketch; Float = evidence only (program and command
+  given);
+Conjecture; Refuted = counterexample given.
+
+====================================================================================================
+0. NOTATION
+====================================================================================================
+Pi = the plane of the sites.  a, b the negative sites (charges -alpha, -beta, alpha, beta > 0),
+  p_1..p_m
+the positive sites (charges q_k > 0), not all on the line ab.  Coordinates with a = (-1,0), b =
+  (1,0);
+y = signed distance to the line ab; Pi+ = {y > 0}, Pi- = {y < 0}; R = reflection in the line ab.
+r_a, r_b, r_k distances from x to a, b, p_k;  e_a, e_b, e_k unit vectors from x to a, b, p_k.
+P(x) = sum_k q_k / r_k,  f = f_{alpha,beta} = P - alpha/r_a - beta/r_b  (V restricted to Pi).
+w_k = q_k / r_k^3, A = alpha / r_a^3, B = beta / r_b^3, W = sum_k w_k - A - B  (= Laplacian of f in
+  Pi
+= - V_zz).  Light: W < 0.  A maximum of f is light.
+Charge map: for x in Pi off the line ab, F(x) = (alpha(x), beta(x)) is the unique pair with grad
+  f_{F(x)}(x) = 0.
+Barycentric coordinates of p_k in the triangle (x, a, b): p_k = l_x x + l_a a + l_b b, l_x + l_a +
+  l_b = 1
+(they depend on x and k; l_x^k = y_k / y(x)).
+Y(x) = sum_k q_k y_k / r_k^3.
+u = (u_a, u_b) = (1/r_a, 1/r_b): a diffeomorphism of Pi+ onto U = {u > 0 : 1/u_a + 1/u_b > 2, |1/u_a
+  - 1/u_b| < 2}.
+A "u-line" is a line of the u-plane; in Pi it is a level curve c_a/r_a + c_b/r_b = c_0 of a
+  two-charge potential.
+K~ = {x : Hessian of f_{F(x)} at x negative definite}  (crest region; it does not depend on alpha,
+  beta);
+K = K~ intersected with {alpha(x) > 0, beta(x) > 0}.  The nondegenerate maxima of f_{alpha,beta} are
+exactly the points of K with F(x) = (alpha, beta).
+"One-sided" = all p_k in the open half-plane Pi- (then maxima are sought in Pi+).
+M+ , M- = number of maxima in Pi+, Pi-; m+, m- = number of positive sites in Pi+, Pi-.
+
+====================================================================================================
+1. PAPER RESULTS (complete proofs)
+====================================================================================================
+
+P1. [Paper] The side criterion.  For every x in Pi off the line ab and off the sites,
+        d/dy f (x) = Y(x) - W y(x)      (any alpha, beta),
+    so at a planar equilibrium W y = Y.  Hence a light equilibrium in Pi+ has Y < 0 and one in Pi-
+      has Y > 0.
+    Proof.  d/dy (1/r_j) = -(y - y_j)/r_j^3, y_a = y_b = 0, so f_y = -y (sum_k w_k - A - B) + sum_k
+      q_k y_k/r_k^3.
+    Consequences, all with complete proofs:
+    (a) Circle convexity.  Rotate x = (xi, y) about the line ab by the angle th.  Then
+        V(x_th) = phi(cos th) - alpha/r_a - beta/r_b,  phi(t) = sum_k q_k (c_k - 2 y y_k t)^(-1/2),
+        c_k = (xi - xi_k)^2 + y^2 + y_k^2, and phi is strictly convex on [-1,1] with phi'(1) = y
+          Y(x).
+        (phi'' = 3 sum q_k y^2 y_k^2 (...)^(-5/2) > 0.)  So on each circle about the line ab the
+          potential
+        has exactly one local minimum in cos th: at the point of Pi+ (iff y Y <= 0 there), at the
+          point of
+        Pi- , or off the plane.
+    (b) At a light equilibrium x:  f(R x) - f(x) >= 2 y(x)^2 |W(x)| > 0.
+        (phi(-1) - phi(1) >= -2 phi'(1) = -2 y Y = 2 y^2 |W|.)  In particular x and R x are never
+          both
+        light equilibria.
+    (c) One-sided configurations (all y_k < 0): Y < 0 everywhere, so
+        - f_y = Y < 0 on the whole line ab: no equilibrium on the line;
+        - every equilibrium in Pi+ is light and every equilibrium in Pi- is heavy (W > 0); all
+          maxima are in Pi+;
+        - V has no equilibrium off the plane (V_z = 0 forces sum_j c_j/R_j^3 = 0, then V_y = Y_3D <
+          0).
+
+P2. [Paper] Poincare-Hopf on each half-plane, one-sided case.  Assume one-sided, alpha, beta > 0, Q
+  != 0,
+    all planar equilibria nondegenerate.  Then
+        in Pi+ :  S_light = M + 2  if Q > 0,   S_light = M + 1  if Q < 0   (no minima, no heavy
+          saddles);
+        in Pi- :  S_heavy = m + mu - 1  if Q > 0,   m + mu  if Q < 0        (no maxima; mu =
+          minima).
+    Hence, one-sided and Q > 0:  M <= 1  <=>  at most three light saddles.
+    Proof.  Region = Pi+ cut by a large half-disc, minus small half-discs at a and b.  The index sum
+      equals
+    the winding number of grad f along the boundary.  On the line, f_y = Y < 0, so the direction of
+      grad f
+    stays in the open lower half-circle; near a and b it points away from the site; at infinity it
+      is
+    -Q x/r^3.  Counterclockwise, for Q > 0: three pieces of the line turn by -pi each, the two small
+    half-circles by -pi each, the large half-circle by +pi: total -4 pi, index sum -2 = M - S_light.
+      For
+    Q < 0 the two outer pieces of the line turn by 0: index sum -1.  For Pi- reflect (direction in
+      the upper
+    half-circle, each positive pole has index +1): total +2 pi (Q > 0) or 0 (Q < 0).  The two
+      relations add
+    up to the planar relation S + S_h = M + mu + m + 1.
+    Float check: ./sides 2500 gen30/c0.txt ... c7.txt  ->  in all 8 one-sided m = 3 configurations:
+    Pi+ : 1 maximum, 3 light saddles; Pi- : 2 heavy saddles, 0 minima.
+
+P2b. [Sketch] General configurations (derived earlier in this session by Morse theory on the closed
+  upper
+    half-space, where V_z = 0 on Pi; conventions reconstructed, consistent with P2 and with every
+      census).
+    Let n_2, n_1 be the numbers of equilibria of V in z > 0 of Morse index 2 and 1.  For Q > 0:
+        m - (n_2 + S_heavy) + (n_1 + mu) = 1,    hence with the planar relation   S_light = M + 2 +
+          n_2 - n_1.
+    (Planar equilibria with W < 0, i.e. maxima and light saddles, do not enter the half-space
+      count.)
+    So M <= m is equivalent to S_light <= m + 2 + n_2 - n_1: a relation, not a bound.
+
+P3. [Paper] Variance form of the Hessian and of the charge map.  Fix x in Pi off the line ab.  Put
+        om_k = q_k / r_k,   t^k = (t_a^k, t_b^k) = (l_a^k r_a^2, l_b^k r_b^2) / r_k^2,
+        z(v) = ((e_a.v)/r_a, (e_b.v)/r_b)  ( = the variation of (log u_a, log u_b) under the
+          displacement v),
+        Var_t(z) = t_a z_a^2 + t_b z_b^2 - (t_a z_a + t_b z_b)^2.
+    Then, for every x and v,
+        alpha(x)/r_a = sum_k om_k t_a^k,   beta(x)/r_b = sum_k om_k t_b^k,
+        f_{F(x)}(x) = sum_k om_k (1 - t_a^k - t_b^k),
+        W = sum_k w_k l_x^k = Y / y,
+        v^T H v = - 3 sum_k om_k Var_{t^k}(z(v)) - W |v|^2,        H = Hessian of f_{F(x)} at x.
+    Proof.  Equilibrium: sum_k w_k r_k e_k = A r_a e_a + B r_b e_b, and r_k e_k = l_a^k r_a e_a +
+      l_b^k r_b e_b
+    with e_a, e_b independent, so A = sum w_k l_a^k, B = sum w_k l_b^k; multiply by r_a^2, r_b^2.
+    H = sum_k w_k (3 e_k e_k^T - I) - A (3 e_a e_a^T - I) - B (3 e_b e_b^T - I), hence
+    v^T H v = 3 sum_k w_k [ (e_k.v)^2 - l_a^k (e_a.v)^2 - l_b^k (e_b.v)^2 ] - W |v|^2, and
+    e_k.v = r_k (t_a^k z_a + t_b^k z_b), l_a^k (e_a.v)^2 = r_k^2 t_a^k z_a^2.  QED.
+    Float check: ./varchk 20000 1 (4 positives on both sides, random x, v): worst relative error
+      1.3e-10.
+    Remarks.  (i) In the coordinates u the potential is f = P(u) - alpha u_a - beta u_b, so
+        F = grad_u P,     d^2_u P [du, du] = v^T H v      (Hessian of P in u = Hessian of f at its
+          own charges).
+    K~ = {Hess_u P negative definite}: the crest region is the region where P is strictly concave in
+      u.
+    (ii) One-sided: W = -(1/y) sum_k q_k h_k / r_k^3 < 0 on all of Pi+ (h_k = |y_k|), and
+        Hess_u P = -3 sum om_k Var_{t^k} + |W| |v|^2.
+    (iii) Homogeneous form.  With l_1 = r_a^2, l_2 = r_b^2, l_3 = 1 and P^(l) = l_3^(-1/2)
+      P(l_1/l_3, l_2/l_3)
+    (degree -1/2), for ANY such function:  d^2_u P^ = -4 sum_{i<j} m_ij (z_i - z_j)^2,  m_ij = l_i
+      l_j d_i d_j P^,
+    so a point is a maximum iff m_12 m_23 + m_23 m_31 + m_31 m_12 > 0 and m_12 + m_23 + m_31 > 0:
+      the vector of
+    mixed second derivatives lies in a round cone.  The three indices are a, b and "infinity"; the
+      third
+    charge is the LEVEL: f - c = P - alpha u_a - beta u_b - c * 1, and under an inversion centred on
+      the
+    line ab the level becomes a charge at the image of infinity (Kelvin).  So
+        T(x) = (alpha(x), beta(x), f_{F(x)}(x)) = grad of the 1-homogeneous function
+          P^(u_1,u_2,u_3),
+    the image T(K~) is a surface in R^3 whose normal at T(x) is (1/r_a, 1/r_b, 1) > 0, and
+        M(alpha, beta) = number of points of T(K) on the vertical line over (alpha, beta).
+
+P4. [Paper; Lean-checked] Convex crest region gives a unique maximum.
+    Let S be a subset of Pi+ whose image u(S) is convex and on which Hess_u P is negative definite
+    (S inside K~, S "u-convex").  Then for all alpha, beta (any signs) f_{alpha,beta} has at most
+      one
+    critical point in S, it is a nondegenerate maximum, and it is the strict global maximum of
+      f_{alpha,beta}
+    on S.  Equivalently: for x0 != x1 in S,  f_{F(x1)}(x0) < f_{F(x1)}(x1)  (the surface T(S) is a
+      convex cap).
+    Proof.  P is strictly concave on the convex set u(S), so P - alpha u_a - beta u_b is strictly
+      concave
+    there; a critical point of a strictly concave function on a convex set is its unique maximum.
+      QED.
+    Lean: lean/Cap.lean, theorem eq_of_isLocalMaxOn_of_strictConcaveOn, compiles with
+    cd /Users/alp/max/proofs && lake env lean <dir>/lean/Cap.lean (exit 0, no message); it uses only
+      Mathlib
+    (IsMaxOn.of_isLocalMaxOn_of_concaveOn, StrictConcaveOn.eq_of_isMaxOn).
+    Corollary.  If (U) below holds, a one-sided configuration has M <= 1, hence M <= m.
+
+P5. [Paper] Descartes bounds, independent of m.
+    (a) Geodesics of the upper half-space.  Let x1 != x2 be points of R^3 with z >= 0, off the
+      sites, and let
+    C be the circle arc (or vertical segment) through them orthogonal to Pi.  In the lifted
+      coordinates
+    X = (xi, eta, N = |x|^2) the arc is the straight segment X(t) = (1-t) X1 + t X2 and |x - p_j|^2
+      is affine
+    in X, so with tau = t/(1-t), d_ij = |x_i - p_j|, rho_j = d_2j / d_1j:
+        V = (1+tau)^(1/2) sum_j (c_j / d_1j) (1 + rho_j^2 tau)^(-1/2),
+        dV/dt = (1/2)(1+tau)^(3/2) sum_j (c_j / d_1j)(1 - rho_j^2)(1 + rho_j^2 tau)^(-3/2).
+    Lemma (Descartes for shifted powers): for g > 0 and mu_j > 0, sum_j a_j (tau + mu_j)^(-g) has at
+      most
+    as many zeros in (0, infinity), with multiplicity, as the sequence a_j ordered by mu_j has sign
+      changes.
+    (Proof: (tau+mu)^(-g) = Gamma(g)^(-1) int_0^inf e^(-(tau+mu)s) s^(g-1) ds; the exponential sum
+    sum a_j e^(-mu_j s) has at most that many sign changes (Laguerre), and the Laplace transform
+      does not
+    increase the number of sign changes.)  The signs of c_j (1 - rho_j), in the order of rho_j, are
+      + then -
+    for the positive charges, with at most two insertions from a and b, so:
+        V has at most 5 critical points on C, whatever m;  V - c has at most 6 zeros on C if c > 0,
+          at most 4 if c <= 0.
+    If x1, x2 are light planar equilibria, dV/dt = -(W_1/2)|x1 - x2|^2 > 0 at x1 and < 0 at x2, so
+      the number
+    of critical points on the open arc is odd: 1, 3 or 5.
+    (b) One-sided configurations, inside Pi+.  Sweep each positive charge onto the plane Sigma
+      through the line
+    ab perpendicular to Pi: on Pi+ ,  1/|x - p_k| = int sigma_k(xi0, z) (N - 2 xi xi0 + xi0^2 +
+      z^2)^(-1/2) d xi0 dz,
+    sigma_k = h_k / (2 pi ((xi0 - xi_k)^2 + z^2 + h_k^2)^(3/2)) > 0.  So on Pi+ , in the coordinates
+    (xi, N = xi^2 + y^2) (Klein model of Pi+, chords = semicircles centred on the line ab), f is a
+      positive
+    integral of (affine)^(-1/2) minus two such terms, and (a) applies to measures:
+        f has at most 5 local extrema on every semicircle of Pi+ centred on the line ab (and on
+          every vertical ray),
+        at most 3 on every circle centred at a, on every circle centred at b, and on every
+          Apollonius circle
+        r_a / r_b = const.
+    Float: ./linemax 2 0 40 2 0 61 40 800 and ./linemax 3 0 40 3 0 61 40 800: the largest number of
+      local maxima
+    of f found on one such semicircle is 2 (68 of 100040 lines for m = 2), so f is NOT unimodal on
+      these chords.
+
+P6. [Paper] Necessary conditions at a maximum x of f (any configuration); g = angle a x b.
+    (N1) |W| < 3 min(A, B) sin^2 g.   (Take v unit, orthogonal to e_a: 0 > v^T H v >= -3 B sin^2 g +
+      |W|.)
+    (N2) alpha / r_a < P(x) and beta / r_b < P(x).   (Component of the equilibrium equation
+      orthogonal to e_a:
+         B r_b sin g = |sum w_k r_k sin(th_k - th_a)|; by (N1)'s proof sum w_k sin^2(th_k - th_a) <
+           B sin^2 g;
+         Cauchy-Schwarz gives B^2 r_b^2 sin^2 g < P B sin^2 g.)
+    (**) For two light planar equilibria x1, x2 of the same f:
+         (|W_1| + |W_2|) |x1 - x2|^2 <= sum over i in {a,b} of c_i (r_i1^(-3) - r_i2^(-3)) (r_i2^2 -
+           r_i1^2)
+         (c_a = alpha, c_b = beta).  (P is convex in the lifted coordinates X; monotonicity of grad
+           P between
+         X1 and X2, with grad G(X_i) = (|W_i|/2) n(X_i), n(X_1).(X_2 - X_1) = |x1 - x2|^2.)
+    None of these bounds M.
+
+P7. [Paper] Reduction.  (S1) and (S2) below imply M <= m; (S2) alone implies M <= m + 2.
+    Proof.  By (S1) all maxima are on one side, say Pi+ : M = M+ <= 1 + m+ by (S2).  If m- = 0 then
+      Y > 0 on
+    Pi+ , so no light equilibrium there (P1) and M = 0.  Otherwise m+ <= m - 1 and M <= m.  QED.
+
+P8. [Paper] Canonical forms (used to understand (U), no bound by themselves).
+    (a) Hyperbolic form.  With Pi+ as the hyperbolic plane, a positive charge at p in Pi- with
+      mirror image
+    p' has 1/|x - p| = (4 y h)^(-1/2) sech(d(x, p')/2); one in Pi+ has csch instead of sech; 1/r_a,
+      1/r_b and the
+    constant 1 are y^(-1/2) times the ground states of Delta_H + 1/4 at the ideal points a, b,
+      infinity.
+    (b) A single far charge is the three-charge problem on a circle.  Invert in a sphere centred at
+      p in Pi- :
+    Pi+ becomes an open disc, a, b and infinity become three points w_1, w_2, w_3 of its boundary
+      circle, the
+    charge at p becomes a constant, and the level becomes the charge at w_3.  The crest region of
+      one far
+    charge is the set of points of the disc where a potential g_1/|x-w_1| + g_2/|x-w_2| +
+      g_3/|x-w_3| can have a
+    nondegenerate planar local minimum.  In Klein coordinates centred at p':  P = sec(phi/2), |x| =
+      sin phi,
+    negatives g_i (1 - x.w_i)^(-1/2).
+    (c) In the same picture several far charges become positive charges OUTSIDE the closed disc plus
+      a constant.
+
+====================================================================================================
+2. THE ONE-SIDED CASE: STATEMENT (U) AND ITS EVIDENCE
+====================================================================================================
+
+(U) [Conjecture, Float]  If all positive sites lie in the open half-plane Pi- (any m >= 1, any q_k >
+  0), then
+    the crest region K~ = {x in Pi+ : Hess_u P(u(x)) negative definite} is convex in the coordinates
+    u = (1/r_a, 1/r_b)  (in particular connected, and it stays away from the line ab).
+    Consequences of (U) by P3, P4 (the first two are all that M <= 1 needs, and are equivalent to
+      each other):
+    - cap property: for x0, x1 in K~ :  f_{F(x1)}(x0) <= f_{F(x1)}(x1): every maximum dominates the
+      whole
+      crest region;
+    - the surface {(alpha(x), beta(x), level(x)) : x in K~} in R^3 is a convex cap.
+    Local form of (U): where the frontier {lambda_max(Hess_u P) = 0} is a regular curve it must be
+      locally
+    convex in the u-plane, i.e. P_vvtt + 2 P_vwt^2 / |P_ww| >= 0 (v kernel direction, w orthogonal,
+      t tangent
+    to the frontier, all derivatives in u); with strict inequality and K~ connected this is also
+      sufficient
+    (a connected, locally convex closed set is convex).
+    (U) implies: a one-sided configuration has at most one maximum (P4), i.e. M <= 1 <= m, and by P2
+      exactly
+    M + 2 light saddles (Q > 0).  This would settle M <= m for the infinite family of one-sided
+      configurations.
+
+Evidence for (U) (program UcxMain.lean, binary ucx; a = (-1,0), b = (1,0), positives uniform in
+[-3,3] x [-3,-0.02], charges 10^[-4,1]; K-mask on a grid of [-5,5]^2, 4-connected components; for
+  random
+pairs of K-cells the 7 interior points of the u-segment are mapped back to Pi and tested):
+    ./ucx 1 0 300 2 140 400 0   282 configurations with K,  111058 pairs, 0 failures, 1 component
+      always
+    ./ucx 2 0 300 3 140 400 0   282,  111056 pairs, 0 failures
+    ./ucx 3 0 300 4 140 400 0   288,  112859 pairs, 0 failures
+    ./ucx 4 0 200 5 140 400 0   196,   76927 pairs, 0 failures
+    ./ucx 6 0 150 6 140 400 0   148,   58149 pairs, 0 failures
+    ./ucx 8 0 100 24 200 1500 0 100,  148294 pairs, 0 failures
+    mode 1 = K~ (no sign condition on alpha, beta):
+    ./ucx 2 0 200 16 140 400 1  195,   76789 pairs, 0 failures
+    ./ucx 1 0 300 23 200 1500 1 285,  423182 pairs, 0 failures
+    ./ucx 3 0 300 21 200 1500 1 285,  422558 pairs, 0 failures
+    ./ucx 5 0 200 22 200 1500 1 196,  290462 pairs, 0 failures
+    Total: 2257 configurations, 1.83 million pairs; the u-segment never left the real domain and
+      never left K.
+Independent evidence for M <= 1 one-sided (program OneMain.lean; K-mask, components, planar census
+  at F(x)
+for sample points of each component):
+    ./one 2 0 600 11 1500 140 2 : 592 configurations with K: one component (586) or K below 3 cells
+      (6); M = 1
+    ./one 3 0 400 12 1500 140 2 : 391: one component (385) or below 3 cells (6); M = 1
+    ./one 4 0 300 13 1500 140 2 : 300: one component (299), M = 1
+Frontier of the lobe (verifier's tool max.dnofoxjV/kmap2 max FILE 240 on gen30/c0..c29, one-sided m
+  = 3,
+output kmap2_gen30.txt): 30 of 30 lobes are discs with one frontier loop, kernel turning -pi, 3
+  cusps,
+tangent turning 2 pi - the same frontier data as the three-charge lobe proved in Lean.
+
+What (U) is NOT (all Float, programs here):
+  - It is special to coplanar charges.  For positive point masses on the plane Sigma (kernels
+    q / sqrt((xi - xi_k)^2 + y^2 + z_k^2), the general positive measures of P5(b)) the crest region
+      is still one
+    component but NOT u-convex:  ./ucy2 2 200 2 120 300 0.02 : 37 of 99 configurations fail;
+    ./ucy2 3 200 3 120 300 0.02 : 55 of 116 fail.  So a proof of (U) cannot use only "positive
+    superposition of (affine)^(-1/2)"; it must use the kernel sech(d/2) of coplanar far charges.
+  - It is not a statement about single directions: along u-lines the set where the second derivative
+    of P
+    is negative can have two components already for m = 1 (./uline 1 0 20 1 200 500 : 19 of 4000
+      lines).
+  - A maximum of a one-sided configuration is in general NOT the global maximum of f on Pi+ : in the
+    circle
+    picture P8(b) with three equal charges at an equilateral triangle, the centre is the crest, the
+      value of
+    the three-charge potential there is 3, and at the midpoint of an arc it is 2.5.  The domination
+      holds on
+    K~ only.
+  - No normalisation M = w D Hess_u P D with D = diag(u_a^k, u_b^k), w = (u_a u_b)^e y^e' (k in
+    {-1,0,1,1.5,2,3},
+    e in [-2,2] step 1/3, e' in [-3,3] step 1/2) makes the single far charge matrix-convex along
+      u-lines:
+    ./norm 6 1 600 0 (best 372 violations of 2798 samples), ./norm 10 2 4000 1 (restricted to K~:
+      best 16 of 647).
+    (Such a normalisation would have given (U) for all m at once, lambda_max being convex.)
+  - Two-sided configurations: the components of K in Pi+ are mostly but not always u-convex and
+    there can be
+    three of them with m+ = 1:  ./ucx 1 1 300 12 140 400 0 : 120 configurations, components 82/27/11
+      with
+    1/2/3 components, 77 failing pairs in 3 configurations (K wraps around a small positive site of
+      Pi+).
+
+====================================================================================================
+3. THE GENERAL CASE: (S1), (S2) AND THEIR EVIDENCE
+====================================================================================================
+
+(S1) [Conjecture, Float]  For every configuration and all alpha, beta > 0, the maxima of f lie on
+  one side
+     of the line ab:  M+ M- = 0.
+(S2) [Conjecture, Float]  M+ <= 1 + m+ and M- <= 1 + m- .   (S2 with m+ = 0 is the one-sided M <=
+  1.)
+By P7, (S1) and (S2) give M <= m.
+
+Evidence (S1):
+  - beds: ./sides 3000 on gadD_m2, gadD_m3, gadD_m4 (max.Img9lYq6), m3c5, m4c7, m5c9b
+    (max.qJM8pI2z): in every bed
+    all M = m maxima and all 2m+1 light saddles are on one side, together with m-1 positive sites;
+      exactly one
+    positive site (the large charge) is on the other side.  So (S2) is tight there: M_side = m_side
+      + 1.
+  - ./sides 3000 on the 47 random M = 2 configurations of max.Nkf0KpTI/rnd (sides_rnd.txt): both
+    maxima on
+    the same side in 47 of 47.
+  - random search for coinciding charges: OppMain.lean hashes F(K in Pi+) and F(K in Pi-) on a
+    raster of
+    (ln alpha, ln beta), then Newton and census:  ./opp 1 1 4000 2 160 : K on both sides in 84
+      configurations,
+    0 coincidences; ./opp 2 2 3000 3 160 : 47, 0;  ./opp 3 3 2000 4 160 : 21, 0  (opp_*.txt).
+    ./box 1 1 1200 2 160 : in the 20 configurations with K on both sides the ranges of ln alpha on
+      the two
+    sides are disjoint.
+  - point-symmetric configurations (pairs p, -p with equal charges; a maximum x with alpha(x) =
+    beta(x) would
+    give the second maximum -x on the other side):  ./sym 14 12 200 3000 : 90 configurations with K,
+      alpha = beta
+    never attained on K;  ./sym4 2 1500 1 160 3000 : 741 configurations, never;  ./sym4 3 1500 2 160
+      3000 : 550, never
+    (least |log(alpha/beta)| on K: 0.036 and 0.049).
+  - direct optimisation (TwoMain.lean: m = 3, two prescribed points, the five charges are the null
+    vector of
+    the 4 x 5 equilibrium system, random-perturbation descent on max(sign violation, top Hessian
+      eigenvalues)):
+    ./two 0 3 300 20000 2   (both points in Pi+):            14 successes of 300, each confirmed by
+      census (M = 2, same side)
+    ./two 1 3 300 20000 3   (one point in Pi+, one in Pi-):   0 successes of 300 (objective stalls
+      at 0)
+    ./two 1 3 300 20000 7 1 (same, one positive below, two above): 0 successes of 300 (best 3.7e-5 >
+      0)
+    Full table with controls: section 7.
+Evidence (S2): beds (tight); ./one 1 1 500 21 1500 160 2 : 456 configurations with K, max M
+  histogram 49/403/4
+  (M = 0/1/2), the 4 cases M = 2 have both maxima on one side; ./one 2 1 400 22 1500 160 2 :
+    37/328/3;
+  ./one 2 2 300 23 1500 160 2 : 31/234/2; never M_side > m_side + 1, never M > m.  The optimiser of
+    section 7 finds
+  M+ = 2 with m+ = 1 (19 of 300) and never with m+ = 0 (0 of 300).
+
+====================================================================================================
+4. REFUTED OR DISCARDED (with the reason)
+====================================================================================================
+R1. "All light planar equilibria lie on one side of the line ab."  Refuted: ./both 2 300 1 1200
+  finds light
+    equilibria on both sides in 16 of 300 random m = 2 configurations, e.g.
+    CFG -1 0 0 -0.496830 1 0 0 -2.709866 -0.979481 -0.501733 0 0.467236 -0.006488 0.075947 0
+      9.750540
+    (one light equilibrium on each side).  Only maxima seem to respect the sides.
+R2. "f is unimodal on hyperbolic geodesics of Pi+ (one-sided)."  Refuted: two local maxima on one
+  semicircle,
+    e.g. centre -4.156721, radius 4.608186 for
+    CFG -1 0 0 -2.148992 1 0 0 -0.772326 0.868665 -2.425848 0 0.066299 -0.533854 -0.543399 0
+      3.504803  (linemax).
+    The Descartes bound P5 (5 critical points) is therefore not far from sharp and a single chord
+      cannot
+    separate two maxima; I could not even recover uniqueness for m = 1 from chords.
+R3. "A maximum of a one-sided configuration is the global maximum of f on Pi+."  Refuted,
+  explicitly:
+    a = (-1,0), b = (1,0), one charge q = 1 at (0, -sqrt 3), alpha = beta = 1/(3 sqrt 3).  The only
+      maximum is
+    (0, sqrt 3) with f = 1/(6 sqrt 3) = 0.0962 (isotropic Hessian), three light saddles, and f(0,
+      0+) =
+    1/(3 sqrt 3) = 0.1925.  Census: ./pc equi.txt 3000 1 0 v 0 (M=1 Sl=3 Sh=0).
+R4. "The crest region is u-convex for every positive superposition of (affine)^(-1/2) kernels."
+  False (ucy2).
+R5. "The second derivative of P along a u-line is negative on an interval."  False for m = 1
+  (uline).
+R6. "Each component of K in Pi+ is u-convex" and "K in Pi+ has at most 1 + m+ components" in
+  two-sided
+    configurations: both fail on the grid (ucx 1 1, ucx 2 1, ucx 1 2, ucx 2 2: file ucx_two.txt).
+R7. Convexity alone (P convex in the lifted coordinates, the reduced function convex in s) bounds
+  nothing:
+    the inequality (**) of P6 is its full content for two maxima and is always satisfiable.  Already
+      known
+    from the notes of this session (the disc lemma and "no local minimum" are earlier results, not
+      mine).
+R8. Injectivity of the gradient-flow targets (scouts), Gale-Nikaido on K (K is not a rectangle),
+  "one more
+    positive charge adds at most one maximum" for a general smooth background (false without
+      harmonicity),
+    the number of islands of {f > c} as a bound for M: discarded earlier, no new information.
+R9. Generalising the Lean far-lobe proof verbatim: Offplane/Three/Moment/Anti.lean uses the
+  three-atom algebra
+    of the signed law (Anti.complete); for m >= 2 the law has more atoms and the argument does not
+      transfer.
+
+====================================================================================================
+5. LEAN-READINESS
+====================================================================================================
+Ready now (statement and proof are elementary, no new analysis):
+  L1. lean/Cap.lean (checked): strict concavity on a convex set gives at most one local maximum of P
+    - c.u.
+  L2. P1: f_y = Y - W y; the circle function is convex in cos th; f(Rx) - f(x) >= 2 y^2 |W|;
+    one-sided
+      consequences (no equilibrium on the line, light iff in Pi+, no off-plane equilibrium).  Pure
+        algebra and
+      one-variable convexity; Offplane/Hessian.lean (crest_iff) and the Lone/Hidden files already
+        express W
+      and the planar Hessian.
+  L3. P3: the variance identity and alpha/r_a = sum om_k t_a^k (field identities at a point, given
+    the
+      barycentric relation).
+  L4. P7: the arithmetic reduction (S1)+(S2) => M <= m.
+Ready with moderate work:
+  L5. P2 (half-plane Poincare-Hopf, one-sided).  The library proves the planar relation; the
+    half-plane
+      version needs the winding of grad f along the line, which is the statement f_y < 0 (L2).
+  L6. P5 (Descartes on geodesics).  Needs the rule of signs for sum a_j (tau + mu_j)^(-g); I did not
+    find it
+      in the library (Offplane/Three/Phase.lean has a Rolle count for phases, a different
+        statement).
+      It is a self-contained one-variable lemma with an elementary proof: induction on the number of
+        sign
+      changes; if the sign changes between mu_j and mu_(j+1), multiply by (tau + nu)^g with nu
+        between them and
+      differentiate: the coefficients become a_i (mu_i - nu), one sign change fewer, exponent g + 1;
+        Rolle.
+Not ready: (U), (S1), (S2).  For (U) the existing machinery is the natural home:
+  Offplane/Three/Rim.lean
+  (Rim.injOn), Rims.lean (Rims.card_le: counts points over a target with several frontier loops by
+    Rolle),
+  Covering.lean (injOn_of_frontier), Fold.lean.  They are stated for a map F and a frontier with a
+    kernel
+  direction, not for three charges, so they should accept the one-sided lobe once its frontier data
+  (one loop, kernel turning -pi, three cusps) are proved; alternatively (U) itself plus L1 needs no
+    frontier.
+
+====================================================================================================
+6. ASSESSMENT OF THE ROUTE
+====================================================================================================
+The flow / Morse side gives relations, not bounds: every Morse count I derived (planar, half-plane
+  P2,
+equivariant, reduced disc) expresses M through numbers of saddles, and the saddles are not easier.
+The convex side gives the Descartes bound P5, which is uniform in m but local to one chord.
+The productive structure is the gradient form F = grad_u P (P3): M is the number of points of the
+  crest
+region with a prescribed gradient, and concavity regions that are convex carry at most one.
+Proposed order of work:
+  1. Prove (U) (one-sided crest region is u-convex).  This gives a theorem for all m at once on an
+    open set
+     of configurations (M <= 1), with the Lean reduction already written.  Two ways: the curvature
+       inequality
+     of the frontier in u (fourth-order, explicit for one charge through P8(b): P = sec(phi/2) in
+       Klein
+     coordinates), or the frontier route of the Lean development (one loop, kernel turning -pi, 3
+       cusps),
+     using that in the one-sided case Xi = Z/W is a convex combination, with weights q_k h_k /
+       r_k^3, of the
+     single-charge maps.
+  2. (S1): no maxima on both sides.  All evidence agrees; I have no proof idea beyond P1(b) (a light
+     equilibrium lies strictly below its mirror image by 2 y^2 |W|) and the separation of the two
+       crest
+     regions by the off-plane region D_0 (P1(a)).
+  3. (S2): M+ <= 1 + m+.  Tight on every bed.  In u-coordinates this is "a function that is concave
+    on a
+     convex region, plus m+ poles, has at most 1 + m+ maxima"; false for general functions, so it
+       needs the
+     sech/csch structure of P8(a).
+Honest summary: (U) is a sharp, heavily tested and Lean-friendly target; (S1) and (S2) are
+  conjectures with
+good numerical support and no proof.
+
+====================================================================================================
+7. OPTIMISATION TESTS OF (S1) AND (S2) (all Float)
+====================================================================================================
+TwoMain.lean (binary two), m = 3, two prescribed maxima x1, x2; usage  two MODE 3 NRESTART NSTEP
+  SEED [NLOW]
+(MODE 0: x1, x2 both in Pi+ ; MODE 1: x1 in Pi+ , x2 in Pi- ; NLOW = number of positive sites forced
+  into Pi- ,
+default free).  A success is a configuration with the right signs and both points nondegenerate
+  maxima,
+confirmed by a planar census.
+    command                         sides of the positives      maxima            successes of 300
+    ./two 0 3 300 20000 2           free                        both in Pi+       14
+    ./two 0 3 300 20000 12 2        2 below, 1 above            both in Pi+       19     (M+ = 2 = 1
+      + m+ : tight for S2)
+    ./two 0 3 300 20000 11 3        3 below (one-sided)         both in Pi+        0     (S2 with m+
+      = 0, i.e. (U))
+    ./two 1 3 300 20000 3           free                        one on each side   0     (S1)
+    ./two 1 3 300 20000 7 1         1 below, 2 above            one on each side   0     (S1; best
+      objective 3.7e-5 > 0)
+    ./two 1 3 300 20000 8 2         2 below, 1 above            one on each side   0     (S1; best
+      objective 2.0e-5 > 0)
+The same optimiser therefore finds two maxima on one side whenever (S2) allows them and never in the
+  two
+situations that (S1) and (S2) forbid.
+Inconclusive (kept for the record, no weight):
+  - TriMain.lean (three prescribed maxima in Pi+ , five positives):  ./tri 3 250 30000 2, ./tri 4
+    250 30000 3,
+    ./tri 2 250 30000 5: no success in any, including the two splits that (S2) allows; the search
+      has no power.
+  - PushMain.lean (continuation from the beds gadD_m2, gadD_m3: random walk in the sites and charges
+    that keeps
+    all maxima, while pushing a positive site (MODE 0) or a maximum (MODE 1) towards the line ab),
+      250000 steps:
+    no crossing; the objective moved by 1 to 17 per cent only (push_*.txt).  The walk is too slow to
+      conclude.
+
+====================================================================================================
+8. FILES
+====================================================================================================
+REPORT.txt                 this report
+lean/Cap.lean, Cap.out     Lean check of P4 (exit 0)
+PLib.lean KCore.lean mk.sh copied unchanged from max.lXX9Hzzk (verifier)
+Head.lean LabelComps.lean  shared fragments (import of Std.Data.HashMap; component labelling)
+OneMain  (one)      K-mask, components and census, MLOW positives below and MUP above        ->
+  one_*.txt
+UcxMain  (ucx)      u-convexity of K (mode 0) and of K~ (mode 1)                             ->
+  ucx_two.txt, ucx_one_fine.txt
+Ucy2Main (ucy2)     the same for point masses on the plane Sigma (general measures)
+ULineMain (uline)   sign pattern of the second derivative of P along u-lines
+NormMain (norm)     search for a matrix-convex normalisation of the u-Hessian
+VarChkMain (varchk) check of the variance identity P3
+LineMain (linemax)  local maxima of f on semicircles centred on the line ab                  ->
+  line_*.txt
+SidesMain (sides)   maxima, minima, light and heavy saddles on each side of the line ab      ->
+  sides_rnd.txt
+BothMain (both)     light equilibria on both sides (R1)
+OppMain (opp), BoxMain (box), SymMain (sym), Sym4Main (sym4)   searches for maxima on both sides ->
+  opp_*.txt, sym4_*.txt
+TwoMain (two), TriMain (tri), PushMain (push)                  optimisation and continuation tests
+  -> two_*.txt, tri_*.txt, push_*.txt
+GenMain (gen)       planted configurations gen30/ (one-sided m = 3), gen21/                   ->
+  kmap2_gen30.txt
+equi.txt            the explicit example of R3
+Build:  ./mk.sh Ucx ucx PLib.lean KCore.lean LabelComps.lean UcxMain.lean ; ./mk.sh Two two
+  PLib.lean KCore.lean TwoMain.lean ;
+        ./mk.sh Opp opp Head.lean PLib.lean KCore.lean OppMain.lean ; the others: PLib.lean
+          [KCore.lean] [LabelComps.lean] XMain.lean.

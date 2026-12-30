@@ -1,0 +1,216 @@
+= Result: cap-64 stochastic physical Haar qualifies
+:revdate: 2026-08-13
+:status: Accepted qualification
+
+== Decision
+
+Accept `stochastic_physical_haar_energy_mlp256_cap64_v1` as the first
+distributionally qualified causal detail continuation model under the frozen
+SYNTH-12 context and one-epoch budget. Its true-prefix unbiased energy score is
+`0.15415`, versus `0.20200` for the authenticated direct-physical checkpoint.
+The paired stochastic-minus-direct estimate is `-0.04785`, with a cell-blocked
+95% interval of `[-0.06113, -0.03298]`. The upper bound is below zero, so the
+predeclared statistical gate passes.
+
+All generated samples are finite. Maximum sampled suffix RMS is `0.26665`, well
+inside the topology-derived `14.28882` safety cap. The cap-64 topology therefore
+passes every qualifying gate. The autoregressive energy score also improves
+from `0.20913` to `0.15814`, a diagnostic `24.38%` reduction, but it is not part
+of the acceptance predicate.
+
+This decision is distributional. Individual fixed-seed waveforms are not
+pointwise estimators: their normalized residual errors are about `1.29` to
+`1.34`, and their correlations are near zero. Those diagnostics neither negate
+the proper-score result nor establish perceptual quality. Do not expose a mean,
+select seeds against targets, or reinterpret best-of-N output as qualification.
+
+The next evidence-chain boundary is recreation of the frozen-checkpoint
+regression diagnosis before recreating later objective and innovation arms. Do
+not change support, add rollout training, or tune seeds while rebuilding that
+chain.
+
+== Pinned run
+
+The visible-Terminal WGPU launcher completed from clean revision
+`8d4ff0d2843c445091d86ad6cc0bc639d494a94f`. It retained the frozen context,
+three-file corpus, split, optimizer, training seed, direct baseline, eight
+evaluation seeds, 3,072-step budget, and nine held-out source/block cells.
+
+The first recreated launch from `d9024e2` completed training and evaluation but
+failed closed when the outer validator compared the report against a historical
+direct-baseline recipe after the baseline was repinned. Revision `8d4ff0d`
+passes the authenticated recipe across that boundary instead of duplicating its
+digest. The failed run remains preserved at
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-macro-prior-stochastic-physical-haar-energy-mlp256-cap64-failed-stale-baseline-validator-first`.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Source revision
+|`8d4ff0d2843c445091d86ad6cc0bc639d494a94f`
+
+|Canonical experiment config
+|`sha256:21902083a07c8155aa1b8ec805c95387271a29e7442db2ef138aa5d2b180e594`
+
+|Prior recipe
+|`sha256:164ec137f48b12ee6eb6cf0633906631da25bc2b631bef5511e5c1e04c69e3ce`
+
+|Prior weights
+|`sha256:67530403695cf9e56602d8528e1668f694640925bd3b7c66daa1d419fce1c0c8`
+
+|Checkpoint sidecar
+|`sha256:f3f604a68ee1720f7040d88ca411ab5b4b9e6045fbe67562f89f02843dc6b7ff`
+
+|Training report
+|`sha256:ff0af2fce8c07c7c1684ebd3bd01654e55637f7bbeba0b62437e40f0c289c083`
+
+|Evaluation report
+|`sha256:c02d3039f1510978b622e2386d4e13a819fce914dc1531ff1c92e19c8167deaa`
+
+|Qualification report
+|`sha256:0a5071b967465502f91154b3b383ec7bfd8c7e840a8c425bfffb65e04b86e280`
+
+|Run log
+|`sha256:a638bcf19486a3b1d0e4be91cede85d5c3a2a6954be9b840471da15625bb3497`
+|===
+
+Corpus freezing completed in `10.01s`. Training committed all 3,072 finite
+steps in `1,298.0s`; the only epoch had mean energy-score loss `0.15511`, and
+its step-3,072 checkpoint was both final and best. The final sampled step loss
+was `0.12569`. The complete launcher took 42 minutes 2 seconds, including the
+incremental release build and held-out evaluation, and wrote 189 bounded preview
+files.
+
+== Qualification evidence
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Path |Stochastic score |Direct score |Stochastic minus direct |Relative change
+
+|True prefix
+|`0.15415`
+|`0.20200`
+|`-0.04785` (`95%`: `[-0.06113, -0.03298]`)
+|`-23.69%`
+
+|Autoregressive diagnostic
+|`0.15814`
+|`0.20913`
+|`-0.05099` (`95%`: `[-0.06579, -0.03419]`)
+|`-24.38%`
+|===
+
+The true-prefix score decomposes into target distance `0.28778` and required
+pairwise repulsion `0.13363`; repulsion is `46.43%` of target distance. The
+autoregressive diagnostic decomposes into target distance `0.28789` and
+repulsion `0.12975`. Diversity therefore contributes materially rather than
+collapsing to the deterministic location path.
+
+The unchanged identity and macro-context controls remain healthy. Their
+normalized residual errors are `0.09070` and `0.08864`, correlations are
+`0.99308` and `0.99338`, and reconstruction levels are `0.99368x` and
+`0.99107x`. The authenticated direct baseline has teacher-forced normalized
+error `0.98128`, correlation `0.14059`, and level `0.28299x`.
+
+== Boundary
+
+This arm establishes that stochastic variation under the frozen causal context
+improves held-out distributional fidelity and that schema 9's versioned support
+is sufficient for the complete corpus and generated samples. It does not prove
+that any individual seed reconstructs the realized target, that listeners
+prefer the samples, or that longer rollouts remain stable beyond 32 tokens.
+
+The generated preview grid is complete but is not a new listening package.
+Recreate the authenticated downstream diagnostics and innovation arms first;
+the current SYNTH-12 custody plan requires a newly generated, versioned package
+before any listening handoff.
+
+== Historical downstream evidence
+
+The sections below record decisions from the prior evidence chain. Their pinned
+artifacts do not substitute for recreation against the current source and
+checkpoint chain.
+
+== Listening decision
+
+The complete blinded review is committed and scored. Calibration passed in all
+three cells at plausibility `5`, adherence `5`, and severity `0`. Both direct
+baseline cells with quieter noise scored `1/1/3`; the third direct baseline and
+all 24 stochastic samples scored `1/1/4`. Every stochastic cell therefore has
+median plausibility `1`, adherence `1`, and severity `4`. All three stochastic
+ensembles received diversity `1`.
+
+The arm fails seven of eight predeclared checks. Plausibility coverage,
+adherence coverage, bounded major failures, the per-cell absolute gate, ensemble
+diversity, absence of catastrophic failure, and relative plausibility all fail.
+Only relative adherence passes because the stochastic samples tie the already
+failing direct baseline. The canonical scorer output is
+link:LISTENING_RESULT.json[`LISTENING_RESULT.json`] at
+`sha256:f5ec1b9eb15d07eb1396dbca3c08aad6138ddeab7512fd3377ac8a4bef56b0b8`.
+
+The listener described every stochastic suffix as heavy static noise. The
+committed review establishes that perceptual failure, but it does not identify
+its model, objective, synthesis, or evaluation cause. Reject user-facing
+integration of this checkpoint. The proper-score qualification remains valid
+for its declared distributional estimand, but it did not predict perceptual
+plausibility or useful diversity. Do not tune support, seeds, rollout training,
+or select samples against this review. The next step is a fresh architecture and
+objective decision about how to prevent the observed failure; causal diagnosis
+is outside this evidence slice.
+
+== Frozen-checkpoint regression diagnosis
+
+The authenticated follow-up localizes the static-noise signature before
+autoregressive feedback. It evaluates nine exact training-population excerpts
+and the nine held-out cells with the same checkpoint, source chain, direct
+baseline, 32-token horizon, and eight seeds. In the true-prefix path, each
+generated token observes the complete true prefix and no generated sample feeds
+the next prediction.
+
+Both populations match the predeclared noise signature in that one-step path.
+Against their matched identity medians, the training samples have `49.16x`
+spectral flatness, `3.74x` zero-crossing rate, and `0.36x` bounded-lag absolute
+autocorrelation. The held-out samples have `63.93x`, `4.06x`, and `0.33x`,
+respectively. Full feedback barely changes the absolute generated medians:
+spectral flatness is `0.13238 -> 0.13339` on training and
+`0.12946 -> 0.13398` on held-out; zero-crossing rate is
+`0.12287 -> 0.12259` and `0.12123 -> 0.12268`.
+
+The closed diagnostic is therefore
+`noise_signature_precedes_autoregressive_feedback`. The evidence is
+inconsistent with explanations that require the failure to appear only through
+held-out generalization or only through causal feedback accumulation. Scarce
+data can still contribute to learning the bad one-step mapping, but causal
+decoding over a small corpus is not by itself an adequate explanation. The
+remaining causal boundary is shared by both populations and paths: the learned
+one-step stochastic objective, parameterization, capacity/optimization, and
+training denominator.
+
+This does not choose among those shared causes. The next contract should first
+prevent the one-step noise signature on both training and held-out contexts,
+then test feedback stability. Adding more audio or rollout training alone is not
+supported by this result.
+
+The visible-Terminal WGPU run completed from clean revision
+`cc62d0b00d274c2ef6eb91cdf94d396987f21671` in 40 minutes 39 seconds. It wrote
+189 authenticated WAVs for each population and no failure marker. Artifact
+identities are:
+
+[cols="1,2",options="header"]
+|===
+|Artifact |SHA-256
+
+|Training evaluation report
+|`e2da13daec192a3bff6eddf3dc850acea3dfcdea09267d259eb0295d407e835f`
+
+|Held-out evaluation report
+|`444bbbb9d04400b9377b4c08fbd558dca19efe0208024fc2901bcee1ae7ea818`
+
+|Canonical diagnostic report
+|`6f0b0a6b9c7f835b9793bea6524528f8fafab7fe8c4ca9d8d431efeb459e9688`
+|===
+
+The tracked link:REGRESSION_DIAGNOSTIC.json[`REGRESSION_DIAGNOSTIC.json`] is
+byte-identical to the canonical report. A second authenticated analyzer pass
+reproduced the same digest.

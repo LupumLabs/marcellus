@@ -1,0 +1,17 @@
+= SYNTH-12 Haar four-channel identity probe
+
+This matched WGPU arm tests whether the per-band code bottleneck limits identity
+fidelity. It changes each band from two to four code coordinates while retaining
+the normalized-L1 objective, hidden width 16, 208-sample receptive field, corpus,
+split, optimizer, seed, and 1,152-step horizon.
+
+The listening handoff concatenates excerpts A, B, and C without gaps into three
+equal 12-second files: original, accepted two-channel identity, and four-channel
+identity. A pass requires clearer resonant tones in A, less grain and blur in B,
+and stronger hi-hat transients in C without new noise or instability.
+
+Run only through macOS Terminal so WGPU receives the required GPU capability:
+
+----
+open -a Terminal ./experiments/synth12-haar-detail-probe-four-channel/run.command
+----

@@ -1,0 +1,141 @@
+ADVERSARIAL VERIFICATION OF max.WlR6PDap ("try to refute M <= m").  19 December 2026.
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.lXX9Hzzk  (Lean 4 Float programs only;
+repository untouched; none of the other agent's programs was used.  I read only their REPORT.txt,
+record files and logs.)
+
+SUMMARY
+  Every record reproduces with my own code: all largest-M values per (k, m), the Q < 0 record, the
+  k-gon family, the 5 components of K, and the flow endpoints (C4).  One claim is FALSE: C6, "the
+  local quadratic model has at most one planar maximum in total".  For a soft background maximum
+  (mu1 slightly negative) the model has TWO maxima, both within a few units of the charge.  This is
+  checked by two independent methods. What survives is weaker: at most one maximum besides the
+  displaced background maximum, and at most one in total for saddle backgrounds.  C1 is a correct
+  proof.  C5 (no M > m for k = 2) is a search statement.  I could not rerun their searches.  An
+  independent planted-maximum search of my own (5689 configurations) is consistent with it.
+
+PROGRAMS (build: ./mk.sh NAME BIN parts...; pinned lean 4.31 + leanc -O2)
+  PLib.lean    Parser for both formats, planar jets, my own damped Newton.  The step is capped at
+               0.25 x the nearest-site distance.  A point is converged when |grad f| / sum|q|/r^2 <
+               1e-13 twice, and is accepted below 1e-10.  Starts: log-polar around every site (radii
+               1e-8..3 x nearest-other), box +-3 diam, far shells diam x 10^(-0.5..4.5), segments
+               between site pairs, then up to 6 reseeding rounds of 80 starts around each point
+               found.  Dedup at 1e-8 x min(nearest-site distance).  Classification by the
+               eigenvalues of the planar Hessian (the small eigenvalue is computed as det/large) and
+               by the sign of W.  Planar PH: S + Sh = M + mu + m + k - 1. Independent maximum
+               counter "ascend": Newton steps where H < 0, else gradient steps of length
+               |g|/|lambda|max, capped.  It stops at a site, at infinity, or at a maximum, and the
+               endpoints are polished by Newton.  It never uses the Newton census's starts or its
+               list of points.
+  PcMain       pc FILE STARTS SEED IDX [v] NASC   (census + ascent cross-check)
+  FlMain       fl FILE S [0 lat]   3-D ascending flow of V from x* + h e_z.  Arclength RK4 with step
+               cf x (distance to nearest site), stopped at 1e-9 x nearest-other of the site reached.
+               Runs cf = 0.05/0.01/0.002 and h = 1e-3/1e-5/1e-7 x dn.  "lat" adds lateral offsets of
+               1e-2/1e-3/1e-5 dn at 8 angles.
+  KMain        kc FILE N MARGIN NSAMP S [x0 x1 y0 y1]   the crest region K, its 4-connected
+               components, multiplicity sampling (census at F(x) for random x in each component,
+               with each maximum located in its component).
+  LocMain      loc nMu nL nA       local quadratic model, root count of phi on a composite t-grid.
+               Each root is classified by the explicit Hessian, and the det formula is
+               cross-checked.
+  LocB.lean    locb one MU1 L1 L2  (roots + a DIRECT 2-D Newton census in the w-plane);
+               locb sad|max nMu nL nA  (scans with angles concentrated near both axes).
+  SrchMain     srch m NCFG SEED S  independent k = 2 search: a = (-1,0), b = (1,0), m positives
+               uniform in [-3,3]^2 with log-uniform charges 1e-5..10.  It picks x in K, sets (alpha,
+               beta) = F(x), so a maximum is planted at x, then runs the census.
+
+====================================================================================================
+VERDICTS
+====================================================================================================
+
+V1 (their census validation) [Float, REPRODUCED]
+  out/*.s1 (20000 starts, seed 1) and out/*.s2 (30000 starts, seed 2): 46 configurations.  These are
+  their 24 k = 2 test beds plus base1, w1, k2m2_M2_rand, qneg_M1_m2 and every k >= 3 record.
+  All k = 2 test beds: M = m, Sh = mu = 0, S = 2m + 1, PH true, and seeds agree.  The two exceptions
+  are as they state: qneg (M = 1, S = 3, Sh = 1) and w1 (M = 2, S = 5).  The ascent counter
+  (asc/*.a, 8000 starts) finds exactly the Newton maxima in every file and no maximum outside the
+  Newton set.  On gadB_m5 the ascent saw only 4 of the 5: one basin is tiny.
+  Command: ./runall.sh ; ./runasc.sh
+
+C1 [Paper] k = 1: no local maximum.  VALID.
+  I checked each step.  At a local maximum of the C^2 function f: H <= 0 and trace H = W.  For the
+  in-plane unit e orthogonal to x - a: e.He = -W + 3 sum_{pos} q_j (e.u_j)^2 / r_j^3, because e.u_a
+  = 0.  So W = 0 and every p_j lies on the line through x and a, and all sites are collinear.  The
+  proof is complete for strict and non-strict maxima, any sign of Q, any m >= 1.
+  Float sanity check: k1_a..k1_d.txt give M = 0 (census and ascent).
+
+C2 [Float] k-gon: M = k at m = 1.  VALID (records).  The k = 2 exclusion is a SKETCH with a gap.
+  tri_0.003: M = 3 at (0, -13.809862) and rotations, f = 4.18e-4, W/sum|w| = -3.586e-3, PH true.
+  tri_0.03, 0.1, 0.3: M = 0.  poly4/5/6 at eps 0.001 and 0.003: M = 4, 5, 6.  For poly6_0.001 the
+  maxima are at |x| = 27.4 with eigenvalue ratio 1.9e-5.  That ratio is the nearly degenerate case,
+  but it is far above the Float error (about 1e-13 relative here).  PH true, both seeds, and ascent
+  agrees. Gap in the sketch: the bound T >= -N Cov(neg) holds only in the limit Q -> 0+ with D = 0
+  exactly.  At finite Q > 0, lambda_max(T) >= -O(Q) only.  The ring then sits at |w| = O(1), outside
+  the asymptotic regime.  So far-field maxima of k = 2 at intermediate scale, or with D != 0, are
+  not excluded.  (Their own far-field family found one m = 2 configuration with M = 1.)
+
+C3 [Float] k = 3: M = m + 2 for m = 1..5.  VALID (records).
+  k3m1_M3: 3, k3gad_m2..m5: 4, 5, 6, 7 (with one heavy saddle each), k3pit_m2..m4: 4, 5, 6.  PH
+  true, both seeds, ascent agrees.
+  Nit: in k3m1_M3 the three maxima are about 0.26-0.29 from the small negative site, at bearings
+  19.7, 146.8 and 239.5 degrees.  The gaps are 127, 93 and 140 degrees, not "120 degrees".
+  "Nothing above m + 2" is a search statement, not rechecked.
+
+C4 [Refuted F6] VALID.
+  fl: gadD_m2 (2 maxima), gadD_m3 (3), gadD_m4 (4) and m3c5 (3): every ascending branch ends at site
+  2 (q = 1).  This holds for all 9 combinations of step factor (0.05, 0.01, 0.002) and start height
+  (1e-3, 1e-5, 1e-7 x dn), 108 runs (flow_k2.txt).  It also holds under 24 lateral offsets per
+  maximum (flow_lat.txt).  The smallest |grad V|/sum|q|/r^2 along a path, once z > 0.3 dn, is 2.2e-4
+  (gadD_m4) and 3e-5 (k3pit_m2).  No 3-D saddle is grazed: every perturbed start goes to the same
+  site.  Also checked: k3pit_m2 (4 maxima -> site 2), k3m1_M3 (3 -> site 3), qneg_M1_m2 (-> site 2).
+  So x* -> k(x*) is not injective.
+
+C5 [Float] no k = 2 configuration with M > m.  GAP (consistent, not reproduced).
+  I re-ran the two M = m search records they report (rand #1093 = k2m2_M2_rand: M = 2; w1: M = 2).
+  I did not rerun their raster searches.
+  Independent planted search (srch_m*.txt): m = 1: 2417 configurations with a maximum, all M = 1.  m
+  = 2: 2082 configurations, M = 1 in 2081 and M = 2 in 1.  m = 3: 1272 configurations, all M = 1.
+  None had M > m.  The weakness is the same as theirs: random sampling almost never reaches M = m
+  for m >= 2, so such searches have little power.
+  Coverage gaps, from their logs: add-scans around the base maximum and the saddles were not
+  finished (add_max.txt has 1 line), far_m3 is empty, the raster box (+-1 diam) is blind to far
+  field, and the walks for m = 3 rarely reach M = m.
+
+C6 [Float] local quadratic model: "at most one planar maximum in total".  FALSE.
+  The reduction is correct (I re-derived it).  On every root found: det formula relative error <
+  5e-7 and |trace - (t - 1)| < 1e-5 as printed (6 decimals), loc_out.txt.
+  Counterexamples (locb one ...), each confirmed by roots of phi AND a direct 2-D Newton census in
+    w: mu1 = -0.015811, mu2 = -0.984189, L = (0.121819, 1.926851):
+      maxima w = (6.325, 1.951) and (0.611, 1.650) (|w| = 6.62 and 1.76); saddles at |w| = 3.07 and
+        1.05.
+    mu1 = -0.000427, L = (0.055851, 2.132873): maxima at |w| = 130.7 and 1.90.
+  Mechanism: a soft background maximum (rho = |mu1|/|mu2| small) survives, displaced to about
+  (-L1/mu1, -L2/mu2), while the charge creates a new maximum near itself.  Their grid had mu1 in
+  steps of 0.1 and missed 0 < |mu1| < 0.1.
+  Scans: loc 60 80 30 (144000 cases, mu1 in [-0.5, 60]) gives histogram [124959, 19040, 1].
+  locb max 30 50 60 (mu1 in -[5e-7, 0.5]) gives [50193, 39356, 451].
+  locb sad 30 50 60 (mu1 in [1e-4, 10]) gives [88293, 1707, 0].
+  Corrected statement [Float]: a saddle background plus one charge has at most one maximum.  A
+  maximum background plus one charge has at most one maximum besides the displaced old one.  This
+  still means "one new maximum per charge", so C9's heuristic survives, but C6 as written is false.
+
+C7 [Float] K has 5 components for m = 3.  VALID.
+  kc at N = 800, 1600, 3000 (margin 1 diam) and N = 1600 (margin 4 diam): 5 components for gadD_m3
+  and for m3c5.  None touches the box (kcomp.txt).  Zooms around every small charge (cells
+  6e-4..3e-5) show no extra component.  Sampling 6 points per component (ksamp.txt) found at most
+  one maximum per component, and a total M <= 3.
+
+C8 [Float] Q < 0 with a maximum for k = 2.  VALID.
+  qneg_M1_m2: Q = -1.873e-3, M = 1 at (1.268393, 1.253782), S = 3, Sh = 1 at (53.01, 53.44) (|x| =
+  75.3), PH true, both seeds.  The branch ends at site 2 under every perturbation.
+  Rarity: my planted search had no Q < 0 case among 5771 configurations with a maximum (m = 1, 2,
+  3).  This is consistent with "rare" and with "no m = 1 case".
+
+C9 [Conjecture] UNCHECKED as a conjecture.
+  Its data are recomputed: M(1,m) = 0 (theorem C1), M(2,m) = m reached for m <= 7, and M(3,m) = m +
+  2 for m <= 5.  M(k,1) = k for k = 3..6.  The supporting "local model" argument must use the
+  corrected C6.
+
+WHAT I DID NOT DO
+  I did not rerun their raster or walk searches.  I did not check the "pit at a light saddle gives
+  no maximum" sketch.  I did not run the 3-D census, since the planar census and ascent agree and
+  the 3-D side is not claimed beyond crest counts.

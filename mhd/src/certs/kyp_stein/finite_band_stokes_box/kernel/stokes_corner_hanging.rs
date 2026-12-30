@@ -15,7 +15,7 @@ pub const MAX_STOKES_PARAM: u64 = 10_000;
 /// exact cleared 8th-degree rational product fits comfortably inside `u128`.
 pub const MAX_CORNER_DEN: u64 = 256;
 
-/// Parameters for [`verify_stokes_layer_hanging_and_corner`].
+/// Parameters for [`verify_stokes_layer_hanging_and_corner`](super::super::verify_stokes_layer_hanging_and_corner).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StokesLayerCornerParams {
     /// Numerator of claimed 1D `Q_4` mass-to-Legendre bound `m_bound = m_num / m_den` (`5/3` sharp).
@@ -55,7 +55,7 @@ pub struct StokesLayerCornerParams {
     pub corner_cap_den: u64,
 }
 
-/// Exact audit returned by [`verify_stokes_layer_hanging_and_corner`].
+/// Exact audit returned by [`verify_stokes_layer_hanging_and_corner`](super::super::verify_stokes_layer_hanging_and_corner).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StokesLayerCornerAudit {
     /// `true` iff `m_bound * N - M >= 0` on the exact `Q_4` moment-map `3 x 3` Gram matrices.

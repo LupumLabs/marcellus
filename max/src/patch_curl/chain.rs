@@ -5,11 +5,11 @@ use super::geometry::{
     ChainGeometryAssembly, PatchGeometry, WhitneyPatchChainGeometry, assemble_chain,
 };
 use super::{Block, Patch, WhitneyChartEvidence, differing_gram_entry, matrix};
-use crate::tetrahedral::MAX_CELLS;
-use crate::{
+use crate::replay::curl::{
     FrozenWorkCoordinates, FrozenWorkError, FrozenWorkGram, FrozenWorkReceipt, FrozenWorkSource,
     RationalValue, SquaredCurlBudget,
 };
+use crate::tetrahedral::MAX_CELLS;
 
 mod error;
 mod incidence;

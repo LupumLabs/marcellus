@@ -1,0 +1,471 @@
+= helena refoundation — the type-contract architecture
+:toc: left
+:toclevels: 3
+:icons: font
+:revdate: 2026-07-04
+:status: Authoritative design (supersedes the ad-hoc core vocabulary)
+
+[.lead]
+The ground-up redesign of helena's type contracts. The goal is a workspace
+whose constructions are *correct by construction*: the axes that partition the
+system — latent kind, time base, pipeline stage, causality, effect location —
+are carried by the type system, so the bug classes they generate are
+unrepresentable rather than tested-for. Values carry numbers; types carry
+meaning.
+
+== Why refound
+
+The previous core was disciplined at the *value* level (fallible constructors,
+`#[serde(try_from)]` gates, overflow guards — the `diffusion` module is the
+house template) but blind at the *type* level. A workspace audit (2026-07-04,
+five decision-grade crate reports) found these bug classes representable:
+
+. *Kind mismatch* — `AudioLatent` was a runtime enum; a codec's declared
+  `latent_kind()` and the variant its `encode` actually returned were tied by
+  nothing; the sampler carried a `let … else unreachable!()`.
+. *Time-base confusion* — latent frames, PCM samples, and feature rows were
+  one `Tensor`; rank-2-ness of a latent was re-validated at ≥5 call sites;
+  hop/window conventions were restated per crate.
+. *Rate mixing* — `sample_rate: u32` permitted `0` (special-cased downstream).
+. *Causality by convention* — streaming, the product's hard constraint (PRD
+  NFR-004), had no core vocabulary. The bit-exactness invariant lived in one
+  crate's property tests; the conv cache carried *no type-level tie to its
+  layer* (a cache from a topologically identical sibling passes every check
+  and silently desyncs); block-length rules were runtime panics.
+. *Unproven serialization safety* — `PlainWeights` was an empty marker trait
+  asserted by hand; the positional weights format could silently skip a
+  running buffer.
+. *Decorative taxonomy* — the `Objective`/`WeightedObjective` catalogue was
+  consumed by nothing; real loss composition was imperative sums with ~20
+  stringly metric-name constants across four edit sites per term.
+. *Split reproducibility* — diffusion replayed via an owned host RNG; the VAE
+  drew from Burn's process-global RNG (bit-exact replay untestable under
+  parallel `cargo test`).
+. *Provenance holes* — artifact hashes were bare `String`s; `hash_recipe`'s
+  correctness was a comment-level claim; sidecars had no schema version
+  (six `legacy_sidecar_without_*` back-fill tests and a hand-written JSON
+  walk).
+. *Boundary re-validation* — three stringly `kind` flows re-reconciled per
+  command; `is_finite` scans repeated ~18×; `write_atomic` copied 3×; the CLI
+  mirrored an entire config schema to gain `deny_unknown_fields`.
+
+== What is settled (not re-litigated here)
+
+Dated product/architecture resolutions this refoundation *serves*: the
+trained causal continuous-latent VAE is the engine and its latent the control
+surface (2026-06-30); the frozen-codec + diffusion-prior path is the §16.4
+baseline backend; NoiseBand filtered-noise decoding; the 20–60 ms morph band;
+decoder-first with FiLM deferred; per-dimension latent normalization;
+DFT-as-matmul for differentiable spectral losses (Burn 0.21 has no FFT
+autodiff); clean-room RAVE lineage; no GAN and no learned temporal prior in
+v1 (the deferred boundary is recorded in
+link:temporal-prior.adoc[`temporal-prior.adoc`]); the meta-evaluation doctrine
+(no headline Fréchet, no blended score,
+item-blocked uncertainty). Also preserved: the two-tier metrics policy
+(pooling/inspection can never fail a run — `PoolMetrics::pool` returns `()`;
+a non-finite loss *must*), the additive-slice doctrine (new levers are
+`Option`s defaulting to bit-identical behavior), and closed-enum resolvers
+with static dispatch (`dyn` is reserved for the true plugin boundary).
+
+== Axioms
+
+[horizontal]
+A1 — Types carry axes, values carry numbers:: The partitioning axes (latent
+kind, time base, lifecycle stage, causality, effects) are types. Dimensions,
+rates, and weights are validated values. No const-generic shapes; no
+type-level sample rates.
+A2 — One carrier, many domains:: A single host-side `f32` tensor payload,
+wrapped by *domain newtypes* that own their semantics and invariants (`Pcm`,
+`FrameSeq`, per-slot conditioning latents). Where data is genuinely
+heterogeneous (source features), the raw carrier is the honest type.
+A3 — Laws get harnesses:: Contracts beyond the type system (streaming ≡
+offline slice, roundtrip stability, normalization inverses, fingerprint
+determinism) are generic conformance functions in `helena::laws`; every
+implementation instantiates them as tests.
+A4 — Causality is settled at construction:: Streaming decoders are built from
+a *plan* whose lookahead/latency arithmetic is total host-side data; the
+latency budget is checked when the model is built. Stream state is *branded*
+to the instance that minted it.
+A5 — Typestate where lifecycle bugs live:: raw→validated (manifest, config),
+accumulating→fitted (normalization), open→drained (stream session) are
+distinct types; invalid orders don't type-check. Move semantics are the state
+machine.
+A6 — Provenance is structural:: `Fingerprint` is typed and composes;
+artifact stamps are total functions demanding every NFR-010 field; the
+*recipe* (what gates checkpoint reload) is a typed projection, not a comment.
+A7 — Total core, effects at the rim:: `helena` and `helena-dsp` perform no
+I/O and touch no device. The rim shares one durability vocabulary
+(`helena-io`: atomic write, bounded read) instead of three copies.
+A8 — One spectral vocabulary:: Framing, windows, and the multi-resolution
+ladder exist once (`helena-dsp`), with a differentiable matmul-DFT half and a
+`realfft` half sharing the same host-side definitions — the loss the trainer
+optimizes and the distance the evaluator measures are the same mathematics.
+A9 — One reproducibility model:: Randomness enters a training step or a
+sampler through an *owned* host-side source threaded by the caller, never the
+process-global backend RNG. Replay is a local property of the object that
+owns the seed. (Device-side draws are permitted only where replay is
+explicitly not promised.)
+
+== The core algebra (`crates/helena`)
+
+=== `time` — clocks and counts
+
+[source,rust]
+----
+pub struct SampleRate(NonZeroU32);              // samples per second
+pub struct TimeBase { rate: SampleRate, stride: NonZeroU32 }  // frames-per-second, exact
+pub struct Samples(u64);                         // count in PCM clock
+pub struct Frames(u64);                          // count in latent clock
+----
+
+`Pcm` carries a `SampleRate`; every framed latent carries a `TimeBase`.
+Joining two clocked values demands equality once, at construction of the
+joint object; conversions are exact integer arithmetic. The "which clock am I
+in" bug class and the `sample_rate == 0` sentinel both die here.
+
+=== `signal` — time-domain audio
+
+`Pcm { rate: SampleRate, layout: ChannelLayout, samples: Vec<f32> }`, private
+fields; invariants: ≥1 channel (`ChannelLayout` is `Mono | Stereo`), whole
+interleaved frames, *finite samples*. Finiteness at the boundary type erases
+the ~18 scattered `is_finite` re-scans downstream; device-side tensors are
+unaffected (they cross into `Pcm` only at the rim). `PcmBlock` is the
+streaming emission unit.
+
+=== `latent` — the kind axis, statically
+
+[source,rust]
+----
+pub enum Continuous {}                      // sealed marker
+pub enum Tokens {}                          // sealed marker
+
+pub trait LatentKind: sealed::Sealed + 'static {
+    type Repr: Clone + PartialEq + Serialize + DeserializeOwned;
+    const TAG: KindTag;                     // stored, never guessed
+}
+impl LatentKind for Continuous { type Repr = FrameSeq;  const TAG = KindTag::Continuous; }
+impl LatentKind for Tokens     { type Repr = TokenGrid; const TAG = KindTag::Tokens; }
+
+pub struct Latent<K: LatentKind> { repr: K::Repr, time_base: TimeBase }
+
+pub enum AnyLatent { Continuous(Latent<Continuous>), Tokens(Latent<Tokens>) }
+impl AnyLatent { pub fn downcast<K: LatentKind>(self) -> Result<Latent<K>, KindError>; }
+----
+
+* `FrameSeq` is the rank-2 `[frames, dim]` continuous payload — rank-2-ness,
+  finiteness, and non-zero `dim` are *its* invariants, deleting the
+  re-validation at every consumer. It serializes human-readably
+  (`{shape, values}`), which collapses the old `LatentExport` duplicate
+  scaffold into the type itself.
+* `TokenGrid` keeps its frame-aligned `[codebooks][frames]` invariant; the
+  old structural `kind()` guess (single-codebook RVQ mislabeled "discrete")
+  is gone — the tag is carried, not inferred.
+* Inside the pipeline the kind is a type parameter; the enum exists only at
+  serialization edges with one checked gate back in.
+
+`Conditioning` (the old `ConditioningLatents`) becomes slot-typed: each PRD
+§10 slot is its own newtype (`GlobalLatent` `[items, dim]`,
+`TemporalLatent { features: [steps, channels], mask: Option<Mask> }` with the
+mask length tied to `steps` *in the constructor* — a mask without a temporal
+sequence, or of the wrong length, is unrepresentable). `is_empty` is derived
+from all slots by construction.
+
+=== `seams` — the component contracts (PRD §13, NFR-020)
+
+[source,rust]
+----
+pub trait SourceEncoder {
+    fn encode(&self, batch: &SourceBatch) -> Result<Conditioning>;
+}
+pub trait AudioEncoder<K: LatentKind> {
+    fn time_base(&self) -> TimeBase;
+    fn encode(&self, pcm: &Pcm) -> Result<Latent<K>>;
+}
+pub trait AudioDecoder<K: LatentKind> {
+    fn time_base(&self) -> TimeBase;
+    fn decode(&self, latent: &Latent<K>) -> Result<Pcm>;
+}
+pub trait AudioCodec<K: LatentKind>: AudioEncoder<K> + AudioDecoder<K> {}
+
+pub trait LatentGenerator<K: LatentKind> {
+    fn generate(&self, cond: &Conditioning, params: &GenerationParams)
+        -> Result<Latent<K>>;
+}
+----
+
+Deliberately preserved from the old seams: no differentiable-decode method on
+`AudioCodec` (the frozen-codec gradient discipline is structural), and `Box`
+forwarding impls on the offline seams. Determinism becomes a value:
+
+[source,rust]
+----
+pub enum SeedPolicy {
+    Deterministic(Seed),                       // FR-031 / NFR-012
+    Stochastic { temperature: Temperature },   // FR-032
+}
+----
+
+=== `stream` — the hard constraint, as a contract
+
+[source,rust]
+----
+pub struct StreamSpec { pub block: Frames, pub lookahead: Frames, pub latency: Duration }
+
+pub trait StreamingDecoder<K: LatentKind>: AudioDecoder<K> {
+    type Session: StreamSession<K>;
+    fn spec(&self) -> StreamSpec;
+    fn open(&self) -> Self::Session;
+}
+pub trait StreamSession<K: LatentKind>: Sized {
+    type Refusal: std::error::Error + Into<Error>;
+    fn push(self, block: &LatentBlock<K>) -> PushOutcome<Self, Self::Refusal>;
+    fn finish(self) -> Result<PcmBlock>;      // drained by move
+}
+----
+
+*The streaming law*: cutting a latent into `spec().block`-sized blocks and
+concatenating `push` outputs (+ `finish`) is **bit-exactly** the offline
+`decode`. Stated once in `helena::laws::streaming_matches_offline`; every
+implementation instantiates it. Session state is minted by `open()` on the
+instance it serves — the model layer *brands* its caches to their stack (see
+`helena-model` below) so the "cache from an identical twin" desync is
+unrepresentable. `PushOutcome` returns session ownership on emission or unchanged
+preflight refusal; execution failure retires it. Block-modulus violations are
+refusals, not panics. See link:vae-session-protocol.adoc[the session protocol].
+
+=== `plan` — causality settled at construction
+
+Host-side descriptors of causal topology (`CausalPlan`: layer descriptors
+with kernel/stride/dilation), with total arithmetic: `receptive_field()`,
+`lookahead()`, `stream_spec(TimeBase)`, and `check(LatencyBudget) ->
+Result<CheckedPlan>`. `helena-model` interprets only a `CheckedPlan`; the
+latency promise is proven before a weight exists, and the plan serializes
+into provenance.
+
+=== `provenance` — NFR-010 as a total function
+
+[source,rust]
+----
+pub struct Fingerprint([u8; 32]);            // "sha256:…" display, typed
+impl Fingerprint {
+    pub fn of<T: Serialize>(value: &T) -> Result<Fingerprint>;  // one canonical path
+    pub fn combine(parts: &[Fingerprint]) -> Fingerprint;
+}
+pub struct RecipeFingerprint(Fingerprint);   // gates checkpoint reload
+pub struct ConfigFingerprint(Fingerprint);   // full provenance
+pub struct SourceFingerprint(Fingerprint);
+----
+
+The *recipe* — the training-determining projection of the experiment spec —
+becomes a type (`Recipe<'_>` view), so "inference knobs never invalidate
+trained weights" is a compile-checked boundary, not a comment. Artifact
+metadata is constructed only through a stamp whose signature demands every
+NFR-010 field; sidecars gain a versioned envelope
+(`SidecarEnvelope<M> { schema: SchemaVersion, meta: M }`) replacing the
+hand-written JSON back-fill walk.
+
+=== `manifest` and `config` — raw → validated typestates
+
+Deserialization lands in `Raw*` types (which `deny_unknown_fields` — this
+kills the CLI's mirrored strict-config schema); the only path to the
+validated type is the validating constructor, and validated types use the
+domain vocabulary (`SampleRate`, `NonZero` dims, kind *enums* in place of the
+three stringly `kind`/`latent_type`/`source_type` flows — parsed once, threaded
+thereafter). `ItemPath` carries the path-confinement invariant (relative,
+non-escaping) as a type; joining it to a root is the only filesystem-facing
+operation the manifest module exports.
+
+=== `error` — a structured taxonomy
+
+Core keeps one closed vocabulary; the variants that gate logic become
+structured: `KindMismatch { expected, actual }`, `ClockMismatch { left, right }`,
+`Shape { expected, actual }` (shapes, not element counts), `NonFinite { context }`,
+`Validation { … }`. `NotImplemented` dies. Outer crates wrap with `#[from]`.
+
+=== `laws` — the conformance harness
+
+`streaming_matches_offline`, `codec_roundtrip_stable`, `norm_roundtrip`,
+`fingerprint_stable` — generic, dependency-free, driven by each
+implementation's own tests (with proptest where the dependent already uses
+it).
+
+=== `probe` — analytic capability targets
+
+Maximum-fidelity *overfit proofs* need targets with **known structure**: can
+the model carry oscillating harmonies, vibrating melodies, rhythmic beats,
+and vocalic resonance *at once*? A `Probe` is a stack of analytic `Stratum`
+layers — `Harmonics` (partial stacks with optional `Vibrato`), `Beats`
+(decaying clicks on a tempo grid), `Vowel` (additive source–filter with
+exact `Formant` envelopes), `Wash` (seeded noise, the textural sea) — that
+renders deterministically to `Pcm` and serializes, so a capability
+experiment's target is *fingerprintable* (NFR-010 covers the test signal
+itself).
+
+*The superposition contract*: a probe's mix render is **bit-exactly** the
+left-fold sum of its layers' solo renders. The cumulative effect is an
+algebraic identity, not an emergent hope — so per-stratum fidelity
+diagnostics can decompose a reconstruction against each layer's exact
+reference, and "which stratum did the model lose?" is a measured answer.
+
+Two contracts hang off this downstream (Waves 2–3):
+
+* *Stratum-solo decoding* (`helena-model`): the VAE decoder's output stage
+  is additive (noise-band carrier + fine-detail residual) with optional
+  latent-conditioned per-channel output energy applied to both strata; it
+  generalizes to named, individually renderable output strata so an
+  experiment can solo a head and attribute fidelity. Additive and optional,
+  per the additive-slice doctrine.
+* *Per-stratum fidelity profile* (`helena-eval`): axis-separated
+  reconstruction diagnostics against a probe's solo references — harmonic
+  line fidelity, onset alignment, spectral-envelope (formant) distance,
+  noise-floor match — reported *separately*, never blended, matching the
+  meta-evaluation doctrine. An overfit proof is then: train to ceiling on a
+  probe, read the profile, and the strata name what the model can and
+  cannot yet represent.
+
+=== Carried forward nearly verbatim
+
+`diffusion` (the correct-by-construction house template — `NoiseLevel`'s
+derived VP identities, the validated lever newtypes), `stats`
+(`MomentAccumulator`), `latent_norm` (now `Fitted`-by-construction:
+`NormFitter … .finish() -> LatentNorm`), and `eval` (the dependency-free
+diagnostics and the feature-gated meta-eval arm) port onto the new vocabulary
+with their tests intact.
+
+== `helena-dsp` — one spectral vocabulary
+
+New crate between core and the model/eval layers; no I/O, no devices in its
+host half. `frame` (hop/window/padding arithmetic), `window` (Hann et al.),
+`dft` (host DFT bases; feature `burn` = differentiable matmul-DFT over
+`B: Backend`; feature `fft` = `realfft` fast half), `ladder`
+(`SpectralLadder`: validated, fingerprintable multi-resolution rungs shared
+by the MR-STFT *loss* and the MR-STFT *metric* — the train/eval spectral
+parity that today rests on one cross-validation test becomes shared
+definition).
+
+== `helena-io` — the rim's durability vocabulary
+
+Tiny effect crate: `write_atomic` (sibling temp + fsync + rename,
+mode-aligned), bounded sidecar reads, staged-weights-then-sidecar commit
+ordering. Replaces the three drifting copies. Core and dsp never depend on
+it.
+
+== `helena-model` — contracts the interpreter must honor
+
+* *Streaming stacks, not hand-zipped vectors.* A `CausalStack<B>` combinator
+  owns the layer sequence and *derives* its cache/session type; caches are
+  branded to the stack instance that minted them (generative lifetime brand or
+  owner-id check at mint), and streaming drive is count-correct by
+  construction. Encoder/decoder/VAE compose stacks; the VAE decoder implements
+  `StreamingDecoder<Continuous>` and instantiates the streaming law.
+* *Keyed, self-describing weights.* The positional `PlainWeights`-trust
+  format is replaced by a keyed format (module-path → tensor, exact-coverage
+  check: unknown and missing keys are both errors), making a silently-skipped
+  buffer unrepresentable. Sidecars use the versioned envelope.
+* *`try_init` everywhere.* Config `init` panicking on invalid dies; a
+  validated config (or `CheckedPlan`) is the only thing an interpreter
+  accepts.
+* *Typed amplitude layout.* The decoder→synth `[channels × bands]` row-major
+  convention becomes `BandedAmplitudes<B>` owning the reshape/slice, so a
+  transposition cannot be silent.
+* The `Denoiser` seam, the U-Net, the sampler, and the noiseband synth keep
+  their contracts (static dispatch, no vtables on the hot path), re-expressed
+  over the new vocabulary. FiLM (SYNTH-4e) remains an additive, norm-free
+  seam; nothing here forecloses the live decoder-energy investigation
+  (SYNTH-12).
+
+== `helena-train` — the loop stays; the edges harden
+
+The generic `Trainer`/`TrainStep`/`PoolMetrics` seam is sound and stays
+(monomorphized, objective-blind, pooling that *cannot* fail a run). Changes:
+
+* *Load-bearing loss composition.* The decorative `Objective` enum is
+  replaced by a typed term algebra: an objective is a set of named weighted
+  terms (`LossTerm { name: TermName, weight, value }`); the total, the
+  per-term scalars, and the metric names derive from one structure — adding a
+  term is one edit site, not four.
+* *Smart-constructed loop.* `Trainer` gets `NonZero` steps and a non-empty
+  batch witness at construction; `log_every` repair-by-`max(1)` dies.
+* *`SteppableModule`.* The thrice-copied Option-module `take`/`expect` dance
+  becomes one wrapper that makes "module absent mid-step" unrepresentable.
+* *One RNG model (A9).* The VAE's reparameterization and smoothness draws
+  move to an owned host `NoiseSource` threaded through `train_step` (as
+  diffusion already does), uploading the compact eps tensor; VAE replay
+  becomes a local, testable invariant.
+* *Typed provenance at reload.* `verify_recipe_hash(String)` becomes
+  `RecipeFingerprint` equality on a versioned sidecar envelope.
+* `LearningRate` and friends become validated newtypes (one definition, five
+  call sites deleted); `BuiltinGenerator` gets private fields + smart
+  constructor (deleting the triplicated defensive re-validation).
+
+== `helena-infer` / `helena-eval` / `helena-cli`
+
+* *Posture as composition* (the PRD §9.3 table as a type table):
+
+[cols="1,2,2",options="header"]
+|===
+|Posture |Composition |Runs
+
+|*Surface* (MVP)
+|`ControlMap: LatentGenerator<Continuous>` → `Vae: StreamingDecoder<Continuous>`
+|streaming + offline
+
+|*Prior* (§16.4 baseline)
+|`DiffusionPrior: LatentGenerator<Continuous>` → frozen `AudioDecoder<Continuous>`
+|offline
+
+|*Token* (de-prioritized)
+|`LatentGenerator<Tokens>` → `AudioDecoder<Tokens>`
+|offline
+|===
+
+  Adding a backend is adding a row; the seams don't change. `VaeCodec`
+  implementing `AudioCodec<Continuous>` remains the proof both postures
+  collapse onto one seam.
+* Device provisioning (the WGPU adapter preflight) moves out of the codec
+  module into an explicit runtime-provisioning module at the rim.
+* Acceptance-domain logic that leaked into the CLI (OOD-KL windowing,
+  threshold policy) comes home to `helena-infer`; `helena-eval` consumes the
+  dsp `fft` half and the shared `SpectralLadder`.
+* The CLI parses into `Raw*`, resolves once into validated specs, and never
+  touches an unvalidated value; the seven-command copy-pasted prologue
+  becomes one resolved-context constructor.
+
+== What stays value-level (deliberate anti-goals)
+
+* No const-generic shapes/ranks or type-level dims — config-driven dimensions
+  make them noise; width agreement is checked once at composition joints
+  (`Composition::check` generalizes, it doesn't disappear).
+* No type-level sample rates; `TimeBase` values checked at joints.
+* No effect-system ceremony; A7 is a crate-dependency rule.
+* No dyn-first design; the streaming path stays monomorphized.
+* No blanket `Serialize`-based hashing impl (coherence traps); one canonical
+  `Fingerprint::of` path.
+
+== Migration map
+
+Waves, each ending green (`fmt`, `clippy --all-features -D warnings`,
+`test --all-features`, `doc -D warnings`):
+
+. *Wave 1 — the constitution.* Rebuild `crates/helena` onto the algebra
+  above (kernel modules authored centrally; `stats`/`eval`/`diffusion`/
+  `latent_norm` ported onto it); stand up `helena-dsp` and `helena-io`.
+. *Wave 2 — data, model, eval.* Kind enums + validated manifest flow +
+  typed cache keys (data); `CausalStack` + branded caches + keyed weights +
+  `try_init` + `BandedAmplitudes` + `StreamingDecoder` for the VAE (model);
+  dsp `fft` half + shared ladder (eval).
+. *Wave 3 — train, infer.* Term-algebra objectives, smart `Trainer`,
+  `SteppableModule`, owned-RNG VAE, versioned sidecars (train); posture
+  compositions, `Stamp` artifacts, runtime provisioning split, absorbed
+  acceptance logic (infer).
+. *Wave 4 — cli.* Raw→spec boundary, deleted strict-mirror schema, one
+  resolved-context prologue.
+. *Wave 5 — docs.* DOCS.adoc, todos.adoc reconciliation; this note stays
+  authoritative.
+
+Algorithm bodies (STFT math, conv kernels, schedules, metrics, the
+meta-evaluation statistics) are *ported, not reinvented*; the existing suites
+(recast onto the new types) plus the law harnesses pin behavior. Checkpoint
+and latent-sidecar wire formats change (keyed weights, versioned envelopes,
+human-readable `FrameSeq`) — sanctioned pre-publish breaking changes, named
+here per the project's doctrine.

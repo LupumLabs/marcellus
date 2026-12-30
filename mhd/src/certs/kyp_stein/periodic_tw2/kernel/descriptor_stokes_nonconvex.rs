@@ -13,7 +13,7 @@ pub const MAX_DESCRIPTOR_PARAM: i64 = 10_000;
 /// Maximum positive parameter cap for Stokes thin-layer / two-stage verification (`10_000`).
 pub const MAX_STOKES_THIN_PARAM: u64 = 10_000;
 
-/// Parameters for [`verify_shock_descriptor_and_sonic`].
+/// Parameters for [`verify_shock_descriptor_and_sonic`](super::super::verify_shock_descriptor_and_sonic).
 ///
 /// Audits:
 /// 1. The physical `4 x 4` descriptor quartic `d(r)` imaginary-axis nonvanishing for caller-scaled
@@ -45,7 +45,7 @@ pub struct ShockDescriptorParams {
     pub t_val: i64,
 }
 
-/// Audit record for [`verify_shock_descriptor_and_sonic`].
+/// Audit record for [`verify_shock_descriptor_and_sonic`](super::super::verify_shock_descriptor_and_sonic).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShockDescriptorAudit {
     /// True iff the sufficient fixed-sign condition on `Re d(i omega) = k^2 D omega^2 (1 + a l^2 omega^2) - u t j (1 + l^2 omega^2)`
@@ -224,7 +224,7 @@ pub fn verify_shock_descriptor_and_sonic(
     })
 }
 
-/// Parameters for [`verify_stokes_thin_layer_dichotomy`] (`(T2-G2)` +).
+/// Parameters for [`verify_stokes_thin_layer_dichotomy`](super::super::verify_stokes_thin_layer_dichotomy) (`(T2-G2)` +).
 ///
 /// Verifies:
 /// 1. `(T2-G2)` two-stage global Fortin implication: given caller-certified bounds
@@ -250,7 +250,7 @@ pub struct StokesThinLayerParams {
     pub lmax_mk: u64,
 }
 
-/// Audit record for [`verify_stokes_thin_layer_dichotomy`].
+/// Audit record for [`verify_stokes_thin_layer_dichotomy`](super::super::verify_stokes_thin_layer_dichotomy).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StokesThinLayerAudit {
     /// True iff `((1 + C_b) * C_0)^2 + C_b^2 < target_glob^2` strictly.
@@ -343,7 +343,7 @@ pub fn verify_stokes_thin_layer_dichotomy(
     })
 }
 
-/// Parameters for [`verify_spline_nonconvexity_and_repair`].
+/// Parameters for [`verify_spline_nonconvexity_and_repair`](super::super::verify_spline_nonconvexity_and_repair).
 ///
 /// Audits:
 /// 1. Exact rational non-convexity bounds tied by cross-multiplication to the canonical
@@ -373,7 +373,7 @@ pub struct SplineNonconvexityParams {
     pub hi_den: u64,
 }
 
-/// Audit record for [`verify_spline_nonconvexity_and_repair`].
+/// Audit record for [`verify_spline_nonconvexity_and_repair`](super::super::verify_spline_nonconvexity_and_repair).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SplineNonconvexityAudit {
     /// Certified positive lower-bound numerator `2 * mid_val - (cap_p + cap_m)` on the midpoint

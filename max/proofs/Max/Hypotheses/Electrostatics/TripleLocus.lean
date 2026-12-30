@@ -82,7 +82,9 @@ private theorem line (dim : finrank ℝ V = 3) (ab : a ≠ b) (ac : a ≠ c) (bc
   change o + t • e.val = x
   rw [show t • e.val = x - o from congrArg Subtype.val ht, add_sub_cancel]
 
-private theorem section_circle (dim : finrank ℝ V = 3)
+/-- Infinitely many points of a plane at the same distance from
+a point of the plane lie on a circle of positive radius. -/
+theorem section_circle (dim : finrank ℝ V = 3)
     (inf : s.Infinite) {o n : V} (hn : n ≠ 0)
     (plane : ∀ x ∈ s, inner ℝ (x - o) n = 0)
     (radius : ∀ x ∈ s, ∀ y ∈ s, ‖x - o‖ ^ 2 = ‖y - o‖ ^ 2) :

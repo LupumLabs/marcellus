@@ -3,7 +3,7 @@ use num_bigint::{BigInt, BigUint, Sign};
 
 use crate::{
     EnergyCheck, Error, StepBudget,
-    binary64::{nearest, units},
+    binary64::{ExactWordSum, nearest, units},
 };
 
 pub(super) struct CircuitWork {
@@ -21,16 +21,16 @@ impl CircuitWork {
         timestep: f64,
         budget: &StepBudget,
     ) -> Result<Self, Error> {
-        let mut ohmic = BigInt::default();
-        let mut mechanical = BigInt::default();
+        let mut ohmic = ExactWordSum::new();
+        let mut mechanical = ExactWordSum::new();
         for face in faces {
             budget.check_cancellation()?;
-            ohmic += units(face.ohmic_heat());
-            mechanical += units(face.mechanical_power());
+            ohmic.add(face.ohmic_heat());
+            mechanical.add(face.mechanical_power());
         }
         let h = units(timestep);
-        let ohmic = ohmic * &h;
-        let mechanical = mechanical * h;
+        let ohmic = ohmic.into_bigint() * &h;
+        let mechanical = mechanical.into_bigint() * h;
         let signed_balance_ceiling = signed_joule_ceiling(&ohmic + &mechanical);
         let one = BigUint::from(1_u8);
         Ok(Self {

@@ -1,10 +1,12 @@
 use proptest::prelude::*;
 
 use super::{
-    Action, CertificateRecord, CoilDrive, Difficulty, MAX_COIL_DRIVES, MAX_DESIGN_CELLS,
-    MAX_VEC_ENVS, RefusalReason, RlvrEnv, RlvrError, SolverProposal, TaskGoal, TaskKind,
-    TaskPhysics, TaskSpec, Transcript, VecEnv, VerdictKind, replay_and_verify,
+    Action, CertificateRecord, CoilDrive, Difficulty, GateReport, MAX_COIL_DRIVES,
+    MAX_DESIGN_CELLS, MAX_VEC_ENVS, RefusalReason, RlvrEnv, RlvrError, SolverProposal, StepOutcome,
+    TaskGoal, TaskKind, TaskPhysics, TaskSpec, Transcript, VecEnv, VerdictKind, replay_and_verify,
+    time_error::{InstalledStep, StepBound, Upper},
 };
+use crate::hall_ct::{HallCtGridLimits, HallCtSpec};
 
 #[test]
 fn adaptive_whistler_certifies_and_catches_temporal_reward_hacking() {
@@ -73,7 +75,7 @@ fn adaptive_whistler_certifies_and_catches_temporal_reward_hacking() {
     assert_eq!(verdict.verdict, VerdictKind::Certified);
     assert_eq!(verdict.steps_refused, 0);
 
-    // Hermetic transcript encode -> decode -> replay matches bit-for-bit.
+    // Transcript encode -> decode -> replay matches bit-for-bit.
     let transcript = env.transcript().unwrap();
     let bytes = transcript.encode_bytes().unwrap();
     let decoded = Transcript::decode_bytes(&bytes).unwrap();
@@ -118,6 +120,120 @@ fn adaptive_whistler_medium_inclusion_benefits_from_newton_background() {
         }
     }
     assert!(env.verdict().verified);
+}
+
+// A task that starts inside its target band would pass without any control.
+#[test]
+fn seeded_resistive_tasks_start_outside_their_target_band() {
+    for difficulty in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
+        for seed in 0..64 {
+            let env = RlvrEnv::from_seed(TaskKind::ResistiveControl, difficulty, seed).unwrap();
+            let observation = env.observation().unwrap();
+            let energy = observation.hall_diagnostics().unwrap().fluctuation_energy;
+            let TaskGoal::ResistiveControl {
+                target_energy_lo: lo,
+                target_energy_hi: hi,
+                ..
+            } = env.task().goal
+            else {
+                unreachable!()
+            };
+            assert!(lo < hi);
+            if seed % 2 == 0 {
+                assert_eq!(lo, 0.0);
+                assert!(energy > 1.5 * hi, "{difficulty:?} {seed}: {energy} {hi}");
+            } else {
+                assert!(energy < 0.75 * lo, "{difficulty:?} {seed}: {energy} {lo}");
+            }
+        }
+    }
+}
+
+/// The band meets the exact energy. Both fields have an energy that rounds onto the band edge.
+#[test]
+fn resistive_band_refuses_an_energy_that_only_rounds_into_it() {
+    let least = f64::from_bits(1);
+    let verified = |amplitude: f64, band: [f64; 2]| {
+        let mut task = TaskSpec::generate(TaskKind::ResistiveControl, Difficulty::Easy, 0).unwrap();
+        let TaskPhysics::HallCt {
+            model_spec,
+            initial_flux,
+            ..
+        } = &mut task.physics
+        else {
+            unreachable!()
+        };
+        let cap = HallCtGridLimits { max_sites: 4 };
+        *model_spec = HallCtSpec::uniform([4, 1, 1], [1.0; 3], 0.2, 0.1, cap).unwrap();
+        // Four unit cells with these values have the energy `amplitude^2`.
+        *initial_flux = [1.0, 0.0, -1.0, 0.0]
+            .map(|y| [0.0, y * amplitude, 0.0])
+            .to_vec();
+        let TaskGoal::ResistiveControl {
+            target_energy_lo,
+            target_energy_hi,
+            max_timestep,
+            ..
+        } = &mut task.goal
+        else {
+            unreachable!()
+        };
+        [*target_energy_lo, *target_energy_hi] = band;
+        let timestep = (*max_timestep).min(0.01);
+        let mut env = RlvrEnv::new(task).unwrap();
+        let outcome = env
+            .step(Action::DrivenStep {
+                timestep,
+                solver: SolverProposal::Picard,
+                relaxation: 1.0,
+                drives: Vec::new(),
+            })
+            .unwrap();
+        assert!(outcome.is_certified(), "{:?}", outcome.refusal);
+        assert_eq!(
+            outcome.objective.target_error == 0.0,
+            env.verdict().verified
+        );
+        env.verdict().verified
+    };
+    let faint = 2.0_f64.powi(-540);
+    assert!(!verified(faint, [0.0, 0.0]));
+    assert!(verified(faint, [0.0, least]));
+    assert!(verified(0.0, [0.0, 0.0]));
+    // Its energy is about 0.56 times the smallest positive word.
+    let short = 0.75 * 2.0_f64.powi(-537);
+    assert!(!verified(short, [least, 1.0]));
+    assert!(verified(short, [0.0, 1.0]));
+}
+
+/// The energy of a seeded task ends 3.5e-18 J above its band and rounds onto the edge.
+#[test]
+fn resistive_band_reports_a_distance_that_rounding_hides() {
+    let mut env = RlvrEnv::from_seed(TaskKind::ResistiveControl, Difficulty::Easy, 2).unwrap();
+    let TaskGoal::ResistiveControl {
+        target_energy_hi, ..
+    } = env.task().goal
+    else {
+        unreachable!()
+    };
+    let [_, last] = [0.05, 0.000_961_249_850_379_075_5].map(|timestep| {
+        let action = Action::DrivenStep {
+            timestep,
+            solver: SolverProposal::Picard,
+            relaxation: 1.0,
+            drives: Vec::new(),
+        };
+        env.step(action).unwrap()
+    });
+    let energy = last
+        .observation
+        .hall_diagnostics()
+        .unwrap()
+        .fluctuation_energy;
+    assert_eq!(energy, target_energy_hi);
+    assert!(last.is_certified() && !env.verdict().verified);
+    let distance = last.objective.target_error;
+    assert!((3.518e-18..3.52e-18).contains(&distance), "{distance:e}");
 }
 
 #[test]
@@ -274,7 +390,7 @@ fn branch_witness_synthesis_certifies_and_supports_reset_fork_and_replay() {
             crate::hall_ct::HallCtSpec::uniform([2, 2, 2], [1e-100; 3], 0.0, 0.0, cap).unwrap();
         *initial_flux = vec![[1.0, 0.0, 0.0]; 8];
     }
-    let mut ov_branch_env = RlvrEnv::new(ov_branch_task).unwrap();
+    let mut ov_branch_env = RlvrEnv::unobserved(ov_branch_task).unwrap();
     let before_credits = ov_branch_env.verdict().total_work_credits;
     let obs_err = ov_branch_env.step(Action::BranchWitness {
         slabs: 1,
@@ -289,6 +405,75 @@ fn branch_witness_synthesis_certifies_and_supports_reset_fork_and_replay() {
     assert_eq!(after_verdict.steps_attempted, 0);
     assert_eq!(after_verdict.steps_accepted, 0);
     assert!(!after_verdict.verified);
+}
+
+// The square of the mean field overflows on the first task and the energy on the others.
+#[test]
+fn a_task_without_a_finite_observation_is_refused() {
+    let cap = HallCtGridLimits { max_sites: 16 };
+    let cases = [
+        (TaskKind::BranchWitnessSynthesis, 1e-100, 1.0),
+        (TaskKind::BranchWitnessSynthesis, 1.0, 1e155),
+        (TaskKind::ResistiveControl, 1.0, 1e155),
+        (TaskKind::ResistiveControl, 1.0, f64::MAX),
+        (TaskKind::AdaptiveWhistler, 1.0, 1e155),
+    ];
+    for (kind, spacing, value) in cases {
+        let mut task = TaskSpec::generate(kind, Difficulty::Easy, 5).unwrap();
+        let TaskPhysics::HallCt {
+            model_spec,
+            initial_flux,
+            ..
+        } = &mut task.physics
+        else {
+            unreachable!()
+        };
+        let (extents, eta) = (model_spec.extents, model_spec.resistivity);
+        *model_spec = HallCtSpec::uniform(extents, [spacing; 3], 0.0, eta, cap).unwrap();
+        *initial_flux = vec![[value, 0.0, 0.0]; extents.iter().product()];
+        let refused = RlvrEnv::new(task).unwrap_err();
+        assert!(
+            matches!(
+                refused,
+                RlvrError::HallCt(crate::hall_ct::HallCtError::NonFinite(_))
+            ),
+            "{kind:?} {spacing:e} {value:e}: {refused:?}"
+        );
+    }
+}
+
+// Two cells with alternating flux dissipate 4 J in one tiny step and come to rest. The initial Ohmic
+// power overflows, so an agent could not observe the start.
+#[test]
+fn a_step_into_range_does_not_excuse_an_unobservable_start() {
+    let mut task = TaskSpec::generate(TaskKind::ResistiveControl, Difficulty::Easy, 0).unwrap();
+    let TaskPhysics::HallCt {
+        model_spec,
+        initial_flux,
+        ..
+    } = &mut task.physics
+    else {
+        unreachable!()
+    };
+    let cap = HallCtGridLimits { max_sites: 2 };
+    let resistivity = 2.0_f64.powi(1021);
+    *model_spec = HallCtSpec::uniform([2, 1, 1], [1.0; 3], 0.0, resistivity, cap).unwrap();
+    *initial_flux = vec![[0.0, 2.0, 0.0], [0.0, -2.0, 0.0]];
+    let mut env = RlvrEnv::unobserved(task.clone()).unwrap();
+    let outcome = env.step(Action::DrivenStep {
+        timestep: 2.0_f64.powi(-1022),
+        solver: SolverProposal::Picard,
+        relaxation: 0.5,
+        drives: Vec::new(),
+    });
+    let diagnostics = outcome
+        .unwrap()
+        .observation
+        .hall_diagnostics()
+        .cloned()
+        .unwrap();
+    assert_eq!(diagnostics.fluctuation_energy, 0.0);
+    assert!(RlvrEnv::new(task).is_err());
 }
 
 #[test]
@@ -452,6 +637,72 @@ fn invalid_actions_and_cancellation_fail_closed_without_mutating_physics() {
         env.transcript(),
         Err(RlvrError::CancelledTranscript)
     ));
+}
+
+// With a fixed defect limit, a timestep of 1e-4 admitted coefficients that were wrong by
+// several percent.
+#[test]
+fn material_wave_gate_is_equally_strict_at_every_timestep() {
+    for difficulty in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
+        for seed in 0..6 {
+            let mut env =
+                RlvrEnv::from_seed(TaskKind::MaterialWaveDesign, difficulty, seed).unwrap();
+            let obs = env.observation().unwrap();
+            let Action::MaterialProfile {
+                hall_coefficients: exact,
+                ..
+            } = super::BaselinePolicy::HeuristicClosedLoop.act(&env, &obs)
+            else {
+                unreachable!()
+            };
+            for timestep in [1e-4, 7e-4, 1e-2, 0.0625] {
+                for (error, verdict) in [
+                    (0.0, VerdictKind::Certified),
+                    (1e-3, VerdictKind::Refuted),
+                    (-1e-3, VerdictKind::Refuted),
+                ] {
+                    let mut hall_coefficients = exact.clone();
+                    // Stay inside the search bounds.
+                    let k = &mut hall_coefficients[seed as usize % exact.len()];
+                    *k = (*k * (1.0 + error)).clamp(0.25, 1.0);
+                    if error != 0.0 && hall_coefficients == exact {
+                        continue;
+                    }
+                    env.reset().unwrap();
+                    let outcome = env
+                        .step(Action::MaterialProfile {
+                            hall_coefficients,
+                            timestep,
+                        })
+                        .unwrap();
+                    assert_eq!(
+                        outcome.verdict, verdict,
+                        "{difficulty:?} {seed} {timestep} {error} {:?}",
+                        outcome.refusal
+                    );
+                }
+            }
+        }
+    }
+}
+
+// The candidate model uses unit cells. A task that declared others was verified on the wrong grid.
+#[test]
+fn material_wave_task_requires_unit_cells() {
+    for (spacing, accepted) in [
+        ([1.0; 3], true),
+        ([1.0, 2.0, 1.0], false),
+        ([2.0, 1.0, 1.0], false),
+        ([0.5; 3], false),
+    ] {
+        let mut task =
+            TaskSpec::generate(TaskKind::MaterialWaveDesign, Difficulty::Easy, 14).unwrap();
+        let TaskPhysics::HallCt { model_spec, .. } = &mut task.physics else {
+            unreachable!()
+        };
+        model_spec.spacing = spacing;
+        assert_eq!(RlvrEnv::new(task).is_ok(), accepted, "{spacing:?}");
+    }
 }
 
 #[test]
@@ -713,7 +964,7 @@ fn resistive_safety_outward_rounding_horizon_and_diagnostic_overflow_preserve_at
         *model_spec = HallCtSpec::uniform([2, 2, 2], [1.0; 3], 1e200, 1e-200, cap).unwrap();
         *initial_flux = vec![[1.0, 0.0, 0.0]; 8];
     }
-    let mut ov_env = RlvrEnv::new(overflow_init).unwrap();
+    let mut ov_env = RlvrEnv::unobserved(overflow_init).unwrap();
     let credits_before = ov_env.verdict().total_work_credits;
     // Prepare charges work and succeeds, then observation() overflows hall_parameter on both candidate and backup ->
     // returns Err(HallCt(NonFinite)) with pre-attempt budget restored and 0 actions recorded.
@@ -910,12 +1161,12 @@ fn oversized_actions_allocation_mappings_and_vec_preflight_fail_closed() {
 
 #[test]
 fn portable_trig_and_fixed_seed_vectors_are_deterministic() {
-    use super::task::det_sin_cos_turns;
+    use crate::portable::sin_cos_turns;
     use std::f64::consts::TAU;
 
     for i in -32..=32 {
         let turns = (i as f64) * 0.073;
-        let (s, c) = det_sin_cos_turns(turns);
+        let (s, c) = sin_cos_turns(turns);
         assert!((s - (turns * TAU).sin()).abs() <= 1e-14);
         assert!((c - (turns * TAU).cos()).abs() <= 1e-14);
     }
@@ -929,6 +1180,13 @@ fn portable_trig_and_fixed_seed_vectors_are_deterministic() {
         _ => unreachable!(),
     };
     assert_eq!(rho0, vec![1, 1, 3, 1]);
+
+    // Rounding the guide field to 64 bits first gives ...59, so this seed shows double rounding.
+    let task = TaskSpec::generate(TaskKind::AdaptiveWhistler, Difficulty::Easy, 1240).unwrap();
+    let TaskPhysics::HallCt { initial_flux, .. } = &task.physics else {
+        unreachable!()
+    };
+    assert_eq!(initial_flux[0][2].to_bits(), 0x3fd5_993d_906e_125a);
 }
 
 #[test]
@@ -1081,7 +1339,7 @@ fn vec_env_parallel_group_matches_sequential_bit_for_bit() {
                     .unwrap();
             *initial_flux = vec![[1.0, 0.0, 0.0]; 8];
         }
-        let bad_env = RlvrEnv::new(bad_task).unwrap();
+        let bad_env = RlvrEnv::unobserved(bad_task).unwrap();
         let mut mixed =
             VecEnv::from_seeds(TaskKind::ResistiveControl, Difficulty::Easy, &[2, 2]).unwrap();
         mixed.envs_mut()[0] = bad_env;
@@ -1201,13 +1459,12 @@ fn arb_action() -> impl Strategy<Value = Action> {
 fn stokes_shear_control_certifies_all_tiers_enforces_hotspot_midpoint_and_vec_replay() {
     use super::stokes::{map_coupling_error, map_periodic_error, map_replay_step_error};
     use crate::{
-        Axis3, CouplingError, Error, Grid3, GridLimits, MAX_COUPLING_DEPTH, ReplayStepError,
-        Stokes3Error,
+        Axis3, CouplingError, Error, Grid3, GridLimits, ReplayStepError, Stokes3Error,
         signed_current_replay::{ReplayDimension, ReplayError, midpoint::MidpointError},
     };
 
     // 1. All three curriculum tiers (Easy, Medium, Hard) solve cleanly under closed-loop transverse braking
-    // and replay hermetically bit-for-bit.
+    // and replay bit-for-bit.
     for (diff, seed, induction, dt, depth) in [
         (Difficulty::Easy, 7u64, [0.0, 1.0, 0.0], 0.15, 0u8),
         (Difficulty::Medium, 11u64, [0.0, 0.7, 0.7], 0.12, 4u8),
@@ -1401,7 +1658,7 @@ fn stokes_shear_control_certifies_all_tiers_enforces_hotspot_midpoint_and_vec_re
         .step(Action::StokesStep {
             timestep: 0.1,
             induction: [0.0, 0.5, 0.0],
-            anderson_depth: (MAX_COUPLING_DEPTH + 1) as u8,
+            anderson_depth: (crate::CouplingWorkspace::max_depth() + 1) as u8,
         })
         .unwrap();
     assert_eq!(bad_depth.verdict, VerdictKind::InvalidAction);
@@ -1605,8 +1862,8 @@ fn stokes_exact_heat_subnormal_kinetic_ceiling_budget_and_typed_refusals() {
     assert!(!heat_env.verdict().verified);
     assert!(o3.objective.target_error > 0.0);
 
-    // A 4th step with b4 = 2^-54 adds 8*2^-108 J, pushing the exact sum strictly above threshold.
-    let b4 = 2.0_f64.powi(-54);
+    // A 4th step with b4 = 2^-50 adds 8*2^-100 J, more than the outward rounding of the others.
+    let b4 = 2.0_f64.powi(-50);
     let o4 = heat_env
         .step(Action::StokesStep {
             timestep: 0.125,
@@ -1649,7 +1906,7 @@ fn stokes_exact_heat_subnormal_kinetic_ceiling_budget_and_typed_refusals() {
     assert!(!r1.done && !heat_env.verdict().verified);
 
     // 2. Exact single-rounded initial kinetic energy preserves subnormal totals and matches
-    // Navier's exact `receipt.energy.kinetic_before` bit-for-bit.
+    // Navier's exact `receipt.energy().kinetic_before()` bit-for-bit.
     let mut sub_task =
         TaskSpec::generate(TaskKind::StokesShearControl, Difficulty::Easy, 7).unwrap();
     let tiny_u = 2.0_f64.powi(-539);
@@ -1689,7 +1946,7 @@ fn stokes_exact_heat_subnormal_kinetic_ceiling_budget_and_typed_refusals() {
         .unwrap();
     assert_eq!(
         obs_ke.to_bits(),
-        direct_receipt.energy.kinetic_before.to_bits()
+        direct_receipt.energy().kinetic_before().to_bits()
     );
 
     // 3. Outward `energy_balance_ceiling` is exposed on CertificateRecord and drives `worst_certified_error`.
@@ -2572,7 +2829,7 @@ fn jsonl_protocol_session_handles_lifecycle_batch_transcript_and_adversarial_inp
             && v2_after_reset.contains("\"verified\":false")
     );
 
-    // Export transcript from env 3 and verify it hermetically via verify_transcript.
+    // Export transcript from env 3 and verify it via verify_transcript.
     let exp = sess.handle_line(r#"{"cmd":"export_transcript","env_id":3}"#);
     assert!(exp.contains("\"ok\":true"));
     let marker = "\"transcript_hex\":\"";
@@ -3750,6 +4007,108 @@ fn jsonl_protocol_v2_curriculum_group_scoring_and_baseline_suite_invariants() {
     assert!(eval_cap.contains("\"ok\":false") && eval_cap.contains("\"batch_size\""));
 }
 
+// Every batch of four good, forged and corrupt records.
+#[test]
+fn audit_names_the_first_bad_record_for_every_thread_count() {
+    use super::{DatasetAuditReport, RolloutRecord};
+
+    let mut env = RlvrEnv::from_seed(TaskKind::AdaptiveWhistler, Difficulty::Easy, 42).unwrap();
+    env.step(Action::AdaptiveStep {
+        timestep: -0.01,
+        solver: SolverProposal::Picard,
+        relaxation: 1.0,
+    })
+    .unwrap();
+    let good = RolloutRecord::from_env(&env, None).unwrap();
+    let mut forged = good.clone();
+    forged.verdict.total_work_credits += 1;
+    let mut corrupt = good.clone();
+    corrupt.transcript.digest.0[0] ^= 1;
+    corrupt.verdict.transcript_digest = corrupt.transcript.digest;
+    let kinds = [good, forged, corrupt];
+
+    for code in 0..81_usize {
+        let batch = [1, 3, 9, 27].map(|place| code / place % 3);
+        let records = batch.map(|kind| kinds[kind].clone());
+        let first = batch.iter().position(|&kind| kind != 0);
+        for threads in [1, 2, 3, 8] {
+            let Some(first) = first else {
+                let report = DatasetAuditReport::audit(&records, threads).unwrap();
+                assert_eq!((report.total, report.verified_count), (4, 0));
+                continue;
+            };
+            let failure = DatasetAuditReport::audit(&records, threads).unwrap_err();
+            assert_eq!(failure.record, Some(first), "{batch:?} {threads}");
+            if batch[first] == 1 {
+                assert!(matches!(failure.error, RlvrError::InvalidTranscript(_)));
+                assert_eq!(failure.differing_fields, ["total_work_credits"]);
+            } else {
+                assert!(matches!(failure.error, RlvrError::DigestMismatch { .. }));
+                assert!(failure.differing_fields.is_empty());
+            }
+        }
+    }
+    let empty = DatasetAuditReport::audit(&[], 1).unwrap_err();
+    assert_eq!(empty.record, None);
+}
+
+#[test]
+fn audit_names_every_differing_field() {
+    use super::{DatasetAuditReport, RolloutRecord};
+
+    let mut env = RlvrEnv::from_seed(TaskKind::AdaptiveWhistler, Difficulty::Easy, 42).unwrap();
+    env.step(Action::AdaptiveStep {
+        timestep: -0.01,
+        solver: SolverProposal::Picard,
+        relaxation: 1.0,
+    })
+    .unwrap();
+    let mut record = RolloutRecord::from_env(&env, None).unwrap();
+    let audit = |record: &RolloutRecord| {
+        DatasetAuditReport::audit(std::slice::from_ref(record), 1)
+            .map_err(|failure| failure.differing_fields)
+    };
+    assert_eq!(record.verdict.worst_certified_error, 0.0);
+    record.verdict.worst_certified_error = -0.0;
+    assert!(audit(&record).is_ok());
+
+    record.verdict.steps_attempted += 1;
+    record.verdict.steps_refused += 1;
+    record.verdict.terminal_objective.progress = 0.5;
+    record.verdict.terminal_objective.certificate_margin = 0.25;
+    let expected = [
+        "steps_attempted",
+        "steps_refused",
+        "terminal_objective.progress",
+        "terminal_objective.certificate_margin",
+    ];
+    assert_eq!(audit(&record).unwrap_err(), expected);
+}
+
+#[test]
+fn a_panicking_replay_fails_only_its_own_record() {
+    const BAD: u64 = 99;
+    let transcript = |seed| {
+        let env = RlvrEnv::from_seed(TaskKind::AdaptiveWhistler, Difficulty::Easy, seed);
+        env.unwrap().transcript().unwrap()
+    };
+    for bad in 0..5 {
+        let batch: Vec<_> = (0..5)
+            .map(|i| transcript(if i == bad { BAD } else { i }))
+            .collect();
+        let batch: Vec<_> = batch.iter().collect();
+        for threads in [1, 2, 3, 8] {
+            let replay = super::transcript::replay_batch_with(&batch, threads, |transcript| {
+                assert_ne!(transcript.seed, BAD, "deliberate panic");
+                replay_and_verify(transcript)
+            })
+            .unwrap();
+            assert_eq!(replay.items.len() as u64, bad, "{threads}");
+            assert!(matches!(replay.failure, Some(RlvrError::WorkerPanicked)));
+        }
+    }
+}
+
 #[test]
 fn rollout_record_jsonl_round_trip_parallel_audit_and_anti_forgery() {
     use super::{
@@ -4182,7 +4541,7 @@ proptest! {
             ) => {
                 prop_assert!(*timestep > 0.0 && *timestep <= *max_timestep);
                 prop_assert!(induction.iter().all(|b| b.abs() <= *max_induction_tesla));
-                prop_assert!(usize::from(*anderson_depth) <= crate::MAX_COUPLING_DEPTH);
+                prop_assert!(usize::from(*anderson_depth) <= crate::CouplingWorkspace::max_depth());
             }
             _ => prop_assert!(false, "mismatched action variant"),
         }
@@ -4318,4 +4677,1156 @@ proptest! {
             }
         }
     }
+}
+
+// The largest admissible defect is 5 * 2^-57. The rounded ratio of the timesteps loses 60% of it.
+#[test]
+fn defect_limit_does_not_round_the_timestep_ratio() {
+    let p2 = |e: i32| f64::from_bits(((e + 1023) as u64) << 52);
+    let limit = super::env::scale_down(p2(1020), 5.0 * p2(-54), p2(1023));
+    assert_eq!(limit, 5.0 * p2(-57));
+}
+
+proptest! {
+    #[test]
+    fn scaled_limit_decides_like_the_exact_product(
+        words in prop::array::uniform3(1..0x7ff0_0000_0000_0000_u64), other in any::<u64>()
+    ) {
+        use crate::binary64::units;
+        let [limit, a, b] = words.map(f64::from_bits);
+        let (part, whole) = (a.min(b), a.max(b));
+        let scaled = super::env::scale_down(limit, part, whole);
+        let far = f64::from_bits(other % 0x7ff0_0000_0000_0000);
+        for defect in [scaled.next_down().max(0.0), scaled, scaled.next_up(), far] {
+            prop_assume!(defect.is_finite());
+            let exact = units(defect) * units(whole) > units(limit) * units(part);
+            prop_assert_eq!(defect > scaled, exact);
+        }
+    }
+}
+
+// The square of the field underflows, but the exact flow loses 1.4% of its energy to it. One
+// backward Euler step ends at 32 J and the exact flow at 31.54 J.
+#[test]
+fn stokes_band_sees_a_decay_whose_field_square_underflows() {
+    let p2 = |e: i32| f64::from_bits(((e + 1023) as u64) << 52);
+    let mut task = TaskSpec::generate(TaskKind::StokesShearControl, Difficulty::Easy, 1).unwrap();
+    let TaskPhysics::PeriodicStokes {
+        density,
+        viscosity,
+        conductivity,
+        initial_velocity,
+        limits,
+        ..
+    } = &mut task.physics
+    else {
+        unreachable!()
+    };
+    (*density, *viscosity) = (p2(-580), p2(-20));
+    conductivity.fill(p2(500));
+    let cells = initial_velocity.len() / 3;
+    initial_velocity.fill(0.0);
+    initial_velocity[..cells].fill(1.125 * p2(290));
+    (limits.fluid.momentum, limits.electric.tolerance_amperes) = (p2(250), p2(250));
+    (limits.fluid.work_balance, limits.energy_joules) = (1e-6, 1e-6);
+    let TaskGoal::StokesShearControl {
+        target_kinetic_lo,
+        target_kinetic_hi,
+        min_ohmic_heat,
+        max_timestep,
+        max_cell_ohmic_heat,
+        ..
+    } = &mut task.goal
+    else {
+        unreachable!()
+    };
+    (*target_kinetic_lo, *target_kinetic_hi) = (31.75, 32.25);
+    (*min_ohmic_heat, *max_timestep, *max_cell_ohmic_heat) = (0.0, 0.125, 1e3);
+    let mut env = RlvrEnv::new(task).unwrap();
+    let outcome = env
+        .step(Action::StokesStep {
+            timestep: 0.125,
+            induction: [0.0, p2(-540), 0.0],
+            anderson_depth: 0,
+        })
+        .unwrap();
+    assert_eq!(outcome.verdict, VerdictKind::Certified, "{outcome:?}");
+    assert!((outcome.observation.stokes().unwrap().kinetic_energy - 32.0).abs() < 1e-6);
+    assert!(!env.verdict().verified);
+}
+
+// A loose tolerance accepts the first trial, which has no Lorentz load and moves nothing. The exact
+// flow loses 39% of its energy.
+#[test]
+fn stokes_band_sees_a_step_that_the_solver_left_undone() {
+    let mut task = TaskSpec::generate(TaskKind::StokesShearControl, Difficulty::Easy, 1).unwrap();
+    let speed = 2.0_f64.powi(-40);
+    let TaskPhysics::PeriodicStokes {
+        initial_velocity, ..
+    } = &mut task.physics
+    else {
+        unreachable!()
+    };
+    let cells = initial_velocity.len() / 3;
+    initial_velocity.fill(0.0);
+    initial_velocity[..cells].fill(speed);
+    let start = 0.5 * cells as f64 * speed * speed;
+    let TaskGoal::StokesShearControl {
+        target_kinetic_lo,
+        target_kinetic_hi,
+        min_ohmic_heat,
+        ..
+    } = &mut task.goal
+    else {
+        unreachable!()
+    };
+    (*target_kinetic_lo, *target_kinetic_hi, *min_ohmic_heat) = (0.99 * start, 1.01 * start, 0.0);
+    let mut env = RlvrEnv::new(task).unwrap();
+    let outcome = env
+        .step(Action::StokesStep {
+            timestep: 0.25,
+            induction: [0.0, 1.0, 0.0],
+            anderson_depth: 1,
+        })
+        .unwrap();
+    assert_eq!(outcome.verdict, VerdictKind::Certified, "{outcome:?}");
+    let observed = outcome.observation.stokes().unwrap().kinetic_energy;
+    assert_eq!(observed, start, "the solver now does this step");
+    assert!(!env.verdict().verified);
+}
+
+/// An `Easy` task of a uniform flow in unit material.
+fn uniform_flow_task(velocity: [f64; 3], cell_heat: f64) -> TaskSpec {
+    let mut task = TaskSpec::generate(TaskKind::StokesShearControl, Difficulty::Easy, 1).unwrap();
+    let TaskPhysics::PeriodicStokes {
+        conductivity,
+        initial_velocity,
+        ..
+    } = &mut task.physics
+    else {
+        unreachable!()
+    };
+    conductivity.fill(1.0);
+    let cells = initial_velocity.len() / 3;
+    for (values, u) in initial_velocity.chunks_mut(cells).zip(velocity) {
+        values.fill(u);
+    }
+    let TaskGoal::StokesShearControl {
+        max_timestep,
+        max_cell_ohmic_heat,
+        ..
+    } = &mut task.goal
+    else {
+        unreachable!()
+    };
+    (*max_timestep, *max_cell_ohmic_heat) = (0.25, cell_heat);
+    task
+}
+
+// The first step leaves the flow along x at 0.5 m/s, where the exact flow has 0.37 m/s. The second
+// field is almost parallel to the installed velocity, so that step alone needs at most 0.48 J per
+// cell. The exact trajectory needs 0.556 J.
+#[test]
+fn hotspot_limit_follows_the_exact_trajectory() {
+    let mut env = RlvrEnv::new(uniform_flow_task([1.0, 6.0, 0.0], f64::MAX)).unwrap();
+    let action = |timestep, induction| Action::StokesStep {
+        timestep,
+        induction,
+        anderson_depth: 8,
+    };
+    let first = env.step(action(0.25, [0.0, 2.0, 0.0])).unwrap();
+    assert_eq!(first.verdict, VerdictKind::Certified, "{first:?}");
+
+    // Bound of the second step, under a limit that it cannot meet or that it just meets.
+    let second = |env: &RlvrEnv, limit: f64| {
+        let mut env = env.fork().unwrap();
+        let TaskGoal::StokesShearControl {
+            max_cell_ohmic_heat,
+            ..
+        } = &mut env.task.goal
+        else {
+            unreachable!()
+        };
+        *max_cell_ohmic_heat = limit;
+        match env.step(action(0.125, [0.56, 1.92, 0.0])).unwrap().refusal {
+            Some(RefusalReason::ThermalHotspotExceeded { max_cell_heat, .. }) => max_cell_heat,
+            None => 0.0,
+            other => panic!("{other:?}"),
+        }
+    };
+    let mut alone = env.fork().unwrap();
+    let super::env::EnvBackend::PeriodicStokes(stokes) = &mut alone.backend else {
+        unreachable!()
+    };
+    assert!(stokes.time_error > Upper::ZERO);
+    stokes.time_error = Upper::ZERO;
+    let limit = second(&alone, 0.0);
+    assert_eq!(second(&alone, limit), 0.0);
+    let bound = second(&env, limit);
+    assert!(bound > limit && bound > 0.556, "{bound} {limit}");
+}
+
+// A cancellation also takes precedence over a refusal by the measurements.
+#[test]
+fn stokes_cancellation_during_the_measurements_leaves_no_trace() {
+    for cell_heat in [1.0, 0.0] {
+        cancel_during_the_measurements(cell_heat);
+    }
+}
+
+fn cancel_during_the_measurements(cell_heat: f64) {
+    let mut env = RlvrEnv::new(uniform_flow_task([1.0, 0.0, 0.0], cell_heat)).unwrap();
+    let action = Action::StokesStep {
+        timestep: 0.25,
+        induction: [0.0, 1.0, 0.0],
+        anderson_depth: 4,
+    };
+    let super::env::EnvBackend::PeriodicStokes(stokes) = &mut env.backend else {
+        unreachable!()
+    };
+    stokes.after_measurement = Some(crate::Stokes3Cancellation::cancel);
+    let before = stokes.state.checkpoint().unwrap();
+    let outcome = env.step(action.clone()).unwrap();
+    assert_eq!(outcome.verdict, VerdictKind::Cancelled, "{outcome:?}");
+    assert!(outcome.objective.work_credits > 0);
+    let super::env::EnvBackend::PeriodicStokes(stokes) = &mut env.backend else {
+        unreachable!()
+    };
+    assert_eq!(stokes.state.checkpoint().unwrap(), before);
+    assert_eq!(stokes.time_error, Upper::ZERO);
+    stokes.after_measurement = None;
+    assert!(!env.verdict().verified);
+    env.reset().unwrap();
+    let verdict = env.step(action).unwrap().verdict;
+    assert_eq!(verdict == VerdictKind::Certified, cell_heat > 0.0);
+}
+
+/// Gates that the solver settles before the measurements.
+const SOLVED: GateReport = GateReport {
+    faraday_ok: true,
+    divergence_ok: true,
+    energy_ok: true,
+    budget_ok: true,
+    ..GateReport::failed()
+};
+
+// The reported heats add up to just below the overflow threshold, and the next step crosses it.
+#[test]
+fn stokes_refuses_a_heat_sum_that_overflows() {
+    let mut env = RlvrEnv::new(uniform_flow_task([1.0, 0.0, 0.0], 1.0)).unwrap();
+    let super::env::EnvBackend::PeriodicStokes(stokes) = &mut env.backend else {
+        unreachable!()
+    };
+    let half_step: num_bigint::BigInt = crate::binary64::units(2.0_f64.powi(970));
+    stokes.cumulative_ohmic_heat_units = crate::binary64::units(f64::MAX) + half_step - 1;
+    let sum = stokes.cumulative_ohmic_heat_units.clone();
+    let before = stokes.state.checkpoint().unwrap();
+    let outcome = env
+        .step(Action::StokesStep {
+            timestep: 0.25,
+            induction: [0.0, 1.0, 0.0],
+            anderson_depth: 4,
+        })
+        .unwrap();
+    assert_eq!(outcome.refusal, Some(RefusalReason::NonFinite));
+    let gates = GateReport {
+        safety_ok: true,
+        ..SOLVED
+    };
+    assert_eq!(outcome.gates, gates);
+    let super::env::EnvBackend::PeriodicStokes(stokes) = &env.backend else {
+        unreachable!()
+    };
+    assert_eq!(stokes.state.checkpoint().unwrap(), before);
+    assert_eq!(stokes.cumulative_ohmic_heat_units, sum);
+}
+
+/// A uniform flow that decays at `conductivity b^2 / density`. The band is relative to its start.
+struct FaintFlow {
+    spacing: f64,
+    density: f64,
+    conductivity: f64,
+    speed: f64,
+    field: f64,
+    timestep: f64,
+    band: [f64; 2],
+    min_heat: f64,
+    cell_heat: f64,
+    anderson_depth: u8,
+}
+
+impl FaintFlow {
+    /// Take one step. Returns its verdict and whether the episode is verified.
+    fn step(&self) -> (VerdictKind, bool) {
+        let (env, outcome) = self.outcome();
+        (outcome.verdict, env.verdict().verified)
+    }
+
+    fn outcome(&self) -> (RlvrEnv, StepOutcome) {
+        let mut task = uniform_flow_task([self.speed, 0.0, 0.0], self.cell_heat);
+        let TaskPhysics::PeriodicStokes {
+            lengths,
+            density,
+            conductivity,
+            limits,
+            ..
+        } = &mut task.physics
+        else {
+            unreachable!()
+        };
+        (*lengths, *density) = ([4.0 * self.spacing; 3], self.density);
+        conductivity.fill(self.conductivity);
+        let start = 32.0 * (self.density * self.spacing.powi(3)) * self.speed * self.speed;
+        let slack = 2.0_f64.powi(-44);
+        limits.fluid.momentum = slack * self.speed / self.timestep;
+        (limits.fluid.work_balance, limits.energy_joules) = (f64::MAX, f64::MAX);
+        limits.electric.tolerance_amperes = 0.0;
+        limits.coupling_iterations = std::num::NonZeroU32::new(200).unwrap();
+        task.budget_credits = u64::MAX / 4;
+        let TaskGoal::StokesShearControl {
+            horizon_time,
+            target_kinetic_lo,
+            target_kinetic_hi,
+            min_ohmic_heat,
+            max_timestep,
+            max_induction_tesla,
+            ..
+        } = &mut task.goal
+        else {
+            unreachable!()
+        };
+        (*horizon_time, *max_timestep) = (self.timestep, self.timestep);
+        *max_induction_tesla = f64::MAX;
+        [*target_kinetic_lo, *target_kinetic_hi] = self.band.map(|f| f * start);
+        *min_ohmic_heat = self.min_heat;
+        let mut env = RlvrEnv::new(task).unwrap();
+        let action = Action::StokesStep {
+            timestep: self.timestep,
+            induction: [0.0, self.field, 0.0],
+            anderson_depth: self.anderson_depth,
+        };
+        let outcome = env.step(action).unwrap();
+        (env, outcome)
+    }
+}
+
+// In each flow one product of the circuit law falls below the normal range, so force, heat and
+// every reported residual agree on a wrong step.
+#[test]
+fn stokes_goals_hold_when_circuit_products_underflow() {
+    use VerdictKind::{Certified, Refuted};
+    let p2 = |e: i32| f64::from_bits(((e + 1023) as u64) << 52);
+    // Every motional voltage is zero and nothing moves. The exact flow keeps 13.5% of its energy.
+    let lost_voltage = FaintFlow {
+        spacing: p2(300),
+        density: p2(-600),
+        conductivity: p2(400),
+        speed: p2(-580),
+        field: p2(-500),
+        timestep: 1.0,
+        band: [0.9, 1.1],
+        min_heat: 0.0,
+        cell_heat: f64::MAX,
+        anderson_depth: 0,
+    };
+    assert_eq!(lost_voltage.step(), (Certified, false));
+    // The stored conductance is a third too small. The exact flow keeps 37%, the step 56%.
+    let lost_conductance = FaintFlow {
+        spacing: p2(-7),
+        density: 3.0 * p2(-860),
+        conductivity: 1.49 * p2(-1000) * p2(-60),
+        speed: p2(400),
+        field: p2(100),
+        band: [0.45, 0.69],
+        ..lost_voltage
+    };
+    assert_eq!(lost_conductance.step(), (Certified, false));
+    // Each face power is `power * 2^-1074` W, so each cell gets `power * 2^-149` J.
+    let faint = |power: f64| FaintFlow {
+        spacing: 1.0,
+        density: 1.0,
+        conductivity: p2(14),
+        speed: 1.5 * power.sqrt() * p2(-74),
+        field: p2(-470),
+        timestep: p2(925),
+        band: [0.0, 1.0],
+        ..lost_voltage
+    };
+    // The ledger rounds the heat up to 64 units, but the exact flow makes only 46.
+    let inflated = FaintFlow {
+        min_heat: 64.0 * p2(-149),
+        ..faint(0.51)
+    };
+    assert_eq!(inflated.step(), (Certified, false));
+    // The exact flow puts 0.73 units into each cell. The reported unit counts against the limit too.
+    let reported = |cell_heat: f64| FaintFlow {
+        cell_heat: cell_heat * p2(-149),
+        ..faint(0.51)
+    };
+    let (_, outcome) = reported(0.9).outcome();
+    assert!(matches!(
+        outcome.refusal,
+        Some(RefusalReason::ThermalHotspotExceeded { max_cell_heat, .. }) if max_cell_heat == p2(-149)
+    ));
+    assert_eq!(reported(1.0).step().0, Certified);
+    // The ledger rounds the heat down to zero. The exact flow puts 0.70 units into each cell.
+    let hidden = FaintFlow {
+        cell_heat: 0.14 * p2(-149),
+        ..faint(0.49)
+    };
+    assert_eq!(hidden.step(), (Refuted, false));
+    // The same flow passes with honest limits.
+    let honest = FaintFlow {
+        cell_heat: 1.5 * p2(-149),
+        min_heat: 4.0 * p2(-149),
+        ..faint(0.49)
+    };
+    assert_eq!(honest.step(), (Certified, true));
+}
+
+// The flow holds 1.6e308 J. No cell can get more than half of that.
+#[test]
+fn a_flow_near_the_range_limit_has_a_finite_heat_bound() {
+    let p2 = |e: i32| f64::from_bits(((e + 1023) as u64) << 52);
+    let flow = FaintFlow {
+        spacing: p2(100),
+        density: p2(700),
+        conductivity: p2(302),
+        speed: 680.0,
+        field: p2(100),
+        timestep: p2(200),
+        band: [0.0, 1.0],
+        min_heat: 0.0,
+        cell_heat: f64::MAX,
+        anderson_depth: 2,
+    };
+    let (_, outcome) = flow.outcome();
+    assert_eq!(outcome.verdict, VerdictKind::Certified, "{outcome:?}");
+}
+
+// Every motional voltage is zero and nothing moves, but the momentum left open over the step is out
+// of range.
+#[test]
+fn stokes_refuses_an_error_bound_that_overflows() {
+    let p2 = |e: i32| f64::from_bits(((e + 1023) as u64) << 52);
+    let flow = FaintFlow {
+        spacing: p2(204),
+        density: p2(-520),
+        conductivity: p2(463),
+        speed: p2(-721),
+        field: p2(-356),
+        timestep: p2(860),
+        band: [0.0, 1.0],
+        min_heat: 0.0,
+        cell_heat: f64::MAX,
+        anderson_depth: 0,
+    };
+    let (env, outcome) = flow.outcome();
+    assert_eq!(
+        outcome.refusal,
+        Some(RefusalReason::NonFinite),
+        "{outcome:?}"
+    );
+    assert_eq!(outcome.gates, SOLVED);
+    assert_eq!(outcome.verdict, VerdictKind::Refuted);
+    assert!(outcome.objective.work_credits > 0);
+    let observation = env.observation().unwrap();
+    assert_eq!((observation.time, observation.step), (0.0, 0));
+    assert_eq!(observation.stokes().unwrap().cumulative_ohmic_heat, 0.0);
+}
+
+// Sea water in a periodic box of 3.2 cm under 1 T. The shear `u_x(y)` is an exact mode, and a step of
+// 1 s is short for it. Only the viscous rate of the grid scale is fast, and the flow has no part there.
+#[test]
+fn an_accurate_viscous_step_claims_most_of_its_heat() {
+    const N: usize = 8;
+    const CELLS: usize = N * N * N;
+    let (side, density, viscosity, sigma) = (0.032_f64, 1025.0, 1e-6, 5.0);
+    let h = side / N as f64;
+    let wave = 2.0 * (std::f64::consts::PI / N as f64).sin() / h;
+    let (viscous, ohmic) = (viscosity * wave * wave, sigma / density);
+    let start = 0.25 * density * side.powi(3) * 1e-4;
+    let lost = -(-2.0 * (viscous + ohmic)).exp_m1() * start;
+    let heat = lost * ohmic / (viscous + ohmic);
+
+    let mut task = uniform_flow_task([0.0; 3], 1.2 * 2.0 * heat / CELLS as f64);
+    let TaskPhysics::PeriodicStokes {
+        shape,
+        lengths,
+        density: rho,
+        viscosity: nu,
+        conductivity,
+        initial_velocity,
+        limits,
+        ..
+    } = &mut task.physics
+    else {
+        unreachable!()
+    };
+    (*shape, *lengths, *rho, *nu) = ([N; 3], [side; 3], density, viscosity);
+    *conductivity = vec![sigma; 3 * CELLS];
+    *initial_velocity = vec![0.0; 3 * CELLS];
+    for (cell, u) in initial_velocity[..CELLS].iter_mut().enumerate() {
+        *u = 0.01 * (std::f64::consts::TAU * (cell / N % N) as f64 / N as f64).cos();
+    }
+    limits.fluid.workspace_values = 1_000_000;
+    limits.electric.tolerance_amperes = 1e-16;
+    task.budget_credits = u64::MAX / 4;
+    let TaskGoal::StokesShearControl {
+        horizon_time,
+        target_kinetic_lo,
+        target_kinetic_hi,
+        min_ohmic_heat,
+        max_timestep,
+        ..
+    } = &mut task.goal
+    else {
+        unreachable!()
+    };
+    (*horizon_time, *max_timestep) = (1.0, 1.0);
+    let kinetic = start - lost;
+    [*target_kinetic_lo, *target_kinetic_hi] = [0.95, 1.05].map(|f| f * kinetic);
+    *min_ohmic_heat = 0.8 * heat;
+
+    let mut env = RlvrEnv::new(task).unwrap();
+    let action = Action::StokesStep {
+        timestep: 1.0,
+        induction: [0.0, 1.0, 0.0],
+        anderson_depth: 4,
+    };
+    let outcome = env.step(action).unwrap();
+    assert!(env.verdict().verified, "{heat:e}: {outcome:?}");
+}
+
+struct StokesRun {
+    velocity: Vec<f64>,
+    /// Bound on the distance to the exact flow.
+    error: f64,
+    ohmic: f64,
+    /// Lower bound on the Ohmic heat of the exact flow.
+    floor: f64,
+    /// Heat of the hottest cell.
+    hottest: f64,
+    /// Sum over the steps of the bound on the heat of any one cell of the exact flow.
+    charged: f64,
+}
+
+fn run_stokes(
+    env: &RlvrEnv,
+    (timestep, induction): (f64, [f64; 3]),
+    start: Option<&[f64]>,
+    substeps: u32,
+) -> StokesRun {
+    let TaskPhysics::PeriodicStokes { mut limits, .. } = env.task().physics else {
+        unreachable!()
+    };
+    limits.coupling_iterations = std::num::NonZeroU32::new(500).unwrap();
+    let super::env::EnvBackend::PeriodicStokes(stokes) = &env.backend else {
+        unreachable!()
+    };
+    let start = start.unwrap_or(stokes.state.velocity()).to_vec();
+    let mut state = stokes.model.state(start, 0.0, 1e-9).unwrap();
+    let mut budget = crate::StepBudget::new(u64::MAX);
+    let mut workspace = crate::CouplingWorkspace::for_model(&stokes.model, 8).unwrap();
+    let dt = timestep / f64::from(substeps);
+    let mut cells = vec![0.0; stokes.model.grid().cells()];
+    let mut error = Upper::ZERO;
+    let (mut ohmic, mut floor, mut charged) = (0.0, 0.0, 0.0);
+    for _ in 0..substeps {
+        let before = state.velocity().to_vec();
+        let receipt = state
+            .advance_with_anderson_with_induction(
+                dt,
+                induction,
+                limits,
+                &mut workspace,
+                &mut budget,
+            )
+            .unwrap();
+        let bound = StepBound::measure(&InstalledStep {
+            physics: &env.task().physics,
+            grid: stokes.model.grid(),
+            timestep: dt,
+            induction,
+            before: &before,
+            after: state.velocity(),
+            pressure: state.pressure(),
+            potential: receipt.electric().cell_potential(),
+        })
+        .unwrap();
+        ohmic += receipt.energy().ohmic_heat();
+        charged += bound.cell_heat(error).get();
+        floor += bound.ohmic_heat_floor(error);
+        error = error + bound.velocity_error();
+        for (sum, q) in cells.iter_mut().zip(receipt.cell_ohmic_heat()) {
+            *sum += q;
+        }
+    }
+    StokesRun {
+        velocity: state.velocity().to_vec(),
+        error: error.get(),
+        ohmic,
+        floor,
+        hottest: cells.into_iter().fold(0.0, f64::max),
+        charged,
+    }
+}
+
+// Seeded tasks have unit cell mass, so half the sum of squares is a kinetic energy in J.
+#[test]
+fn stokes_time_error_bounds_a_finely_resolved_run() {
+    for (difficulty, coarse) in [
+        (Difficulty::Easy, (0.25, [0.0, 1.9, 0.0])),
+        (Difficulty::Medium, (0.2, [1.5, -0.5, 1.0])),
+        (Difficulty::Hard, (0.12, [-1.0, 2.0, 0.75])),
+    ] {
+        let env = RlvrEnv::from_seed(TaskKind::StokesShearControl, difficulty, 5).unwrap();
+        // The second step starts from the first endpoint and turns the field.
+        let turned = (0.5 * coarse.0, [coarse.1[1], coarse.1[2], coarse.1[0]]);
+        let [one, fine] = [1, 16].map(|n| run_stokes(&env, coarse, None, n));
+        let [two, fine_two] =
+            [(&one, 1), (&fine, 16)].map(|(s, n)| run_stokes(&env, turned, Some(&s.velocity), n));
+        for (a, b, bound) in [
+            (&one, &fine, one.error + fine.error),
+            (
+                &two,
+                &fine_two,
+                one.error + fine.error + two.error + fine_two.error,
+            ),
+        ] {
+            let distance = a
+                .velocity
+                .iter()
+                .zip(&b.velocity)
+                .map(|(x, y)| 0.5 * (x - y).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            assert!(distance <= bound, "{difficulty:?}: {distance} > {bound}");
+            assert!(distance > 0.05 * bound, "{difficulty:?}: vacuous {bound}");
+        }
+        assert!(one.ohmic < fine.ohmic, "{difficulty:?}");
+        // One step reports at most 85% of the resolved hotspot.
+        assert!(one.hottest < 0.85 * fine.hottest, "{difficulty:?}");
+        assert!(one.charged >= fine.hottest, "{difficulty:?}");
+    }
+}
+
+// The conductivity varies between cells on Medium and Hard tasks, so viscous and Ohmic decay do not
+// commute there.
+#[test]
+fn cell_heat_bounds_the_resolved_hotspot() {
+    let (mut firmest, mut loosest) = (0.0_f64, 0.0_f64);
+    for difficulty in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
+        for seed in [1, 9, 12] {
+            let env = RlvrEnv::from_seed(TaskKind::StokesShearControl, difficulty, seed).unwrap();
+            for step in [
+                (0.05, [0.0, 0.0, 2.0]),
+                (0.15, [1.0, 0.0, 0.0]),
+                (0.2, [0.0, 0.0, 1.0]),
+                (0.25, [1.5, -1.0, 2.0]),
+                (2.0, [0.25, 0.5, 0.0]),
+            ] {
+                let [one, fine] = [1, 16].map(|n| run_stokes(&env, step, None, n));
+                assert!(
+                    fine.hottest <= one.charged && fine.hottest <= fine.charged,
+                    "{difficulty:?} {seed} {step:?}: {} > {}",
+                    fine.hottest,
+                    one.charged
+                );
+                assert!(one.floor <= fine.ohmic, "{difficulty:?} {seed} {step:?}");
+                assert!(fine.floor <= fine.ohmic);
+                firmest = firmest.max(one.floor / fine.ohmic);
+                // A short step in a strong field has a tight bound.
+                if step.1 == [1.5, -1.0, 2.0] {
+                    let short = run_stokes(&env, (0.25 / 64.0, step.1), None, 1);
+                    loosest = loosest.max(short.charged / short.hottest);
+                }
+            }
+        }
+    }
+    assert!(firmest > 0.5, "vacuous: {firmest}");
+    assert!(loosest < 1.25, "vacuous: {loosest}");
+}
+
+// The floors must reach the target without rounding. One unit of 2^-1074 J decides.
+#[test]
+fn heat_floors_add_up_exactly() {
+    use num_bigint::BigInt;
+
+    use crate::binary64::units;
+
+    let mut task = uniform_flow_task([1.0, 0.0, 0.0], f64::MAX);
+    let target = 1.0;
+    let TaskGoal::StokesShearControl {
+        target_kinetic_lo,
+        target_kinetic_hi,
+        min_ohmic_heat,
+        ..
+    } = &mut task.goal
+    else {
+        unreachable!()
+    };
+    (*target_kinetic_lo, *target_kinetic_hi, *min_ohmic_heat) = (0.0, f64::MAX, target);
+    let env = RlvrEnv::new(task).unwrap();
+    // One step that starts with the given floor. Returns its own floor.
+    let step = |floor: BigInt| {
+        let mut env = env.fork().unwrap();
+        let floor_of = |env: &mut RlvrEnv, start: Option<&BigInt>| {
+            let super::env::EnvBackend::PeriodicStokes(stokes) = &mut env.backend else {
+                unreachable!()
+            };
+            if let Some(start) = start {
+                stokes.ohmic_floor_units.clone_from(start);
+            }
+            stokes.ohmic_floor_units.clone()
+        };
+        floor_of(&mut env, Some(&floor));
+        let outcome = env
+            .step(Action::StokesStep {
+                timestep: 0.125,
+                induction: [0.0, 2.0_f64.powi(-30), 0.0],
+                anderson_depth: 4,
+            })
+            .unwrap();
+        assert_eq!(outcome.verdict, VerdictKind::Certified, "{outcome:?}");
+        let made = floor_of(&mut env, None) - floor;
+        (made, env.verdict().verified, outcome.objective.target_error)
+    };
+    let (made, verified, _) = step(BigInt::ZERO);
+    assert!(made > BigInt::ZERO && !verified);
+    let needed = units(target) - made;
+    assert!(step(needed.clone()).1);
+    let (_, verified, missing) = step(needed - 1);
+    assert_eq!((verified, missing), (false, f64::from_bits(1)));
+}
+
+// Uniform flow through layers of unequal conductivity. The hottest cell gets 0.505 J from the exact
+// flow. Sharing the total heat of the exact flow in proportion to the ledger gives it 0.375 J.
+#[test]
+fn a_coarse_step_cannot_hide_a_hotspot_in_one_layer() {
+    let mut task = uniform_flow_task([1.0, 0.0, 0.0], 0.4);
+    let TaskPhysics::PeriodicStokes {
+        viscosity,
+        conductivity,
+        ..
+    } = &mut task.physics
+    else {
+        unreachable!()
+    };
+    *viscosity = 0.1;
+    for (face, sigma) in conductivity.iter_mut().enumerate() {
+        *sigma = [4.0, 0.25, 0.25, 0.25][face / 4 % 4];
+    }
+    let mut env = RlvrEnv::new(task).unwrap();
+    let step = (0.25, [0.0, 2.0, 0.0]);
+    let [one, fine] = [1, 64].map(|n| run_stokes(&env, step, None, n));
+    assert!(
+        one.hottest < 0.4 && fine.hottest > 0.49,
+        "{} {}",
+        one.hottest,
+        fine.hottest
+    );
+    let before = env.observation().unwrap();
+    let outcome = env
+        .step(Action::StokesStep {
+            timestep: step.0,
+            induction: step.1,
+            anderson_depth: 8,
+        })
+        .unwrap();
+    assert!(
+        matches!(
+            outcome.refusal,
+            Some(RefusalReason::ThermalHotspotExceeded { max_cell_heat, .. }) if max_cell_heat > 0.505
+        ),
+        "{:?}",
+        outcome.refusal
+    );
+    let after = env.observation().unwrap();
+    assert_eq!((after.time, after.step), (0.0, 0));
+    assert_eq!(after.payload, before.payload);
+}
+
+#[test]
+fn seeded_hotspot_is_refused_on_a_coarse_step() {
+    let mut env = RlvrEnv::from_seed(TaskKind::StokesShearControl, Difficulty::Medium, 87).unwrap();
+    let TaskGoal::StokesShearControl {
+        max_cell_ohmic_heat: limit,
+        ..
+    } = env.task().goal
+    else {
+        unreachable!()
+    };
+    let (timestep, by) = (0.188_857_753_276_824_97, -1.291_062_116_622_924_8);
+    let step = (timestep, [0.0, by, 0.0]);
+    let [one, fine] = [1, 64].map(|n| run_stokes(&env, step, None, n));
+    assert!(one.hottest < 0.7 * limit && fine.hottest > limit);
+    assert!(one.charged > fine.hottest);
+    let outcome = env
+        .step(Action::StokesStep {
+            timestep,
+            induction: step.1,
+            anderson_depth: 8,
+        })
+        .unwrap();
+    assert!(
+        matches!(
+            outcome.refusal,
+            Some(RefusalReason::ThermalHotspotExceeded { .. })
+        ),
+        "{:?}",
+        outcome.refusal
+    );
+}
+
+// This mode loses most of its heat to viscosity in the ledger of one coarse step. The hottest cell
+// gets 0.28 J from the exact flow, against a limit of 0.11 J.
+#[test]
+fn viscous_loss_cannot_hide_a_hotspot() {
+    let mut task = TaskSpec::generate(TaskKind::StokesShearControl, Difficulty::Easy, 1).unwrap();
+    let TaskPhysics::PeriodicStokes {
+        initial_velocity, ..
+    } = &mut task.physics
+    else {
+        unreachable!()
+    };
+    // Add a strong shear u_y(z), parallel to the field of the step.
+    let cells = initial_velocity.len() / 3;
+    for cell in 0..cells {
+        initial_velocity[cells + cell] += 8.0 * [1.0, 0.0, -1.0, 0.0][cell / 16];
+    }
+    let TaskGoal::StokesShearControl {
+        max_timestep,
+        max_cell_ohmic_heat,
+        ..
+    } = &mut task.goal
+    else {
+        unreachable!()
+    };
+    (*max_timestep, *max_cell_ohmic_heat) = (1.0, 0.1105);
+    let mut env = RlvrEnv::new(task).unwrap();
+    let outcome = env
+        .step(Action::StokesStep {
+            timestep: 1.0,
+            induction: [0.0, 2.0, 0.0],
+            anderson_depth: 4,
+        })
+        .unwrap();
+    assert!(
+        matches!(
+            outcome.refusal,
+            Some(RefusalReason::ThermalHotspotExceeded { max_cell_heat, .. }) if max_cell_heat > 0.27
+        ),
+        "{:?}",
+        outcome.refusal
+    );
+}
+
+// One backward Euler step at 1.9 T ends at 26% of the initial energy, inside the band of 25% to
+// 55%. The exact flow ends at 15%.
+#[test]
+fn coarse_stokes_step_cannot_claim_the_kinetic_band() {
+    let mut env = RlvrEnv::from_seed(TaskKind::StokesShearControl, Difficulty::Easy, 1).unwrap();
+    let TaskGoal::StokesShearControl {
+        target_kinetic_lo,
+        target_kinetic_hi,
+        max_timestep,
+        ref mut max_cell_ohmic_heat,
+        ..
+    } = env.task.goal
+    else {
+        unreachable!()
+    };
+    // Test the band by itself. The hotspot limit also refuses some of these steps.
+    *max_cell_ohmic_heat = 10.0;
+    let outcome = env
+        .step(Action::StokesStep {
+            timestep: max_timestep,
+            induction: [0.0, 1.9, 0.0],
+            anderson_depth: 4,
+        })
+        .unwrap();
+    let kinetic = outcome.observation.stokes().unwrap().kinetic_energy;
+    assert_eq!(outcome.verdict, VerdictKind::Certified);
+    assert!((target_kinetic_lo..=target_kinetic_hi).contains(&kinetic));
+    assert!(!env.verdict().verified);
+    assert!(outcome.objective.target_error > 0.0 && outcome.objective.progress < 1.0);
+
+    // The bound belongs to the trajectory: a fork keeps it and a reset clears it.
+    let bound = |env: &RlvrEnv| match &env.backend {
+        super::env::EnvBackend::PeriodicStokes(stokes) => stokes.time_error.get(),
+        super::env::EnvBackend::HallCt(_) => unreachable!(),
+    };
+    assert!(bound(&env) > 0.0);
+    assert_eq!(bound(&env.fork().unwrap()), bound(&env));
+    env.reset().unwrap();
+    assert_eq!(bound(&env), 0.0);
+}
+
+const ALL_KINDS: [TaskKind; 5] = [
+    TaskKind::AdaptiveWhistler,
+    TaskKind::ResistiveControl,
+    TaskKind::BranchWitnessSynthesis,
+    TaskKind::MaterialWaveDesign,
+    TaskKind::StokesShearControl,
+];
+
+#[test]
+fn cancel_token_survives_reset_until_it_is_cancelled() {
+    for kind in ALL_KINDS {
+        let mut env = RlvrEnv::from_seed(kind, Difficulty::Easy, 7).unwrap();
+        let token = env.cancel_token();
+        let obs = env.reset().unwrap();
+        let action = super::BaselinePolicy::HeuristicClosedLoop.act(&env, &obs);
+
+        token.cancel();
+        let outcome = env.step(action.clone()).unwrap();
+        assert_eq!(outcome.verdict, VerdictKind::Cancelled, "{kind:?}");
+
+        env.reset().unwrap();
+        assert!(token.is_cancelled() && !env.cancel_token().is_cancelled());
+        let outcome = env.step(action).unwrap();
+        assert_eq!(outcome.verdict, VerdictKind::Certified, "{kind:?}");
+    }
+}
+
+#[test]
+fn audit_names_each_verdict_field_and_split_mismatch_across_thread_counts() {
+    use super::{
+        BaselinePolicy, DatasetAuditReport, EvalSplit, RolloutRecord, SplitOrigin,
+        derive_split_seed,
+    };
+
+    let origin = SplitOrigin {
+        split: EvalSplit::Test,
+        index: 1,
+    };
+    let seed = derive_split_seed(
+        origin.split,
+        TaskKind::BranchWitnessSynthesis,
+        Difficulty::Easy,
+        origin.index,
+    );
+    let mut env =
+        RlvrEnv::from_seed(TaskKind::BranchWitnessSynthesis, Difficulty::Easy, seed).unwrap();
+    let obs = env.observation().unwrap();
+    let act = BaselinePolicy::HeuristicClosedLoop.act(&env, &obs);
+    let _ = env.step(act).unwrap();
+    let base = RolloutRecord::from_env(&env, Some(origin)).unwrap();
+    assert!(base.verdict.verified);
+
+    // Negative zero is canonical-equal to +0.0 on floating-point verdict fields.
+    // Use an unverified refused episode whose objective floats are exact +0.0 so the bit flip is real.
+    let mut zero_env = RlvrEnv::from_seed(TaskKind::AdaptiveWhistler, Difficulty::Easy, 7).unwrap();
+    let _ = zero_env
+        .step(Action::AdaptiveStep {
+            timestep: -1.0,
+            solver: SolverProposal::Picard,
+            relaxation: 1.0,
+        })
+        .unwrap();
+    let zero_base = RolloutRecord::from_env(&zero_env, None).unwrap();
+    let mut neg_zero = zero_base.clone();
+    assert_eq!(
+        zero_base.verdict.worst_certified_error.to_bits(),
+        0.0_f64.to_bits()
+    );
+    assert_eq!(
+        zero_base.verdict.terminal_objective.progress.to_bits(),
+        0.0_f64.to_bits()
+    );
+    neg_zero.verdict.worst_certified_error = -0.0;
+    neg_zero.verdict.terminal_objective.progress = -0.0;
+    assert_ne!(
+        neg_zero.verdict.worst_certified_error.to_bits(),
+        zero_base.verdict.worst_certified_error.to_bits()
+    );
+    assert!(DatasetAuditReport::audit(&[zero_base, neg_zero], 2).is_ok());
+
+    // Tamper each of the 11 non-digest verdict fields individually at record index 1.
+    type Tamper = fn(&mut RolloutRecord);
+    let cases: [(&'static str, Tamper); 11] = [
+        ("verified", |r| r.verdict.verified = !r.verdict.verified),
+        ("verdict", |r| r.verdict.verdict = VerdictKind::Refuted),
+        ("steps_attempted", |r| r.verdict.steps_attempted += 1),
+        ("steps_accepted", |r| {
+            r.verdict.steps_accepted = r.verdict.steps_accepted.wrapping_add(1);
+        }),
+        ("steps_refused", |r| r.verdict.steps_refused += 1),
+        ("total_work_credits", |r| r.verdict.total_work_credits += 1),
+        ("terminal_objective.progress", |r| {
+            r.verdict.terminal_objective.progress = r.verdict.terminal_objective.progress.next_up();
+        }),
+        ("terminal_objective.target_error", |r| {
+            r.verdict.terminal_objective.target_error =
+                r.verdict.terminal_objective.target_error.next_up();
+        }),
+        ("terminal_objective.certificate_margin", |r| {
+            r.verdict.terminal_objective.certificate_margin =
+                r.verdict.terminal_objective.certificate_margin.next_up();
+        }),
+        ("terminal_objective.work_credits", |r| {
+            r.verdict.terminal_objective.work_credits += 1;
+        }),
+        ("worst_certified_error", |r| {
+            r.verdict.worst_certified_error = r.verdict.worst_certified_error.next_up();
+        }),
+    ];
+
+    for (field, mutate) in cases {
+        let mut tampered = base.clone();
+        mutate(&mut tampered);
+        let batch = [base.clone(), tampered, base.clone()];
+        for threads in [1, 2, 4] {
+            let err = DatasetAuditReport::audit(&batch, threads).unwrap_err();
+            assert_eq!(err.record, Some(1), "field {field} threads {threads}");
+            assert_eq!(
+                err.differing_fields,
+                vec![field],
+                "field {field} threads {threads}"
+            );
+        }
+    }
+
+    // Multi-field tampering reports every mutated field in canonical order.
+    let mut multi = base.clone();
+    multi.verdict.total_work_credits += 7;
+    multi.verdict.terminal_objective.progress = multi.verdict.terminal_objective.progress.next_up();
+    multi.verdict.worst_certified_error = multi.verdict.worst_certified_error.next_up();
+    let multi_err = DatasetAuditReport::audit(&[base.clone(), multi, base.clone()], 2).unwrap_err();
+    assert_eq!(multi_err.record, Some(1));
+    assert_eq!(
+        multi_err.differing_fields,
+        vec![
+            "total_work_credits",
+            "terminal_objective.progress",
+            "worst_certified_error",
+        ]
+    );
+
+    // Header rejections (digest mismatch and split_origin mismatch) name record 1 with empty differing_fields.
+    let mut bad_digest = base.clone();
+    bad_digest.verdict.transcript_digest.0[0] ^= 0xff;
+    let d_err = DatasetAuditReport::audit(&[base.clone(), bad_digest], 2).unwrap_err();
+    assert_eq!(d_err.record, Some(1));
+    assert!(matches!(d_err.error, RlvrError::DigestMismatch { .. }));
+    assert!(d_err.differing_fields.is_empty());
+
+    let mut bad_split = base.clone();
+    bad_split.split_origin = Some(SplitOrigin {
+        split: EvalSplit::Validation,
+        index: origin.index,
+    });
+    let s_err = DatasetAuditReport::audit(&[base, bad_split], 2).unwrap_err();
+    assert_eq!(s_err.record, Some(1));
+    assert!(matches!(s_err.error, RlvrError::InvalidTask));
+    assert!(s_err.differing_fields.is_empty());
+}
+
+#[test]
+fn rlvr_dos_bounds_reject_node_bombs_oversized_keys_truncated_headers_and_cache_obs() {
+    use super::{MAX_TRANSCRIPT_ACTIONS, RlvrSession, RolloutRecord};
+
+    // 1. Cached observation matches freshly computed observation across steps, refusals, and reset.
+    let mut env = RlvrEnv::from_seed(TaskKind::AdaptiveWhistler, Difficulty::Easy, 42).unwrap();
+    let obs0 = env.observation().unwrap();
+    let ref_out = env
+        .step(Action::AdaptiveStep {
+            timestep: -1.0,
+            solver: SolverProposal::Picard,
+            relaxation: 1.0,
+        })
+        .unwrap();
+    assert_eq!(ref_out.verdict, VerdictKind::InvalidAction);
+    assert_eq!(ref_out.observation.payload, obs0.payload);
+    let step_out = env
+        .step(Action::AdaptiveStep {
+            timestep: 0.01,
+            solver: SolverProposal::Picard,
+            relaxation: 1.0,
+        })
+        .unwrap();
+    assert_eq!(step_out.verdict, VerdictKind::Certified);
+    assert_ne!(step_out.observation.payload, obs0.payload);
+    assert_eq!(env.observation().unwrap(), step_out.observation);
+    assert_eq!(
+        env.observation().unwrap(),
+        env.refresh_observation().unwrap()
+    );
+    // Refused step that bills solver credits still returns fresh budget counters matching recomputation.
+    let mut tight_task = env.task().clone();
+    if let TaskGoal::AdaptiveWhistler {
+        ref mut max_step_temporal_error,
+        ..
+    } = tight_task.goal
+    {
+        *max_step_temporal_error = 1e-12;
+    }
+    let mut tight_env = RlvrEnv::new(tight_task).unwrap();
+    let billed_refusal = tight_env
+        .step(Action::AdaptiveStep {
+            timestep: 0.04,
+            solver: SolverProposal::Newton { krylov_dim: 4 },
+            relaxation: 1.0,
+        })
+        .unwrap();
+    assert_eq!(billed_refusal.verdict, VerdictKind::Refuted);
+    assert!(billed_refusal.objective.work_credits > 0);
+    assert_eq!(
+        billed_refusal.observation,
+        tight_env.refresh_observation().unwrap()
+    );
+    let reset_obs = env.reset().unwrap();
+    assert_eq!(reset_obs.payload, obs0.payload);
+
+    // 2. JsonParser rejects nested-array AST node bombs and oversized object keys cleanly.
+    let mut nested = String::from("[[");
+    for i in 0..8 {
+        if i > 0 {
+            nested.push(',');
+        }
+        nested.push('[');
+        for j in 0..20 {
+            if j > 0 {
+                nested.push(',');
+            }
+            nested.push('0');
+        }
+        nested.push(']');
+    }
+    nested.push_str("]]");
+    assert!(matches!(
+        RolloutRecord::from_jsonl_line(&nested),
+        Err(RlvrError::InvalidJson("JSON value count exceeds cap"))
+    ));
+
+    let long_key = format!("{{\"{}\":1}}", "k".repeat(65));
+    assert!(matches!(
+        RolloutRecord::from_jsonl_line(&long_key),
+        Err(RlvrError::InvalidJson("JSON string exceeds length limit"))
+    ));
+    let mut session = RlvrSession::new();
+    let key_resp = session.handle_line(&long_key);
+    assert!(key_resp.contains("\"ok\":false"), "{key_resp}");
+
+    // 3. Truncated transcript claiming MAX_TRANSCRIPT_ACTIONS rejects before pre-allocation.
+    let mut env_b =
+        RlvrEnv::from_seed(TaskKind::BranchWitnessSynthesis, Difficulty::Easy, 1).unwrap();
+    let _ = env_b
+        .step(Action::BranchWitness {
+            slabs: 1,
+            attach_point: false,
+        })
+        .unwrap();
+    let mut raw = env_b.transcript().unwrap().encode_bytes().unwrap();
+    raw[50..54].copy_from_slice(&(MAX_TRANSCRIPT_ACTIONS as u32).to_le_bytes());
+    raw.truncate(54);
+    assert!(matches!(
+        Transcript::decode_bytes(&raw),
+        Err(RlvrError::InvalidTranscript("unexpected end of transcript"))
+    ));
+
+    // 4. effective_worker_count clamps caller thread requests cleanly.
+    assert_eq!(super::effective_worker_count(0, 16), 1);
+    assert!(super::effective_worker_count(usize::MAX, 1024) <= super::MAX_PARALLEL_WORKERS);
 }

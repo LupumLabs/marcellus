@@ -163,16 +163,318 @@ start_from = [
 namespace = "NavierHomPolyCapture"
 subdir = "Navier/HomPolyCapture"
 
-[capture.steady-inverse]
-mode = "direct"
-source = "crates/navier-arith/src/lib.rs"
-crate_name = "navier_arith"
+[capture.exact-sum]
+mode = "leaf"
+source = "crates/navier-core/src/staggered/sum/kulisch.rs"
+crate_name = "navier_core"
 edition = "2024"
-start_from = ["crate::steady_inverse::replay_steady_inverse"]
-namespace = "NavierSteadyInverseCapture"
-subdir = "Navier/SteadyInverseCapture"
+leaf_module = "kulisch"
+start_from = [
+    "crate::kulisch::unpack",
+    "crate::kulisch::accumulate",
+    "crate::kulisch::extend",
+    "crate::kulisch::shift",
+    "crate::kulisch::update",
+    "crate::kulisch::add_bits",
+    "crate::kulisch::merge",
+    "crate::kulisch::pair",
+    "crate::kulisch::times_word",
+    "crate::kulisch::triple",
+    "crate::kulisch::insert",
+    "crate::kulisch::magnitude_digit",
+    "crate::kulisch::scaled_digit",
+    "crate::kulisch::add_scaled",
+    "crate::kulisch::magnitude",
+    "crate::kulisch::scaled",
+    "crate::kulisch::less",
+    "crate::kulisch::sign",
+    "crate::kulisch::scaled_wide",
+    "crate::kulisch::stage_sum",
+    "crate::kulisch::scaled_rates",
+    "crate::kulisch::add_square",
+    "crate::kulisch::squares_window",
+]
+namespace = "NavierExactSumCapture"
+subdir = "Navier/ExactSumCapture"
 split_files = false
 lean_file = "Funs.lean"
-# Neither enum is read by discriminant. The attribute generates global names
-# that would collide with those from hom-poly-direct.
+
+[capture.exact-round]
+mode = "leaf"
+source = "crates/navier-core/src/staggered/sum/rounding.rs"
+crate_name = "navier_core"
+edition = "2024"
+leaf_module = "rounding"
+start_from = [
+    "crate::rounding::binary64",
+    "crate::rounding::extended",
+    "crate::rounding::ordinary_square_row",
+]
+namespace = "NavierExactRoundCapture"
+subdir = "Navier/ExactRoundCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.wide-normalize]
+mode = "leaf"
+source = "crates/navier-core/src/staggered/wide/normalize.rs"
+crate_name = "navier_core"
+edition = "2024"
+leaf_module = "normalize"
+start_from = ["crate::normalize::split", "crate::normalize::align"]
+namespace = "NavierWideCapture"
+subdir = "Navier/WideCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.staggered]
+mode = "leaf"
+source = "crates/navier-core/src/staggered/stencil.rs"
+crate_name = "navier_core"
+edition = "2024"
+leaf_module = "stencil"
+start_from = [
+    "crate::stencil::convection",
+    "crate::stencil::difference",
+    "crate::stencil::diffusion",
+    "crate::stencil::ghost",
+    "crate::stencil::at_wall",
+    "crate::stencil::buoyancy",
+    "crate::stencil::end_flux",
+    "crate::stencil::subtract_row",
+    "crate::stencil::subtract_periodic",
+    "crate::stencil::divergence_row",
+    "crate::stencil::convection_row",
+    "crate::stencil::viscosity_row",
+    "crate::stencil::add_flux",
+    "crate::stencil::inject_row",
+    "crate::stencil::held_row",
+    "crate::stencil::held_gradient",
+]
+namespace = "NavierStaggeredCapture"
+subdir = "Navier/StaggeredCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.flow-peak]
+mode = "leaf"
+source = "src/flow/peak.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "peak"
+start_from = ["crate::peak::magnitude"]
+namespace = "NavierPeakCapture"
+subdir = "Navier/PeakCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.flow-rk3]
+mode = "leaf"
+source = "src/flow/rk3.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "rk3"
+start_from = [
+    "crate::rk3",
+]
+namespace = "NavierRK3Capture"
+subdir = "Navier/RK3Capture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.step-reciprocal]
+mode = "leaf"
+source = "src/flow/step/scaled/reciprocal.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "reciprocal"
+start_from = ["crate::reciprocal::bits"]
+namespace = "NavierStepReciprocalCapture"
+subdir = "Navier/StepReciprocalCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.step-significand]
+mode = "leaf"
+source = "src/flow/step/scaled/significand.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "significand"
+start_from = ["crate::significand"]
+namespace = "NavierStepSignificandCapture"
+subdir = "Navier/StepSignificandCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.step-roots]
+mode = "leaf"
+source = "src/flow/step/scaled/roots.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "roots"
+start_from = ["crate::roots"]
+namespace = "NavierStepRootsCapture"
+subdir = "Navier/StepRootsCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.step-envelope]
+mode = "leaf"
+source = "src/flow/step/envelope.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "envelope"
+start_from = ["crate::envelope"]
+namespace = "NavierStepEnvelopeCapture"
+subdir = "Navier/StepEnvelopeCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.checkpoint]
 omit_discriminants = 2
+mode = "leaf"
+source = "src/flow/io/framing.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "framing"
+start_from = ["crate::framing"]
+namespace = "NavierCheckpointCapture"
+subdir = "Navier/CheckpointCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.checkpoint-crc]
+mode = "leaf"
+source = "src/flow/io/crc.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "crc"
+start_from = ["crate::crc"]
+namespace = "NavierCrcCapture"
+subdir = "Navier/CrcCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.drag]
+mode = "leaf"
+source = "crates/navier-core/src/staggered/drag/kernel.rs"
+crate_name = "navier_core"
+edition = "2024"
+leaf_module = "kernel"
+start_from = [
+    "crate::kernel::drag_force", "crate::kernel::drag_power",
+    "crate::kernel::highest_drag", "crate::kernel::drag_work_row",
+    "crate::kernel::difference_products",
+]
+namespace = "NavierDragCapture"
+subdir = "Navier/DragCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.layout]
+mode = "leaf"
+source = "crates/navier-core/src/staggered/layout/geometry.rs"
+crate_name = "navier_core"
+edition = "2024"
+leaf_module = "geometry"
+start_from = ["crate::geometry"]
+namespace = "NavierLayoutCapture"
+subdir = "Navier/LayoutCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.probe]
+mode = "leaf"
+source = "src/flow/probes/interpolate.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "interpolate"
+start_from = ["crate::interpolate::scaled_fraction", "crate::interpolate::bracket", "crate::interpolate::tensor"]
+namespace = "NavierProbeCapture"
+subdir = "Navier/ProbeCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.ratio]
+mode = "leaf"
+source = "src/flow/ratio/search.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "search"
+start_from = ["crate::search"]
+namespace = "NavierRatioCapture"
+subdir = "Navier/RatioCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.cell]
+mode = "leaf"
+source = "src/flow/probes/cell/pair.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "pair"
+start_from = ["crate::pair"]
+namespace = "NavierCellCapture"
+subdir = "Navier/CellCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.line]
+mode = "leaf"
+source = "src/flow/probes/line/spacing.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "spacing"
+start_from = ["crate::spacing"]
+namespace = "NavierLineCapture"
+subdir = "Navier/LineCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.sampling]
+mode = "leaf"
+source = "src/flow/sampling/grid.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "grid"
+start_from = ["crate::grid"]
+namespace = "NavierSamplingCapture"
+subdir = "Navier/SamplingCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.trace]
+mode = "leaf"
+source = "src/flow/diagnostics/trace/kernel.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "kernel"
+start_from = ["crate::kernel"]
+namespace = "NavierTraceCapture"
+subdir = "Navier/TraceCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.statistics]
+mode = "leaf"
+source = "src/flow/probes/stats/kernel.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "kernel"
+start_from = ["crate::kernel"]
+namespace = "NavierStatisticsCapture"
+subdir = "Navier/StatisticsCapture"
+split_files = false
+lean_file = "Funs.lean"
+
+[capture.poisson]
+mode = "leaf"
+source = "src/flow/poisson/mode.rs"
+crate_name = "navier"
+edition = "2024"
+leaf_module = "mode"
+start_from = ["crate::mode"]
+namespace = "NavierPoissonCapture"
+subdir = "Navier/PoissonCapture"
+split_files = false
+lean_file = "Funs.lean"

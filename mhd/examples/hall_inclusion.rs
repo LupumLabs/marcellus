@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut budget = HallCtBudget::new(100_000_000);
                 let (accepted, residual) =
                     match state.advance(1.0, control, limits, &mut ws, &mut budget) {
-                        Ok(receipt) => (true, receipt.max_faraday_residual),
+                        Ok(receipt) => (true, receipt.max_faraday_residual()),
                         Err(HallCtError::DidNotConverge { residual, .. }) => (false, residual),
                         Err(e) => return Err(e.into()),
                     };

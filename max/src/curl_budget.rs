@@ -1,6 +1,6 @@
 use std::{fmt, num::NonZeroU32};
 
-use crate::{WorkCurlBlock, WorkCurlRows};
+use crate::replay::curl::{WorkCurlBlock, WorkCurlRows};
 
 mod kernel;
 mod receipt;

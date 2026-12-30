@@ -1,0 +1,41 @@
+S2 and the size of a witness
+
+Status. Lean equivalences. The universal and the one-near bounds remain open.
+
+Suppose the selected open half-plane contains d positive sites and more
+than d+1 nondegenerate maxima. Choose d+2 distinct such observations.
+At each observation use two gradient coordinates and the three entries of
+S, related invertibly to the plane Hessian by H = 3S − tr(S) I.
+The simultaneous data form a vector in dimension 5(d+2).
+
+Use the conic sparsification theorem of ConverseSparse with one column
+for each original site, including its signed strength. It gives an
+independent list of at most 5(d+2) original columns with strictly positive
+multipliers, representing the same data. In particular signs are preserved.
+The negative definiteness of S at just one of the original observations
+precludes dropping either negative mark. The direction transverse to
+the only remaining possible negative site would have nonnegative S.
+
+Consequently a subset of the same sites, with new strengths, still has
+all the selected physical maxima on the same side. None is a site. There
+are at most 5d+8 positive sites, at most d of which are on this side.
+No claim is made about preservation of the levels or of other maxima.
+
+Dropping a near source causes a subtlety. The new label bound might be
+too large for the new near count. Whenever a violating system has more
+labels than five times its own near count plus ten, repeat the procedure.
+The number of labels strictly decreases. This proves descent to a witness
+whose size obeys the bound at its own depth. In particular, at the first
+failing depth one can always retain the depth. This establishes the exact
+equivalence both globally and below any selected finite cutoff.
+
+For depth one the depth-zero comparison applies directly even with positive
+sites on the marked axis. Thus dropping the unique near label would already
+contradict uniqueness for the three selected maxima. The reduced system
+retains both marks and that very pole, and has at most twelve far positives.
+It retains the three prescribed observations with identical gradients and
+Hessians. See the independent Lean check prescribed in Campaign/Checks.md.
+
+The four files passed the targeted Lake build and warnings-as-errors checks.
+The transitive audit over 49 constants and the six cross-inquiry endpoints
+gave only propext, Classical.choice and Quot.sound.

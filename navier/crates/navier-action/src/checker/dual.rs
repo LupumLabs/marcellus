@@ -2,8 +2,8 @@
 
 use core::convert::Infallible;
 
+use hce::{BudgetExceeded, CanonicalId, Checked, Verdict, WorkBudget, WorkMeter};
 use navier_arith::unit_sign::UnitSignClaim;
-use navier_core::{BudgetExceeded, CanonicalId, Checked, Verdict, WorkBudget, WorkMeter};
 use num_rational::BigRational;
 use num_traits::Zero;
 use thiserror::Error;
@@ -14,7 +14,9 @@ use crate::poly::{
     eq_canonical_rational, eq_rational_safe, rational_gcd_work, rational_words, validate_rational,
 };
 
-use super::sign::{SignEvidence, SignRefusal, replay_sign_reserved, reserve_replay_round};
+use super::sign::{
+    AcceptedSigns, SignEvidence, SignRefusal, replay_sign_reserved, reserve_replay_round,
+};
 use super::work::{
     eval_pair_one_metered, eval_pair_zero, pair_const_words, point_words, poly_words,
     preflight_input_poly, reserve_model_arithmetic, reserve_model_baseline, term_words,
@@ -90,7 +92,7 @@ impl CertifiedLowerBound {
         &self.price
     }
 
-    /// Number of polynomial sign obligations replayed by `unit_sign`.
+    /// Number of polynomial sign obligations discharged, equal ones included.
     pub fn sign_checks(&self) -> usize {
         self.sign_checks
     }
@@ -297,6 +299,7 @@ fn verify_dual_arc_inner(
 
     let two = BigRational::from_integer(2.into());
     let mut sign_checks = 0usize;
+    let mut accepted = AcceptedSigns::default();
     let mut integral_sum = BigRational::zero();
 
     for (j, piece) in cert.pieces.iter().enumerate() {
@@ -369,6 +372,7 @@ fn verify_dual_arc_inner(
                 .map_err(DualArcRefusal::Budget)?;
             match replay_sign_reserved(
                 meter,
+                &mut accepted,
                 UnitSignClaim::Nonnegative,
                 &rate_poly,
                 &piece.rate_evidence[coord],
@@ -507,6 +511,7 @@ fn verify_dual_arc_inner(
                     .map_err(DualArcRefusal::Budget)?;
                 match replay_sign_reserved(
                     meter,
+                    &mut accepted,
                     UnitSignClaim::Nonnegative,
                     &vertex_poly,
                     &piece.vertex_evidence[v_idx],

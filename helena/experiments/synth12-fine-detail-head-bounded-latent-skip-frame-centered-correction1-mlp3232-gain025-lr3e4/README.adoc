@@ -1,0 +1,42 @@
+= SYNTH-12 frame-centered latent-skip correction arm
+
+This directory defines the matched WGPU arm for the frame-centered latent-skip
+correction objective. It is identical to the completed uncentered
+`synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`
+arm except for experiment identity and replacing
+`fine_detail_loss.latent_skip_correction_l1_weight = 1.0` with
+`fine_detail_loss.latent_skip_frame_centered_correction_l1_weight = 1.0`.
+Architecture, gain cap, ordinary fine-detail loss, optimizer, data, seed,
+384-window denominator, and 1152-step horizon remain fixed.
+
+The correction still targets the residual left by the detached skip-ablated
+branch. Before L1 scoring, prediction and target are grouped by decoder frame
+and each sample offset is centered across time. A frame-stationary projection
+template therefore contributes no correction gradient, while input-dependent
+variation remains supervised. The arm is supported if relative skip variation
+improves over the uncentered arm without regressions in surviving fine detail,
+reconstruction, active rank, spectral and energy tracking, or SI-SNR.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bounded-latent-skip-frame-centered-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-bounded-latent-skip-frame-centered-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or still-active runs before taking a persistent atomic claim.
+A failed attempt remains claimed so partial evidence cannot be overwritten
+without deliberate cleanup.
+
+After training, compare its ordinary and temporally centered projection
+attribution against the uncentered arm using the same denominator. Pin any
+post-training evaluator to the completed run's recipe and config hashes before
+publication. Record completed evidence and decisions in `RESULT.adoc`.

@@ -1,3 +1,5 @@
+#[cfg(any(test, feature = "rlvr"))]
+use super::operator::magnetic_energy_fluctuation_gap;
 use super::{
     HallCtBudget, HallCtError, HallCtGridLimits, HallCtModel, HallCtSpec, HallCtStage, HallCtState,
     arith::{ScaledPairErr, ScaledVal, exact_mul_pair, exact_sum_pair},
@@ -130,6 +132,7 @@ pub struct HallCtSnapshot {
     pub step: u64,
 }
 
+#[cfg(feature = "rlvr")]
 /// Conservative outward upper bound on `max_{q,a} |J_{q,a}|` in A/m^2 for `flux`.
 ///
 /// Rounds strictly upward at every intermediate step so an exact edge current
@@ -154,13 +157,35 @@ pub(crate) fn max_current_density_upper(
     peak.to_abs_f64_up(HallCtStage::Operator)
 }
 
-/// Exact discrete magnetic fluctuation energy for an arbitrary candidate flux field.
-pub(crate) fn fluctuation_energy_for_flux(
+#[cfg(any(test, feature = "rlvr"))]
+/// Distance in J from the band `[lo, hi]` to the fluctuation energy of `flux`.
+///
+/// Zero exactly when the unrounded energy lies in the band.
+pub(crate) fn fluctuation_band_distance(
     model: &HallCtModel,
     flux: &[[f64; 3]],
+    [lo, hi]: [f64; 2],
 ) -> Result<f64, HallCtError> {
     let guide = exact_guide_flux(flux)?;
-    magnetic_energy_fluctuation(model, flux, guide, &mut || Ok(()))
+    let energy = magnetic_energy_fluctuation(model, flux, guide, &mut || Ok(()))?;
+    // Rounding is monotone, so the nearest value decides unless it is the bound itself.
+    let compare = |bound: f64| {
+        if energy == bound {
+            magnetic_energy_fluctuation_gap(model, flux, guide, bound)
+        } else {
+            Ok((energy.total_cmp(&bound), (energy - bound).abs()))
+        }
+    };
+    let (below, short) = compare(lo)?;
+    let (above, excess) = compare(hi)?;
+    let distance = if below.is_lt() {
+        short
+    } else if above.is_gt() {
+        excess
+    } else {
+        return Ok(0.0);
+    };
+    Ok(distance.max(f64::from_bits(1)))
 }
 
 fn compute_current_raw_f64(
@@ -325,20 +350,88 @@ fn compute_diagnostics(
     })
 }
 
-fn compute_field_view(
+/// Cell samples and norms rounded independently from the same physical vector.
+pub(crate) struct CellSamples {
+    pub(crate) vectors: Vec<[f64; 3]>,
+    pub(crate) magnitudes: Vec<f64>,
+}
+
+/// Four parallel incident edges contribute at most 32 exact terms each.
+fn cell_current_terms(
     model: &HallCtModel,
     flux: &[[f64; 3]],
-    current_raw: Option<&[[ScaledPairErr; 3]]>,
-) -> Result<HallCtFieldView, HallCtError> {
+    site: usize,
+    a: usize,
+) -> ([ScaledVal; 128], usize) {
+    let (j, k) = ((a + 1) % 3, (a + 2) % 3);
+    let plus = model.plus(site);
+    let mut terms = [ScaledVal::ZERO; 128];
+    let mut len = 0;
+    for edge in [site, plus[j], plus[k], model.plus(plus[j])[k]] {
+        let (part, count) = exact_edge_j_num_terms(model, flux, edge, a);
+        terms[len..len + count].copy_from_slice(&part[..count]);
+        len += count;
+    }
+    (terms, len)
+}
+
+/// Average curl(B) / mu before compressing any individual edge to two words.
+pub(crate) fn cell_centered_current_for_flux(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+    permeability: f64,
+) -> Result<CellSamples, HallCtError> {
+    let sites = model.site_count();
+    let (_, _, _, v2, n) = exact_volume_den_terms(model.spacing());
+    let four_mu = ScaledVal::from_f64(permeability).scale_exp(2);
+    let mut den = [ScaledVal::ZERO; 40];
+    for (pair, &v) in den.as_chunks_mut::<2>().0.iter_mut().zip(&v2[..n]) {
+        let (hi, lo) = exact_mul_pair(four_mu, v);
+        *pair = [hi, lo];
+    }
+    let den = &den[..2 * n];
+    let scale = ScaledPairErr::sum_exact_vals(den, ScaledVal::ZERO);
+    let mut vectors = try_vec_filled(sites, [0.0; 3])?;
+    let mut magnitudes = try_vec_filled(sites, 0.0)?;
+    for site in 0..sites {
+        let terms = [0, 1, 2].map(|a| cell_current_terms(model, flux, site, a));
+        let parts = terms.each_ref().map(|(words, n)| &words[..*n]);
+        let scaled =
+            parts.map(|v| ScaledPairErr::sum_exact_vals(v, ScaledVal::ZERO).div_exact(scale));
+        for a in 0..3 {
+            vectors[site][a] =
+                round_exact_ratio(scaled[a], || terms[a], den, HallCtStage::Operator)?;
+        }
+        magnitudes[site] = scaled_norm3(
+            scaled,
+            |mid| cmp_terms_sq_exact(parts, den, mid),
+            HallCtStage::Operator,
+        )?;
+    }
+    Ok(CellSamples {
+        vectors,
+        magnitudes,
+    })
+}
+
+pub(crate) fn average_pair_exact(a: f64, b: f64) -> Result<f64, HallCtError> {
+    if !(a.is_finite() && b.is_finite()) {
+        return Err(HallCtError::NonFinite(HallCtStage::Operator));
+    }
+    ScaledPairErr::from_pair(exact_sum_pair(a, b))
+        .mul_scaled(ScaledVal::new(1.0, -1))
+        .to_f64_checked(HallCtStage::Operator)
+}
+
+pub(crate) fn cell_magnetic_for_flux(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+) -> Result<CellSamples, HallCtError> {
     let sites = model.site_count();
     let spacing = model.spacing();
     let h_s = spacing.map(ScaledPairErr::from_f64);
-    let h2 = hodge_exact_scaled(model);
-    let v_ex = model_volume_exact(model);
-    let two_v = v_ex.mul_exact(ScaledPairErr::from_f64(2.0));
-    let v2_ex = v_ex.mul_exact(v_ex);
-    let (_, two_v_terms, two_v_len, v2_terms, v2_len) = exact_volume_den_terms(spacing);
-
+    let two_v = model_volume_exact(model).mul_exact(ScaledPairErr::from_f64(2.0));
+    let (_, two_v_terms, two_v_len, _, _) = exact_volume_den_terms(spacing);
     let mut cell_b = try_vec_filled(sites, [0.0; 3])?;
     let mut cell_b_mag = try_vec_filled(sites, 0.0)?;
     for site in 0..sites {
@@ -374,6 +467,26 @@ fn compute_field_view(
         )?;
     }
 
+    Ok(CellSamples {
+        vectors: cell_b,
+        magnitudes: cell_b_mag,
+    })
+}
+
+fn compute_field_view(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+    current_raw: Option<&[[ScaledPairErr; 3]]>,
+) -> Result<HallCtFieldView, HallCtError> {
+    let sites = model.site_count();
+    let spacing = model.spacing();
+    let h_s = spacing.map(ScaledPairErr::from_f64);
+    let h2 = hodge_exact_scaled(model);
+    let v_ex = model_volume_exact(model);
+    let v2_ex = v_ex.mul_exact(v_ex);
+    let (_, _, _, v2_terms, v2_len) = exact_volume_den_terms(spacing);
+
+    let cell_b = cell_magnetic_for_flux(model, flux)?;
     let mut edge_j = try_vec_filled(sites, [0.0; 3])?;
     let mut edge_j_mag = try_vec_filled(sites, 0.0)?;
     for site in 0..sites {
@@ -408,8 +521,8 @@ fn compute_field_view(
     Ok(HallCtFieldView {
         extents: model.extents(),
         spacing: model.spacing(),
-        cell_magnetic_field: cell_b,
-        cell_magnetic_magnitude: cell_b_mag,
+        cell_magnetic_field: cell_b.vectors,
+        cell_magnetic_magnitude: cell_b.magnitudes,
         edge_current_density: edge_j,
         edge_current_magnitude: edge_j_mag,
     })

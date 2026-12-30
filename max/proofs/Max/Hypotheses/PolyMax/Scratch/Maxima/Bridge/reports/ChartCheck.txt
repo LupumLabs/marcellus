@@ -1,0 +1,26 @@
+REVIEW of /Volumes/helio-clytie/scratch/max/tmp/max.EqVEivMQ/Chart.lean (round two, 19 Dec 2026)
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.DM8sVN6I (copies of Chart, Abstract, Mean).
+
+Lean: copy of Chart.lean plus #print axioms lines checked with
+  cd /Users/alp/max/proofs && lake env lean -DwarningAsError=true <copy>   exit 0 (1m42s)
+  axioms of one_sided, charge_injOn, crest_subsingleton, support_of_concave, hessian_eq,
+  elevated_concave, grad_injOn_of_strictConcave, injOn_of_support_pairing, region_open,
+  place_surj, equilibrium_iff, crest_iff_region: propext, Classical.choice, Quot.sound.
+  Abstract.lean, Mean.lean: exit 0. No sorry anywhere. Lines <= 100 chars, no em dashes.
+
+Float (non-vacuity of the (GK) hypothesis in its exact Lean form): gk/GK.lean,
+  build: lean -c GK.c GK.lean && leanc -O2 GK.c -o gk; run ./gk.
+  a = (-1,0), b = (1,0), 1..3 random positives below the line, F by the Cramer formula of
+  chargeAt, region = {y > 0, trace H < 0, det H > 0 for charges F(z)}, grid 90 x 45.
+  11 of 12 configurations have nonempty region (27..306 points), F > 0 on it, and
+  max over pairs of V_{F(z)}(z') - V_{F(z)}(z) = 0 (attained only on the diagonal).
+  So the hypothesis `support` of one_sided is satisfiable with a nonempty region.
+
+Verdicts: every declaration sound. Style items: missing docstrings (stepL_apply, place_eq,
+hasFDerivAt_place, chargeAt_differentiableAt), redundant kl' and redundant `away` in
+crest_iff_region, generic names (differentiableAt, indep, cramer, perp_zero, upper),
+charges_each duplicates the local `each` of potential_charges, part 1 duplicated in
+Abstract.lean / Mean.lean. Gap (not an error): support_of_concave takes concavity of Q on
+chart '' region and the existence of Q as hypotheses; (U) => (GK) still needs Q = P o u^-1
+(inverse function / chart inverse) and local-to-global concavity from Hess_u P < 0 on a
+convex open set, neither formalised.

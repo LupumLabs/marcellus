@@ -3,25 +3,25 @@
 //!
 //! Each tick enforces exact integer volume conservation
 //! (`before_nl + arrived_nl == on_pane_nl + runoff_nl + evaporated_nl`) and runs
-//! under [`navier_core::Owner`]. Policies choose a bounded horizontal wind
+//! under [`hce::Owner`]. Policies choose a bounded horizontal wind
 //! drift per tick and may optionally run budgeted speculative lookahead probes
 //! (`FilmAction::Probe`), which prepare a tick and cancel it while retaining
-//! spent work on the episode's [`navier_core::WorkMeter`].
+//! spent work on the episode's [`hce::WorkMeter`].
 
 use std::convert::Infallible;
 use std::fmt;
 use std::io;
 use std::sync::Arc;
 
+use hce::{
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkUsage,
+};
 use navier::film::{
     Budget as FilmTickBudget, Checkpoint, CheckpointError, ConfigError, DropRegister, FilmLaw,
     MAX_DROPS, Pane, Rain, Receipt as FilmReceipt, Refusal as FilmKernelRefusal,
     RefusalReason as FilmKernelRefusalReason, Seed as FilmSeed, Tick, VolumeBand, Wind,
     Work as FilmTickWork,
-};
-use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
-    WorkUsage,
 };
 use thiserror::Error;
 
@@ -256,7 +256,7 @@ impl FilmTask {
 /// Configuration for [`FilmEnv`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FilmEnvConfig {
-    /// Episode-level logical work ceilings enforced by [`navier_core::WorkMeter`].
+    /// Episode-level logical work ceilings enforced by [`hce::WorkMeter`].
     pub budget: WorkBudget,
     /// Whether the policy may invoke [`FilmAction::Probe`] for metered
     /// speculative lookahead without advancing the committed state.
@@ -1363,7 +1363,7 @@ mod tests {
         assert!(matches!(
             s.verdict,
             Verdict::Refused(FilmStepRefusal::Budget(BudgetExceeded {
-                resource: navier_core::WorkResource::Rounds,
+                resource: hce::WorkResource::Rounds,
                 ..
             }))
         ));

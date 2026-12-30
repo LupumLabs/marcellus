@@ -6,7 +6,7 @@ use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use navier_core::{CanonicalId, OwnerCounters, WorkBudget, WorkUsage};
+use hce::{CanonicalId, OwnerCounters, WorkBudget, WorkUsage};
 use thiserror::Error;
 
 /// Explicit stack size (2 MiB) for worker threads executing deep exact kernels
@@ -277,6 +277,9 @@ pub enum DatasetSplit {
 }
 
 /// Environment family identifier used for domain-separated seed derivation.
+///
+/// Every build names all six, but only `Film` runs without the `certificates`
+/// feature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnvironmentDomain {
     /// Polynomial sign certification and refutation on `[0, 1]`.

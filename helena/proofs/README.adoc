@@ -1,0 +1,160 @@
+= Helena protocol proofs
+
+The source-backed integer admission lane is documented in
+link:frame_advance/README.adoc[frame advancement]. It checks the production leaf
+used by clocked span construction and cursor preparation. Its theorem boundary
+is separate from the handwritten session protocol below.
+
+`VaeStreamSession.lean` checks the ownership model documented in
+link:../docs/target_arch/vae-session-protocol.adoc[the VAE session specification].
+It states the lifecycle as a `Spine.LTS` and proves its `PetriSacrum` realization
+strongly bisimilar. Minerva remains a proof-only dependency.
+This handwritten model is not an extraction or refinement proof of Rust.
+
+The evidence pin is Minerva commit
+`76e9604097de85eadeee32b2167dc0173b8e3122`, using its `proofs/lean-toolchain`
+(`leanprover/lean4:v4.31.0`) and `proofs/lake-manifest.json`. Use a checkout of
+that revision with the dependencies provisioned as described by Minerva's proof
+README. Concurrent occurrence-retention work is outside this pin. A committed process
+facade is not available; the labelled lifecycle is the comparison boundary.
+No Minerva source is copied into Helena or modified by this procedure.
+
+[source,sh]
+----
+(
+set -eu
+# Set these to the two checkouts. Configure ELAN_HOME if required locally.
+HELENA_ROOT=/path/to/helena
+MINERVA_ROOT=/path/to/minerva
+test "$(git -C "$MINERVA_ROOT" rev-parse HEAD)" = \
+  76e9604097de85eadeee32b2167dc0173b8e3122
+git -C "$MINERVA_ROOT" diff --exit-code HEAD -- proofs
+cd "$MINERVA_ROOT/proofs"
+lake build MinervaOrder.PetriSacrum
+lake env lean -DwarningAsError=true "$HELENA_ROOT/proofs/VaeStreamSession.lean"
+)
+----
+
+The targeted build refreshes imported proof artifacts before checking Helena's
+declarations.
+The exact axiom guards reject any new transitive axiom, including `sorryAx`.
+Cargo/Helen's standard Rust checks do not run this separate Lean check; rerun it
+whenever the model or its evidence pin changes. Updating the pin requires
+checking Minerva's changed semantic contracts before accepting the new build.
+
+For a sibling with concurrent edits, export `git archive <evidence-pin> proofs`
+into an isolated directory and run the same targeted Lake build there. Provision
+its pinned dependencies, or reuse an existing package cache only after checking
+`lake-manifest.json` and `lean-toolchain` match the pin. Keep the snapshot's own
+`.lake/build` separate. This slice was verified from such an archive, with only
+the matching `.lake/packages` cache shared; sibling sources were not changed.
+
+== Navier wavetable cue
+
+link:WavetableCue.lean[WavetableCue.lean] checks the
+link:../experiments/navier-wavetable/README.adoc[Navier wavetable] cue with Lean's standard library.
+For every admitted interval, `first_eligible_or_release` proves that the first
+signed mean at or above threshold selects the restrike. If all readings miss,
+the final window selects release. Every sample through the deciding window
+matches the original stroke. Cell `k` covers samples `[192*k, 192*(k+1))` at
+48 kHz. A restrike begins at cell `k+1` and fits all 20 cells in the clip.
+
+`reference_deadline` instantiates the search on cells `[100, 200)` with the
+exact stored binary64 threshold `0.017`. `retries_resume` proves that any
+finite sequence of pre-commit budget refusals preserves the reached decision,
+cell clock and entire PCM prefix. Work can accrue. The next successful commit
+appends the same cell as a direct success. Fixtures exercise a hit, a miss,
+equality on the last window and two charged refusals at a reached cut.
+
+Run from the Helena root. All nine theorems have exact axiom guards.
+
+[source,sh]
+----
+elan run leanprover/lean4:v4.31.0 lean -DwarningAsError=true proofs/WavetableCue.lean
+----
+
+The model takes already-computed finite signed means and represents their
+values as rationals. Its conclusions cover sequential ownership and the
+integer clocks. Rust-source refinement, `f64` summation, physical threshold
+crossings and real-time deadlines are outside this proof.
+
+== Expressive control models
+
+These standalone Lean models accompany
+link:../docs/target_arch/expressive-control.adoc[expressive control from observed history].
+Each checks an exact reference model. Applying the results to a live decoder
+requires evidence that its commands, sample positions, and observations satisfy
+the corresponding premises.
+
+* link:AccentExclusion.lean[AccentExclusion.lean] checks a strict separation
+  test on four integer-scaled output samples. The last sample represents
+  switch-off and has its own field in the trace. The checker computes a
+  signed lower bound for the target bands and uses proved model and uniform
+  error bounds on the same admitted commands. A two-tap fixture has model
+  score zero, a uniform error allowance of 15, and a target floor of 57.
+  Its truncated target has a witness whose actual switch-off sample is
+  `-63`. A reversed filter has a witness for the complete target.
+* link:LoopPhase.lean[LoopPhase.lean] proves that a motif of `D` samples first
+  returns to its initial position in a table of length `P` after
+  `P / gcd(P, D)` motifs. Given a periodic envelope after warm-up and a
+  deterministic mix, it proves a sufficient PCM period of `lcm(P, D)` samples.
+  The envelope and numerical repeatability are input premises.
+* link:ReceiptScheduler.lean[ReceiptScheduler.lean] computes a complete legal
+  order or a legal prefix followed by a simple cycle of unissued receipts.
+  The verifier checks exactly-once pushes and actual receipt requirements.
+  A checked cycle excludes every complete order from the declared cut.
+  The model has a fixed finite set of pending pushes, each with one named
+  receipt and a fixed list of required receipts. A seed receipt can make
+  a consumer ready while its producer still needs to push. The linked
+  held-hop fixture blocks without either seed and runs right then left
+  with the left receipt already issued. The order assumes successful pushes.
+  Refusal or terminal failure interrupts execution. Early issuance needs
+  its own PCM and lifecycle evidence.
+* link:RingTouch.lean[RingTouch.lean] checks an adjustable intervention for
+  two integer-scaled quadratures. One finalized read chooses an aligned
+  direction once. A signed setting moves along that direction. The proof
+  states when the resulting energy stays ordered despite read and model
+  error. An opposed-phase fixture defeats the guarantee for any fixed
+  additive word within the declared displacement budget. Pulse effects
+  and quadrature errors are evidence required from the voice.
+
+Run from the Helena root. These checks use Lean's standard library and exact
+axiom guards. Run them separately from Cargo.
+
+[source,sh]
+----
+set -eu
+for model in AccentExclusion LoopPhase ReceiptScheduler RingTouch; do
+    elan run leanprover/lean4:v4.31.0 lean -DwarningAsError=true "proofs/$model.lean"
+done
+----
+
+== Live timbre paths
+
+* link:PolyphaseSupport.lean[PolyphaseSupport.lean] checks the projected-frame
+  support of the five-stage cached fixture. At amplitude index `t`, its
+  earliest tap is `floor((t-2)/4)-6`. With common projected inputs from `J`,
+  matched source and deterministic operations, both interpolation amplitudes
+  have common support from PCM frame `8J+52`. An allowed tap selector still
+  distinguishes the histories one frame earlier. The cached CPU regression
+  compares two continuing sessions with a shared asymmetric probe and checks
+  the probe response against a neutral arm with the same starting history.
+* link:TimbreRejoin.lean[TimbreRejoin.lean] checks directional reuse under an
+  exact timed command catalogue. It matches every replacement outcome of an
+  original enabled command, including refusal, retirement and the live window
+  completion offset. A checked relation preserves all finite sure-winning
+  feedback continuations. Matching refusals can still exhaust attempts.
+  Repeating a named tour also requires it to preserve
+  the admitted boundary class. Regressions distinguish relative from absolute
+  targets, incompatible intermediate states, held-window residuals and
+  agreement through an arbitrary finite probe horizon.
+
+Both reference models compile with Lean's standard library and exact axiom
+guards. Applying their results requires evidence linking the admitted runtime
+and backend to the checked topology, timed commands and live outcomes.
+
+[source,sh]
+----
+elan run leanprover/lean4:v4.31.0 lean -DwarningAsError=true proofs/PolyphaseSupport.lean
+elan run leanprover/lean4:v4.31.0 lean -DwarningAsError=true proofs/TimbreRejoin.lean
+----

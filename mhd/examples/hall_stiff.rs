@@ -1,6 +1,8 @@
 //! Compare proposal engines on the same broadband, guide-dominated midpoint equation.
 //! Times exclude setup. A discrete solve says nothing about temporal resolution.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::{num::NonZeroU32, sync::Arc, time::Instant};
 
 use mhd::hall_ct::{
@@ -65,8 +67,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     );
                     (
                         "accepted",
-                        receipt.iterations,
-                        receipt.max_faraday_residual,
+                        receipt.iterations(),
+                        receipt.max_faraday_residual(),
                         bounds,
                     )
                 }

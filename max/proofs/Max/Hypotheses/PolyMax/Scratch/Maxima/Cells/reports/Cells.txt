@@ -1,0 +1,554 @@
+CELLS: THE SUPPORT CERTIFICATE BEYOND ONE SIDE
+Fifteenth session, 19 December 2026. Work directory
+/Volumes/helio-clytie/scratch/max/tmp/max.1joqNKpX (binaries, C files, logs).
+Files of this report: the directory Scratch/Maxima/Cells (README.md maps claims to files, commands).
+
+====================================================================================================
+0. RESULT IN SHORT
+====================================================================================================
+
+Asked: the right two-sided form of the certificate behind T1 (F = grad_u P is strictly monotone on
+K0 when every positive source is below the wall), by (a) pieces of K+, (b) another chart, other
+atoms or signed weights, (c) a degree statement; first compute where the certificate fails.
+
+Found.
+
+ 1. Where it fails, exactly (sections 2, 6). D - cert = sum_k q_k Psi_k, and Psi_k is the value at
+    the source p_k of one harmonic function U_T of the pair (x1, x2). U_T >= 0 on the closed far
+    half-space (Theorem A), it vanishes at a and b, its vertical dipole moment is strictly negative
+    and its normal derivative at a and b is strictly negative (P1, Paper). So a near source just
+    above a or b, or far away, has a negative defect for every pair; in the samples far defects
+    are never negative and near defects are negative on 73 to 98 per cent of the pairs (F1, F2).
+    In the variables c, rho of Theorem A a near source is an ordinary source with a FOURTH atom
+    y^(-1/2) of negative weight -2 eta y; Theorem A holds for it in four atoms, and
+    D_P = D~ - 2 y1^(3/2) Y(x1) D_E(x1 -> x2) exactly (P2, Paper, Float). No decomposition of H+
+    can repair the three-atom certificate for a near source: functions of the three-atom cone are
+    convex in (r_a^2, r_b^2), a near potential is nowhere so (P3, Paper).
+
+ 2. The two-sided statement (sections 3, 4). Signed weights do it: for a circle function
+    Q = A|x|^2 + B x + C - y and a source p = (xi, eta) on EITHER side,
+        |x - p|^2 - 2 eta Q(x) = la r_a^2 + lb r_b^2 + lc,
+    so Phi_Q = sum q_k (|x - p_k|^2 - 2 eta_k Q)^(-1/2) lies in the three-atom cone and satisfies
+    the whole certificate with sources on both sides; Phi_Q = P on the circle {Q = 0}. Geometric
+    meaning: Phi_Q - alpha u_a - beta u_b is the potential of SPACE restricted to the sphere (or
+    plane) through that circle orthogonal to the plane of the charges, read in the chart u. Hence:
+    on every such section the potential has at most one nondegenerate local maximum, whatever the
+    sides of the positive charges (C1, C3). This is Lean: three_atom_certificate,
+    three_atom_quantitative, strict_certificate, no_second_maximum, circle_certificate, rad_atoms,
+    section_atoms (Circle.lean, TwoSided.lean; the instantiation of gk_abstract of Support at
+    three atoms, which had not been written, with signed coefficients and the strict form).
+    f itself is the restriction of the same lifted function to a paraboloid, not to a plane.
+
+ 3. What this gives for f (section 5): the osculating function Phi_x0 at a point x0, defined on the
+    hyperbolic cell of x0 among the near sources, with the value and gradient of P at x0 and
+    Hessian Hess P + (Y/s0) I; every maximum of f is the unique maximum of its own osculating
+    section (C2, C7); the domination inequality (C4), the pair inequality (C5) and the pencil
+    identity (C6), all exact and tested (F3 to F5).
+
+ 4. What it does not give. S2 (M+ <= m+ + 1) is NOT proved. The certificate is exact to second
+    order, so no pair inequality of this kind excludes two close maxima; they exist (cusp, record
+    dep14: two maxima at hyperbolic distance 0.178 with one near source at distance 0.50 and 0.58).
+    Refuted here: the Voronoi separation of two maxima (R1), monotonicity of F on pairs lying in
+    each other's cells (R2), concavity of the fourth atom (R3). Parts (a) and (c) of the task
+    remain open; section 8 says precisely what failed.
+
+Labels: Lean (checked, no sorry, axioms propext, Classical.choice, Quot.sound), Paper (complete
+proof in this report), Float (Lean Float program, evidence only), Sketch, Conjecture, Refuted.
+
+====================================================================================================
+1. SETTING AND NOTATION
+====================================================================================================
+
+a = (-1, 0) carries -alpha, b = (1, 0) carries -beta (alpha, beta > 0). Positive charges q_k at
+p_k = (xi_k, eta_k). x = (x, y) in the plane, H+ = {y > 0}; the wall is the line ab; in space
+(coordinates X1, X2, X3, the charges in X3 = 0) the wall plane is {X2 = 0}. A source is NEAR (for
+H+) if eta_k > 0 and FAR if eta_k <= 0. r_a, r_b, r_k distances; u = (u_a, u_b) = (1/r_a, 1/r_b),
+a chart of H+. P = sum q_k / r_k, f = P - alpha u_a - beta u_b, F = grad_u P, g = (alpha, beta).
+Critical points of f in H+: F = g. Maxima: critical points with Hess_u P < 0. K = {Hess_u P < 0},
+K0 = {Hess_u P <= 0}.
+  Y = sum q_k eta_k / r_k^3.   f_y = Y - y Lap f  (Lap the planar Laplacian, Lap(1/r) = 1/r^3;
+  the negative sites have height 0). At a critical point Y = y Lap f; at a maximum in H+, Y < 0.
+
+For a C^2 function h near two points x1, x2 of H+ (u1 = u(x1), u2 = u(x2)):
+  D_h(x1 -> x2) = h(x1) + <grad_u h(x1), u2 - u1> - h(x2)                         (the defect)
+  W_ab[h] = u_a u_b h_ab / 3,  W_ac[h] = -u_a (u_a h_aa + u_b h_ab) / 3,
+  W_bc[h] = -u_b (u_a h_ab + u_b h_bb) / 3                (edge weights; u-derivatives of h)
+  W_ab (d_a - d_b)^2 + W_ac d_a^2 + W_bc d_b^2 = -(1/3) Hess_u h (v, v),  v = (u_a d_a, u_b d_b)
+                                                     (Lean: TwoSided.edge_form, source_form)
+  rho = (rho_a, rho_b, 1),  rho_a = u_a(x2)/u_a(x1),  rho_b = u_b(x2)/u_b(x1)
+  C1_h = A1(rho_a, rho_b) W_ab[h](x1) + A1(rho_a, 1) W_ac[h](x1) + A1(rho_b, 1) W_bc[h](x1)
+  C2_h = the same with A2 and the weights at x2;     cert_h = C1_h + C2_h
+  T[h] = T_{x1,x2}[h] = D_h(x1 -> x2) - cert_h(x1 -> x2).
+A1, A2 are the kernels of Support/Core.lean: A1(x,y) = (x-y)^2 (x+y)(2x^2+xy+2y^2)/(2 S5),
+A2(x,y) = (x-y)^2 (x^2+3xy+y^2)/(2 S5), S5 = x^4+x^3y+x^2y^2+xy^3+y^4. D, cert, T are linear in h.
+
+Three facts used throughout.
+ (N1) D_P(x1 -> x2) + D_P(x2 -> x1) = -<F(x1) - F(x2), u1 - u2>. If x1, x2 are critical points of
+      f then D_P(x1 -> x2) = f(x1) - f(x2) (F(x1) = g and alpha u_a + beta u_b is linear in u).
+ (N2) Three-atom functions. phi = l^(-1/2), l = la r_a^2 + lb r_b^2 + lc = la u_a^-2 + lb u_b^-2
+      + lc, real la, lb, lc of any sign, on {l > 0}. Theorem A (Support/Core.lean,
+      source_certificate, any signs) gives T[phi] >= 0 at every pair with l(x1), l(x2) > 0.
+      Lean, in the chart: TwoSided.source_quantitative.
+ (N3) Second order. As x2 -> x1, A1(rho_i, rho_j) = (rho_i - rho_j)^2 (1 + o(1)) and
+      A2 = (rho_i - rho_j)^2 (1/2 + o(1)), so by the edge form cert_h = -(1/2) Hess_u h (du, du)
+      + O(|du|^3) = D_h + O(|du|^3): T[h] = O(|du|^3) for every h. The certificate is exact to
+      second order; the sign of a defect of a close pair is decided at third order.
+
+====================================================================================================
+2. WHERE THE POINTWISE CERTIFICATE FAILS
+====================================================================================================
+
+D_P - cert_P = sum_k q_k Psi_k with Psi_k = T[1/r_k], the defect of the source k.
+
+----------------------------------------------------------------------------------------------------
+P1 [Paper]. The defect functional of a pair.
+----------------------------------------------------------------------------------------------------
+Fix x1 != x2 in H+ and T = T_{x1,x2}. For omega in space, off {x1, x2}, put
+U_T(omega) = T[x -> 1/|x - omega|] (x in the plane). Then Psi_k = U_T(p_k), and
+
+ (a) T[1] = T[r_a^2] = T[r_b^2] = 0, hence T[x] = T[|x|^2] = 0; and T[l^2] >= 0 for every l in the
+     span of 1, r_a^2, r_b^2.
+ (b) U_T is harmonic off {x1, x2}, U_T = O(|omega|^-2) at infinity, U_T >= 0 on the closed far
+     half-space {omega_2 <= 0}, and U_T(a) = U_T(b) = 0.
+ (c) T[y] = -(1/2 pi) * (integral of U_T over the wall plane) < 0.
+ (d) d U_T / d omega_2 < 0 at a and at b.
+ (e) Consequences for a near source p = (xi, eta), eta > 0, of defect U_T(p):
+     p = a + (0, eps) or b + (0, eps), eps small: U_T(p) < 0, for every pair;
+     |p| -> infinity with eta >= c |p|: U_T(p) = T[y] eta / |p|^3 + O(|p|^-3) < 0, for every pair;
+     eta -> 0: U_T(p) = U_T(xi, 0) + eta dU_T/d omega_2 (xi, 0) + O(eta^2), and the integral of
+     dU_T/d omega_2 over the wall plane is 0, so that derivative takes both signs on the wall.
+
+Proof. T is a finite combination of derivatives of order <= 2 at x1 and x2 (value and first
+u-derivatives at x1, value at x2, second u-derivatives at both), so it is continuous for C^2
+convergence near {x1, x2}.
+ (a) T[1] = 0 by inspection. Let l be in the span. For real eps small, (1 + eps l)^(-1/2) is a
+ three-atom function with positive radicand near x1, x2, so T[(1 + eps l)^(-1/2)] >= 0 by (N2).
+ In C^2 near the two points (1 + eps l)^(-1/2) = 1 - eps l/2 + (3/8) eps^2 l^2 + O(eps^3). So
+ -(eps/2) T[l] + O(eps^2) >= 0 for both signs of eps: T[l] = 0. Then (3/8) eps^2 T[l^2]
+ + O(eps^3) >= 0: T[l^2] >= 0. Last, x = (r_a^2 - r_b^2)/4 and |x|^2 = (r_a^2 + r_b^2)/2 - 1.
+ (b) Each term of T is a derivative in x of 1/|x - omega|, harmonic in omega. The expansion
+ 1/|x - omega| = 1/|omega| + <x, omega>/|omega|^3 + O(|omega|^-3) holds in C^2 for x in a compact
+ set (x the point (x, y, 0)), and T[1] = 0, so U_T = (T[x] omega_1 + T[y] omega_2)/|omega|^3
+ + O(|omega|^-3) = T[y] omega_2/|omega|^3 + O(|omega|^-3), because T[x] = 0 by (a).
+ For omega = (w1, 0, w3) on the wall plane, |x - omega|^2 = (x - w1)^2 + y^2 + w3^2
+ = la r_a^2 + lb r_b^2 + lc with la = (1 - w1)/2, lb = (1 + w1)/2, lc = w1^2 + w3^2 - 1,
+ positive at x1, x2: U_T(omega) >= 0 by (N2). U_T is harmonic in the open far half-space,
+ continuous up to its boundary, tends to 0 at infinity and is >= 0 on the boundary: U_T >= 0 there
+ (maximum principle). U_T(a) = T[u_a] = 0 because u_a is linear in the chart (zero defect, zero
+ Hessian); the same at b.
+ (c) Green's identity for the harmonic functions U_T and v = omega_2 on the half ball
+ {|omega| < R, omega_2 < 0}: the integral of v d_n U - U d_n v over its boundary is 0. On the flat
+ part (outer normal +e_2) v = 0 and d_n v = 1: contribution -(integral of U_T over the disc of
+ radius R of the wall plane). On the half sphere (outer normal omega/R), with U = T[y] omega_2 /
+ R^3 + O(R^-3), d_r U = -2 T[y] omega_2 / R^4 + O(R^-4), v = omega_2, d_r v = omega_2 / R:
+ v d_r U - U d_r v = -3 T[y] omega_2^2 / R^4 + O(R^-3), and the integral of omega_2^2 over the
+ half sphere is 2 pi R^4 / 3: contribution -2 pi T[y] + O(1/R). Let R -> infinity (U_T >= 0 on
+ the wall, so the integrals over the discs increase to the integral over the plane): the integral
+ of U_T over the wall plane is -2 pi T[y]. It is positive: U_T is continuous and >= 0 on the wall
+ plane, and if it vanished there it would vanish on the far half-space (maximum principle), hence
+ off {x1, x2} (analytic, connected domain); but near x2 the function U_T is -1/|x2 - omega| plus
+ second derivatives of 1/|x2 - omega| plus a smooth function, and 1/r is independent of its
+ second derivatives (homogeneous of degrees -1 and -3).
+ (d) U_T is harmonic and >= 0 in the open far half-space and not identically 0, so positive there;
+ a is a boundary point with U_T(a) = 0, U_T is smooth near a, the half-space has an interior ball
+ at a: Hopf's lemma gives a negative outer normal derivative, and the outer normal is +e_2.
+ (e) First: (b), (d) and Taylor. Second: the expansion in (b) and (c). Third: Taylor; and the
+ integral over the wall plane of d/d omega_2 (1/|x - omega|) = y/|x - omega|^3 is 2 pi for every
+ x of H+ (the truncated integrals converge in C^2 locally uniformly in x), so the integral of
+ dU_T/d omega_2 is 2 pi T[1] = 0.  QED
+
+Float (F6): `oscul four`, 80000 pairs: T[y] < 0 on every pair (largest T[y]/scale -9.8e-9),
+|T[x]|, |T[|x|^2]| / scale <= 6.7e-13.
+
+----------------------------------------------------------------------------------------------------
+P2 [Paper; Float F6]. The defect of a source in the variables c, rho: a fourth atom.
+----------------------------------------------------------------------------------------------------
+For p = (xi, eta): |x - p|^2 = la r_a^2 + lb r_b^2 + lc + ld y with la = (1 - xi)/2,
+lb = (1 + xi)/2, lc = xi^2 + eta^2 - 1, ld = -2 eta. So with the four atoms u_a, u_b, 1 and
+E = y^(-1/2), the weights c = (la r_a^2, lb r_b^2, lc, -2 eta y)(x1) and the ratios
+rho = (rho_a, rho_b, 1, rho_d), rho_d = (y1/y2)^(1/2): sum c_i = |x1 - p|^2 = l1,
+sum c_i rho_i^-2 = |x2 - p|^2 = l2. Put D~_p = l1^(-3/2) sum c_i rho_i - l2^(-1/2). Then
+
+ (a) Theorem A in four atoms holds for every source, near or far:
+     D~_p >= (1/2) sum_{i,j} c_i c_j A1(rho_i, rho_j) l1^(-5/2)
+            + (1/2) sum_{i,j} c_i c_j rho_i^-2 rho_j^-2 A2(rho_i, rho_j) l2^(-5/2).
+     (An instance of Support/Core.lean source_certificate, which allows any finite set of atoms
+     and signed weights with l1, l2 > 0. The instance is not written in Lean.)
+ (b) D_{1/r_p}(x1 -> x2) = D~_p - 2 eta y1^(3/2) |x1 - p|^-3 D_E(x1 -> x2), and summing,
+         D_P(x1 -> x2) = D~_P - 2 y1^(3/2) Y(x1) D_E(x1 -> x2),
+     where D_E is the defect of E = y^(-1/2) in the chart u.
+ (c) The four-atom pairings are those of the form on four atoms, i.e. of the Hessian of
+     P~(u_a, u_b, E) = sum q_k (la u_a^-2 + lb u_b^-2 + lc - 2 eta_k E^-2)^(-1/2) in three
+     variables. Its EE entry is 6 y^2 Y + 4 y^3 Z2, Z2 = 3 sum q_k eta_k^2 / r_k^5 > 0.
+
+Proof. (b) phi~(E_a, E_b, E_c, E_d) = (la E_a^-2 + lb E_b^-2 + lc E_c^-2 + ld E_d^-2)^(-1/2) is
+homogeneous of degree 1 and 1/r_p = phi~(u_a, u_b, 1, E(u)). d_i phi~ = l_i E_i^-3 l^(-3/2), so
+sum_i d_i phi~(E1) E2_i - phi~(E2) = D~_p. Euler at E1: phi~(E1) = sum_i d_i phi~ E1_i. The chart
+gradient is d_j (1/r_p) = d_j phi~ + d_d phi~ d_j E for j = a, b. Hence
+D_{1/r_p} = phi~(E1) + sum_{j=a,b} (d_j phi~ + d_d phi~ d_j E)(u2_j - u1_j) - phi~(E2)
+          = D~_p + d_d phi~(E1) [E(x1) + <grad_u E(x1), u2 - u1> - E(x2)],
+and d_d phi~ = ld E^-3 l^(-3/2) = -2 eta y^(3/2) |x - p|^-3. Sum with the charges:
+sum q_k eta_k / r_k^3 = Y. (c) With t = E^-2: dP~/dt = Y, d^2P~/dt^2 = Z2, dt/dE = -2 E^-3,
+d^2t/dE^2 = 6 E^-4, and E^-2 = y.  QED
+
+Reading. In the variables of Theorem A a near source differs from a far one only by the sign of
+the weight of the fourth atom: c_d = -2 eta y1 < 0. Theorem A does not see the sign. The planar
+certificate fails because the fourth atom is not a coordinate: the term -2 y1^(3/2) Y(x1) D_E
+enters, and the pairing needs the form in three variables, whose EE entry is nonpositive only
+where Y <= -(2/3) y Z2. Replacing y by an affine function of (r_a^2, r_b^2), that is choosing
+the fourth atom inside the span of the first three, removes both: these are the circle functions
+of section 3.
+Float (F6): identity (b) to 2.4e-12 on 80000 pairs; (a) not violated on 260000 source-pairs
+(least margin 1.3e-7); D_E < 0 on 76 per cent of the pairs.
+
+----------------------------------------------------------------------------------------------------
+P3 [Paper]. No region repairs the three-atom certificate of a near source.
+----------------------------------------------------------------------------------------------------
+Let z = (r_a^2, r_b^2). (i) Every three-atom function l^(-1/2) has Hess_z = (3/4) l^(-5/2)
+grad l (x) grad l >= 0; so every function that is, on an open set, a limit in C^2 of nonnegative
+combinations of three-atom functions is convex in z along every segment of that set. (ii) The
+height y is strictly concave in z: with z affinely replaced by (x, w), w = |x|^2, y = (w - x^2)^
+(1/2) and Hess y (v, v) = -(1/(4 y^3)) [(v_w - 2 x v_x)^2 + 4 y^2 v_x^2]. (iii) For a near source,
+R = |x - p|^2 = l0(z) - 2 eta y(z) with l0 affine and eta > 0. At any point of H+ take v != 0 with
+dR(v) = 0. Then Hess_z (R^(-1/2)) (v, v) = -(1/2) R^(-3/2) Hess_z R (v, v)
+= eta R^(-3/2) Hess_z y (v, v) < 0. So 1/r_p is not convex in z near any point of H+, and by (i)
+it belongs to the closed three-atom cone on no open subset of H+.  QED
+Consequence for (a) of the task: pieces of K+ on which each near source is certified by the
+mechanism of T1 (a positive superposition of wall atoms) do not exist.
+
+----------------------------------------------------------------------------------------------------
+F1 [Float]. Pairs of maxima of the test beds.
+----------------------------------------------------------------------------------------------------
+Program Defect.lean, `defect bed FILE 1500 1 40` (dep14: grid 60). At every ordered pair of
+maxima on one side, D - cert < 0; the far sources contribute positively and the near ones
+negatively, with two exceptions of a tiny near charge (m3c5, source 2, pairs 0->1 and 1->0).
+  bed       side   maxima  pair   D          cert       far q Psi   near q Psi
+  gadB_m2   H+     2       0->1   3.892e-3   1.145e-2   +3.228e-3   -1.079e-2
+                           1->0  -3.892e-3   1.126e-2   +3.448e-3   -1.860e-2
+  gadC_m2   H+     2       0->1   2.221e-2   3.599e-2   +2.472e-2   -3.850e-2
+                           1->0  -2.221e-2   3.708e-2   +3.527e-2   -9.456e-2
+  gadA_m2   H-     2       0->1   1.985e-4   4.847e-4   +1.290e-4   -4.153e-4
+  gadD_m2   H-     2       0->1  -1.212e-4   7.172e-4   +1.411e-4   -9.795e-4
+  gadD_m3   H-     3       0->2   9.850e-4   3.239e-3   +2.781e-3   -2.349e-3, -2.686e-3
+  m3c5      H-     3       0->1   8.302e-5   5.955e-4   +3.662e-4   -8.975e-4, +1.875e-5
+  dep14     H+     2       0->1   1.091e-7   1.669e-4   +8.916e-5, +1.110e-6   -2.570e-4
+(H- means the mirrored configuration; cert = cert1 + cert2 of the output.) It must fail there:
+for two maxima D(1->2) + D(2->1) = 0 by (N1) and cert(1->2) + cert(2->1) > 0.
+Sampling 3000 ordered pairs of random points of the side: far defects negative on 0 pairs in
+every bed; the near source's defect negative on 2663 to 2936 of 3000 pairs (89 to 98 per cent).
+D < cert itself on 0 to 5 pairs when the near charges are small, on 2710 to 2936 when the large
+charge is near. In dep14, of 342 sampled ordered pairs of points of K0, 20 have D < cert and one
+has D < 0: F is not monotone on K0 there.
+
+----------------------------------------------------------------------------------------------------
+F2 [Float]. Random two-sided configurations.
+----------------------------------------------------------------------------------------------------
+`defect rand M MPLUS NCFG SEED 1000` (positions uniform in |x| <= 4, heights log-uniform in
+[1e-3, 5], charges log-uniform in [1e-2, 10], sample heights log-uniform in [1e-2, 4]):
+  M MPLUS cfgs  pairs   D < cert   far Psi < 0   near Psi < 0      K0 x K0 pairs, cert fails
+  3 1     20    40000   6628       0             30686 of 40000    90, 0
+  4 2     20    40000   14214      0             58615 of 80000    290, 0
+  3 0     10    20000   0          0             (none)            222, 0
+  2 2     10    20000   14336      0             30585 of 40000    0, 0
+  5 2     10    20000   5059       0             31028 of 40000    12, 0
+The one-sided control (3 0) has no failure (least margin 3.4e-8). The failures concentrate on
+pairs outside K0 x K0; on the few sampled pairs of K0 x K0 the certificate held, although it
+cannot hold on all of K0 x K0 (pairs of maxima, F1). By source height (half decades from 1e-3)
+the share of negative near defects is 53 to 56 per cent for sources below 1e-2 and 90 per cent
+for sources of height 0.3 to 3 (run 3 1); "low" is relative to the sampled points, whose heights
+go down to 1e-2.
+
+====================================================================================================
+3. THE TWO-SIDED STATEMENT: THE THREE-ATOM CONE WITH SIGNED COEFFICIENTS
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+C1 [Lean]. The certificate for three atoms with signed coefficients.
+----------------------------------------------------------------------------------------------------
+Let Phi = sum_k q_k phi_k, q_k >= 0, phi_k = (la_k u_a^-2 + lb_k u_b^-2 + lc_k)^(-1/2) with real
+coefficients of any sign (finitely many k), and u, u' two points of the positive quadrant where
+every radicand is positive. Then
+ (i)   D_Phi(u -> u') >= sum_k q_k cert_k = cert_Phi(u -> u')   (no condition on the Hessian);
+ (ii)  if Hess Phi <= 0 at u and at u', then D_Phi(u -> u') >= 0;
+ (iii) if Hess Phi < 0 at u, Hess Phi <= 0 at u' and u != u', then D_Phi(u -> u') > 0;
+ (iv)  if u != u' and grad Phi(u) = grad Phi(u'), then Hess Phi(u) < 0 and Hess Phi(u') <= 0
+       cannot both hold. So Phi - <g, u> has at most one nondegenerate local maximum, and beside
+       one no other critical point with negative semidefinite Hessian.
+Lean: TwoSided.lean. (i) source_quantitative, three_atom_quantitative, cert_split; (ii)
+three_atom_certificate; (iii) strict_certificate; (iv) no_second_maximum. The functions are
+Wall.phi of Support/Wall.lean; D and the Hessian (hessForm) are written with the formulas of the
+first and second derivatives, which hasDerivAt_phi_a, _b, _ab, _aa of Wall.lean and
+hasDerivAt_phi_bb of TwoSided.lean prove to be the partial derivatives.
+How: (ii) is gk_abstract of Support/Core.lean at the atoms u_a, u_b, 1 with rho = (u_a'/u_a,
+u_b'/u_b, 1) and c_k = (la_k u_a^-2, lb_k u_b^-2, lc_k); the two graph forms of its hypotheses are
+-(2/3) Hess Phi at u and at u' (form_first, form_second, from W_ab, W_ac of Wall.lean). (i) is
+source_certificate source by source, the double sums over the triangle written on its three
+edges (fin3_pairing). (iii): the form of the edge weights at u is positive definite; with eps its
+determinant over its trace, the form minus eps (x^2 + y^2) is still nonnegative, so by A1_pairing
+C1 >= eps (A1(rho_a, 1) + A1(rho_b, 1)) > 0 unless rho = (1, 1, 1) (pairing_pos_A1); C2 >= 0 by
+A2_pairing. (iv): (iii) for u -> u', (ii) for u' -> u, and the sum of the two defects is
+<grad Phi(u) - grad Phi(u'), u' - u> = 0.
+Remark. (iii) and (iv) are new also for one-sided configurations with finitely many wall atoms:
+the strict forms of Support (Corollary 3 there) were Paper.
+
+----------------------------------------------------------------------------------------------------
+C1' [Lean]. Circle functions put sources of both sides into the cone.
+----------------------------------------------------------------------------------------------------
+For Q(x) = A |x|^2 + B x + C - y (any real A, B, C) and p = (xi, eta) with eta of any sign:
+   |x - p|^2 - 2 eta Q(x) = la r_a^2 + lb r_b^2 + lc,
+   la = (1 - 2 eta A - xi - eta B)/2, lb = (1 - 2 eta A + xi + eta B)/2,
+   lc = xi^2 + eta^2 - 2 eta C - 1 + 2 eta A.                       (Circle.rad_atoms, by ring)
+So  Phi_Q(x) = sum_k q_k (|x - p_k|^2 - 2 eta_k Q(x))^(-1/2)  is a function of the cone on
+Omega_Q = {x in H+ : every radicand positive}, for sources on both sides, and C1 (i) to (iv) hold
+for it (TwoSided.circle_certificate, phi_circle, L_circle). On the circle {Q = 0}, Phi_Q = P
+(Circle.rad_on_circle). {Q = 0} runs over the circles not centred on the wall and the lines not
+perpendicular to it. With G(x, t) = sum q_k (|x - p_k|^2 - 2 eta_k t)^(-1/2):
+   Phi_Q(x) = G(x, Q(x)),  P(x) = G(x, 0),  G is convex in t,  dG/dt (x, 0) = Y(x),
+   Phi_Q - P >= Y Q on Omega_Q                 (Circle.source_ge_tangent, summed over the sources).
+The mechanism is not that of T1: the coefficients la, lb, lc are signed (for instance lc < 0 for
+a wall source between a and b), and a near source is not a superposition of wall atoms (P3); the
+term -2 eta Q cancels the term -2 eta y of |x - p|^2 that keeps it out of the span of the atoms.
+
+----------------------------------------------------------------------------------------------------
+C3 [Lean for the algebra and the certificate; Paper for the chart]. Sections of space.
+----------------------------------------------------------------------------------------------------
+Let V(X) = sum q_k / |X - p_k| - alpha/|X - a| - beta/|X - b| be the potential in space, the
+charges in the plane X3 = 0, positive charges on BOTH sides of the line ab. Let S be a sphere
+centred at a point of that plane off the line ab, or a plane orthogonal to it and not
+perpendicular to ab; S+ = S and {X3 > 0}. Then V restricted to S+ has at most one nondegenerate
+local maximum, and if it has one it has no other critical point with negative semidefinite
+Hessian.
+Proof. S is {A |X|^2 + B X1 + C - X2 = 0} for some A, B, C (A != 0: the sphere of centre
+(-B/(2A), 1/(2A), 0); A = 0: the plane X2 = B X1 + C), and every such S has this form. On S, for
+p = (xi, eta, 0): |X - p|^2 = la |X - a|^2 + lb |X - b|^2 + lc with the coefficients of C1'
+(Circle.section_atoms; TwoSided.L_section, phi_section in the chart). The functions
+|X - a|^2 = |X|^2 + 2 X1 + 1 and |X - b|^2 = |X|^2 - 2 X1 + 1 determine X1 and |X|^2, then
+X2 = A |X|^2 + B X1 + C, then X3 = (|X|^2 - X1^2 - X2^2)^(1/2) > 0: so v = (1/|X - a|,
+1/|X - b|) is a chart of S+ (a diffeomorphism onto an open set of the positive quadrant). In this
+chart V|S+ = Phi(v) - alpha v_a - beta v_b with Phi in the cone, radicands |X - p_k|^2 > 0 on S+.
+Two critical points of V|S+ have the same grad Phi = (alpha, beta); at a critical point the
+Hessian in the chart is the Hessian of the function. C1 (iv) ends the proof.  QED
+The planar reading: for x in H+ let X(x) be the point of S with |X - a| = r_a(x), |X - b| =
+r_b(x) (x turned about the axis ab until it meets S). It exists exactly for Q(x) <= 0 <= Q(x^),
+x^ the mirror image, and there Phi_Q(x) - alpha u_a - beta u_b = V(X(x)); X2 = y + Q(x),
+X3^2 = -Q(x)(2y + Q(x)). Outside this lens Phi_Q continues V|S analytically (X3^2 < 0) as long
+as the radicands stay positive.
+
+The lifted picture (Paper; Circle.lift_circ, lift_paraboloid, lift_plane). In the space of
+(x, s, w) let ell_p = w - 2 xi x - 2 eta s + |p|^2 and V^ = sum q_k ell_{p_k}^(-1/2) - alpha
+ell_a^(-1/2) - beta ell_b^(-1/2). ell_a, ell_b do not depend on s, so u = (ell_a^(-1/2),
+ell_b^(-1/2)) is the projection along the s-axis. f is V^ on the paraboloid s = y, w = |x|^2;
+Phi_Q - <g, u> is V^ on the PLANE s = A w + B x + C, at the point with the same (x, w). C1 says:
+V^ restricted to every plane that is a graph over (x, w) has at most one maximum. For fixed
+(x, w), V^ is convex in s with derivative Y on the paraboloid. The paraboloid is the graph of the
+strictly concave function y of (x, w) (P3 (ii)), the lower envelope of its tangent planes, which
+are the osculating functions of section 5. If every source is far, V^ decreases in s and f is the
+upper envelope of the functions of the tangent planes; if every source is near, the lower
+envelope; with both sides, neither.
+
+====================================================================================================
+4. THE OSCULATING FUNCTION AND ITS CELL
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+C2 [Lean for the algebra; Paper for the contact; Float F3].
+----------------------------------------------------------------------------------------------------
+For x0 = (x0, s0) in H+ let Q0(x) = |x - x0|^2 / (2 s0), the point circle at x0 (A = 1/(2 s0),
+B = -x0/s0, C = (x0^2 + s0^2)/(2 s0); Circle.circ_osc), and
+   Phi_x0(x) = sum_k q_k (|x - p_k|^2 - (eta_k / s0) |x - x0|^2)^(-1/2)         (Circle.rad_osc).
+ (a) Envelope. The radicand of a near source is <= |x - p_k|^2 and that of a far source is >=
+     |x - p_k|^2, with equality only at x = x0 unless eta_k = 0 (Circle.rad_osc_le_near,
+     rad_osc_ge_far). So the near part of P is the minimum over base points of the near parts of
+     the Phi_x0, the far part of P the maximum of the far parts.
+ (b) Hyperbolic form. With cosh d(x, x') = 1 + |x - x'|^2 / (2 y y') (the hyperbolic distance of
+     H+): Q0 = y (cosh d(x, x0) - 1); the radicand of a near source is
+     2 y eta (cosh d(x, p) - cosh d(x, x0)), that of a far source (xi, -e) is
+     2 y e (cosh d(x, p^) + cosh d(x, x0)), p^ = (xi, e) (Circle.circ_osc_hyp, rad_osc_near,
+     rad_osc_far). So the domain of Phi_x0 is the cell
+        V(x0) = {x in H+ : d(x, x0) < d(x, p_k) for every near source p_k},
+     the cell of x0 in the hyperbolic Voronoi diagram of x0 and the near sources; far sources do
+     not bound it (Circle.rad_osc_pos_iff, rad_osc_far_pos). P itself is the same expression
+     with cosh d(x, x0) replaced by 1.
+ (c) Contact [Paper]. Phi_x0(x0) = P(x0), grad Phi_x0(x0) = grad P(x0),
+     Hess_x Phi_x0(x0) = Hess_x P(x0) + (Y(x0)/s0) I.
+     Proof. Phi = G(x, Q0(x)) with Q0(x0) = 0, grad Q0(x0) = 0, Hess Q0 = I/s0. grad Phi =
+     grad_x G + G_t grad Q0; Hess Phi = Hess_x G + grad_x G_t (x) grad Q0 + grad Q0 (x) grad_x G_t
+     + G_tt grad Q0 (x) grad Q0 + G_t Hess Q0. At x0 only Hess_x G = Hess P and G_t Hess Q0 =
+     Y I / s0 remain.  QED
+Float F3: `oscul chk`, contact errors <= 6.8e-9 (value, gradient, Hessian minus (Y/s) I).
+
+====================================================================================================
+5. CONSEQUENCES FOR f
+====================================================================================================
+
+In this section "C1 holds for Phi_Q" means C1 (i) to (iv) in the chart u of H+, on Omega_Q.
+
+----------------------------------------------------------------------------------------------------
+C7 [Paper, on C1 and C2]. Every maximum is the maximum of its own osculating section.
+----------------------------------------------------------------------------------------------------
+Let x0 in H+ be a critical point of f and h = Phi_x0 - <g, u>. Then grad h(x0) = 0 and
+Hess_x h(x0) = Hess f(x0) + (Lap f(x0)) I, with eigenvalues 2 mu1 + mu2 and mu1 + 2 mu2 if
+mu1 <= mu2 are those of Hess f(x0). So x0 is a nondegenerate maximum of h exactly when
+mu1 + 2 mu2 < 0: at every maximum of f, and at the saddles with |mu1| > 2 mu2 ("broad"). In
+that case h(x) < h(x0) for every x != x0 of V(x0) with Hess_u Phi_x0(x) <= 0, and h has no other
+critical point there.
+Proof. Contact (C2 (c)), and Y(x0)/s0 = Lap f(x0) at a critical point (f_y = Y - y Lap f). At a
+critical point the sign of the Hessian does not depend on the chart, so Hess_u Phi_x0(x0) < 0.
+h(x0) - h(x) = D_{Phi_x0}(x0 -> x) because grad_u Phi_x0(x0) = g; C1 (iii) gives > 0, C1 (iv)
+excludes another such critical point.  QED
+Sketch (index). Let m(x') be the maximum of Phi_x' - <g, u>. Near a fixed point x0 it is smooth
+(implicit functions), its fixed points are the maxima and broad saddles of f, and
+Dm(x0) = W (Hess f(x0) + W I)^(-1), W = Lap f(x0), so det(I - Dm) = det Hess f / det(Hess f
++ W I): index +1 at a maximum, -1 at a broad saddle. [The derivative is a computation: the
+derivative in x' of grad_x (G(x, Q_x'(x))) at x = x' = x0 is -(Y/s0) I.] A count of the maxima
+by a fixed point formula would need the global behaviour of m; not done.
+
+----------------------------------------------------------------------------------------------------
+C4 [Paper, on C1 and C2; Float F4]. Domination.
+----------------------------------------------------------------------------------------------------
+Let x0 be a critical point of f in H+. For every x in V(x0):
+   f(x0) - f(x) = D_{Phi_x0}(x0 -> x) + (Phi_x0 - P)(x)
+               >= C1_{Phi_x0} + C2_{Phi_x0} + (Phi_x0 - P)(x),
+   (Phi_x0 - P)(x) >= Y(x) y (cosh d(x, x0) - 1).
+At a maximum x0 the term C1 is >= 0, and > 0 for x != x0; C2 >= 0 if Hess_u Phi_x0(x) <= 0.
+Proof. Phi_x0(x0) = P(x0) and grad_u Phi_x0(x0) = F(x0) = g, so D_{Phi_x0}(x0 -> x) =
+P(x0) - <g, u0> - (Phi_x0(x) - <g, u>) = f(x0) - f(x) - (Phi_x0 - P)(x). Then C1 (i), and
+Phi_Q - P >= Y Q with Q0 = y (cosh d - 1). C1 > 0: pairing_pos_A1.  QED
+
+----------------------------------------------------------------------------------------------------
+C5 [Paper, on C1 and C2; Float F4]. The pair inequality.
+----------------------------------------------------------------------------------------------------
+For x1, x2 in H+ with x2 in V(x1) and x1 in V(x2) (any two points), Phi_i = Phi_{x_i}:
+   -<F(x1) - F(x2), u1 - u2>  >=  Delta :=  C1_{Phi_1}(x1) + C2_{Phi_1}(x2) + C1_{Phi_2}(x2)
+                                  + C2_{Phi_2}(x1) - [(P - Phi_1)(x2) + (P - Phi_2)(x1)].
+If Delta > 0 the pair is strictly monotone; in particular two critical points of f in each
+other's cells have Delta <= 0.
+Proof. Phi_1 has the value and u-gradient of P at x1, so D_P(x1 -> x2) = D_{Phi_1}(x1 -> x2)
+- (P - Phi_1)(x2) >= C1_{Phi_1}(x1) + C2_{Phi_1}(x2) - (P - Phi_1)(x2) by C1 (i). Add the same
+with 1 and 2 exchanged and use (N1).  QED
+
+----------------------------------------------------------------------------------------------------
+C6 [Paper, on C1; Float F5]. The pencil identity.
+----------------------------------------------------------------------------------------------------
+Let x1 != x2 in H+ and Q a circle function with Q(x1) = Q(x2) = 0 (the circles through both
+points, Q = (|x - c|^2 - R^2)/(2 c_2) with c on the perpendicular bisector, c_2 != 0, and the line
+through them if it is not vertical). Then
+   D_P(x1 -> x2) = D_{Phi_Q}(x1 -> x2) - Y(x1) <grad_u Q(x1), u2 - u1>
+                >= Lambda_Q := C1_Q(x1) + C2_Q(x2) - Y(x1) <grad_u Q(x1), u2 - u1>,
+with C1_Q, C2_Q the pairings of Phi_Q. So D_P(x1 -> x2) >= Lambda* := sup over the pencil.
+Proof. Phi_Q = P at both points and grad Phi_Q(x1) = grad P(x1) + Y(x1) grad Q(x1) (chain rule,
+dG/dt = Y at t = 0). Then C1 (i).  QED
+Remark. By (N3) the second order terms of both sides agree for every member of the pencil: where
+Q is convex in u the Hessian of Phi_Q gains Y Hess Q and the boundary term loses the same amount.
+The pencil cannot exclude close pairs of maxima.
+
+====================================================================================================
+6. NUMERICS (all Lean Float; commands in README.md)
+====================================================================================================
+
+F3 [Float]. `oscul chk M MPLUS 10 SEED 2000`: D >= cert for Phi_x0 on pairs of its cell and for
+Phi_Q (random A, B, C) on pairs of its domain, random configurations with MPLUS near sources.
+  M MPLUS  osculating pairs, violations, least margin   circle pairs, violations   contact error
+  3 1      9399,  0, 2.7e-12                            13057, 0                   1.0e-10
+  4 2      4664,  0, 1.3e-10                            10836, 0                   6.8e-9
+  3 3      1885,  0, 2.6e-10                            11948, 0                   6.5e-11
+  3 0      20000, 0, 1.6e-15                            15226, 0                   3.1e-13
+
+F4 [Float]. `oscul bed FILE 40 1` (dep14: 60): maxima, cells, C4 and C5 at pairs of maxima.
+  bed      maxima (hyperbolic distance to the nearest near source)   C4 where x2 lies in V(x1)
+  gadB_m2  0.420, 0.066      1->0: -3.892e-3 >= 2.974e-2 + 1.758e-2 - 5.209e-2 = -4.772e-3
+  gadC_m2  0.675, 0.102      1->0: -2.221e-2 >= 8.640e-2 + 1.665e-2 - 1.306e-1 = -2.756e-2
+  gadD_m3  0.105, 0.382, 0.085   0->1: -1.285e-4 >= -1.885e-4
+  m3c5     0.323, 0.106, 0.040   2->1: -2.778e-6 >= -2.083e-5
+  dep14    0.496, 0.584      0->1: 1.091e-7 >= -9.490e-5;  1->0: -1.091e-7 >= -6.558e-4;
+                             C5: gaps 6.540e-3 >= pairings 5.790e-3 (Delta = -7.5e-4 <= 0)
+In the four beds only one of the two orders of a pair lies in the cell; in dep14 both do.
+`oscul mono FILE 30000 1` samples points of K with Y <= 0 and tests all pairs:
+  bed            K points  pairs   not monotone  mutual cells  not monotone there  Delta > 0
+  gadB_m2 (H+)   238       28203   0             21860         0                   21077
+  gadC_m2 (H+)   233       27028   0             21607         0                   19992
+  gadD_m3 (H-)   400       79800   24            58214         0                   52804
+  m3c5 (H-)      400       79800   97            54533         0                   52210
+  dep14 (H+)     353       62128   1             57253         1                   46752
+  rand:3:1:1     120       7140    0             7140          0                   7140
+  rand:3:1:2     38        703     0             598           0                   598
+  rand:3:1:4     90        4005    0             4005          0                   4005
+No pair has Delta > 0 without being monotone (0 contradictions). The pair inequality certifies
+82 to 100 per cent of the pairs in mutual cells.
+
+F5 [Float]. `pencil bed FILE 40 1 400` and `pencil mono FILE 30000 1 40 80`. The identity of C6
+holds to 6e-12 at the pairs of maxima (relative to the scale of the terms). Best member of the
+pencil at pairs of maxima (Lambda* must be <= D_P = f1 - f2):
+  gadB_m2 0->1: Lambda* -1.769e-1 (D 3.892e-3);  gadD_m3 1->0: -2.545e-3 (D 1.285e-4);
+  m3c5 1->2: -4.688e-5 (D 2.778e-6);  dep14 0->1: -8.169e-6 (D 1.091e-7), 1->0: -9.001e-6.
+On 80 sampled points of K: Lambda* > 0 on all 6320 ordered pairs for gadB_m2 and rand:3:1:1, on
+5910 of 6320 for m3c5 (H-), on 5969 of 6320 for dep14; pairs certified monotone by the pencil
+3160, 3160, 2952, 2981 of 3160; no contradiction (Lambda* <= D_P on every pair, the least value
+of (D_P - Lambda*)/scale is 2.0e-15).
+
+F6 [Float]. `oscul four M MPLUS 10 SEED 2000` (four runs, 80000 pairs): see P1, P2.
+
+Limits of the numerics. The census of maxima is a damped Newton iteration from a grid, rings at
+the sites and random starts; the counts are of the maxima found (they agree with the records of
+the beds). Margins are relative to the sum of the absolute values of the terms; a violation is a
+margin below -1e-9.
+
+====================================================================================================
+7. REFUTED
+====================================================================================================
+
+R1 [Refuted]. "Voronoi separation: of two maxima on one side, one is at least as close
+(hyperbolically) to a near source as to the other maximum", i.e. two maxima never lie in each
+other's cells. Counterexample: records/dep14.txt (case 14 of claim X4 of ../Sides/reports/
+Sides.txt, pole (-1.515844, 2.653815) with charge 0.032242): maxima (-1.060024, 1.693462) and
+(-0.762054, 1.664179), f = 0.8962012223709 and 0.8962011132826, d_H = 0.1781, the only near
+source at d_H = 0.4963 and 0.5836. The two maxima coexist for the charge in [0.032066, 0.032418]
+(records dep14_q*.txt: one maximum at 0.0318 and at 0.0326, two at 0.032066 and 0.032418): a
+cusp of the maximum of the far field under one near charge.
+
+R2 [Refuted]. "F is monotone on pairs of K0 lying in each other's cells" (and so "the pair
+inequality or the pencil certifies them all"). The two maxima of dep14 are such a pair with
+<F(x1) - F(x2), u1 - u2> = 0, and `oscul mono` finds a sampled non-monotone pair in mutual cells
+there (1 of 57253).
+
+R3 [Refuted]. "The fourth atom E = y^(-1/2) is concave in u" (it would make the last term of P2
+(b) favourable where Y < 0). Its defect D_E is negative on 76 per cent of random pairs (F6); it
+tends to -infinity as x2 approaches the wall.
+
+====================================================================================================
+8. WHAT FAILED, WHAT IS OPEN
+====================================================================================================
+
+O1 [Conjecture, open]. S2: M+ <= m+ + 1. Not proved; no new evidence against it (every census
+here has M+ <= m+ + 1: 2, 2, 2, 2, 3, 3, 2 maxima with 1, 1, 1, 1, 2, 2, 1 near sources).
+
+(a) Pieces of K+. Not found. P3 shows that no piece makes a near source a member of the cone.
+    The cells V(x0) are natural domains but two maxima can share them (R1). In the four gadget
+    beds each further maximum sits at hyperbolic distance 0.04 to 0.11 from a near source, which
+    suggests pieces "near p_k" and "elsewhere"; dep14 (0.50 and 0.58, both maxima on one side of
+    the Apollonius circle and of the circle through a, b and the source) shows that a metric
+    rule of this kind does not separate the two sheets of a cusp. A decomposition must follow the
+    cusps of F on K, and (N3) says that the certificate does not see them below third order.
+(b) Other charts, atoms, weights. Rescaling all atoms by a common function changes nothing (the
+    defect of a function homogeneous of degree 1 is projectively invariant). Signed weights are
+    what works (C1'). A fourth atom is forced by a near source (P2) and every choice of it inside
+    the span of the first three is a circle function. A fourth independent atom needs the Hessian
+    in three variables, which is not controlled at maxima (P2 (c)).
+(c) Degree. Only the local index of the tangent-section map (C7, Sketch).
+Also not done: P1, P2 and the contact formulas in Lean; Theorem A in four atoms as a Lean
+instance; the passage from the chart statements of TwoSided.lean to the geometric ones (the
+chart is a diffeomorphism, chart-independence at critical points) is Paper.
+
+Ideas tried and dropped: slices at fixed height (no three-atom structure); metric packing of
+cells (the pair condition alone bounds nothing: a geometric sequence of points satisfies it);
+the relaxed potential min_t G(x, t) (lower envelope of certified functions, unrelated to the
+maxima of f, which have Y < 0); winding of F along the frontier of K (holes at the poles).
+
+Next steps that look worth the cost.
+ 1. The third-order term of T at a near source (N3): it decides the sign of the defect for close
+    pairs and should reproduce the cusp condition; a statement "two maxima at distance d need a
+    near source within c d^(1/3)..." would be the first quantitative link to m+.
+ 2. Use C3 on a one-parameter family of sections sweeping H+ (spheres through a fixed circle, or
+    concentric): each section has at most one maximum, f is the trace on the boundary circles.
+ 3. The fixed-point count of C7 on a domain where m is defined (maxima minus broad saddles).
+ 4. Lean: instantiate source_certificate at four atoms and prove P2 (b); state S2.

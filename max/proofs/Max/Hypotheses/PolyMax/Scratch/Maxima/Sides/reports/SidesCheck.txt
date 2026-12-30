@@ -1,0 +1,233 @@
+PolyMax, session 15 (19 Dec 2026), round two.  ADVERSARIAL VERIFICATION of max.uQiZQVNJ/REPORT.txt (angle: sides, S2).
+Verifier directory: /Volumes/helio-clytie/scratch/max/tmp/max.D2371qPZ   (nothing under /Users/alp/max was touched)
+
+=====================================================================================================
+0. VERDICTS
+=====================================================================================================
+ P1-P4  valid    every formula rederived by hand; identity and equivalence tested numerically (section 2)
+ P2     valid
+ P5     valid
+ P6     valid
+ P7     valid    (the "equivalence" in it is vacuous: N = N_A + N_B by definition; T1 only gives N_B <= 1)
+ P8     valid    (one loose sentence in the report, not in the claim: converse of (iii) when Y = 0)
+ P9     valid    as an identity; the gloss "adds at most m_+ maxima" is S2 only when read together with T1
+ P10    valid    (and its window agrees with the real bed gadB_m2, section 3)
+ L1     valid    recompiled, exit 0, axioms propext / Classical.choice / Quot.sound only
+ F1     valid    recomputed: M_+ = 3, 7 saddles in H+
+ F2     valid    their files agree with the numbers quoted; my own scan (other code, other seeds, smaller)
+                 never exceeds depth 2; all 31 lines of dep2.txt recomputed: 30 of depth 2 with exactly two
+                 maxima, one of depth 1
+ F3     valid    same loss in my scan: 31 to 40 % of planted poles show no arc at 600 angles / ratio 1.03
+ F4     valid    as a weak test (their file agrees; my run: 72 poles, depth <= 1)
+ C1     gap      the conjecture is neither proved nor refuted (my search: no depth 3); but the remark
+                 "contains T1 (q -> 0)" is not justified: q -> 0 gives only M_+(f_0) <= 2 (section 4, G1)
+ C2     gap      conjecture unrefuted; the "equivalently" omits the base case T1 (section 4, G2)
+ X1     valid    recomputed: three max-arcs, pairwise disjoint Q-intervals
+ X2     valid    recomputed with a ridge tracer: both parts
+ X3     valid    recomputed
+ X4     valid    recomputed: 9 same piece / 21 different / 1 line of depth 1; both named examples checked
+ S1     gap      the correspondence is right for each fixed level h; the last sentence is not a restatement
+                 of S2 as a statement on one potential, and h > 0 at maxima is not proved (section 4, G3)
+
+No claim was found false.
+
+=====================================================================================================
+1. PROGRAMS (Lean 4.31 Float, my own code; nothing copied from max.uQiZQVNJ except the parsing idiom)
+=====================================================================================================
+Build:  ./mk.sh NAME BIN parts...
+   ./mk.sh V v VLib.lean VMain.lean        (v2, v3: same source, later builds; v3 prints progress)
+   ./mk.sh I vi VLib.lean VIdent.lean
+   ./mk.sh G vg VLib.lean VGrid.lean
+   ./mk.sh O vo2 VLib.lean VOpt.lean
+   ./mk.sh P vp VLib.lean VPiece.lean
+VLib.lean: jets, Newton census (box grid, log-polar rings about every site, random starts), ridge scan
+(sign changes + to - of e'.grad f_0 on circles, bisection, Q = r^2 e.grad f_0, type from the Hessian
+H_0 + (Q/r^3)(3ee^T - I)), linking of max-type points by nearest position, exact overlap depth of the
+Q-intervals, and a direct count: Newton for f_q from the scanned points plus a full census.
+Lean check:  cd /Users/alp/max/proofs && lake env lean <dir>/PoleKernel.lean   (copy with #print axioms;
+log in PoleKernel.log).
+
+=====================================================================================================
+2. PAPER CLAIMS: what was checked
+=====================================================================================================
+P1.  grad(q/r) = -(q/r^2) e; split along e, e'.  Correct.  q > 0 is used to pass from Q = q to a point of
+     Gamma with Q > 0.                                                                       [Paper, checked]
+P2.  Planar Hessian of 1/r is (3ee^T - I)/r^3 = diag(2, -1)/r^3 in (e, e').  Negative definite 2x2 iff lower
+     right entry < 0 and det > 0; then the upper left entry is < 0.  The three inequalities follow; the ball
+     statement: 2g <= 2|grad f_0| < r ||H_0|| <= rho h <= 2g, contradiction.  Correct.  [Paper, checked]
+     Float: 0 failures of the three inequalities at 141 max-type ridge points (ident_out.txt).
+P3.  phi_theta = r Theta, phi_r = e.grad f_0, phi_rr = a0, phi_theta,theta = r^2 c0 - r e.grad f_0,
+     phi_r,theta = Theta + r b0: rederived.  G' = phi_r, G'' = phi_rr - phi_r,theta^2/phi_theta,theta,
+     (r^2G')'/r^2 = a0 + 2w - b0^2/(c0 - w) at critical points (w = q/r^3): rederived.  Both directions of
+     the theorem checked.  sigma-form: Gh' = -Q, Gh'' = r^2 (r^2G')': correct.              [Paper, checked]
+     Float (./vi ident 40 5 2 0, ... 6 2 1, ... 7 2 2, ./vi ident 30 9 4 1, 30 10 1 1; one-sided, two-sided,
+     near-collinear; ident_out.txt): at 1109 ridge points (141 of max type) the type computed from the
+     Hessian equals (ridge and Schur < 0) with 0 failures; dQ/dr by finite differences along the branch
+     equals r^2 * Schur within 4e-6 relative.
+P4.  The missing word in the report's proof ("each max-arc is a graph over radii") is true: the ridge set
+     {phi_theta = 0, phi_theta,theta < 0} is a 1-manifold on which r is a local diffeomorphism, so a
+     component is an interval on which r is strictly monotone.  Count formula and the equivalence with S2
+     for m_+ = 1 are then immediate.  Two remarks on domains, neither a gap: sites on the line ab are
+     neither near nor far in the report's definition; the background with no positive site must be allowed
+     (then M = 0).                                                                           [Paper, checked]
+     Float: in every scan of this directory Q decreased with r on every linked step of every max-arc:
+     0 violations in 4050 + 217 (random) + 12151 + 4081 + 1413 (grids) steps.
+P5.  h' = 1/r by the envelope rule; Hess f_q x' = -grad(1/r); h'' = grad(1/r).x'.  Correct.   [Paper, checked]
+     Float: 141 branches, |h' r - 1| <= 1e-6, h'' formula within 1e-4 relative, r decreasing in q always.
+P6.  (i), (ii), (iii) rederived; matrix determinant lemma; converse uses t > 0.  dq/dt = r^3(1 + 3t e.A^-1 e).
+     m' = -r^2/2, m'' = -r^2 e.A^-1 e > 0 on maxima.  Correct.                              [Paper, checked]
+     Float: (max <=> A < 0 and 1 + 3t e.A^-1 e > 0) 0 failures at 1109 ridge points; dq/dt along the branch
+     of g_t (Newton for g_t) equals the formula within 1e-6 at 141 points.
+P7.  Implicit function theorem at (x_0, 0) (x_0 != p, so f_q is smooth there); the critical points x(q),
+     0 < q < delta, form a connected subset of {ridge, Q > 0, Q' < 0}, hence lie in one max-arc; any
+     max-arc with x_0 in its closure has points in U with 0 < Q < delta, which are the x(Q).  A max-arc has
+     Q -> 0 only at its far end, so distinct maxima give distinct B arcs; N_B(q) <= #B arcs <= M_+(f_0).
+     Correct.  The sentence "S2 for m_+ = 1 is equivalent to N_A + N_B <= 2" is P4 again (N = N_A + N_B)
+     and does not use T1.                                                                    [Paper, checked]
+P8.  x = (s_a - s_b)/4, x^2 + rho^2 = (s_a + s_b)/2 - 1, r_k^2 = l_k(s) - 2 eta_k z: rederived.  In the
+     coordinates (x, n = x^2 + rho^2, z) the domain is {n >= x^2 + z^2}, strictly convex, and
+     r_k^2 = (n - x^2 - z^2) + (x - xi_k)^2 + (z - eta_k)^2 vanishes only at the site, an extreme point, so
+     the extended-valued convexity is sound.  Power mean of order -1/2 concave; partial minimisation.
+     dP/dz = Y; f_y = Y - W y; (iv) by the chain rule with Hess_s rho <= 0.  Correct.        [Paper, checked]
+     Float (./vi orb 40 3 2 1; 40 4 3 0; 40 5 2 2; 30 6 5 1; orb_out.txt): 30 000 random pairs of orbit
+     points, any sides: 0 failures of midpoint convexity of P and P_*, of midpoint concavity of P^-2,
+     P_*^-2, (h + N)^-2; P_* = P at all 21 899 points with Y <= 0; Hess_s P (finite differences) positive
+     semidefinite at all of them except 4 points of the near-collinear run (relative size 7e-4, truncation
+     error next to a site at height 1e-4 .. 1e-2).
+     Remark: in the report's (iii) the converse "local maximum of V_* at a point whose minimising z is +rho
+     => local maximum of f" needs Y < 0 at the point (with Y = 0 one only has V_* <= f nearby).  The claim
+     as listed does not contain this sentence.
+P9.  Identity; G_p >= 0 on closed H+, = 0 on the line.  Correct.  The gloss "adding m_+ Green functions adds
+     at most m_+ maxima" equals S2 only if the far part is credited with one maximum (T1); read literally,
+     M_+(f) <= M_+(mirrored configuration) + m_+, it is a different (stronger) statement.  Float: I did not
+     find a counterexample to the literal reading either (./v2 mir 150 31 1: 40 planted configurations,
+     (M_+, M_+ of the mirrored one) = (1, 0) 32 times, (1, 1) 8 times; the four depth-2 examples of
+     x4m.txt all have mirrored M_+ = 1).                                                      [Paper, checked]
+P10. Rederived, including the range of q and of the distance.  Correct, for the model.        [Paper, checked]
+L1.  PoleKernel.lean recompiled from a copy: exit 0, no message; all five theorems depend only on propext,
+     Classical.choice, Quot.sound.  The statements are the ones quoted in the report.                [Lean]
+
+=====================================================================================================
+3. FLOAT AND REFUTED CLAIMS: recomputation
+=====================================================================================================
+F1.  ./v chk max.uQiZQVNJ/sym3.txt 1  ->  m+ = 2, M+ = 3, 7 saddles in H+, maxima (0, 1.733176),
+     (+-1.053839, 2.074159).  Agrees.  (chk_sym3.txt)                                               [Float]
+chk3 ./v chk max.uQiZQVNJ/chk3.txt  ->  M+ = 2, 1, 1, 0 for the four lines; maxima agree to 6 digits.   [Float]
+F2.  (a) Their files: 7080 + 7164 + 4800 = 19 044 poles, depth-2 counts 8 + 8 + 7 = 23; grids 2440 + 2673 +
+     1846 + 25 = 6984; axis poles 3000 + 2400 + 1800 = 7200; sep_out.txt: 30 lines of depth 2 with two
+     maxima, one of depth 1.  All as quoted.
+     (b) My scan, same distributions, my seeds, planted configurations only:
+         ./v3 rnd 1 0 60 101 12 600 1.03   396 poles  depth [134, 261, 1]   (arcs of >= 2 radii)
+         ./v3 rnd 2 0 60 102 12 600 1.03   576 poles  depth [230, 345, 1]
+         ./v3 rnd 3 0 40 103 12 600 1.03   288 poles  depth [ 89, 199, 0]
+         1260 poles, depth <= 2; the two depth-2 poles have exactly two maxima by the direct count.
+     (c) for i in 0..30: ./v2 scan max.uQiZQVNJ/dep2.txt i 1 0 0 1e-4 40 1.012 2000 2   (dep2_out.txt):
+         lines 0..29 depth 2 and exactly two maxima in H+ (Newton from the arcs and a full census), line 30
+         depth 1.  Agrees with F9 of the report.
+     (d) ./vg equi.txt 0 0 0 0.03 8 1 60 1200 1.012 0.01 12: 60 axis poles of the equilateral background,
+         depth 1, one arc each.  (I did not rerun the 7200 axis poles.)
+     (e) ./vg equi.txt 0 -1.046 -1.030 0.59 0.63 9 9 3000 1.004 0.3 3: 81 poles, depth [0, 41, 40], 16 poles
+         with three arcs, none of depth 3; all 40 depth-2 poles have two maxima by the direct count.
+     Not recomputed at full size: the 19 044 random poles and the 6984 grid poles.                 [Float]
+F3.  In (b) an arc is seen at 262/396, 346/576, 199/288 planted poles (66, 60, 69 %); every planted pole
+     has a B arc (P7), so 31 to 40 % are missed at this resolution.  The caveat stands.            [Float]
+F4.  ./v3 rnd 1 1 50 141 8 600 1.03: 9 planted configurations, 72 poles, depth [23, 49].  Weak, as said.
+Beds (S2 on both sides; beds_out.txt, ./v2 chk): gadA_m2,3,4: (m_-, M_-) = (1,2), (2,3), (3,4), M_+ = 0;
+     gadB_m2,3,4: (m_+, M_+) = (1,2), (2,3), (3,4); gadC_m3, m5: (2,3), (4,5); gadD_m3, m5, m3c5, m4c7,
+     m5c9b: the side with the maxima holds m - 1 positive sites and M = m.  S2 is tight on all 13.  [Float]
+X1.  ./v scan equi.txt 0 0 -1.038 0.61 0.3 3.0 1.003 4000 2  (scan_x1.txt): three arcs,
+     Q in [0.018631, 0.018824] (r 0.656..0.746), [0.019373, 0.020165] (r 0.890..0.942),
+     [7.4e-5, 0.018085] (r 0.971..1.526): pairwise disjoint, depth 1.  Pole (-1.042, 0.61): two arcs,
+     [0.018427, 0.018806] and [2e-5, 0.020095], depth 2, two maxima at q = 0.018616.  Agrees (their end
+     values 0.019420 and 0.017913 are the coarser scan).                                          [Float]
+X2.  ./vi trace (trace_x2.txt).  (a) equi, pole (-1.038, 0.61): one continuous ridge branch from r = 0.3
+     is of max type for r in [0.6566, 0.7476] and again for r in [0.8895, 0.9407], where it ends (tangency);
+     Q = 0.018824, 0.018631, 0.020165, 0.019412 at the four turning radii.  (b) gadB_far, pole
+     (-0.0599, 0.6599): one continuous branch, max type for r in [0.0400, 0.0492] (Q 4.326e-5 down to
+     3.732e-5) and for r in [0.2505, 0.3448] (Q 9.43e-4 down to 0 at the maximum (0, 1)); at q = 4.2e-5
+     the census (chk_x4.txt, cfg 3) gives the two maxima (-0.016173, 0.662405), (-1.4e-4, 0.998118).
+     Agrees.                                                                                      [Float]
+X3.  A arc at r in [0.656, 0.746] (scan_x1.txt); saddles of the background (chk_equi.txt):
+     (+-1.056122, 2.019375) eigenvalues (-0.020394, 0.005903), (0, 0.942334) (-0.13967, 0.04357).
+     d = 1.4095, r/d in [0.466, 0.529] < 2/3.  Agrees.  (Measured from the axis saddle instead, d = 1.090,
+     r/d in [0.60, 0.68], still mostly below 2/3; the arc lies towards the side saddle.)
+     Conversely the model P10 is accurate where it should be: bed gadB_m2, pole at d = 0.0599 from the
+     axis saddle (0, 0.659889) with eigenvalues (-1.3617, 0.2930), rho = 0.823: A arc at r/d in
+     [0.668, 0.821] against the model window (0.667, 0.823), Q in [3.73e-5, 4.33e-5] against
+     (3.51e-5, 4.33e-5).                                                                          [Float]
+X4.  ./vp max.uQiZQVNJ/dep2.txt 2000 1.012 (piece_out.txt; pieces from my own formulas: side of line ap,
+     side of line bp, side of the circle abp): the two maxima are in the same piece on 9 lines, in
+     different pieces on 21, one line has depth 1.  ./v chk x4.txt: line 14 configuration with q = 0.032242
+     has maxima (-1.060024, 1.693462), (-0.762054, 1.664179), both inside the triangle a p b and inside
+     the circle abp (centre (0, 1.5714), R^2 = 3.469; checked by hand); equilateral background, pole
+     (0.5, 0.9), q = 0.002354: maxima (0.111987, 1.360194), (0.151727, 1.095326), same side of both lines,
+     both outside the circle (centre (0, 0.0333)).  Agrees.                                       [Float]
+
+=====================================================================================================
+4. GAPS
+=====================================================================================================
+G1 (C1, "contains T1 (q -> 0)").  By P7, N(q) >= M_+(f_0) for small q, so "N(q) <= 2 for every pole and q"
+     gives M_+(f_0) <= 2 for a far background, not M_+(f_0) <= 1.  To get T1 one needs a pole that creates
+     a third maximum at small q on a background with two maxima; P10 with a perturbation argument does
+     this when the background has a nondegenerate saddle in H+ with |mu1| > 2 mu2, which is not known in
+     general.  So C1 implies "M_+ <= 2 for far backgrounds", and T1 only under that extra hypothesis.
+     The sentence of the summary "S2 contains the open T1" is correct for the full S2 (case m_+ = 0).
+G2 (C2, "equivalently").  S2 is equivalent to T1 together with the pole statements N(q) <= m_+ + 2 for all
+     m_+ >= 0; the pole statements alone do not give the case of no near site (same reason as G1).
+G3 (S1).  (a) Checked: Phi_h(x*) = r (f_0(x) - h); x critical for f_q with value h iff x* critical for
+     Phi_h with value -q; Hessians agree up to the factor r and a congruence; images of a, b, infinity on
+     a circle through p, far sites inside, H+ outside.  This is a statement for ONE level h.  The maxima
+     of f_q for one q have different levels, so N(q) is the number of pairs (h, x*) with x* a maximum of
+     Phi_h at value -q, summed over h; for a fixed h the count "maxima of Phi_h at value -q" is the number
+     of maxima of f_q at level exactly h.  "S2 becomes: at most two maxima outside the circle at critical
+     value -q" is therefore not a statement about one three-charge potential.  (What one fixed Phi_h does
+     count, over all values -q < 0, is the number of max-arcs whose level interval contains h, since the
+     level is strictly increasing along a max-arc by P5.)  The Lean theorems named (Lone/Dual.lean dual,
+     dual_iff, dual_field, dual_mass; Lone/Dual/Level.lean dual_image, dual_image_light, dual_encard,
+     dual_encard_light) exist and are per level C: they give the bijection of equilibria at level C and
+     keep the sign of the sum of the weights; they do not state that the planar type is kept.
+     (b) The scope "h > 0" (three NEGATIVE charges) is not proved for maxima.  Float: the level was
+     positive at all 903 planted maxima tried (./v lvl 400 7 1; 400 8 2; 300 9 3; ./v2 lvl 400 17 1 1;
+     400 18 2 2; lvl_out.txt).                                                                    [Float]
+
+=====================================================================================================
+5. ADVERSARIAL SEARCH FOR DEPTH 3 (C1); nothing found
+=====================================================================================================
+The pole (-1.04, 0.61) of X1 serves two saddles of the equilateral background at once (arc A1 towards the
+side saddle, arc A2 towards the axis saddle) and still has its B arc: the natural place for depth 3.
+ * ./vg equi.txt 0 -1.046 -1.030 0.59 0.63 9 9 3000 1.004 0.3 3  and  ./vg equi.txt 0 -1.075 -1.040 0.57
+   0.62 8 6 2000 1.006 0.45 1.8: the three-arc pocket is small; the closest the three Q-intervals come is
+   a factor exp(0.054) at pole (-1.046, 0.605): [0.018447, 0.019091], [0.019590, 0.020422],
+   [6.5e-5, 0.018558].
+ * Hill climb on (pole, position of the far charge, alpha, beta), and with a second far charge
+   (./vo 5 150 ..., ./vo2 7 600 1200 1.008 0.45 1.7 0, ./vo2 8 600 1200 1.008 0.45 1.7 1; opt_*.txt):
+   the factor stays at exp(0.036); best: [0.019650, 0.020264], [0.021014, 0.022105], [1.06e-4, 0.020268]
+   (A1 inside B, A2 above both).  No depth 3.  This is a weak local search (most steps lose the third
+   arc); it is evidence only.                                                                     [Float]
+ * Sketch of why B and A2 stay apart near the reconnection of Gamma: the transition between "B arc
+   uninterrupted" and "interrupted" is a critical point X_c of phi_theta on Gamma, where phi_theta,theta =
+   phi_r,theta = 0, hence b0 = 0 and dQ/d theta = r^2 phi_r,theta = 0.  On both ridge pieces t' = s is the
+   slope of an asymptote and (r^2G')' = r^2(a0 + 2w) - r^2 s^2 phi_theta,theta -> r^2(a0 + 2w), the same
+   negative number for both.  So to first order Q is a decreasing function of r alone near X_c, and the
+   piece at smaller r (A2) has the larger Q: the two Q-intervals are separated, in the order observed in
+   X1.  Not a proof (second-order terms; the pole of X1 is not close to the transition).         [Sketch]
+
+=====================================================================================================
+6. TRIED AND FAILED
+=====================================================================================================
+ * First random run (./v rnd 1 0 150 101 12 900 1.02, then 2 and 3 far charges) used 270 s of CPU and
+   ended without any output (the machine had load 150 to 200; cause not found; the same binary works on
+   small runs).  Replaced by the smaller runs of section 3 with progress lines.
+ * P8 (iv) by second differences with step 1e-4 y^2 gave several hundred spurious negative eigenvalues
+   (rounding: the Hessian is nearly of rank one); with step 2e-3 y^2 they disappear except 4 points next
+   to a site in the near-collinear run.
+ * Random-radius sampling for the identity tests produced no max-type ridge point; maxima had to be
+   planted and the points taken from scanned arcs.
+ * I looked for a proof that the Q-intervals of B and A2 must overlap near the reconnection (a first
+   estimate with b0 != 0 at the tangencies suggested a logarithmic gain); it is wrong, because b0 = 0 at
+   the crossing point (sketch of section 5).
+
+Files: VLib.lean, VMain.lean, VIdent.lean, VGrid.lean, VOpt.lean, VPiece.lean, mk.sh, PoleKernel.lean (copy
+with #print axioms), PoleKernel.log, x4.txt, x4m.txt, and the outputs chk_*.txt, scan_*.txt, trace_x2.txt,
+ident_out.txt, orb_out.txt, lvl_out.txt, mir_out.txt, beds_out.txt, rnd_*.txt, dep2_out.txt, piece_out.txt,
+grid_equi_*.txt, opt_*.txt.

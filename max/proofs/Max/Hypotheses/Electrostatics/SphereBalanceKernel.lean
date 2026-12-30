@@ -52,7 +52,8 @@ private theorem merge [Fintype ι] [Nonempty ι] (F : X → E) (p : ι → X)
 
 variable [FiniteDimensional ℝ E] [Nonempty X]
 
-private theorem interior_hull (F : X → E)
+/-- Strict separation in every dual direction gives room to perturb the target. -/
+theorem interior_hull (F : X → E)
     (sign : ∀ l : Dual ℝ E, l ≠ 0 → ∃ x, 0 < l (F x)) :
     (0 : E) ∈ interior (convexHull ℝ (Set.range F)) := by
   have hc := convex_convexHull ℝ (Set.range F)

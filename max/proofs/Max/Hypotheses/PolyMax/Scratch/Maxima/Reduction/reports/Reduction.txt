@@ -1,0 +1,32 @@
+Reduction, 20 December 2026
+
+I proved Flow P7 in Lean. The conclusion M counts nondegenerate local maxima of the
+actual potential restricted to a containing plane, excluding the sites. The population
+is a set of points. The positive count uses labels, which coincide with positions under
+injectivity. Set.encard avoids assuming finiteness in the assembly. Local.finite_maxima
+also proves that finiteness independently by regularity and isolation.
+
+Local.mem_iff_nondegenerateMax identifies membership with IsLocalMaxOn on the plane and
+nonsingularity of the tangent Hessian. Local.mem_iff_regular_localMax allows the library's
+ambient HasNondegenerateHessianAt predicate instead. Geometry.mem_iff_fold uses the
+library crest test. In particular the weight sum W is strictly negative. The projected
+field equation gives W times the signed height equal to the weighted site height sum.
+A crest above the axis thus needs a positive site strictly below it. If all sites are
+axial the sum is zero, which still suffices for the exclusion. On the axis itself
+Twin.transverse excludes negative definiteness. Count handles collinearity and m = 0.
+
+Assembly.p7_at combines the two bounds on open sides and NoOpposite. It proves
+M + m_axis ≤ m at one configuration. Assembly.p7 and p7_for_m give the requested global
+inequality under S1 and S2 alone. Assembly.s2_axial and s2_only prove M + m_axis ≤ m + 2
+and M ≤ m + 2 from S2. With two axial positives s2_two_axial already gives M ≤ m.
+No global regularity or general-position assumption is needed for these results.
+
+Statement.T1 mirrors Side.crest_any with nonpositive marked charges and a third label.
+The ambient set used by T1 contains our planar crests. We need only that inclusion.
+Assembly.one_sided applies this contract to strict one-sided configurations, dealing
+separately with zero positives. No design stub or result of another inquiry is imported.
+This proof neither assumes T1 for P7 nor resolves S1 or S2.
+
+The five modules passed checks with warnings as errors. The 43 public theorem closures
+used only propext, Classical.choice and Quot.sound. My run directory was max.kjP2QqV3
+under the external TMPDIR. See README.md for the commands.

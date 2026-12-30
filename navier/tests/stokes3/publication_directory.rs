@@ -1,6 +1,10 @@
 //! Protection checks on the same handles used for publication.
 
-use std::{fs::File, io, path::PathBuf};
+use std::{
+    fs::{DirBuilder, File},
+    io,
+    path::{Path, PathBuf},
+};
 
 #[cfg(any(
     windows,
@@ -23,6 +27,42 @@ pub(crate) fn fixture_temp_dir() -> PathBuf {
     {
         std::env::temp_dir()
     }
+}
+
+/// Makes a directory that no other account may write to, whatever the umask.
+pub(crate) fn create_fixture_dir(path: &Path) {
+    let mut builder = DirBuilder::new();
+    builder.recursive(false);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path).unwrap();
+}
+
+/// Many accounts let their group write by default.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple",
+    target_os = "freebsd"
+))]
+#[test]
+fn publication_works_under_a_group_writable_umask() {
+    // The umask belongs to the process, so other tests must not share this one.
+    let child = std::process::Command::new("sh")
+        .args(["-c", r#"umask 0002 && exec "$0" --exact "$@""#])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "terminal_bernstein::concurrent_publishers_can_bind_a_missing_parent_in_a_protected_directory",
+            "terminal_bernstein::missing_record_parents_preserve_dot_and_symlink_resolution",
+            "terminal_bernstein::staging_directory_aliases_are_refused_and_ordinary_symlinks_are_replaceable",
+            "terminal_decay::export::publish::tests::a_conflicting_existing_generation_is_preserved_and_refused",
+        ])
+        .output()
+        .unwrap();
+    let report = String::from_utf8_lossy(&child.stdout);
+    let errors = String::from_utf8_lossy(&child.stderr);
+    assert!(child.status.success(), "{report}{errors}");
+    assert!(report.contains("4 passed"), "{report}{errors}");
 }
 
 #[cfg(any(

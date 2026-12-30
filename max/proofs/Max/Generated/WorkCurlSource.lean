@@ -14,24 +14,10 @@ set_option maxRecDepth 2048
 
 namespace MaxWorkCurlSource
 
-/-- [max::work_curl::kernel::PrimalFailure]
-    Source: 'src/work_curl/kernel.rs', lines 3:0-6:1 -/
-@[discriminant isize]
-inductive work_curl.kernel.PrimalFailure where
-| Work : Std.Usize → work_curl.kernel.PrimalFailure
-| Curl : Std.Usize → work_curl.kernel.PrimalFailure
-
-/-- [max::work_curl::kernel::DualFailure]
-    Source: 'src/work_curl/kernel.rs', lines 8:0-11:1 -/
-@[discriminant isize]
-inductive work_curl.kernel.DualFailure where
-| NonzeroColumn : Std.Usize → work_curl.kernel.DualFailure
-| ZeroPairing : work_curl.kernel.DualFailure
-
-/-- [max::work_curl::kernel::dot]: loop body 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop body 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop_body]
-def work_curl.kernel.dot_loop.body
+def strided.dot_loop.body
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result (ControlFlow (Std.I128 × Std.Usize) Std.I128)
@@ -51,31 +37,45 @@ def work_curl.kernel.dot_loop.body
     ok (cont (total1, i8))
   else ok (done total)
 
-/-- [max::work_curl::kernel::dot]: loop 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop]
-def work_curl.kernel.dot_loop
+def strided.dot_loop
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result Std.I128
   := do
   loop
-    (fun (total1, i1) => work_curl.kernel.dot_loop.body coefficients start
-      stride weights total1 i1)
+    (fun (total1, i1) => strided.dot_loop.body coefficients start stride
+      weights total1 i1)
     (total, i)
 
-/-- [max::work_curl::kernel::dot]:
-    Source: 'src/work_curl/kernel.rs', lines 13:0-24:1 -/
+/-- [max::strided::dot]:
+    Source: 'src/strided.rs', lines 1:0-12:1 -/
 @[reducible]
-def work_curl.kernel.dot
+def strided.dot
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) :
   Result Std.I128
   := do
-  work_curl.kernel.dot_loop coefficients start stride weights 0#i128 0#usize
+  strided.dot_loop coefficients start stride weights 0#i128 0#usize
+
+/-- [max::work_curl::kernel::PrimalFailure]
+    Source: 'src/work_curl/kernel.rs', lines 4:0-7:1 -/
+@[discriminant isize]
+inductive work_curl.kernel.PrimalFailure where
+| Work : Std.Usize → work_curl.kernel.PrimalFailure
+| Curl : Std.Usize → work_curl.kernel.PrimalFailure
+
+/-- [max::work_curl::kernel::DualFailure]
+    Source: 'src/work_curl/kernel.rs', lines 9:0-12:1 -/
+@[discriminant isize]
+inductive work_curl.kernel.DualFailure where
+| NonzeroColumn : Std.Usize → work_curl.kernel.DualFailure
+| ZeroPairing : work_curl.kernel.DualFailure
 
 /-- [max::work_curl::kernel::first_primal_mismatch]: loop body 0:
-    Source: 'src/work_curl/kernel.rs', lines 34:4-42:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 22:4-30:1 -/
 @[rust_loop_body]
 def work_curl.kernel.first_primal_mismatch_loop.body
   (columns : Std.Usize) (coefficients : Slice Std.I32) (rhs : Slice Std.I32)
@@ -86,7 +86,7 @@ def work_curl.kernel.first_primal_mismatch_loop.body
   if row < i
   then
     let i1 ← row * columns
-    let lhs ← work_curl.kernel.dot coefficients i1 1#usize numerators
+    let lhs ← strided.dot coefficients i1 1#usize numerators
     let i2 ← Slice.index_usize rhs row
     let i3 ← lift (IScalar.cast .I128 i2)
     let i4 ← lift (UScalar.hcast .I128 denominator)
@@ -98,7 +98,7 @@ def work_curl.kernel.first_primal_mismatch_loop.body
   else ok (done none)
 
 /-- [max::work_curl::kernel::first_primal_mismatch]: loop 0:
-    Source: 'src/work_curl/kernel.rs', lines 34:4-42:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 22:4-30:1 -/
 @[rust_loop]
 def work_curl.kernel.first_primal_mismatch_loop
   (columns : Std.Usize) (coefficients : Slice Std.I32) (rhs : Slice Std.I32)
@@ -111,7 +111,7 @@ def work_curl.kernel.first_primal_mismatch_loop
     row
 
 /-- [max::work_curl::kernel::first_primal_mismatch]:
-    Source: 'src/work_curl/kernel.rs', lines 26:0-42:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 14:0-30:1 -/
 @[reducible]
 def work_curl.kernel.first_primal_mismatch
   (columns : Std.Usize) (coefficients : Slice Std.I32) (rhs : Slice Std.I32)
@@ -129,7 +129,7 @@ structure work_curl.WorkCurlRows where
   rhs : Slice Std.I32
 
 /-- [max::work_curl::kernel::primal_failure]:
-    Source: 'src/work_curl/kernel.rs', lines 44:0-70:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 32:0-58:1 -/
 def work_curl.kernel.primal_failure
   (columns : Std.Usize) (work : work_curl.WorkCurlRows)
   (curl : work_curl.WorkCurlRows) (numerators : Slice Std.I64)
@@ -150,7 +150,7 @@ def work_curl.kernel.primal_failure
   | some row => ok (some (work_curl.kernel.PrimalFailure.Work row))
 
 /-- [max::work_curl::kernel::first_dual_nonzero_column]: loop body 0:
-    Source: 'src/work_curl/kernel.rs', lines 80:4-90:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 68:4-78:1 -/
 @[rust_loop_body]
 def work_curl.kernel.first_dual_nonzero_column_loop.body
   (columns : Std.Usize) (work_coefficients : Slice Std.I32)
@@ -160,10 +160,8 @@ def work_curl.kernel.first_dual_nonzero_column_loop.body
   := do
   if column < columns
   then
-    let work_sum ←
-      work_curl.kernel.dot work_coefficients column columns work_weights
-    let curl_sum ←
-      work_curl.kernel.dot curl_coefficients column columns curl_weights
+    let work_sum ← strided.dot work_coefficients column columns work_weights
+    let curl_sum ← strided.dot curl_coefficients column columns curl_weights
     let i ← work_sum + curl_sum
     if i != 0#i128
     then ok (done (some column))
@@ -172,7 +170,7 @@ def work_curl.kernel.first_dual_nonzero_column_loop.body
   else ok (done none)
 
 /-- [max::work_curl::kernel::first_dual_nonzero_column]: loop 0:
-    Source: 'src/work_curl/kernel.rs', lines 80:4-90:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 68:4-78:1 -/
 @[rust_loop]
 def work_curl.kernel.first_dual_nonzero_column_loop
   (columns : Std.Usize) (work_coefficients : Slice Std.I32)
@@ -187,7 +185,7 @@ def work_curl.kernel.first_dual_nonzero_column_loop
     column
 
 /-- [max::work_curl::kernel::first_dual_nonzero_column]:
-    Source: 'src/work_curl/kernel.rs', lines 72:0-90:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 60:0-78:1 -/
 @[reducible]
 def work_curl.kernel.first_dual_nonzero_column
   (columns : Std.Usize) (work_coefficients : Slice Std.I32)
@@ -199,7 +197,7 @@ def work_curl.kernel.first_dual_nonzero_column
     curl_coefficients work_weights curl_weights 0#usize
 
 /-- [max::work_curl::kernel::dual_failure]:
-    Source: 'src/work_curl/kernel.rs', lines 92:0-114:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 80:0-102:1 -/
 def work_curl.kernel.dual_failure
   (columns : Std.Usize) (work : work_curl.WorkCurlRows)
   (curl : work_curl.WorkCurlRows) (work_weights : Slice Std.I64)
@@ -211,10 +209,8 @@ def work_curl.kernel.dual_failure
       curl.coefficients work_weights curl_weights
   match o with
   | none =>
-    let work_pairing ←
-      work_curl.kernel.dot work.rhs 0#usize 1#usize work_weights
-    let curl_pairing ←
-      work_curl.kernel.dot curl.rhs 0#usize 1#usize curl_weights
+    let work_pairing ← strided.dot work.rhs 0#usize 1#usize work_weights
+    let curl_pairing ← strided.dot curl.rhs 0#usize 1#usize curl_weights
     let i ← work_pairing + curl_pairing
     if i = 0#i128
     then ok (some work_curl.kernel.DualFailure.ZeroPairing)

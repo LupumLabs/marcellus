@@ -1,0 +1,503 @@
+= `helena-model::vae` — the causal continuous-latent VAE backbone
+
+:icons: font
+
+The streaming-synthesis engine of the `SYNTH~1` epic: a causal, continuous-latent,
+RAVE-lineage autoencoder whose latent is a live control surface for smooth timbre
+morphing. It composes the link:../causal/mod.adoc[`causal`] convolution family
+(stride-1 residual, strided downsampling, sub-pixel upsampling) and the
+link:../noiseband/mod.adoc[`noiseband`] filtered-noise decoder stage into an
+encoder/decoder pair, now with optional bounded deterministic fine-detail residual
+branches and a latent-conditioned output-energy envelope, all under the one
+streaming-equivalence invariant those primitives provide. Today it owns the shared
+`CausalResBlock` residual unit, the config-driven causal `Encoder` (`SYNTH-4c`), its
+mirror the causal `Decoder` (`SYNTH-4d`), and the `Vae` composite (`SYNTH-4d`) that
+reparameterizes the posterior and closes the encode→decode loop into a working
+autoencoder.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the residual unit has the shape
+it has*. The module rustdoc (`mod.rs`) is the API-level "what"; the slice history
+and epic context are `todos.adoc` `SYNTH~1`; the function class it reimplements
+(from paper, never from CC-BY-NC weights or code) is
+link:../../../../docs/lit-review/rave-streaming-continuous-latent-control-surface.md[the streaming RAVE-lineage brief].
+====
+
+== The residual unit
+
+`CausalResBlock` is the RAVE-lineage residual unit the encoder and decoder stacks
+are built from:
+
+[source,text]
+----
+out = x + conv₂(silu(conv₁(silu(x))))
+----
+
+`conv₁` is a dilated causal convolution (temporal mixing, kernel 3, dilation
+`1, 3, 9, …` across a stack to widen the receptive field cheaply) and `conv₂` is a
+pointwise causal convolution (channel mixing, kernel 1). The block preserves
+channels, so the residual add is always well-typed; the config takes a single
+`channels` width rather than separate in/out, making a mismatched width
+unrepresentable. Pre-activation `silu` matches the existing `unet` convention (the
+RAVE original is leaky-relu; a swap is a one-line refinement).
+
+It is *streaming-equivalent* by composition, not by re-derivation: pre-activation,
+the residual add, and the pointwise mix are all pointwise (no cross-time state), and
+the only memory is `conv₁`'s cache, which is itself a bit-exact streaming primitive.
+So block-wise `forward_streaming` over any decomposition reproduces the full-sequence
+`forward` to floating-point identity, pinned by the `streaming_equals_full` property
+test. The block's cache bundles both convolutions' caches uniformly (even though
+`conv₂` is pointwise and stateless) so a future non-pointwise change to `conv₂`
+cannot silently break streaming.
+
+== Why no activation-time normalization
+
+This is the load-bearing constraint, and it is *forced by the streaming invariant*,
+not a stylistic choice. The `unet` `ResBlock` (the non-causal diffusion backbone)
+uses `GroupNorm`; the causal VAE cannot. Any normalization that pools statistics over
+the time axis, `GroupNorm`, `BatchNorm`, or `InstanceNorm`, makes a block's output
+depend on the temporal extent it sees, so a streamed block (a short window) and the
+full sequence would normalize against different statistics and the streamed output
+would no longer be a bit-exact slice of the full forward. The whole train-on-clips /
+run-on-blocks equivalence collapses.
+
+The streaming-safe alternative is *weight* normalization: a reparameterization of the
+weights (not the activations), with no dependence on the input's time extent, which is
+exactly what RAVE uses. `EncoderConfig` and `DecoderConfig` now expose it as an opt-in
+`weight_normalization` policy (`none` by default, `per_output_channel` for
+`SYNTH-4f` experiments). The policy is applied uniformly to every causal convolution
+inside the selected half, and `VaeConfig::validate` requires the encoder and decoder
+to agree so a checkpoint has one causal-conv parameterization policy. This keeps the
+activation path norm-free while letting the training harness measure the RAVE-style
+weight reparameterization directly.
+
+== The encoder
+
+`Encoder` projects a waveform to a latent posterior at the compressed rate:
+
+[source,text]
+----
+input projection → [ residual stack → strided downsample ] × stages → posterior head
+----
+
+The topology is *config-driven* (the 2026-06-30 user decision): `EncoderConfig` takes
+the `latent_dim` and a `Vec<EncoderStageConfig>` schedule, each stage naming only its
+output width and decimation `ratio`. A stage's *input* width is the previous stage's
+output (or `base_channels` for the first), so the schedule is a list of self-contained
+stages rather than two length-coupled parallel vectors, which keeps a width/ratio
+length mismatch unrepresentable. The residual-stack dilation pattern (`1, 3, 9`) is one
+shared schedule repeated within every stage, matching RAVE's per-block stacks. Per-conv
+resource caps are not re-stated here: `validate` builds each sub-`config` and delegates
+to its `causal` validator, reusing those ceilings and adding only the structural caps a
+*stack* introduces (stage count, the total-decimation product, the doubled posterior
+width).
+
+=== One streaming contract subsumes the per-stage ones
+
+`forward_streaming` requires each block to span a multiple of the *total*
+stride, the product of the stage ratios. Each stage then consumes a whole
+number of its own stride periods. The stack returns `Error::Validation` for
+a partial period before advancing any cache. The `streaming_equals_full`
+property test covers random schedules and block decompositions.
+
+=== The posterior head is pointwise
+
+The head is a *pointwise* (kernel-1) `causal` conv from the final stage width to
+`2·latent_dim` channels, split on the channel axis into `(mean, logvar)` as a
+`Posterior`. Pointwise because the temporal mixing is the residual stacks' job; a
+kernel-1 head adds no left-context, keeping the encoder's algorithmic latency the sum of
+the stack's and making the head a clean linear read-out of the learned features. The
+channel split commutes with the streamed time-axis concatenation, so it is transparent
+to the streaming invariant. `logvar` is the log-variance: the numerically stable
+parameterization the reparameterized sample (`SYNTH-4d`) and the analytic KL
+(`Posterior::kl_divergence`, `SYNTH-5a`) both consume.
+
+Each stage owns its strided downsample kernel. The default remains the original
+residual-sized kernel (`3`), preserving existing configs, while experiments can opt
+into the RAVE-style wider kernel (≈`2·ratio`) so every input sample reaches some output.
+This is a *quality* refinement: it does not touch the streaming invariant, which holds
+for any validated kernel because the stride-grid contract is unchanged.
+
+== The decoder
+
+`Decoder` is the encoder's mirror: `input projection → [sub-pixel upsample → residual
+stack] × stages → pointwise output head`, mapping a latent to a typed `DecoderOutput`.
+The first head slice is always the per-channel, per-band amplitude tensor the
+`noiseband` stage synthesizes. A second slice is present only when a
+`DecoderFineDetailConfig` branch is enabled. `DirectWaveform` emits
+`channels · samples_per_frame` logits, applies bounded `tanh`, phase-shuffles those
+channels into `[batch, channels, frames · samples_per_frame]`, and adds the result as a
+direct waveform residual. `HarmonicSource` emits `channels · partials` frame-rate
+envelope logits, then lets the fixed synth interpolate those envelopes, multiply them
+by a deterministic oscillator bank, and sum the partials under a configured residual
+cap. Two deliberate asymmetries with the encoder:
+
+* *Upsample then refine.* A stage upsamples first and refines at the higher rate (the
+  reverse of the encoder's refine-then-downsample), the conventional generator order:
+  raise the temporal resolution, then let the residual stack shape detail on the denser
+  grid.
+* *No streaming block-length constraint.* Because every stage *upsamples* via a
+  `CausalConvUp1d` (each input frame fans out to exactly `ratio` outputs), a block can
+  never split a resampling period, so any latent block length streams correctly. The
+  encoder's multiple-of-total-stride contract has no decoder analogue. The learned
+  decoder output is therefore the fully streamable part; the `noiseband` synthesis stage
+  is full-sequence for now (its streaming variant is a separate follow-up), so the
+  decoder's streaming-equivalence is pinned over `DecoderOutput`.
++
+NOTE: The `noiseband` amplitude upsampler interpolates each output sample toward the
+*next* amplitude frame (the final frame is held), so the synthesis stage carries a
+*one-amplitude-frame lookahead* — it is not strictly causal, unlike the decoder
+convolutions (whose `plan()` lookahead is zero). `DecoderConfig::noiseband_lookahead_frames`
+records this as a total fact for the streaming `Vae` path to budget; it is why the
+noiseband synth streaming variant is a deliberate follow-up rather than free.
+
+=== Typed amplitude layout and renderable strata
+
+The decoder→synth boundary carries the `[batch, channels × bands, frames]`
+amplitudes as `BandedAmplitudes`, a newtype owning the `(channels, bands)` split and
+the reshape to `[batch, channels, bands, samples]`. Before it, that split was a bare
+`reshape` inside the synth, so transposing the two axes was a silent numeric bug;
+concentrating the layout in one type makes that transposition unrepresentable.
+
+`DecoderOutput` keeps its output *strata* — the filtered-noise carrier, the optional
+deterministic fine-detail residual — individually renderable (`render_carrier`,
+`render_fine_detail`), with `into_waveform` their gain-weighted *sum* (an absent
+residual contributes zero; the additivity is exact). An optional
+`energy_envelope = per_channel` branch reserves one frame-rate gain row per output
+channel and scales both strata after rendering with
+`exp(tanh(logit) * ln(max_gain))`, so zero logits are identity and the multiplier is
+bounded in `[1 / max_gain, max_gain]`. The VAE composition validates
+`energy_envelope.channels == synth.channels`; streaming inference uses the existing
+recompute fallback whenever this branch is enabled, because the pure-carrier O(n)
+path renders raw amplitudes directly through the synth. This is the stratum-solo
+structure the `probe` doctrine wants: an experiment can render one head alone and
+attribute reconstruction fidelity to the carrier versus the residual, and the
+latent-conditioned energy path stays additive and optional per the additive-slice
+doctrine.
+
+The output projections are *pointwise*. `fine_detail_head = shared` keeps
+`final width → carrier-head channels + fine-detail channels + energy-envelope channels`;
+`mlp` adds a pointwise nonlinear refiner after the shared fine-detail slice;
+`body_mlp` instead owns `final width → hidden widths → fine-detail channels` and
+removes that slice from the carrier-owned projection. The body branch taps the input
+to the stack's final layer, so it reuses the causal decoder body once and adds no
+temporal state. `latent_skip_mlp` retains the shared-slice refiner and adds a repeated
+pointwise projection of the raw decoder latent with its historical initializer and
+weight-normalization policy. `identity_latent_skip_mlp` has the same topology but
+starts that projection identically zero, so a fresh model preserves the `mlp`
+function until training learns direct latent coupling. Validation requires
+`weight_normalization = none` for the identity-preserving variant because normalizing
+an all-zero raw kernel either produces a singular derivative or pins its learned gain
+near the normalization floor. `bounded_latent_skip_mlp` instead keeps an ordinarily
+initialized projection behind a learned signed scalar gate. It bounds the projection
+with `tanh`, maps the gate through `max_gain * tanh(raw_gain)`, and initializes
+`raw_gain` to zero. A fresh model is therefore exactly its ablated `mlp`, the gate has
+a non-zero first-step derivative, and the direct logit perturbation cannot exceed the
+typed `max_gain` in `(0, 1]` even if projection weights grow. The amplitude activation
+is a configured architecture choice recorded in `DecoderConfig`, not a training-side
+convention. `bias_free_bounded_latent_skip_mlp` has the same gate and bound while
+structurally omitting bias from only the direct projection, so that path cannot learn
+an input-independent logit correction. Evaluation-only `forward_attributed` retains
+the skip ablation and, for either bounded variant, counterfactual outputs at both the
+positive and negative configured gain limits. They pass through the same fine-detail
+bound and output-energy envelope as the ordinary output. For the biased variant it
+also retains complete two-sided weight-only, per-example temporally centered
+weight-only, and bias-only projection counterfactuals. Temporal centering subtracts
+each latent channel's own sequence mean, so the diagnostic is independent of batch
+composition. Each component passes independently through the projection `tanh`, so
+these diagnose parameter contribution without pretending that nonlinear component
+effects are additive. The bias-free variant cannot represent a bias component and
+therefore returns no decomposition. Training and ordinary decode retain none of these
+branches.
+
+`phase_expanded_bounded_latent_skip_mlp` retains the bounded identity gate and
+shared-slice refiner, but removes the repeated-frame constraint from the direct
+path. Its pointwise latent projection emits
+`fine_detail_channels * total_upsample` rows; a channel-to-time transform maps each
+latent frame to that many ordered output-frame phases. The transform adds no cache,
+lookahead, or block-size constraint. Validation checks the expanded projection width
+before allocation, and attributed counterfactuals use the same expansion as ordinary
+decode.
+
+=== Frozen residual probe decoder
+
+`CausalResidualDecoder` is a separate diagnostic module, not another decoder head.
+It owns its latent projection, latent-rate residual blocks, sub-pixel upsampling
+tower, higher-rate residual blocks, waveform projection, and branded streaming
+cache. It has no carrier parameters and cannot read shared decoder features. Its
+output projection is raw and zero-initialized, so a fresh probe is an exact additive
+no-op even when its body uses weight normalization. The residual is bounded and
+phase-shuffled by the same helper as `DirectWaveform`.
+
+The training boundary mirrors that ownership. A frozen example materializes the
+checkpoint's deterministic posterior mean, carrier-only render, and target waveform
+as values. `ResidualProbeTrainer` is parameterized over `CausalResidualDecoder`
+alone; encoder and carrier modules are absent from its optimizer type rather than
+held behind a mutable freeze flag. Full and streamed residual outputs are equivalent
+for any positive latent-block decomposition, and the probe adds no lookahead.
+
+`ResidualProbeCheckpointMeta` makes the diagnostic dependency explicit. Its
+versioned sidecar records the full residual topology, complete source VAE metadata,
+and a typed digest of the exact source weights bytes loaded during corpus freezing.
+The digest remains verifiable against a source directory even if its mutable
+same-step filename is later replaced. New VAE checkpoints use content-addressed
+`vae-weights-*` blobs, so sidecar replacement cannot create a mixed metadata/weights
+snapshot during freezing. Construction rejects latent
+width, waveform-channel, or latent-to-audio clock mismatches. The training runtime
+loads and verifies the source checkpoint on the CPU inference backend, materializes
+the bounded value-only corpus, drops the source model, then dispatches only the
+residual trainer to the selected optimization backend. The decoder owns the exact
+config used to construct it, so checkpoint metadata cannot drift from behavior.
+Probe weights use a disjoint, content-addressed `residual-probe-weights-*` namespace,
+so replacing a sidecar never mutates the blob named by its predecessor. Composition
+is validated before any filesystem mutation, including when source and probe
+sidecars share a directory.
+
+`helena train-residual-probe` is the only user-facing training boundary for this
+diagnostic. It requires an explicit source checkpoint, its expected recipe hash,
+a dedicated residual topology/objective config, and a nonzero `--max-windows`
+corpus bound. The command validates source recipe, sample rate, topology
+composition, objective, and backend before creating its output directory. Corpus
+freezing remains CPU-only; only the independently owned decoder reaches the chosen
+training backend. The output report records the source path, full source checkpoint
+identity, exact source-weight digest, normalized probe config, input digests, and
+separate experiment, probe-config, and composite recipe fingerprints. The command
+exposes spectral, waveform L1, complex-STFT, and residual-target L1 terms. It does
+not expose the rejected frame-energy-variation objective.
+
+MR-STFT construction has one shared pre-allocation guard for both ordinary VAE
+and residual-probe objectives. A resolution set is limited to 16 entries and
+128 MiB of canonical f32 Hann/cosine/sine basis payload, with checked aggregate
+arithmetic. CLI validation invokes the same guard before audio loading or output
+creation; the loss constructor repeats it before allocating host or device bases.
+
+=== Causal carrier shape and bounded level
+
+`carrier.type = direct` preserves the original independent channel-band logits and
+their configured amplitude activation. `carrier.type = shape_and_level` instead
+emits `channels · bands_per_channel` shape logits followed by one level logit per
+output channel. For channel `c` and frame `t`, the decoder computes
+
+`p[c,:,t] = softmax(shape_logits[c,:,t])`,
+`s[c,:,t] = p[c,:,t] / ||p[c,:,t]||₂`, and
+`a[c,:,t] = max_level · tanh(level_logit[c,t]) · s[c,:,t]`.
+
+This fixes the representation boundary:
+
+* *Normalization.* `s` is nonnegative with unit L2 norm. Relative band shape cannot
+  change carrier level, and the channel-band amplitude norm is bounded by the typed
+  `max_level` in `(0, 1]`.
+* *Silence.* A zero level logit yields exact zero amplitudes while the signed `tanh`
+  has a nonzero derivative there. Keeping level signed avoids a dead nonnegative gate;
+  its absolute value is the carrier magnitude and its sign is channel-wide carrier
+  polarity.
+* *Causality and streaming.* Both transforms are pointwise at the amplitude-frame
+  rate. They add no temporal state, cache, or lookahead, and full versus streamed
+  amplitudes remain equivalent. The fixed synth retains its separately declared
+  one-frame interpolation lookahead.
+* *Composition.* Local validation requires at least two bands per declared channel
+  and rejects the independent amplitude activation in this state. VAE composition
+  requires the declared channel count to equal the synth channel count. Old schema-2
+  checkpoints default to `direct`; the new state intentionally has a different final
+  projection width and checkpoint layout.
+
+The first matched arm keeps the retained concatenative frame-energy recipe fixed and
+changes only the carrier state, initially with `max_level = 0.1`. This cap leaves more
+than ten times the retained corpus's mean target RMS as headroom while preventing the
+trained carrier from recreating the observed `14x` linear component cancellation.
+Accept the factorization only if all 1152 steps remain finite, active rank stays at
+least `6/16`, mean reconstruction and error RMS ratios improve from `3.868x` and
+`4.019x`, reconstruction RMS relative range is at least the baseline `0.3932%`, and
+both energy and spectral tracking remain positive. The objective, conditioning,
+fine-detail path, optimizer, seed, 384-window denominator, and six-pair evidence set
+remain fixed. Failure on any condition rejects this parameterization before any cap,
+activation, gain, or objective sweep.
+
+Attributed decode also retains three counterfactual carrier reads from the final
+shared projection: trained weights with bias excluded, those weights after
+per-example temporal centering of the body features, and bias alone. Each read
+keeps the configured amplitude activation, carrier gain, synth, and output-energy
+envelope. They are separate functions rather than an additive decomposition when
+the amplitude activation is nonlinear. Ordinary decode, training, and streaming
+do not retain or execute these counterfactuals.
+`linear` preserves the original signed-amplitude behavior: the `noiseband` excitation is
+sign-symmetric, so sign is not needed for the envelope invariant. `sigmoid` is the first
+bounded positive-envelope variant for `SYNTH-4f`: it keeps amplitudes finite in `[0, 1]`,
+adds no temporal state, and therefore preserves the same full-vs-streaming equivalence
+as the pointwise head. The fixed `noiseband` synth is *not* a `Module` and so is owned by
+the VAE wiring (below), not the `Decoder`: the decoder is exactly the learned,
+checkpointable decoder-output prediction network.
+
+== The VAE wiring
+
+`Vae` closes the loop: it composes the three halves into `waveform → posterior →
+reparameterized latent → amplitudes → waveform`, a working autoencoder. Two decisions
+carry it.
+
+*Reparameterization lives on `Posterior`.* `Posterior::sample` draws `z = µ + σ·ε`
+(`σ = exp(½·logvar)`, `ε ~ N(0, 1)` on the posterior's device). The affine map keeps `z`
+differentiable in `µ` and `logvar` while isolating the randomness in the *constant* `ε`
+(the reparameterization trick), so reconstruction gradients flow back through the
+posterior into the encoder. Inference does not sample: it reads `mean` directly, which is
+deterministic and RNG-free, so a streamed reconstruction never depends on the backend's
+RNG state. The training forward samples; the inference path decodes the mean.
+
+*The analytic KL lives on `Posterior` too.* `Posterior::kl_divergence` returns the
+closed-form divergence to the standard-normal prior, `½·(µ² + σ² − 1 − log σ²)` per
+element, *per latent dimension* (`[latent_dim]`, meaned over batch and frames). It sits
+beside `sample` because these are the two things a VAE does with a posterior:
+reconstruct through the sample, regularize through the KL. Two deliberate choices. It is
+*per dimension*, not pre-summed, because the reconstruction + KL objective sums it while
+the train-wide / expose-narrow active-rank diagnostic (`SYNTH-7`) reads the per-dimension
+KL directly, so pre-summing here would destroy the more informative signal for no gain.
+And it is the *unweighted analytic* divergence: no sampling (its gradient reaches `µ` and
+`logvar` in closed form) and no β, because the weighting and the combination with
+reconstruction are the objective's job, not the posterior's (the same objective/effect
+split the diffusion path draws between total identity functions and the trainer). The
+batch/frame mean keeps it commensurable with the per-frame reconstruction loss.
+
+*Active-rank is post-hoc.* The model deliberately trains the full latent width; it does
+not bake a narrowed control surface into the encoder, decoder, or checkpoint. The
+`SYNTH-7` analyzer lives in `helena-train::active_rank`: it encodes waveform batches with a
+trained `Vae`, computes the centered posterior-mean right-singular spectrum (via `X^T X`),
+selects the shortest principal-axis prefix that reaches the configured explained-variance
+target, and reports the frame-weighted per-dimension KL as a second read over the original
+coordinates. That keeps the RAVE-lineage "train wide, expose narrow" rule outside the
+model topology. The first `SYNTH-8` inference primitive now consumes that report through
+`helena-infer::LatentControlSurface`: active components become full-latent axes, singular
+values become empirical standard-deviation gains, and direct projection or cyclic latent-
+wavetable scanning emits `[frames, latent_dim]` continuous latents without mutating the
+trained VAE. The remaining waveform runtime/decoder surface stays outside this model
+module too.
+
+*A plain struct, not a `Module`.* The encoder and decoder are the learned,
+checkpointable sub-networks; the `NoiseBandSynth` is a gradient-free backend
+reconstructed from its config and seed (like `helena-train`'s MR-STFT loss), so it
+neither trains nor checkpoints and has no place in a module tree. Making `Vae` a plain
+struct that *owns* all three keeps that boundary honest. The training hand-off is
+explicit: `into_parts` consumes the composite and returns the owned `Encoder`/`Decoder`
+(plus the synth), so the `SYNTH-5b` trainer can step an optimizer over each (Burn's
+`Optimizer::step` takes the module *by value*) and serialize their records for a
+checkpoint. `from_parts` (`SYNTH-5c`) is its fallible inverse: it reassembles a `Vae`
+from separately reloaded (or in-memory projected) networks, re-checking the composition
+invariants so a rebuilt pipeline is as rate-consistent as one from `init`. The read-only
+accessors are for inference. (If the trainer later wants to optimize the pair as one unit,
+wrapping the two `Module`s is a local change then, not a reason to fold the synth into the
+tree now.)
+
+=== The composition invariants
+
+The cross-component invariants below have a single definition (`Composition::check`),
+so the two paths that need them cannot drift: `VaeConfig::validate` fills it from the
+sub-configs at build time (before any tensor is allocated, since the synth's noise table
+can be large), and `Vae::from_parts` fills it from the built networks' accessors at reload
+time. Each is one that *no* sub-config can see alone:
+
+[cols="1,3",options="header"]
+|===
+|Invariant |Why
+
+|`encoder.in_channels == synth.channels`
+|The synth reconstructs exactly `synth.channels` waveform channels, so the encoder input
+must expose the same channel count. Mono and stereo are both legal when the config is
+coherent; a mismatched analysis/synthesis channel count is rejected at build and reload.
+
+|`decoder.latent_dim == conditioning.decoder_input_dim(encoder.latent_dim)`
+|Legacy `frame_energy` concatenation extends the decoder input width. `disabled` and
+both FiLM representations keep the stochastic latent at the encoder's posterior width.
+
+|`decoder.input_film.is_some() == conditioning == frame_energy_film`
+|A reloaded decoder cannot omit the latent-boundary FiLM projection or attach one to a
+conditioning contract that will never supply features.
+
+|`decoder.body_film.is_some() == conditioning == frame_energy_body_film`
+|The post-upsampling FiLM module and its feature width must agree with the conditioning
+contract at build and reload. Its pointwise projection is resource-validated before
+allocation, including the doubled body width needed for scale and shift.
+
+|`encoder.weight_normalization == decoder.weight_normalization`
+|The learned encoder and decoder weights use one causal-conv parameterization policy.
+Raw (`none`) configs preserve the old checkpoint layout; normalized configs add the
+per-output-channel gain tensors consistently on both halves.
+
+|`decoder.bands == synth.channels · synth.bands`
+|The decoder's amplitude head must fill every channel-band row the synth expects:
+`synth.bands` frequency bands for each output channel.
+
+|`decoder.carrier == direct \|\| decoder.carrier.channels == synth.channels`
+|A factorized carrier must own exactly one bounded level for every synth output
+channel. Decoder-local validation separately proves an integral band partition with
+at least two bands per channel.
+
+|`decoder.total_upsample · synth.hop == encoder.total_stride`
+|The *round-trip rate match*: one latent frame decodes to `total_upsample` amplitude
+frames, each synthesized to `hop` samples, so a reconstruction regains the input length
+exactly only when the decoder's upsampling and the synth's hop together invert the
+encoder's total decimation.
+
+|`decoder.fine_detail == disabled \|\| (fine_detail.channels == synth.channels && fine_detail.samples_per_frame == synth.hop)`
+|Any fine-detail residual can only be added to the noise-synth output when it has the
+same channel count and sample length. The decoder owns the residual head width; the VAE
+composition owns the cross-check against the synth.
+
+|`decoder.energy_envelope == disabled \|\| energy_envelope.channels == synth.channels`
+|A latent-conditioned output-energy envelope can only scale the rendered waveform when
+it has one gain row per output channel.
+
+|`fine_detail != harmonic_source \|\| highest_partial_hz < synth.sample_rate / 2`
+|A harmonic-source residual can only be rendered without aliasing when its highest
+configured partial stays below Nyquist. The decoder validates the branch's local
+resource bounds; the VAE composition owns the sample-rate-dependent check.
+|===
+
+A constructed `Vae` is therefore a channel- and rate-consistent pipeline: a
+full-sequence `forward` reconstruction has the same channel count and sample length as
+its input (for an input length a multiple of the encoder's total stride), pinned by the
+`forward_reconstructs_input_length` and stereo composition tests.
+Because `from_parts` re-checks the same predicate, a `Vae` reassembled from a checkpoint
+carries the identical guarantee (`from_parts_round_trips_into_parts` and the per-invariant
+rejection tests).
+
+== Boundaries
+
+* Owns the residual unit, the config-driven encoder and decoder topologies, the
+  posterior head, amplitude-head activation, optional fine-detail residual heads, the
+  posterior reparameterization, the posterior's *analytic* per-dimension KL, and the
+  `Vae` composite that wires them. Owns no convolution internals (those are `causal`),
+  no filtered-noise synthesis internals (that is `noiseband`), and no *weighted
+  objective* or activation-time normalization
+  statistics (those are `helena-train`): the unweighted analytic KL is a `Posterior`
+  primitive here, but
+  summing it, weighting it by β, and combining it with the reconstruction term are the
+  reconstruction + KL objective's (`SYNTH-5a`, `helena-train::vae`). The post-hoc
+  active-subspace report is also training-side (`SYNTH-7`, `helena-train::active_rank`):
+  it reads the trained encoder and posterior KL, but it is not part of the model's
+  state or composition invariants.
+* The encoder (`SYNTH-4c`) stacks residual units between strided `causal` downsamplers;
+  the decoder (`SYNTH-4d`) stacks them between sub-pixel `causal` upsamplers and emits
+  `DecoderOutput`; the `Vae` (`SYNTH-4d`) turns that output into a waveform and closes
+  the loop; and `from_parts` (`SYNTH-5c`) is the
+  validated reload/reassembly inverse of `into_parts` (it uses the `Encoder::in_channels`
+  and `Decoder::latent_dim` accessors the channel/latent invariants re-check). The
+  identity-initialized FiLM variants keep known acoustic control outside the stochastic
+  latent. `frame_energy_film` modulates the latent before the decoder stack;
+  `frame_energy_body_film` projects features at latent rate, repeats the bounded scale
+  and shift after upsampling, and modulates the final body features immediately before
+  every output head. Each attributed forward retains a boundary-specific identity
+  ablation, the decoded zero-feature counterfactual, exact telescoping effects, and a
+  bounded modulation summary while ordinary decode remains single-path. The CLI keeps
+  each FiLM placement as one tagged state and measures signed energy and spectral
+  responsiveness for both counterfactual waveforms over the same exported denominator.
+  Streaming validates all conditioning before cache mutation. A streaming `Vae`
+  waveform path remains gated on a streaming `noiseband`
+  synth, whose current stage is full-sequence. The differentiable reconstruction
+  objective the whole backbone trains against is
+  link:../../../helena-train/src/diffusion/mod.adoc[`helena-train::mrstft`]
+  (`SYNTH-2`), consumed by the reconstruction + KL training objective (`SYNTH-5a`), which the `SYNTH-5b` trainer drives.
+
+== References
+
+* link:../../../../docs/lit-review/rave-streaming-continuous-latent-control-surface.md[Streaming RAVE-lineage brief] — the RAVE residual stack and the encoder-freeze / train-wide-expose-narrow recipe this backbone reimplements.
+* `todos.adoc` `SYNTH~1` (`CausalResBlock` is the shared building block; the config-driven `Encoder` completes `SYNTH-4c`; the `Decoder` amplitude network and the reparameterized `Vae` loop-closure complete `SYNTH-4d`; the two frame-energy FiLM placements supply matched known-control representation branches; the reconstruction + KL objective landed as `SYNTH-5a`, its training step is `SYNTH-5b`, and the post-hoc active-rank report is `SYNTH-7`).
+* Composed primitives: link:../causal/mod.adoc[`helena-model::causal`] (the convolutions) and link:../noiseband/mod.adoc[`helena-model::noiseband`] (the decoder output stage).

@@ -1,0 +1,30 @@
+[package]
+name = "helena-infer"
+description = "Generation pipeline, latent manipulation, and waveform decoding/export for helena."
+# Kept unpublished until further testing; only `helena` is released for now.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+helena = { workspace = true }
+helena-data = { workspace = true }
+helena-dsp = { workspace = true }
+helena-eval = { workspace = true }
+helena-io = { workspace = true }
+helena-model = { workspace = true, features = ["ndarray", "wgpu"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+hound = { workspace = true }
+rand = { workspace = true }
+rand_distr = { workspace = true }
+burn = { workspace = true, features = ["std", "ndarray"] }
+
+[dev-dependencies]
+helena-train = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }

@@ -1,0 +1,37 @@
+= Schema-8 stochastic physical-Haar result
+
+Status: rejected before training.
+
+The committed WGPU launcher ran the frozen 96-window corpus twice. Both runs
+failed closed after corpus freezing and before optimizer or checkpoint effects.
+The first run from `58af385b` exposed target 139, `LowMid` lane 0 frame 233, at
+`8.888324`, outside the topology's open `(-8, 8)` output support.
+
+Commit `6a466b19` retained that support and added complete-corpus diagnostics. The
+unchanged corpus contained 10,837 invalid values: `Low=0`, `LowMid=3293`,
+`HighMid=4408`, and `High=3136`. The worst finite value was target 2986,
+`HighMid` lane 1 frame 201, at `-31.318995`; no non-finite values were present.
+The cap is therefore structurally mismatched to the frozen normalized target
+distribution. Schema 8 must not be widened in place.
+
+The complete diagnostic was recreated from clean revision
+`07ad49dd990cd13791cf9c26ff3df21c915f9f9f` against the current source chain
+and recreated direct baseline. Corpus freezing completed in `17.7s` and
+reproduced all 10,837 violations, every per-band count, the worst coordinate,
+and its exact value. The launcher wrote `failed` with exit status 1; the empty
+staged training report, optimizer, and checkpoint were never published.
+
+Evidence:
+
+* First run:
+  `${HELENA_RUNS:-./helena-runs}/synth12-haar-macro-prior-stochastic-physical-haar-energy-mlp256-failed-cap8-first`
+* First `run.log` SHA-256:
+  `3dd04063b37a5fcf7c939e767a6be709b330ddd0e87548755069daaa9bb042c9`
+* Diagnostic run:
+  `${HELENA_RUNS:-./helena-runs}/synth12-haar-macro-prior-stochastic-physical-haar-energy-mlp256`
+* Diagnostic `run.log` SHA-256:
+  `b6c6e64aab46f34054c48524c72cf0c89b4899673a4a99d1b4107975bdccfd37`
+
+Next decision: version either a wider bounded output support or a different
+normalization/output parameterization. Do not drop violating cells, reinterpret
+either failed run as qualification evidence, or change schema-8 semantics.

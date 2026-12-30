@@ -13,10 +13,10 @@ hypotheses of `fixture_certified` (`hF` and its twelve record verdicts), unchang
 `ν = 1/20` the coefficient `M² / (2 ν)` of `relative_energy_le` is `40` per second
 (`fixture_gronwall_rate`).
 
-The class is the energy-from-zero coefficient class and contains complex coefficient paths. The
-correspondence of its real paths, for a mean-zero datum and forcing, with real distributional
-Leray-Hopf solutions on the torus that satisfy the energy inequality from zero is the Fourier
-equivalence of the RQ207 report, cited and not formalised here. -/
+The energy-from-zero coefficient class contains complex paths. Identifying its real paths,
+for a mean-zero datum and forcing, with real distributional Leray-Hopf solutions on the torus
+that satisfy the energy inequality from zero requires a separate Fourier equivalence.
+That correspondence is an external assumption. -/
 
 namespace Navier.Stokes3Analytic.WeakStrong
 

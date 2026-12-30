@@ -8,10 +8,8 @@
 // Keep Option/Result control flow and integer abs_diff explicit for Charon/Aeneas extraction.
 #![allow(clippy::question_mark, clippy::manual_abs_diff)]
 
-/// Maximum per-axis extent for periodic x-fastest cubical-to-Kuhn grids (`2^10`).
-pub const MAX_GRID_EXTENT: usize = 1 << 10;
-/// Maximum total site count for periodic x-fastest cubical-to-Kuhn grids (`2^20`).
-pub const MAX_GRID_SITES: usize = 1 << 20;
+use super::{MAX_GRID_EXTENT, MAX_GRID_SITES};
+
 /// Strict amplitude cap on periodic cubical cochain entries (`2^42`).
 pub const GRID_COCHAIN_LIMIT: i64 = 1_i64 << 42;
 
@@ -83,7 +81,8 @@ pub enum SimplicialReject {
     TetIncidenceMismatch,
     /// Closed-manifold verification received a mesh with nonempty induced boundary.
     MeshNotClosed,
-    /// A face had more than one incident tetrahedron of the same outward sign (non-manifold).
+    /// A face had more than one incident tetrahedron of the same outward sign (non-manifold), or
+    /// none in a bounded mesh.
     NonManifoldFace,
     /// Supplied boundary triangles were unsorted, duplicated, omitted, extra, or misoriented.
     BoundaryIncidenceMismatch,
@@ -206,8 +205,8 @@ pub struct ChainCsr<'a> {
 /// - The scratch-backed replay APIs ([`verify_closed_step`], [`verify_bounded_step`],
 ///   [`verify_relative_snapshot`], [`verify_relative_step`]) additionally verify oriented
 ///   3-pseudomanifold face degrees (at most one `+1` and one `-1` incident tetrahedron per
-///   face) and exact empty or matched induced boundary; vertex/edge-link manifoldness is an
-///   explicit caller precondition.
+///   face, and at least one in a bounded mesh) and exact empty or matched induced boundary;
+///   vertex/edge-link manifoldness is an explicit caller precondition.
 /// - Cell-local evaluators ([`verify_curl`], [`verify_divergence_free`], [`eval_helicities`],
 ///   [`eval_pairing12`], [`verify_cup_step`]) operate on arbitrary canonical oriented
 ///   tetrahedron chains without enforcing face-degree limits.

@@ -819,8 +819,8 @@ impl<'a> PendingGuardedDelay<'a> {
     pub fn status(&self) -> GuardedDelayStatus<'_> {
         self.phase.status()
     }
-
-    #[allow(clippy::result_large_err)] // Refusal retains the actual exclusive continuation inline.
+    #[cfg_attr(test, inline(never))]
+    #[allow(clippy::result_large_err)] // Err owns Self inline.
     pub fn replace_analysis<'p>(
         self,
         slabs: &'p [PolygonSlab<'p>],

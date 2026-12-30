@@ -987,16 +987,7 @@ fn record_test_directory(name: &str) -> PathBuf {
         "navier-bernstein-publication-{}-{name}",
         std::process::id()
     ));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&directory)
-            .unwrap();
-    }
-    #[cfg(not(unix))]
-    fs::create_dir(&directory).unwrap();
+    crate::publication_directory::create_fixture_dir(&directory);
     directory
 }
 
@@ -1177,8 +1168,8 @@ fn staging_directory_aliases_are_refused_and_ordinary_symlinks_are_replaceable()
 
     let view = directory.join("view");
     let regular_parent = directory.join("regular-parent");
-    fs::create_dir(&view).unwrap();
-    fs::create_dir(&regular_parent).unwrap();
+    crate::publication_directory::create_fixture_dir(&view);
+    crate::publication_directory::create_fixture_dir(&regular_parent);
     let ordinary_alias = view.join(RECORD_STAGING_DIRECTORY);
     symlink(&regular_parent, &ordinary_alias).unwrap();
     let name = "ordinary-link.bin";
@@ -1380,7 +1371,9 @@ fn missing_record_parents_preserve_dot_and_symlink_resolution() {
     use std::os::unix::fs::symlink;
 
     let directory = record_test_directory("missing-parent-dots");
-    fs::create_dir_all(directory.join("physical").join("child")).unwrap();
+    for path in ["physical", "physical/child"] {
+        crate::publication_directory::create_fixture_dir(&directory.join(path));
+    }
     symlink("physical/child", directory.join("alias")).unwrap();
     let destination = directory.join("missing/../alias/../new/deep/record.bin");
 

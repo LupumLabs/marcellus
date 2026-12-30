@@ -1,0 +1,371 @@
+= Expressive control from observed history
+:revdate: 2026-12-02
+:status: Research assessment
+
+A control becomes expressive when its effect survives a change of playing
+history, or when the player can deliberately use the difference. Build a
+matched-history response experiment first. Use its findings to write a finite
+phrase that listens during release and chooses how to restrike the same voice.
+An analytic voice with isolated pressure and shear pickups gives the experiment
+a positive control and deliberate blind spots before it measures a trained VAE.
+
+== Starting point
+
+The baseline at `9ba942d` has an offline Navier wavetable with continuous fluid
+state and scan phase through release and restrike. The pressure and shear gestures
+have reciprocal exact-null pickups. The intended harmonic power exceeds the
+other tested harmonics by a factor of 100. The quantized mix is the exact sum
+of the solos. These are useful controls for a measurement harness.
+See link:../../experiments/navier-wavetable/README.adoc[the experiment] and
+`experiments/navier-wavetable/src/tests.rs`.
+
+In the guarded VAE, `ControlRuntime` exclusively owns the cursor and one
+cached decoder. `measure_control_response` measures
+signed differences against an earlier window in one run. This establishes what
+changed over time. Attributing a change to an edit requires a paired run. The
+guarded runtime already uses the first complete signed-mean window meeting an
+inclusive threshold to choose one fixed edit. The cue records the window, the
+finalized PCM endpoint, and the accepted latent cut. Refusal preserves the
+selected edit. See link:control-evolution.adoc[clocked control evolution].
+
+== Measure the response to a gesture
+
+. Declare several playing histories, including a first attack, a different
+  attack, and a repeated attack during decay. Fix the checkpoint, surface, noise
+  asset and absolute phase, block geometry, channel layout, and intervention cut
+  across the experiment. For each history, open a fresh owner per arm and replay
+  its accepted projected latent prefix. Check it sample for sample where the
+  backend contract supports exact comparison. Pair each positive and negative
+  edit with an unedited release in that history.
+  Keep the full accepted trace through `finish`. Align paired PCM windows on
+  the absolute sample clock.
+. Retain signed time- or phase-referenced waveform projections beside perceptual
+  descriptors. A shared energy score can hide an opposite signed response. Use
+  zero and several signed edit magnitudes to expose a validity radius, saturation,
+  onset, and residual even response. Compare `AB` and `BA` on the same two
+  slots with a common suffix. Include each single edit in each slot so a
+  difference caused by placement can be distinguished from cross-edit interaction.
+  For each history, compute the signed edit-minus-release contrast. Compare
+  those contrasts across histories against a declared response range, or
+  against an explicit rule that predicts the response from a history read.
+. Make the proposed observation summary answer for future behavior. Search for
+  histories with the same summary and probe suffix but different future signed
+  output or different continuation availability. One exact alias with a future
+  gap greater than twice a declared error tolerance refutes a single predictor
+  within that tolerance. Near aliases need a declared quantization or continuity
+  bound. For a finite action catalogue, also check that every summary class
+  agrees on the whole action, including refusal. Keep conflicting pairs as
+  fixtures. Issy `63300b80` proves this factorization criterion for a Boolean
+  endpoint reader in `Verification/EndpointFactorization.lean`.
+. For an exact finite linear reference, let `C` and `F` read present and future
+  observations on the declared reachable difference space. Future reads factor
+  through the present precisely when `ker C` is contained in `ker F`. The
+  minimum number of added linear coordinates is the rank gained by stacking
+  `F` beneath `C`. For the VAE, estimate the local response to a bounded library
+  of pulse parameters using signed finite differences at several radii. Use
+  directions with small present and large future effect to generate further
+  interventions. Report conditioning, held-out residuals, and history coverage
+  with the estimate. The interpretation is local to the tested edit family.
+
+Max `794953a` exhibits three passive probes with equal terminal energy and
+opposite signed returns. `da9b235` gives a four-port example with the same
+fresh calibration and opposite signed returns when the exterior arm is
+terminated. `999fa2e` proves the minimum-rank statement for linear observations,
+and `4f63663` requires agreement on both signed output and availability when a
+future action can refuse. Sources are `proofs/Max/ReciprocalProbeOrder.lean`,
+`BathReturnCalibrationRegressions.lean`, `RemeshingObservationMemory.lean`, and
+`FrozenPatchReachableSummary.lean` in Max.
+
+For a small exact fixture, take `y[n] = x[n] + x[n-2]`. At a cut `c`, choose
+histories with `x[c-2]` equal to `+1` and `-1` and all other inputs zero. The
+most recent sample `y[c-1]` is identical. Under the same zero suffix the next
+sample is `+1` or `-1`. A test can use the pair to reject both a last-sample
+summary and a squared-return readout. The model retains the distinction in
+finite history even though the current read loses it.
+
+=== Calibrate with paired transverse strokes
+
+The link:../../experiments/navier-wavetable/README.adoc[analytic wavetable]
+now runs one matched experiment at sample 38,400. It uses three earlier
+histories on the same absolute scan clock. The surface can start at rest
+or be releasing a positive or a negative stroke. In each history, fresh
+owners replay the same prefix and continue through release, positive edit,
+or negative edit. The experiment verifies bitwise PCM equality up to the
+cut and an exact height null throughout every take. The 27 WAVs include
+each complete release through the common four-second horizon.
+
+Measure the signed projection of each velocity edit-minus-release trace
+against the rest positive trace on `[38400, 42240)`. Reference RMS must
+reach 0.01 of full scale. Positive and negative projections must be within
+`1e-6` of their respective unit targets in this calibration. This checks
+one signed response direction. Tests also compare the full quantized
+suffix with the corresponding signed reference trace.
+
+=== Use the decoder topology to place probes
+
+For `k` accepted whole blocks, block size `b` latent frames, upsample `u`, and
+synthesis hop `h`, the cached path finalizes `max(0, k*b*u*h - h)` PCM frames.
+After at least one accepted block, the held hop immediately follows this prefix.
+In the real interpolation law, the successor has its first nonzero weight at
+offset 1 in the held hop when `h > 1`. Bitwise comparison at zero weight
+requires the backend's arithmetic contract, including signed zeros. For
+`h = 1`, start the onset probe in the next block's own hop. At the initial
+cut, start at sample zero. Extend the probe into the new block to capture later
+response. A window may end earlier than the push that completes it. Place an
+edit at the actual next input cut and use the completed window as evidence. A
+short finish tail completes the offline evidence after the owner is consumed.
+
+The learned carrier's `CausalPlan` gives a candidate finite history bound for
+paired renders with aligned, equal-length projected inputs. Start at the first
+index `c` of their common suffix, immediately after the last unequal frame, or
+at zero for identical inputs. Report the equality bound as unavailable for a
+render with an empty common suffix. Walk the actual supported decoder topology.
+At a stride-one convolution with left context `l`, advance the first guaranteed
+equal index by `l`. At a subpixel upsampler with input left context `l` and
+factor `r`, map it to `(index+l)*r`. Use the later index at a residual join.
+Equal amplitudes from final index `a` give a candidate equal PCM suffix from
+`a*h` under identical noise phase, interpolation, and finish. A horizon shorter
+than that bound may leave no suffix to compare. Derive this with checked
+arithmetic from the admitted pure-carrier topology and verify the source mapping,
+polyphase boundaries, noise phase and tail against planted-pulse renders. Include
+two pulses with a temporary equal interval between them.
+Backend numerics and audible settling need separate measurements. Relevant
+Helena sources are
+`crates/helena-model/src/vae/decoder/config/topology.rs`,
+`crates/helena-model/src/noiseband/synth/mod.rs`, and
+`crates/helena-infer/src/vae/streaming.rs`.
+
+For a fixed `D`-sample motif against a `P`-sample carrier table, the first
+phase return occurs after `P / gcd(P, D)` motifs. With a periodic envelope
+after warm-up and a deterministic mix, `lcm(P, D)` is a sufficient PCM
+period. Use a live successor to finalize a seam in the loop experiment.
+Finishing each motif uses the held-last interpolation branch and changes
+the question. See link:../../proofs/LoopPhase.lean[the exact phase model].
+The cached CPU regression repeats a 24-sample motif across a 64-sample
+table. After warm-up it finds the bitwise return at eight motifs and a
+different final hop when it finishes at the comparison seam.
+
+=== Reuse a live timbre boundary
+
+Qualify a chosen path and successor in one continuing owner. Bind the witness
+to the starting history, exact timed commands, declared windows, actual
+successor and comparison horizon. A surviving abstract cycle can join
+different concrete states at a middle waypoint. Exclusion requires coverage
+of every allowed transition through the same anchored query.
+
+The link:../../proofs/TimbreRejoin.lean[rejoin checker] preserves the original
+timed command menu and its public outcome guarantees at a repeated seam.
+It checks each replacement outcome against an original outcome and relates
+their successors. Later feedback sees the actual public history of the tour.
+The six-state example preserves relative moves after one tour and returns
+exactly after two. Switching to absolute targets changes the enabled menu at
+the first seam. A deferred signed window carries both its remaining sample
+count and its accumulated sum to the actual live successor.
+
+Use accepted input and finalized PCM as distinct evidence. Apply the
+source-backed integer pattern to clock and extent checks. A live rejoin
+adapter must bind the model to admitted command bytes, source alignment,
+held state, receipt issuance and supported outcomes. Timed replay of a
+single voice supports the named windows and the tested continuation.
+
+=== Include the terminal response
+
+Judge a stopped accent through the first neutral command and its declared
+tail. A two-tap fixture with rail `32` fits the first three target samples
+using `[8, 16, 32]`, then its perturbed switch-off sample drops to `-63`.
+The row `[8, 4, 2, 1]` annihilates the complete model trace. A uniform
+per-sample error of one gives an upper row bound of `15`, below the target
+floor of `57`. A strict comparison with the floor supplies an exclusion.
+Bind the row and both bounds to the same ordered sample positions. For a
+learned voice, deriving a uniform bound over admitted commands is part of
+the qualification. See link:../../proofs/AccentExclusion.lean[the checked exclusion].
+
+== Compose a phrase around the accepted receipt
+
+The first instrument is a single voice with two observation sites. After an
+attack, listen during a bounded release to choose a short or a long restrike.
+Use a later return read together with the original attack read to shape the
+release after the restrike. The default release is part of the phrase and
+includes the deadline. Restarting opens a fresh owner and resets the noise
+phase. Repetition within the phrase preserves the live decoder and phase.
+
+* Admit one finite expression over existing hold and linear trajectories, with
+  sequence and bounded observation choice. Validate the complete expression
+  before opening the decoder. Check lexical references and the presence of both
+  reads on every path using them. Admit origins, clock and layout, whole-block
+  length, coverage at the earliest and latest possible cuts, and worst-path
+  visits, storage and preparation work. Reserve receipt storage before the
+  first push. Keep a fixed recipe with each read.
+* Each successful push owns an accepted input extent and a finalized PCM extent.
+  Mint a live observation receipt only from complete PCM already finalized by
+  this owner. Separate the lexical occurrence, observed half-open window, PCM
+  endpoint, and latent cut. Resolve each read by its issued slot on the same
+  owner. A joint predicate over two projections of one receipt uses the same
+  slot for both. A predicate over two occurrences resolves both slots from that
+  run. The consuming owner alone can install the selected edit.
+* Resolve the next trajectory before borrowing a prepared cursor step. A
+  refused push returns the same owner and frozen pending choice. A successful
+  push commits the exact advertised extent and returns its evidence once.
+  Execution failure retires the owner. Finish drains the accepted prefix by
+  value. Reserve wall-clock waiting, retry budgets and publication acknowledgments
+  for any future effectful adapter that actually performs those operations.
+
+Issy `9b3bd2e7` admits a complete finite continuation source before deriving a
+dependent record from the exact borrowed journal receipt. `63300b80` derives
+lexical read, select, and pause requests under local witness laws. On research
+branches, `8df57a3e` makes the same issued middle the origin of both projection
+reads and their joint predicate. These are precedents for lexical provenance
+and replay against the actual returned owner. The first Helena interpreter
+can keep private slots in a small consuming state machine. See
+`vave/src/continuation/sequence/receipt_bind.rs` and
+`NestedLetReplay.lean` and `ReceiptLetJoin.lean` under
+`proofs/Minerva/Minerva/Verification/` in Issy.
+
+Use a pure trace oracle for the pilot. Exhaustively enumerate short histories
+and property-test longer admitted traces. Check equality at the threshold, an
+empty first emission, a window split across emissions, a hit at the last
+editable cut, equal observations with different lexical origins, early finish,
+and repeated refusal before an edit. Test delivery partitioning for a fixed
+decoder block grid. Changing that grid can change the actual selection cut, so
+compare each grid to its own independently assembled offline render. Reuse the
+existing VAE fault regressions for terminal failure and the held tail.
+
+=== Check availability before linking voices
+
+The existing live runtime consumes one owner. At a future linked cut, a
+fixed dependency can require a receipt that a different owner issues only
+after its next successful push. A held-hop sample can be fixed in the
+mathematical interpolation and still be unavailable to the consuming
+guard. Two voices can each require a receipt from the other's next push.
+Neither push has its prerequisite in that state.
+
+The executable link:../../proofs/ReceiptScheduler.lean[receipt scheduler]
+finds a legal order or reports a checked cycle of unissued receipts. Its
+entries identify each pending push and its receipt at one cut. It counts
+prior issuance independently of the push having run. With the left receipt
+issued, the two-voice example pushes right then left. With neither receipt
+issued, a cycle rules out every complete order, including orders that start
+with unrelated ready pushes.
+
+Use this check once each dependency has a fixed receipt identity and a known
+producer at the cut. Model failures or changes in the required reads before
+using the result as an execution plan. If an early issuance is proposed,
+check the actual interpolation and backend arithmetic against every admitted
+successor, along with delivery once, refusal, and finish. A frame issued
+earlier survives a subsequent terminal failure. An explicit delay is another
+candidate when a score permits a later cue.
+
+== Certify a deadline separately from a choice
+
+Navier `4d15c48a` forecasts completion for a committed affine flux program with
+separate credits to realize it. `559d4f80` links original observation row
+words to outward intervals in a finite catalogue. The RQ340 working-tree
+sources, `fce7bbde` (`SparseDeadline`), and `0b90ecc9` (`TimedTransfer`)
+extend this direction to inherited errors, possible first labels and
+same-tick outcomes. The sparse deadline
+uses a fixed schedule, common family, and sound affine rows. Its real-weight
+existence result and its fixed-word certificate have different premises. See
+`proofs/Navier/HangingFaceFluxSource/RT0Episode/Source.adoc`,
+`FreeSurfaceResponseSurfaceObservationSource/Producer.lean`,
+`Endpoint/RemeshContact.lean`, `SparseDeadline.lean`, and `TimedTransfer.lean`.
+
+Keep the first phrase's executed predicate deterministic on its actual PCM.
+If a later consumer needs to act against a bounded family, compile signed
+score intervals with threshold and arithmetic uncertainty included. For an
+inclusive zero threshold, `lo >= 0` establishes a hit, and `hi < 0`
+establishes a miss. A straddling interval leaves the result unresolved.
+An exact first decision needs earlier misses and agreement on the complete
+first label batch under the same family. At a shared edit cut, order admitted
+compatible edits explicitly or choose a single declared priority. A guarantee
+that *some* guard fires by a sample deadline is weaker. For instance, scores
+`t` and `-t` at two successive windows always have a nonnegative member for
+`t` in `[-1,1]`, with different first windows on opposite sides of zero.
+Where a reference changes, retain the common prefix and charge inherited
+error, new error, and the discrepancy between references at the actual cut.
+Possible decisions can be reported when exact selection remains unresolved.
+
+Share raw measurements when qualifying joint responses. Max `a1d6354`
+accounts for reuse of noisy rows in the combined linear coefficients. For
+example, `(m1-m0) - (m2-m0)` cancels the same baseline's error. Max `16b93c4`
+gives a covariance composition law in common signed coordinates and a fixture
+where independent calibration hides a change under correlated feeds. Test
+same and opposite polarity schedules with unchanged axis marginals before
+assuming separately useful axes work together. A fitted covariance describes
+joint variation. A deterministic guard bound needs its own evidence.
+
+== Growth paths with concrete consumers
+
+* Give an artist a repeatable pressure and shear articulation by trying a
+  small passive modulator before the latent surface. Couple state and input
+  through an orthogonal port map. In Max's ideal two-mode release, a mode with
+  retention amplitude `r` keeps `r^2 E` and emits `(1-r^2) E` through its exit
+  port. Summing the balances bounds the released port energy by the initial
+  stored energy under zero input. Compare with the Navier voice and test
+  repeated attacks, polarity, cross-talk, decay, and rounding. Before latent
+  projection this bounds control energy. Measure PCM energy and articulation
+  separately.
+* If nested motifs need flexible durations, Issy `2d895aed` gives a finite
+  path-cut solver for exact unary domains and monotone inflationary adjacent
+  bounds `x <= y <= H(x)`. Its greatest feasible tuple and retained intermediate
+  cuts apply to one bounded realized occurrence word. `6433ac90` covers finite
+  holes in the unary domains. Use it offline when latest feasible cuts are the
+  desired policy. Keep occurrence ordinals when different marks share a frame.
+  Use equality for exact cut lifts and containment for windows inside one
+  emission. A strict minimum dwell, adaptive choices based on future PCM, and
+  shared polyphony each need additional admission semantics.
+* Keep checked composition in `helena-infer`, deterministic time geometry in
+  `helena`, and evaluation artifacts off the live path. A useful durable report
+  would bind canonical configuration and actual source words using the existing
+  provenance vocabulary. A bounded transition proof can cover cursor geometry,
+  same-origin reads, and selection order. Rust integration tests cover the
+  consuming owner and actual PCM. A new expression dependency or public score
+  format should follow evidence from the first playable phrase.
+
+=== Catch or reinforce a ringing note
+
+The link:../../proofs/RingTouch.lean[quadrature model] gives one expressive
+target. Read a finalized release window and transport its two signed
+quadratures to a fixed future measurement cut. Choose the signed axis
+with the largest observed projection. If some true projection is at least
+`r` and the read and transport error is at most `e` on each axis, the
+chosen true projection is at least `r - 2e`.
+
+For an additive pulse along that axis, a signed setting `k` changes
+squared quadrature magnitude by `2k * projection + k^2`. A bounded range
+`[-K, K]` with `K <= r - 2e` gives strictly increasing energy for integer
+settings. With a uniform per-setting error bound `eta`, adjacent settings
+remain ordered when `2eta < 2(r - 2e - K) + 1`. Negative settings can
+catch the ring and positive settings can reinforce it. A stale read after
+half a turn reverses these roles in the fixture. The same initial energy
+can hide opposed phases for a controller with only one fixed score.
+
+The analytic stroke uses one fixed phase profile. Try two independent
+profiles of the same transverse mode with equal duration and matched
+limits. At the same cut, measure their signed effects against release and
+require a useful non-collinear response before qualifying this controller.
+Keep the owner and scan phase through the cue and measure in a declared
+window. Compare against a fixed-score policy on histories with the same
+information available to it. A controller with a sufficiently accurate
+state model and known history can predict the direction itself.
+
+== First acceptance boundary
+
+Use the analytic fixture to qualify the paired experiment, then run matched
+edits against an initialized cached VAE and an eligible frozen checkpoint.
+Record the exact checkpoint, surface,
+backend, thresholds, windows, signed responses, nondetections, and aliases.
+Set detectable response, repeatability, and cross-talk limits before held-out
+evaluation. Require the signed edit-minus-release contrasts on held-out
+histories to meet the declared range or history-dependent response rule. Include
+a sign reversal after a different attack as a negative control for a gesture
+declared stable. Use exact signed/null tests for the analytic oracle and report
+empirical strength and uncertainty for learned controls. Onset and settling are
+sample-time measurements. Separately measure end-to-end wall-clock latency on
+the target GPU against the PRD's morph budget.
+
+Use the successful experiment to select the two reads for the first phrase.
+The acceptance render is the same continuing voice with an independently
+predicted cut and complete PCM through finish, including a listenable miss
+and a restrained, audible restrike. If the checkpoint cannot discriminate the
+gestures reliably, keep the analytic instrument and return the learned
+counterexamples before exposing named semantic coordinates.

@@ -63,7 +63,7 @@ private theorem energy_eq (metric : Metric) (p : Slice I32) :
 
 private theorem pairing_spec (work : WorkCurlRows) (y : Slice I64)
     (bound : work.rhs.length ≤ 64) (shape : y.length = work.rhs.length) :
-    ∃ out : I128, work_curl.kernel.dot work.rhs 0#usize 1#usize y = ok out ∧
+    ∃ out : I128, strided.dot work.rhs 0#usize 1#usize y = ok out ∧
       out.val = CurlBudgetCertificate.intPairing (workVector work y) (workRhs work) := by
   have valid (i : Nat) (hi : i < y.length) :
       (0#usize : Usize).val + i * (1#usize : Usize).val < work.rhs.length := by

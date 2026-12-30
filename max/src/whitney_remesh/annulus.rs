@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{RationalValue, ellipsoid_curl::Rational};
+use crate::ellipsoid_curl::{Rational, RationalValue};
 
 use super::{
     OldEdge, PlanarApplyError, PlanarCoarseField, PlanarWhitneyRemap, PlanarWriteError,

@@ -246,7 +246,7 @@ def terminal_cover.kernel.limit
   ok { lo := i, hi := i1 }
 
 /-- [mhd::terminal_cover::kernel::excluded]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 223:0-244:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 223:0-250:1 -/
 def terminal_cover.kernel.excluded
   (c : terminal_cover.kernel.Cell) (rules : terminal_cover.kernel.Rules)
   (r : terminal_cover.kernel.Interval) (g : terminal_cover.kernel.Interval)
@@ -276,14 +276,20 @@ def terminal_cover.kernel.excluded
     let i13 ← terminal_cover.kernel.mul g i12
     let i14 ← terminal_cover.kernel.scale 2#i128 i13
     let bottom ← terminal_cover.kernel.sub i11 i14
-    let i15 ← terminal_cover.kernel.limit block.top top
-    let i16 ← terminal_cover.kernel.limit block.bottom bottom
-    terminal_cover.kernel.negative_minor
-      { block with top := i15, bottom := i16 }
+    let top1 ← terminal_cover.kernel.limit block.top top
+    let bottom1 ← terminal_cover.kernel.limit block.bottom bottom
+    if top1.hi < top1.lo
+    then ok true
+    else
+      if bottom1.hi < bottom1.lo
+      then ok true
+      else
+        terminal_cover.kernel.negative_minor
+          { block with top := top1, bottom := bottom1 }
   else terminal_cover.kernel.negative_minor block
 
 /-- [mhd::terminal_cover::kernel::block14]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 246:0-279:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 252:0-285:1 -/
 def terminal_cover.kernel.block14
   (c : terminal_cover.kernel.Cell) (endpoint : terminal_cover.kernel.Endpoint)
   (rules : terminal_cover.kernel.Rules) :
@@ -334,7 +340,7 @@ def terminal_cover.kernel.block14
     { top := i22, bottom := i25, cross := i28 }
 
 /-- [mhd::terminal_cover::kernel::block23]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 281:0-314:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 287:0-320:1 -/
 def terminal_cover.kernel.block23
   (c : terminal_cover.kernel.Cell) (endpoint : terminal_cover.kernel.Endpoint)
   (rules : terminal_cover.kernel.Rules) :
@@ -385,7 +391,7 @@ def terminal_cover.kernel.block23
     { top := i22, bottom := i25, cross := i28 }
 
 /-- [mhd::terminal_cover::kernel::budget]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 317:0-325:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 323:0-331:1 -/
 def terminal_cover.kernel.budget
   (c : terminal_cover.kernel.Cell) (cap : Std.I128) : Result Bool := do
   let r ← terminal_cover.kernel.wide c.rho
@@ -405,7 +411,7 @@ def terminal_cover.kernel.budget
   ok (cost.lo > i7)
 
 /-- [mhd::terminal_cover::kernel::dual]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 327:0-334:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 333:0-340:1 -/
 def terminal_cover.kernel.dual
   (c : terminal_cover.kernel.Cell) (cap : Std.I128) : Result Bool := do
   if cap <= 201#i128
@@ -425,7 +431,7 @@ def terminal_cover.kernel.dual
   else ok false
 
 /-- [mhd::terminal_cover::kernel::axis]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 336:0-346:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 342:0-352:1 -/
 def terminal_cover.kernel.axis
   (c : terminal_cover.kernel.Cell) (at1 : terminal_cover.kernel.Axis) :
   Result terminal_cover.kernel.Span
@@ -440,7 +446,7 @@ def terminal_cover.kernel.axis
   | terminal_cover.kernel.Axis.T => ok c.t
 
 /-- [mhd::terminal_cover::kernel::replace]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 348:0-358:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 354:0-364:1 -/
 def terminal_cover.kernel.replace
   (c : terminal_cover.kernel.Cell) (at1 : terminal_cover.kernel.Axis)
   (s : terminal_cover.kernel.Span) :
@@ -456,7 +462,7 @@ def terminal_cover.kernel.replace
   | terminal_cover.kernel.Axis.T => ok { c with t := s }
 
 /-- [mhd::terminal_cover::kernel::visit]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 360:0-400:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 366:0-406:1 -/
 def terminal_cover.kernel.visit
   (c : terminal_cover.kernel.Cell) (nodes : Slice terminal_cover.kernel.Node)
   (pos : Std.Usize) (depth : Std.U8) (rules : terminal_cover.kernel.Rules) :
@@ -529,7 +535,7 @@ def terminal_cover.kernel.visit
 partial_fixpoint
 
 /-- [mhd::terminal_cover::kernel::ordered]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 402:0-410:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 408:0-416:1 -/
 def terminal_cover.kernel.ordered
   (c : terminal_cover.kernel.Cell) : Result Bool := do
   if c.a.lo <= c.a.hi
@@ -551,7 +557,7 @@ def terminal_cover.kernel.ordered
   else ok false
 
 /-- [mhd::terminal_cover::kernel::check]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 412:0-429:1 -/
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 418:0-435:1 -/
 def terminal_cover.kernel.check
   (root : terminal_cover.kernel.Cell)
   (nodes : Slice terminal_cover.kernel.Node)
@@ -589,7 +595,7 @@ def terminal_cover.kernel.check
           terminal_cover.kernel.CoverError.InvalidRoot)
 
 /-- [mhd::terminal_cover::kernel::verify_cell]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 435:0-444:1
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 441:0-450:1
     Visibility: public -/
 def terminal_cover.kernel.verify_cell
   (root : terminal_cover.kernel.Cell)
@@ -599,7 +605,7 @@ def terminal_cover.kernel.verify_cell
   terminal_cover.kernel.check root nodes { cap := 200#i128, coupled := false }
 
 /-- [mhd::terminal_cover::kernel::SEARCH]
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 447:0-470:2
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 453:0-476:2
     Visibility: public -/
 @[global_simps, irreducible]
 def terminal_cover.kernel.SEARCH : terminal_cover.kernel.Cell :=
@@ -614,7 +620,7 @@ def terminal_cover.kernel.SEARCH : terminal_cover.kernel.Cell :=
   }
 
 /-- [mhd::terminal_cover::kernel::verify_global]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 473:0-475:1
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 479:0-481:1
     Visibility: public -/
 def terminal_cover.kernel.verify_global
   (nodes : Slice terminal_cover.kernel.Node) :
@@ -623,7 +629,7 @@ def terminal_cover.kernel.verify_global
   terminal_cover.kernel.verify_cell terminal_cover.kernel.SEARCH nodes
 
 /-- [mhd::terminal_cover::kernel::CAP_SEARCH]
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 478:0-504:2
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 484:0-510:2
     Visibility: public -/
 @[global_simps, irreducible]
 def terminal_cover.kernel.CAP_SEARCH : terminal_cover.kernel.Cell :=
@@ -638,7 +644,7 @@ def terminal_cover.kernel.CAP_SEARCH : terminal_cover.kernel.Cell :=
   }
 
 /-- [mhd::terminal_cover::kernel::verify_cell_at]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 508:0-517:1
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 514:0-523:1
     Visibility: public -/
 def terminal_cover.kernel.verify_cell_at
   (cap : terminal_cover.kernel.CostCap) (root : terminal_cover.kernel.Cell)
@@ -648,7 +654,7 @@ def terminal_cover.kernel.verify_cell_at
   terminal_cover.kernel.check root nodes { cap := cap.units, coupled := true }
 
 /-- [mhd::terminal_cover::kernel::verify_global_at]:
-    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 520:0-522:1
+    Source: 'proofs/../src/certs/kyp_stein/rank_one/terminal_cover/kernel.rs', lines 526:0-528:1
     Visibility: public -/
 def terminal_cover.kernel.verify_global_at
   (cap : terminal_cover.kernel.CostCap)

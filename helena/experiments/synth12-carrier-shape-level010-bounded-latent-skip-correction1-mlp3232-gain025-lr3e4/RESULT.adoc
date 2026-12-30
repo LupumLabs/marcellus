@@ -1,0 +1,98 @@
+= Result: factorized carrier passes the amplitude-and-variation contract
+
+Run date:: 2026-07-20
+Git revision:: `04ce5d727f690cb63fb7a4a868b1151326655894`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:9acbe99aefb50216408a11277ea5698cdfd956763d289182eed3672080569cd6`
+Config:: `sha256:bf3116f3de6fc8139f105f90922cc3a473f69aa8e3cc3ac38e45388c2608a52d`
+Train report:: `sha256:26ae67a9a11e3a2cbb498028bfaeaaab6860423dbf73a989fab34c91b514fbc6`
+Active-rank report:: `sha256:bff4d7e94bf3a8dcccd646e5fdbbb216fc33d38ddbd0728d6ab559fd46452973`
+Active-rank artifact:: `sha256:e10f13201b0f6139b041fd994dbc00396f963939502e3f34b1c3d4c23788f697`
+Reconstruction report:: `sha256:8b17e42be0a7f708eebb117108f8cb3bdeb03d8514229de754039008fae5c469`
+
+== Outcome
+
+Training completed all 1152 steps in `769.5s` without a non-finite optimizer
+step or failure marker. The step-1152 final checkpoint was best with epoch mean
+loss `3.479552` over 384 windows; final loss was `3.777573`. All three reports
+agree on recipe, config, WGPU backend, three input digests, and the 384-window
+denominator. Active rank was `6/16` over 144,000 observations.
+
+Across the fixed six reconstruction pairs, mean original RMS was `0.0080168`,
+mean reconstruction RMS was `0.0054555`, and mean error RMS was `0.0097912`.
+Mean per-pair reconstruction and error RMS ratios were `0.77393x` and
+`1.28581x`. Reconstruction RMS ranged from `0.0054261` to `0.0054829`, a
+`1.04197%` relative range. Energy tracking was `+0.95744`; spectral tracking was
+`+0.25451`. Mean SI-SNR was `-44.95 dB`.
+
+[cols="2,1,1,1",options="header"]
+|===
+|Criterion |Required |Observed |Result
+
+|Training horizon
+|1152 finite steps
+|1152 finite steps
+|Pass
+
+|Active rank
+|At least `6/16`
+|`6/16`
+|Pass
+
+|Mean reconstruction RMS ratio
+|Below `3.868x`
+|`0.77393x`
+|Pass
+
+|Mean error RMS ratio
+|Below `4.019x`
+|`1.28581x`
+|Pass
+
+|Reconstruction-RMS relative range
+|At least `0.3932%`
+|`1.04197%`
+|Pass
+
+|Energy tracking
+|Positive
+|`+0.95744`
+|Pass
+
+|Spectral tracking
+|Positive
+|`+0.25451`
+|Pass
+|===
+
+== Matched comparison
+
+Against the retained direct-carrier baseline, the factorized carrier reduced
+the mean reconstruction ratio from `3.8680x` to `0.77393x` and the mean error
+ratio from `4.0192x` to `1.28581x`. Reconstruction-RMS relative range increased
+from `0.3932%` to `1.04197%`, or `2.65x`. Energy tracking remained comparable
+(`+0.94864 -> +0.95744`). Spectral tracking weakened
+(`+0.48719 -> +0.25451`) but retained the required positive alignment. Mean
+SI-SNR improved from `-46.33 dB` to `-44.95 dB`.
+
+The carrier remained the dominant output stratum with mean RMS `0.0053534`, or
+`0.9813x` final waveform RMS. Its RMS relative range was `1.0812%`. Fine-detail
+mean RMS was `0.0010480`, or `0.1921x` final waveform RMS, but its relative
+range was only `0.01194%`; the mean learned latent-skip effect was
+`0.00000880`. The carrier intervention repaired amplitude balance and output
+variation without making the residual path materially input-specific. Additive
+render residual stayed below `1.42e-10` RMS.
+
+== Decision
+
+Accept `shape_and_level` with `max_level = 0.1` as the SYNTH-12 evidence carrier
+parameterization. It passes the contract fixed before training and removes the
+direct carrier's gross over-loudness without rank or signed-tracking collapse.
+Do not sweep the level cap or revisit the rejected carrier, conditioning, or
+variation-objective interventions.
+
+The remaining quality gap is no longer base-carrier amplitude. Error RMS still
+exceeds original RMS, spectral tracking is weaker than the retained baseline,
+and the fine-detail/latent-skip path remains nearly invariant. Selecting the
+next residual-information intervention, or changing the default carrier for
+new configurations, is a separate architecture and compatibility decision.

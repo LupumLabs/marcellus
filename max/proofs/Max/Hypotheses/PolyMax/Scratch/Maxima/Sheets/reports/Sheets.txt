@@ -1,0 +1,340 @@
+REPORT -- angle "SHEETS OF THE CHARGE MAP" (fifteenth session, 19 Dec 2026)
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.QMxaxmiE
+Nothing under /Users/alp/max was edited. Lib.lean is an unmodified copy of the falsify scout's
+  library.
+
+0. FRAME AND NOTATION
+a = (0,0), b = (d,0), x = (xi,eta), positive sites p_k = (xi_k,eta_k), charges q_k > 0.
+r_a, r_b, r_k distances from x. P = sum q_k/r_k. f = P - alpha/r_a - beta/r_b.
+H+ = {eta>0}, H- = {eta<0}. m_s = number of positive sites in H_s, M_s = maxima in H_s (s = +,-).
+Weights w_k = q_k/r_k^3, A = alpha/r_a^3, B = beta/r_b^3, W+ = sum w_k, W = W+ - A - B.
+F(x) = (alpha(x),beta(x)) the charge map, H(x) the Hessian of f at charges F(x), K = {H(x) < 0}.
+t = (t_a,t_b) = (r_a^2,r_b^2); u = (u_a,u_b) = (1/r_a,1/r_b); y = (y_a,y_b,y_c) = (t_a,t_b,1).
+On one half-plane x -> t is a diffeomorphism onto T = {zeta > xi^2} (convex; (xi,zeta) is affine in
+  t)
+and x -> u a diffeomorphism onto U = u(T) (not convex: it misses a convex set near r_a + r_b = d).
+"One-sided" = all positive sites in the open half-plane H+ (then maxima can only be in H-, P1).
+Labels: Paper = complete proof here; Sketch; Float = numerical evidence (program, command);
+Conjecture; Refuted. [LEAN-READY] marks statements about planar maps that can be typed as they
+  stand.
+
+1. WHAT WAS FOUND, IN SHORT
+(i)  The route "one Rims structure, tangency count Lambda(n) <= 2m+1" is closed: R1.
+(ii) K is the set where P, written in u, is strictly concave (P15), and there is an exact formula
+     for that Hessian with three "edge weights" (E1; algebra checked by Lean in Stmt.lean).
+(iii) For a one-sided configuration P is, on H-, the potential of a POSITIVE measure on the plane
+  PI'
+     through line ab perpendicular to PI (B1). Each point of PI' gives a function of u that is
+       either
+     concave everywhere or concave nowhere (A1, A2). This explains the lobe and gives a theorem with
+     any number of charges (A1), but not yet for sites of PI.
+(iv) Numerically, for one-sided configurations K is convex in u (358 configurations, m = 1,2,4,8,
+     1.43 million pairs, no failure). Since P is strictly concave in u on K this would give M <= 1
+     for every one-sided configuration and a two-line proof of the m = 1 injectivity. Conjecture C1.
+(v)  In every example with M >= 2 (24 beds, 4 scout files, 2 new family hits) all maxima lie on one
+     side s of line ab and M_s <= m_s + 1. Conjectures C2, C3; C2 + C3 imply M <= m.
+(vi) M <= m itself is NOT proved. No new hypothesis-free bound on M was obtained.
+
+2. PAPER CLAIMS
+
+P1 (weight identity) [LEAN-READY]. At an equilibrium x off line ab (any charges alpha, beta):
+    eta * W = Y(x),   Y(x) := sum_k q_k eta_k / r_k^3 .
+Proof. Equilibrium: sum_k w_k (x - p_k) = A (x-a) + B (x-b). Second coordinate: W+ eta - Y = (A+B)
+  eta.
+Consequences: tr H = W, so a maximum has eta*Y < 0; if all positive sites are in H+ then every
+equilibrium in H+ has W > 0 (no maximum) and every equilibrium in H- has W < 0 (maximum or saddle,
+never a minimum). Float check: 24 beds, relative error <= 3e-15 (id_beds.txt).
+Lean: the plane analogue of Twin.side_light; feeds the hypothesis "which half-plane" of any
+statement on K.
+
+P2 (convexity in t). On {eta*Y <= 0}:  Hess_t P >= (3/P) grad_t P (grad_t P)^T >= 0; equivalently
+P^(-2) is concave in t there. For a one-sided configuration this holds on all of H- and Hess_t P >
+  0.
+Proof. l_k := r_k^2 = S_k(t) + 2 eta_k r(t) on H-, S_k affine, r = |eta| = sqrt(zeta - xi^2)
+  strictly
+concave (det Hess r = 1/(4 r^4), trace < 0). Hess P = (3/4) sum q_k l_k^(-5/2) grad l_k grad l_k^T
+- Y Hess r. The first term is >= (3/P) g g^T by Cauchy-Schwarz, the second is >= 0 iff Y >= 0.
+Float: ./s1 p2 300 1 3 etc. (p2.txt): min eigenvalue ratio >= +5e-10 on 80 000 points.
+
+P3 (signs) [LEAN-READY]. If H(x) <= 0 then alpha(x), beta(x) >= 0; if H(x) < 0 they are > 0.
+Proof. For the unit n orthogonal to x-a:  n^T H n = 3 sum w_k (e_k.n)^2 - W - 3 B (e_b.n)^2,
+(e_b.n)^2 > 0 off the line, W = tr H <= 0. Same at b. So K lies in F^(-1)(open quadrant).
+
+P4 (frontier is fold). D_x F = J^(-T) H with J = du/dx invertible off the line, so on the frontier
+  of
+K inside an open half-plane det DF = 0. (Lean: Offplane.fold, crest_iff.)
+
+P5 (line ab). H_etaeta = c+ - W (1 - 3 eta^2 g2) - 3 eta^2 (E1 g1 + W+ g2),
+c+ = 3 sum q_k (eta-eta_k)^2 / r_k^5, g1 = (1/r_a^2 - 1/r_b^2)/d, g2 = ((d-xi)/r_a^2 + xi/r_b^2)/d,
+E1 = first coordinate of sum w_k (x-p_k). Hence near a compact part of the line without sites:
+W <= 0 gives H_etaeta > 0, W > 0 gives tr H > 0; K stays away.
+
+P6 (near a negative site). With phi the polar angle of x at a and n orthogonal to x-a, if W < 0:
+    n^T H n >= (1/|sin phi|) ( |Y|/r_a - 3 d (|E1|+|E2|)/r_b^2 ).
+So if Y(a) = sum q_k eta_k/|a-p_k|^3 is not 0, K misses a punctured disc at a. Same at b.
+
+P7 (positive sites off the line). W -> +infinity at p_k, so K misses a neighbourhood. (A positive
+site ON line ab was treated only by the formula P5; take "no positive site on line ab" as a
+hypothesis.)
+
+P8 (infinity). E2 xi - E1 eta = sum q_k (xi_k eta - eta_k xi)/r_k^3 = O(R^-2), so B = O(R^-3/|sin
+  phi|),
+while W = Y/eta ~ Q1/(R^4 sin phi), Q1 = sum q_k eta_k. If Q1 is not 0, n^T H n > 0 for large R: K
+  is
+bounded.
+COROLLARY (compactness) [LEAN-READY]. If Y(a), Y(b), sum q_k eta_k are all nonzero and no positive
+site is on line ab, the closure of K is a compact subset of PI minus (line ab and sites), its
+frontier consists of fold points, and F is continuous on it. These are the fields opn, compact,
+cont of the Lean structure Rims; the three numbers are one Moebius-covariant condition at a, b,
+infinity. If Y(a) = 0 a component of K can reach a; its image hugs {alpha = 0}; cut it off and use
+Line.injOn_crease, or perturb.
+
+P9 (Kelvin moments) [LEAN-READY]. For any charges c_j at sites s_j and x not a site put
+y_j = (s_j - x)/|s_j - x|^2, m_j = c_j/|s_j - x|. Then
+    f(x) = sum m_j,  grad f(x) = sum m_j y_j,  Hess f(x) = sum m_j (3 y_j y_j^T - |y_j|^2 I).
+(Value, field and Hessian are the monopole, dipole and quadrupole of the inverted charges.)
+Inversion at x sends line ab to a circle through 0, a*, b*, the half-plane not containing x to its
+disc. With the level v as a third negative charge at 0: x is a maximum at level v iff the signed
+measure has zero mass, zero first moment and negative quadrupole. Two consequences:
+ (a) tr H = sum over positive sites of m_k * (power of y_k for that circle): P1 again;
+ (b) with beta_j(y) the barycentric coordinates of y in the triangle (a*,b*,0) and
+     C(y) = sum_j beta_j(y) n_j n_j^T - y y^T (n_j the three vertices):
+     -H/3 = D - (tr D / 3) I,  D = sum_k m_k C(y_k);  K = { lambda_min(D) > tr D / 3 },
+     a round convex cone in the 3-space of symmetric matrices (this is |Xi| < 1/3).
+
+P10 (hyperbolic form). On H- with the Poincare metric, B_j the Busemann functions of a, b, infinity,
+pbar the mirror image of p in H+:  1/|x-p| = sech(d(x,pbar)/2) / (2 sqrt(|eta| eta_p)),
+for p in H-:  1/|x-p| = csch(d(x,p)/2) / (2 sqrt(|eta eta_p|)), 1/r_a = (|eta| e^(B_a))^(-1/2).
+So |eta|^(1/2) (f - v) = sum qt_k sech(d_k/2) [+ csch terms] - sum_j gamma_j exp(-B_j/2):
+three negative charges at the ideal points a, b, infinity with charges (alpha, beta, v) on equal
+footing. u is, projectively, [exp(-B_a/2) : exp(-B_b/2) : exp(-B_c/2)]; the u-lines through a
+coordinate vertex are the geodesics orthogonal to a side of the ideal triangle (circles centred
+at a, at b, Apollonius circles); straight lines in t are all geodesics.
+(Delta + 1/4) of the left side = -(1/4) sum qt_k sech^3 + (1/4) sum csch^3 terms: P1 once more.
+
+P11 (weight map). For a one-sided configuration x -> (A(x),B(x)) is injective on H-.
+Proof. (A,B) = -2 grad_t G(t) with G = P as a function of t, strictly convex on the convex set T
+  (P2).
+(This does not give injectivity of F = (A r_a^3, B r_b^3); the monotonicity inequality it yields is
+satisfied automatically by two points with equal charges.)
+
+P15 (K is the concavity set in u) [LEAN-READY]. Hess_u P = J^(-T) H(x) J^(-1). So K = {u : Hess_u P
+  < 0},
+f = P - alpha u_a - beta u_b, F = grad_u P. If two points of K are joined by a u-segment along which
+P is concave (in particular if the segment stays in K) they have different F. Hence:
+    K convex in u  ==>  F injective on K  ==>  at most one maximum in that half-plane.
+Lean: Stmt.lean, grad_injOn_of_strictConcave (statement typechecks, proof sorry).
+
+E1 (edge-weight form of the Hessian in u) [LEAN-READY; algebra proved in Lean, Stmt.lean].
+Let G be the positive potential as a function of y = (y_a,y_b,y_c), homogeneous of degree -1/2
+(G(t_a,t_b,1) = P), G_ij its second derivatives, and Phat(u) = G(u_a^-2,u_b^-2,u_c^-2). For a
+variation eps of u put delta_i = eps_i/u_i. Then, for EVERY configuration and both half-planes,
+    D^2 Phat (u)[eps,eps] = -4 sum_{i<j} y_i y_j G_ij (delta_i - delta_j)^2 .
+In the chart u_c = 1 (delta_c = 0) this is the Hessian of P in u. With the edge weights
+    E_c = t_a t_b G_ab,  E_b = t_a G_ac,  E_a = t_b G_bc,
+    G_ac = -(3/2) G_a - t_a G_aa - t_b G_ab,  G_bc = -(3/2) G_b - t_a G_ab - t_b G_bb  (Euler),
+    x in K  <=>  E_a E_b + E_b E_c + E_c E_a > 0  and  E_b + E_c > 0 .
+In particular G_ab > 0, G_ac > 0, G_bc > 0 at x implies x in K.
+Proof. Chain rule: d^2 Phat = 4 sum G_ij y_i y_j delta_i delta_j + 6 sum G_i y_i delta_i^2; Euler's
+relation sum_j y_j G_ij = -(3/2) G_i turns the second sum into -4 sum_ij y_i y_j G_ij delta_i^2.
+A form E_c (x-y)^2 + E_a y^2 + E_b x^2 is positive definite iff e2(E) > 0 and E_b + E_c > 0.
+Lean (compiled, no sorry): Scratch.edge_form, Scratch.triangle_form_pos in Stmt.lean
+  (cd /Users/alp/max/proofs && lake env lean
+    /Volumes/helio-clytie/scratch/max/tmp/max.QMxaxmiE/Stmt.lean).
+Float: ./s8 edge 1 60 1; ./s8 edge 3 60 2; ./s8 edge 6 60 3 (edge.txt): 72 000 random points of both
+half-planes, two-sided configurations, criterion against tr<0, det>0: 0 mismatches; the
+33 points with all mixed derivatives positive are all in K; (alpha,beta) = -2 t^(3/2) grad_t G
+to rounding.
+If G = l^(-1/2) with l = lam.y linear, then y_i y_j G_ij = (3/4) l^(-5/2) c_i c_j, c_i = lam_i y_i:
+the form is (3 l^(-5/2)) sum_{i<j} c_i c_j (delta_i - delta_j)^2.
+
+B1 (boundary representation of a one-sided configuration). Let PI' be the plane through line ab
+perpendicular to PI, coordinates (xi0, zeta0). For p in H+ and x in the closed half-plane H-:
+    1/|x-p| = integral over PI' of  [eta_p / (2 pi |omega-p|^3)] / |x-omega|  dA(omega)
+(the Poisson integral, at p, of the harmonic function 1/|. - x|). For omega = (xi0,zeta0) in PI' and
+x in PI, Stewart's theorem gives, with theta = xi0/d,
+    |x-omega|^2 = (1-theta) r_a^2 + theta r_b^2 + zeta0^2 - d^2 theta (1-theta) = lam(omega).y ,
+LINEAR in y. So for a one-sided configuration, on H-,
+    G(y) = integral (lam.y)^(-1/2) d nu(lam),  nu >= 0,
+lam = (lam_a,lam_b,lam_c) ranging in the open round cone {lam_a + lam_b > 0,
+d^2 lam_a lam_b + lam_b lam_c + lam_c lam_a > 0} (at most one coordinate is negative), and by E1
+    E_i(u) = (3/4) integral l^(-5/2) c_j c_k d nu,   K = { e2(E(u)) > 0, e1(E(u)) > 0 }.
+A two-sided configuration on H- is the same plus, for each site of H-, a Dirichlet Green function
+of the half-space: 1/|x-p| = 1/|x-pbar| + (1/|x-p| - 1/|x-pbar|), the first term again of type B1.
+
+A1 (charges of PI' over the segment and outside the sphere on ab) [LEAN-READY].
+If lam >= 0, i.e. 0 <= xi0 <= d and zeta0^2 >= xi0 (d - xi0), then u -> 1/|x-omega| =
+(lam_a/u_a^2 + lam_b/u_b^2 + lam_c)^(-1/2) is concave on the whole open quadrant (a power mean of
+order -2; by E1 the form is sum c_i c_j (delta_i-delta_j)^2 >= 0), strictly if 0 < xi0 < d and
+zeta0^2 > xi0(d-xi0). THEOREM: for any number of positive charges at such points of PI' (one of
+them strict) and any alpha, beta, f = V|PI has at most one critical point in each open half-plane,
+a nondegenerate maximum. (Proof: grad_u P is injective on the convex quadrant containing U.)
+Float: ./s8 off 2 3 30 35 (off_k2.txt): 30 configurations, one sheet in each.
+Lean: Scratch.elevated_concave (statement typechecks, proof sorry). These are not configurations of
+the problem (the sites are off PI); the statement shows which part of nu is harmless.
+
+A2 (the other points of PI'). If one coordinate of lam is negative then e2(E) = c_a c_b c_c (lam.y)
+  < 0:
+the function is concave in u nowhere; for lam_c < 0 it is strictly convex along rays of the
+(u_a,u_b) plane. So the lobe of a site p of H+ is the set where the part of its swept measure over
+the "ideal triangle" {0<xi0<d, zeta0^2 > xi0(d-xi0)} beats the part in the three lunes.
+
+L1 (local model: one small charge on a quadratic background) [LEAN-READY as a statement on R^2].
+h(w) = (1/2) w^T M w + L.w + eps/|w|, eps > 0, M with eigenvalues mu1 <= mu2, L = (L1,L2) in the
+eigenbasis. Critical points correspond to roots t = eps/|w|^3 > 0 of
+    B(t) := t^(2/3) sum_i L_i^2/(t-mu_i)^2 = eps^(2/3),   w_i = L_i/(t-mu_i);
+tr Hess = mu1 + mu2 + t;  det Hess = (t-mu1)(t-mu2) (3 t^(1/3)/(2|w|^2)) B'(t).
+Maxima are the roots with max(mu2,0) < t < -mu1-mu2 and B'(t) > 0, and B' > 0 iff
+N(tau) < 0, tau = t - mu2, delta = mu2 - mu1,
+N = (2L1^2+2L2^2) tau^4 + [L1^2(3mu2-delta) + L2^2(6delta+3mu2)] tau^3 + L2^2(6delta^2+9mu2 delta)
+  tau^2
+    + L2^2(2delta^3+9mu2 delta^2) tau + 3 L2^2 mu2 delta^3 .
+Descartes: (i) no maximum if mu1 + 2mu2 >= 0; (ii) at most one if mu2 >= 0 > mu1 + 2mu2 (background
+not a maximum); (iii) at most two if mu2 < 0 (background a maximum, which the charge destroys):
+a small charge raises the number of maxima near it by at most one. (This corrects scout claim C6.)
+Float: ./s1 loc 40000 1 (loc.txt): counts 0,1,2,3+ = [12935,474,0,0] for mu2 >= 0 and
+[14903,11576,112,0] for mu2 < 0; the reduction and the 2-D Hessian agree at all points.
+Not proved: uniformity in (alpha,beta), so this is not yet "M(m+1) <= M(m) + 1".
+
+3. SKETCHES
+S1 (three negative charges on equal footing). Kelvin inversion centred at b: f(x) - v =
+|y-b| (f'(y) - beta); maxima go to maxima; a, b, infinity carry (alpha, beta, v). The surface
+{(alpha,beta,v)(x)} is the envelope of the planes gamma.(u_a,u_b,1) = P; over K it is locally
+strictly convex with normal in the open octant. F injective on K means: this surface is a graph
+over the (alpha,beta) plane; C1 would make it part of the boundary of a convex body.
+S2 (minimum over circles). Psi(t) = min of V over the circle of axis ab through t =
+G(t) - alpha t_a^(-1/2) - beta t_b^(-1/2) on the far sheet; Psi has no local minimum, its
+superlevel components are simply connected, sublevel components reach a, b or infinity; in a
+one-sided configuration f has no minimum in H- (P1) and every saddle of H- joins two components.
+This gives Morse identities (maxima = 1 + saddles in H- - components born on the line), no bound.
+S3 (hierarchical charges). L1 plus persistence of nondegenerate maxima suggests M <= m when
+q_1 >> q_2 >> ... ; not proved (uniformity near folds and for alpha, beta -> 0, infinity).
+
+4. FLOAT EVIDENCE (Lean 4.31 Float programs; build: ./build.sh NAME BIN parts...)
+s1 = Lib A B;  s2 = Lib A B0 C Main2;  s5 = ... D E F Main5;  s7 = ... G H Main7;
+s8 = Lib A2 B0 C D E F G H I Main8 (A2 = A with heights for sites off PI).
+F1  ./s1 id FILE 0 20000 1 on the 24 beds (id_beds.txt): M = m, S = 2m+1; P1 to 3e-15; f > 0 at all
+    maxima; in every bed the large charge is alone on one side and ALL maxima and the other m-1
+    sites are on the other: (M_s) = m_s + 1, M_(-s) = 0 (e.g. gadD_m7: m = (1,6), M = (0,7)).
+F2  ./s2 ovc 260 260 7 r1..r6 (scout files): r1 m=(2,2) M=(2,0); r2 (2,1) -> (0,2); r4 (2,1) ->
+  (0,2);
+    r5 (2,1) -> (2,0); r3, r6 missed (detector finds 4 of 6 known double sheets).
+F3  ./s2 fam 0 160 110 (fam_one.txt): 1600 configurations with two sites in H+: sheets 0/1/2 =
+    6/1594/0.   ./s2 fam 1 160 110 (fam_two.txt): one site each side: 204/1394/2, the two hits
+    p1=(-1,1) q=1, p2=(4,-2) q=0.03 and p1=(1,1) q=1, p2=(2,-0.5) q=0.1, both (M+,M-) = (0,2):
+    both maxima on the side of the SMALL charge.
+F4  u-convexity of K, one-sided, zoomed rasters (>= 1400 cells of K), 4000 random pairs each,
+    midpoint in u must be in K:  ./s7 ucz 1 120 21 -> 68 of 68 convex;  ./s7 ucz 2 120 22 -> 97 of
+      97;
+    ./s7 ucz 4 120 23 -> 115 of 115;  ./s7 ucz 8 80 24 -> 78 of 78; 1 431 886 pairs, 0 failures
+    (ucz_m1,2,4,8.txt). Earlier coarse runs ./s3 ucx 0 1 60 1, ucx 1 2 80 2, ucx 1 3 80 3: 0 of 291
+      205.
+F5  ./s5 pcx 0 1 60 5, ./s5 pcx 1 3 60 6 (pcx.txt): K convex in (r_a^p, r_b^p) for p = -1,-1/2,
+    0(log),1/2,1,2,3 (0 failures in 47 000 pairs each); failures for p = -3 (8; 3) and p = -2 (3).
+    p = 2 says: K is geodesically convex in the hyperbolic half-plane.
+F6  ./s5 ucx 2 3 150 7 (ucx_two.txt): two-sided m = 3: K within a half-plane is u-convex in 28 of
+    30, NOT in 2 (worst: 265 of 2927 pairs), see R4.
+F7  ./s6 geo 1 1 40 1, ./s6 geo 1 3 40 2 (geo.txt): local maxima of f on semicircles centred on
+    line ab (geodesics) in H-, charges of a K cell: counts 0/1/2 = 9174/1608/18 (m=1),
+    11099/1831/30 (m=3): f is not unimodal on geodesics.
+F8  ./s8 off 0 2 100 31, off 1 2 100 33, off 0 3 100 32, off 1 3 100 34 (off_k*.txt): positive
+  charges
+    anywhere in PI' (kind 0) or only in the lunes (kind 1): sheets 0/1/2 = 61/39/0, 55/45/0,
+    36/64/0, 43/57/0. No double sheet, but a random search of this size also finds none in the
+    two-sided plane case where they exist, so this is weak. K is not u-convex there (it reaches
+    the line; U itself is not convex).
+F9  ./s4 mcx ... (mcx.txt): see R2, R3.
+
+5. CONJECTURES
+C1 (one-sided: one sheet). If all positive sites lie in H+ (any m, any q_k > 0), then K (a subset
+   of H-) is convex in u = (1/r_a, 1/r_b). Consequently (P15) F is injective on K and M <= 1.
+   Evidence F3, F4, F5. Equivalent forms: for x1, x2 in K,
+       P(x2) <= alpha(x1)/r_a(x2) + beta(x1)/r_b(x2) + v(x1)      (v = f at x1 with charges F(x1));
+   or: {u : E(u) in the round cone} is convex for the swept measure nu of B1.
+   For m = 1 this is a new statement about the lobe: "the lobe beyond an edge is convex in the
+   inverse distances to the edge's ends", and it would replace Rim.injOn + Lobe.turns/cusps/sharp
+   in the proof of Triangle.wide by "a strictly concave function on a convex set has an injective
+   gradient". [LEAN-READY as: Convex R (u '' K) for K of Lobe.lean.]
+C1' (stronger, weak evidence F8). The same bound for positive charges anywhere in PI'
+   (every positive measure nu of B1): at most one maximum in each half-plane.
+C2 (each site of the same side adds at most one). M_s <= m_s + 1 if m_(-s) >= 1, and M_s = 0 if
+   m_(-s) = 0 (the second part is P1). Evidence F1, F2, F3, L1. By B1 this reads: a potential of
+   type B1 plus n Dirichlet Green functions with poles in H- has at most n + 1 maxima in H-.
+C3 (maxima on one side only). For fixed alpha, beta > 0 the maxima of f all lie in one of the two
+   half-planes: M_+ M_- = 0. True in every example with M >= 2 that I have (F1, F2, F3); no
+   example with M_+ >= 1 and M_- >= 1 was looked for specifically. Heuristically it holds in the
+   far-field limit (two negative charges in a uniform field: the lobe is on the side the field
+   points to); this was not proved.
+C2 and C3 together give M <= m: if M_s > 0 then m_(-s) >= 1, so M = M_s <= m_s + 1 <= m.
+C2 alone gives the linear bound M <= m + 2.
+
+6. REFUTED
+R1 (the Rims route with Lambda(n) <= 2m+1). A lobe whose rim turns once and has 3 cusps has at
+   least 4 solutions of n.gamma'(psi) = 0 for generic n (3 cusps + 1 turn), and the beds have at
+   least 3 lobes for m = 2 (scouts: turning >= 2m-1 in total), so Lambda >= 12 > 5 on gadD_m2.
+   Restricting to the lobes over P keeps 4 per lobe, so Rims.card_le gives at best
+   M <= (number of lobes over P) * 2 and no bound from a turning number alone. A k = 1 lobe with 5
+   cusps could carry two sheets, so cusp counts are needed too. Rims.card_le remains the right
+   tool for ONE lobe (it gives Rim.injOn), not for the sum over lobes.
+R2 "u -> e^T Hess_u P e is convex along u-segments" (would give C1): false, 22059 of 115394
+  segments;
+   10 of 252 with both ends in K (./s4 mcx 0 1 300 1, mcx 1 3 300 2, mcx.txt).
+R3 "lambda_max(Hess_u P) is convex in u": false, 19651 of 115394; 21 of 252 with ends in K.
+R4 "K within a half-plane is always u-convex": false for two-sided configurations. Counterexample
+   (./s5 ucx 2 3 150 7, config #20): a=(0,0), b=(2,0), sites (-1.4507,0.9478) q=0.0950,
+   (2.5619,0.9799) q=0.2160, (0.3212,-1.1403) q=10.816: 265 of 2927 midpoints leave K.
+R5 "a local maximum of f in H- is the maximum of f over H-" (would give C1 by convexity of the
+   body {f <= v}): false. m = 1, p = (5,h) with h small: charges at a lobe point are O(q), the lobe
+   value is O(q/5), but f(5,-eps) ~ q/h. (Paper argument, not run.) The correct weaker statement,
+   equivalent to injectivity on K, is the inequality of C1 for pairs of points OF K.
+R6 "f is unimodal on hyperbolic geodesics of H-": false already for m = 1 (F7).
+R7 "U = u(H-) is convex": false; so for charges off PI (A1) one needs the concave extension to the
+   quadrant, and "K convex in u" can only hold when K stays away from the line (P5).
+
+7. TRIED AND FAILED (and why)
+- Counting tangencies of all frontier loops (the assigned first option): R1.
+- Counting components of K over a value (second option): the number of lobes exceeds m (scouts),
+  and for one-sided configurations the conjectured answer is one convex component, which needs C1.
+- Gale-Nikaido: D_t F = diag(positive) * (-2 Hess_t f) is a P-matrix on K, so F is injective on
+  every
+  coordinate rectangle of (r_a,r_b) inside K; K is not a rectangle.
+- Monotonicity from P11 or from convexity of G and of alpha t_a^(-1/2) + beta t_b^(-1/2): the
+  resulting inequality holds automatically for two points with the same charges.
+- Legendre dual: maxima of G - h are minima of G* - h*; in the variables (A^(1/3),B^(1/3)) the map
+  to
+  (alpha^(2/3),beta^(2/3)) is again a gradient and K its convexity set: a second chart with the same
+  difficulty (convexity of K there was not tested).
+- Hyperbolic maximum principle: (Delta + 1/4) of the potential is negative, so quotients by positive
+  solutions have no minimum; this forbids minima, not two maxima.
+- Convexity of far-side terms in s (asked in the task): P2 gives it in t on {eta Y <= 0} and it
+  yields
+  compactness-free statements (no minimum, P11) but no count; the count needs concavity in u.
+- Superposition: K is not determined by the lobes of the single sites (the round cone of P9 is
+  convex, so K contains their intersection, nothing more); any proof of C1 must handle nu as a
+  whole. Cone-concavity of u -> E(u) in a suitable normalisation would do it; the natural
+  normalisation fails (R2).
+
+8. ROUTE
+(1) Prove C1 for m = 1 first, as a statement about one function: with l = lam_p.y + 2 eta_p r(y),
+    show {E in the round cone} is convex in u. It has one free parameter (the cross-ratio of
+    a, b, infinity, p) and is a polynomial inequality after squaring; Lean can do it with the
+    tools of Lobe/Wide.lean. This already simplifies the m = 1 chain.
+(2) Prove C1 for all m through B1: the statement is about G = integral (lam.y)^(-1/2) d nu with nu
+    the sum of Poisson kernels. Look for a normalisation rho(u) E(u), or a function such as
+    -log det(-Hess_u P) convex on K, that is stable under positive sums.
+(3) Prove C2 as "a Green pole adds at most one maximum" (global form of L1), then C3.
+(4) M <= m follows from C2 and C3; M <= m + 2 from C2 alone.
+The Lean files already there cover the frame of each step: compactness of K (P5-P8) feeds Rims
+(fields opn, compact, cont); P4 feeds its field rim; Line.injOn_crease covers Y(a) = 0; the new
+step is not a tangency count but Convex + StrictConcaveOn.
+
+9. LEAN-READY STATEMENTS AND WHAT THEY FEED
+P1  eta * W = Y at a plane equilibrium (vocabulary weight, Equilibrium): side of every crest.
+P3  crest => alpha, beta > 0: the open-quadrant hypothesis of Mixed.lean / three_any.
+P5-P8 closure of K compact under three nonvanishing numbers: Rims.compact, Rims.cont, Rims.rim.
+P9  Kelvin moments: a three-line proof of crest_iff-type criteria.
+E1  edge_form, triangle_form_pos (proved, Stmt.lean): the criterion for K used in every later step.
+A1  elevated_concave (typechecked): model case with any number of charges.
+P15 grad_injOn_of_strictConcave (typechecked): replaces Rim.injOn once convexity is known.
+C1  Convex R (u '' K): the missing statement.
+L1  the quartic N and its Descartes count: local form of C2.

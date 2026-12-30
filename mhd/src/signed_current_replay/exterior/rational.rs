@@ -1,36 +1,37 @@
 use std::{cmp::Ordering, fmt, num::NonZeroU128};
 
+use crate::cert::common::ExactRational;
+
 const SQRT_BASE_FRACTION_BITS: u32 = 24;
 
 /// A reduced exact fraction with a positive denominator and a symmetric
 /// numerator range from `-i128::MAX` to `i128::MAX`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rational {
-    numerator: i128,
-    denominator: NonZeroU128,
+    inner: ExactRational,
 }
 
 impl Rational {
     /// The additive identity, represented as `0/1`.
-    pub const ZERO: Self = Self::integer(0);
+    pub const ZERO: Self = Self {
+        inner: ExactRational::ZERO,
+    };
 
     /// The multiplicative identity, represented as `1/1`.
-    pub const ONE: Self = Self::integer(1);
+    pub const ONE: Self = Self {
+        inner: ExactRational::ONE,
+    };
 
     /// Reduce a signed fraction, returning `None` if its reduced numerator
     /// exceeds the symmetric range.
     pub fn new(numerator: i128, denominator: NonZeroU128) -> Option<Self> {
-        let magnitude = numerator.unsigned_abs();
-        let denominator = denominator.get();
-        let factor = gcd(magnitude, denominator);
-        Self::from_reduced(magnitude / factor, denominator / factor, numerator < 0)
+        ExactRational::new(numerator, denominator).map(|inner| Self { inner })
     }
 
     /// Represent an integer exactly.
     pub const fn integer(value: i64) -> Self {
         Self {
-            numerator: value as i128,
-            denominator: NonZeroU128::MIN,
+            inner: ExactRational::integer(value),
         }
     }
 
@@ -70,66 +71,54 @@ impl Rational {
 
     /// The reduced signed numerator.
     pub const fn numerator(self) -> i128 {
-        self.numerator
+        self.inner.numerator()
     }
 
     /// The reduced positive denominator.
     pub const fn denominator(self) -> NonZeroU128 {
-        self.denominator
+        self.inner.denominator()
     }
 
-    pub(super) const fn neg(self) -> Self {
+    /// Convert to the `f64`-free Tier-1 [`ExactRational`].
+    pub const fn as_exact(self) -> ExactRational {
+        self.inner
+    }
+
+    #[cfg(test)]
+    const fn neg(self) -> Self {
         Self {
-            numerator: -self.numerator,
-            ..self
+            inner: self.inner.neg(),
         }
     }
 
     pub(super) const fn abs(self) -> Self {
         Self {
-            numerator: self.numerator.abs(),
-            ..self
+            inner: self.inner.abs(),
         }
     }
 
     pub(super) fn add(self, other: Self) -> Option<Self> {
-        let left_denominator = self.denominator.get();
-        let right_denominator = other.denominator.get();
-        let shared = gcd(left_denominator, right_denominator);
-        let left = self
-            .numerator
-            .unsigned_abs()
-            .checked_mul(right_denominator / shared)?;
-        let right = other
-            .numerator
-            .unsigned_abs()
-            .checked_mul(left_denominator / shared)?;
-        let left_negative = self.numerator < 0;
-        let right_negative = other.numerator < 0;
-        let (magnitude, negative) = if left_negative == right_negative {
-            (left.checked_add(right)?, left_negative)
-        } else if left >= right {
-            (left - right, left_negative)
-        } else {
-            (right - left, right_negative)
-        };
-
-        // Only factors of the shared divisor can still cancel.
-        let factor = gcd(magnitude, shared);
-        let denominator = (left_denominator / factor).checked_mul(right_denominator / shared)?;
-        Self::from_reduced(magnitude / factor, denominator, negative)
+        self.inner
+            .checked_add(other.inner)
+            .map(|inner| Self { inner })
     }
 
     pub(super) fn sub(self, other: Self) -> Option<Self> {
-        self.add(other.neg())
+        self.inner
+            .checked_sub(other.inner)
+            .map(|inner| Self { inner })
     }
 
     pub(super) fn mul(self, other: Self) -> Option<Self> {
-        Self::product([self, other])
+        self.inner
+            .checked_mul(other.inner)
+            .map(|inner| Self { inner })
     }
 
     pub(super) fn div(self, other: Self) -> Option<Self> {
-        Self::product_over([self], [other])
+        self.inner
+            .checked_div(other.inner)
+            .map(|inner| Self { inner })
     }
 
     pub(super) fn product<const N: usize>(factors: [Self; N]) -> Option<Self> {
@@ -141,37 +130,8 @@ impl Rational {
         factors: [Self; N],
         divisors: [Self; D],
     ) -> Option<Self> {
-        if divisors.contains(&Self::ZERO) {
-            return None;
-        }
-        if factors.contains(&Self::ZERO) {
-            return Some(Self::ZERO);
-        }
-        let negative = factors
-            .iter()
-            .chain(&divisors)
-            .fold(false, |negative, factor| negative != (factor.numerator < 0));
-        let mut numerators = factors.map(|factor| factor.numerator.unsigned_abs());
-        let mut denominators = factors.map(|factor| factor.denominator.get());
-        let mut reciprocal_numerators = divisors.map(|divisor| divisor.denominator.get());
-        let mut reciprocal_denominators = divisors.map(|divisor| divisor.numerator.unsigned_abs());
-
-        for numerator in numerators.iter_mut().chain(&mut reciprocal_numerators) {
-            for denominator in denominators.iter_mut().chain(&mut reciprocal_denominators) {
-                let factor = gcd(*numerator, *denominator);
-                *numerator /= factor;
-                *denominator /= factor;
-            }
-        }
-        let magnitude = numerators
-            .into_iter()
-            .chain(reciprocal_numerators)
-            .try_fold(1, u128::checked_mul)?;
-        let denominator = denominators
-            .into_iter()
-            .chain(reciprocal_denominators)
-            .try_fold(1, u128::checked_mul)?;
-        Self::from_reduced(magnitude, denominator, negative)
+        ExactRational::product_over(factors.map(|f| f.inner), divisors.map(|d| d.inner))
+            .map(|inner| Self { inner })
     }
 
     /// Keep exact rational roots and refine the outward grid for small roots.
@@ -185,11 +145,11 @@ impl Rational {
     }
 
     fn sqrt_upper_grid(self, refine: bool) -> Option<Self> {
-        let numerator = u128::try_from(self.numerator).ok()?;
+        let numerator = u128::try_from(self.inner.numerator()).ok()?;
         if numerator == 0 {
             return Some(Self::ZERO);
         }
-        let denominator = self.denominator.get();
+        let denominator = self.inner.denominator().get();
         let fraction_bits = if refine {
             let numerator_root = numerator.isqrt();
             if numerator_root * numerator_root == numerator {
@@ -239,40 +199,26 @@ impl Rational {
 
     fn from_reduced(magnitude: u128, denominator: u128, negative: bool) -> Option<Self> {
         let magnitude = i128::try_from(magnitude).ok()?;
-        Some(Self {
-            numerator: if negative { -magnitude } else { magnitude },
-            denominator: NonZeroU128::new(denominator)?,
-        })
+        let numerator = if negative { -magnitude } else { magnitude };
+        Self::new(numerator, NonZeroU128::new(denominator)?)
+    }
+}
+
+impl From<ExactRational> for Rational {
+    fn from(inner: ExactRational) -> Self {
+        Self { inner }
+    }
+}
+
+impl From<Rational> for ExactRational {
+    fn from(value: Rational) -> Self {
+        value.inner
     }
 }
 
 impl Ord for Rational {
     fn cmp(&self, other: &Self) -> Ordering {
-        let mut reverse = self.numerator < 0;
-        if reverse != (other.numerator < 0) {
-            return self.numerator.cmp(&other.numerator);
-        }
-
-        let mut left = self.numerator.unsigned_abs();
-        let mut left_denominator = self.denominator.get();
-        let mut right = other.numerator.unsigned_abs();
-        let mut right_denominator = other.denominator.get();
-        loop {
-            let mut order = (left / left_denominator).cmp(&(right / right_denominator));
-            if order == Ordering::Equal {
-                let left_remainder = left % left_denominator;
-                let right_remainder = right % right_denominator;
-                if left_remainder != 0 && right_remainder != 0 {
-                    // Equal integer parts leave the reciprocals of the fractions to compare.
-                    (left, left_denominator) = (left_denominator, left_remainder);
-                    (right, right_denominator) = (right_denominator, right_remainder);
-                    reverse = !reverse;
-                    continue;
-                }
-                order = left_remainder.cmp(&right_remainder);
-            }
-            return if reverse { order.reverse() } else { order };
-        }
+        self.inner.cmp(&other.inner)
     }
 }
 
@@ -284,19 +230,8 @@ impl PartialOrd for Rational {
 
 impl fmt::Display for Rational {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.denominator == NonZeroU128::MIN {
-            write!(f, "{}", self.numerator)
-        } else {
-            write!(f, "{}/{}", self.numerator, self.denominator)
-        }
+        fmt::Display::fmt(&self.inner, f)
     }
-}
-
-fn gcd(mut left: u128, mut right: u128) -> u128 {
-    while right != 0 {
-        (left, right) = (right, left % right);
-    }
-    left
 }
 
 #[cfg(test)]

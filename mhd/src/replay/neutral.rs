@@ -2,7 +2,7 @@
 //! Constrained-Transport (CT) blind-mode damping using global rank-1
 //! orientation projectors (`Q_a^glob`).
 //!
-//! Wraps the `core`-only Charon/Aeneas-ready [`kernel`] source module
+//! Wraps the `core`-only Charon/Aeneas-ready `kernel` source module
 //! (no `std` items, zero heap allocations, zero scratch buffers, zero floats,
 //! zero 128-bit integer divisions, x-fastest indexing matching
 //! [`crate::hall_ct`]) with typed [`NeutralError`], sealed stage/sweep
@@ -32,7 +32,7 @@
 
 use thiserror::Error;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     FIELD_CAP, I256, MAX_SITES, NeutralOutcome, NeutralReject, NeutralStageSummary, PeriodicGrid,
@@ -174,7 +174,7 @@ impl ThreeStageSweepReceipt {
     }
 }
 
-/// Verify a general total-flux-neutral orientation-split CT substep via the Tier-1 [`kernel`].
+/// Verify a general total-flux-neutral orientation-split CT substep via the Tier-1 `kernel`.
 pub fn verify_neutral_stage(
     grid: PeriodicGrid,
     axis: OrientationAxis,
@@ -195,7 +195,7 @@ pub fn verify_neutral_stage(
 }
 
 /// Verify an exact global rank-1 orientation-projected BE substep
-/// `E_a = (alpha.num / alpha.den) * Q_a^glob(J_a(B^+))` via the Tier-1 [`kernel`].
+/// `E_a = (alpha.num / alpha.den) * Q_a^glob(J_a(B^+))` via the Tier-1 `kernel`.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_global_projector_stage(
     grid: PeriodicGrid,

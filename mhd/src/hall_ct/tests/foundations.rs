@@ -1,14 +1,19 @@
 use std::{f64::consts::TAU, sync::Arc};
 
+use num_bigint::BigInt;
 use proptest::prelude::*;
 
 use super::{
     CancelToken, HallCtBudget, HallCtControl, HallCtError, HallCtGridLimits, HallCtSpec,
-    HallCtState, HallCtWorkspace, bm, default_limits,
+    HallCtState, HallCtWorkspace, bm, default_limits, p2,
 };
-use crate::hall_ct::{
-    certify::{CertifyError, certify_resistive_midpoint_coercivity},
-    spectrum::compare_modes,
+use crate::{
+    binary64::units,
+    hall_ct::{
+        certify::{CertifyError, certify_resistive_midpoint_coercivity},
+        fluctuation_band_distance,
+        spectrum::compare_modes,
+    },
 };
 
 #[test]
@@ -172,7 +177,7 @@ fn prepared_resistive_coercivity_certifies_forced_and_unforced_steps_and_rolls_b
     assert!(cert.euclidean_inverse_bound >= 1.0);
 
     let receipt = prepared.commit();
-    assert_eq!(receipt.step, 1);
+    assert_eq!(receipt.step(), 1);
 
     // Compare against the standalone midpoint coercivity helper on the committed midpoint.
     let mid = ws.midpoint_flux().unwrap().unwrap();
@@ -434,6 +439,130 @@ proptest! {
         if spectrum.total_fluctuation_power > 0.0 {
             let frac_sum: f64 = spectrum.dominant_modes.iter().map(|m| m.energy_fraction).sum();
             prop_assert!((frac_sum - 1.0).abs() <= 1e-11);
+        }
+    }
+}
+
+/// Fluctuation energy minus `bound` in units of `2^-1074` J, as a numerator and a denominator.
+///
+/// Both are integers after multiplying by `2 N V` and scaling every word by `2^1074`.
+fn exact_energy_gap(spacing: [f64; 3], flux: &[[f64; 3]], bound: f64) -> [BigInt; 2] {
+    let sites = BigInt::from(flux.len());
+    let energy: BigInt = (0..3)
+        .map(|a| {
+            let words = || flux.iter().map(|row| units(row[a]));
+            let (sum, squares) = (words().sum::<BigInt>(), words().map(|b| &b * &b));
+            units(spacing[a]).pow(2) * (squares.sum::<BigInt>() * &sites - &sum * &sum)
+        })
+        .sum();
+    let whole = sites * 2 * spacing.map(units).iter().product::<BigInt>();
+    [energy - units(bound) * &whole, whole]
+}
+
+// The energy is `1 + 2^-2000` J. The small part is far below the last place and any other word.
+#[test]
+fn band_distance_sees_a_part_far_below_the_energy() {
+    let model = bm([2, 1, 1], [1.0; 3], 0.0, 0.0);
+    let flux = [1.0, -1.0].map(|sign| [0.0, sign, sign * p2(-1000)]);
+    let miss = |band| fluctuation_band_distance(&model, &flux, band).unwrap();
+    assert_eq!(miss([0.0, 1.0]), f64::from_bits(1));
+    assert_eq!(miss([1.0, 1.0_f64.next_up()]), 0.0);
+}
+
+#[test]
+fn resistive_band_distance_handles_sub_ulp_guide_cancel_and_degenerate_bands() {
+    // 1. Sub-ULP excursion below energy_min: 6 sites with 5 ones and 1 zero have exact energy
+    //    5/12, whose binary64 rounding (5.0 / 12.0) rounds UP above 5/12.
+    let model6 = bm([6, 1, 1], [1.0; 3], 0.0, 0.0);
+    let flux_below = [
+        [0.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0],
+    ];
+    let rounded_up = 5.0_f64 / 12.0;
+    assert_eq!(
+        fluctuation_band_distance(&model6, &flux_below, [0.0, 0.0]).unwrap(),
+        rounded_up
+    );
+    assert!(exact_energy_gap([1.0; 3], &flux_below, rounded_up)[0] < BigInt::ZERO);
+    assert!(fluctuation_band_distance(&model6, &flux_below, [rounded_up, f64::MAX]).unwrap() > 0.0);
+    assert_eq!(
+        fluctuation_band_distance(&model6, &flux_below, [0.0, rounded_up]).unwrap(),
+        0.0
+    );
+
+    // 2. Sub-ULP excursion above energy_max: 3 sites with 1 one and 2 zeros have exact energy
+    //    1/3, whose binary64 rounding (1.0 / 3.0) rounds DOWN below 1/3.
+    let model3 = bm([3, 1, 1], [1.0; 3], 0.0, 0.0);
+    let flux_above = [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+    let rounded_down = 1.0_f64 / 3.0;
+    assert_eq!(
+        fluctuation_band_distance(&model3, &flux_above, [0.0, 0.0]).unwrap(),
+        rounded_down
+    );
+    assert!(exact_energy_gap([1.0; 3], &flux_above, rounded_down)[0] > BigInt::ZERO);
+    assert!(fluctuation_band_distance(&model3, &flux_above, [0.0, rounded_down]).unwrap() > 0.0);
+    assert_eq!(
+        fluctuation_band_distance(&model3, &flux_above, [rounded_down, f64::MAX]).unwrap(),
+        0.0
+    );
+
+    // 3. Huge guide offset cancelling to exact unit fluctuation and degenerate zero/point bands.
+    let model2 = bm([2, 1, 1], [1.0; 3], 0.0, 0.0);
+    let guide = 1e8_f64;
+    let cancelled = [[guide, guide + 1.0, -guide], [guide, guide - 1.0, -guide]];
+    assert_eq!(
+        fluctuation_band_distance(&model2, &cancelled, [1.0, 1.0]).unwrap(),
+        0.0
+    );
+    assert!(
+        fluctuation_band_distance(&model2, &cancelled, [1.0_f64.next_up(), 2.0]).unwrap() > 0.0
+    );
+    assert!(
+        fluctuation_band_distance(&model2, &cancelled, [0.0, 1.0_f64.next_down()]).unwrap() > 0.0
+    );
+    let uniform = [[guide, -guide, 42.0]; 2];
+    assert_eq!(
+        fluctuation_band_distance(&model2, &uniform, [0.0, 0.0]).unwrap(),
+        0.0
+    );
+    assert_eq!(
+        fluctuation_band_distance(&model2, &uniform, [f64::from_bits(1), 1.0]).unwrap(),
+        f64::from_bits(1)
+    );
+}
+
+proptest! {
+    // The bounds are the rounded energy and its neighbors, where rounding hides the order.
+    #[test]
+    fn band_distance_is_zero_exactly_inside_the_band(
+        rows in prop::collection::vec(prop::array::uniform3((-1.0..1.0_f64, -40..40_i32)), 2..6),
+        spacing in prop::array::uniform3(0.1..10.0_f64),
+        guide in -1e6..1e6_f64,
+        scale in prop::sample::select(vec![0, -500, -530]),
+    ) {
+        let flux: Vec<_> = rows
+            .iter()
+            .map(|row| row.map(|(m, e)| (guide + m * p2(e)) * p2(scale)))
+            .collect();
+        let model = bm([rows.len(), 1, 1], spacing, 0.0, 0.0);
+        let miss = |band| fluctuation_band_distance(&model, &flux, band).unwrap();
+        let energy = miss([0.0, 0.0]);
+        for bound in [0.0, energy, energy.next_up(), energy.next_down().max(0.0)] {
+            let [gap, whole] = exact_energy_gap(spacing, &flux, bound);
+            let order = gap.cmp(&BigInt::ZERO);
+            prop_assert_eq!(miss([bound, f64::MAX]) > 0.0, order.is_lt());
+            prop_assert_eq!(miss([0.0, bound]) > 0.0, order.is_gt());
+            prop_assert_eq!(miss([bound; 2]) == 0.0, order.is_eq());
+            // A rounded energy adds up to half of its last place to the distance.
+            let size = if order.is_lt() { -gap } else { gap };
+            let rounded = if energy == bound { 0.0 } else { energy };
+            let allowed = &whole + (&size >> 50) + ((units(rounded) * &whole) >> 53);
+            let error = units(miss([bound; 2])) * &whole - size;
+            prop_assert!(-&allowed <= error && error <= allowed);
         }
     }
 }

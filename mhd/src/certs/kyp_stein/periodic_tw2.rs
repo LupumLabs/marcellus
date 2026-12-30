@@ -18,12 +18,12 @@
 //!   arithmetic bracket check `10 < L_0 <= 10583/1000 < 1323/125 <= U` for caller-supplied
 //!   conducting-box bounds.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     AsymmetricKypBandAudit, AsymmetricKypBandParams, CrossingImpossibilityAudit,

@@ -21,7 +21,7 @@ pub const MAX_REPAIR_HEIGHT_NUM: u64 = 10_000_000_000_000;
 /// Maximum integer numerator/denominator allowed for claimed primal upper / dual lower bounds.
 pub const MAX_REPAIR_BOUND_PARAM: u64 = 1_000_000;
 
-/// Parameters for [`verify_zero_integral_j2_repair_spline`].
+/// Parameters for [`verify_zero_integral_j2_repair_spline`](super::super::verify_zero_integral_j2_repair_spline).
 ///
 /// Specifies 4 strictly ordered rational knots `x_j = knot_num[j] / knot_den`
 /// (`0 < knot_num[0] < knot_num[1] < knot_num[2] < knot_num[3] < knot_den`), 5 rational piece
@@ -55,7 +55,7 @@ pub struct ZeroIntegralRepairParams {
     pub dual_lb_den: u64,
 }
 
-/// Audit record for [`verify_zero_integral_j2_repair_spline`].
+/// Audit record for [`verify_zero_integral_j2_repair_spline`](super::super::verify_zero_integral_j2_repair_spline).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ZeroIntegralRepairAudit {
     /// Certified all five exact moments `int_0^1 t^k u(t) dt == delta_{k, 1}` for `k = 0..=4`,

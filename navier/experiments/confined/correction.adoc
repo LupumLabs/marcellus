@@ -1,0 +1,147 @@
+= Geometry-aware shared-face correction
+:revdate: 2026-09-27
+:stem: latexmath
+
+== Boundary and invariants
+
+This experiment separates a geometry-aware spatial flux from its admissible
+time update. The original positive two-point graph, surface reconstructions
+and `evolve` entry point remain unchanged. `GradientFlux` and
+`evolve_corrected` are explicit experimental alternatives. Production Rust,
+material kinetics and Aeneas/Charon inputs are unchanged.
+
+One oriented amount transfer belongs to each physical face. Both adjacent
+cells use that same transfer with opposite signs. The reconstruction does
+not install signed conductances into the positive graph or inherit its
+implicit maximum principle. Conservation, range and accuracy have separate
+arguments.
+
+== Liquid moments and fluxes
+
+Use coordinates `x` and `s=r^2/2`. Cylindrical volume is `2 pi dx ds`, and
+`partial_r c=r partial_s c`. Positive section quadrature computes the actual
+liquid-cell means of both coordinates. Sixteen- and thirty-two-point results
+must agree within the admitted numerical tolerance; tests also compare
+them with independent adaptive integrals. These are checks, not outward
+enclosures of the geometric moments.
+
+Immediate face neighbors form a weighted least-squares stencil in locally
+scaled coordinates. Each cell has two to four neighbors. Rank deficiency,
+ambiguous periodic offsets, excessive condition number and excessive
+coefficients cause explicit refusal. There is no fallback to an unrelated
+gradient. Stencils, moments and geometry are immutable and bound to the
+same `ChannelMesh` as their input fields.
+
+Let `dx,ds` be differences of neighboring liquid moments and let `g_x,g_s`
+be the average reconstructed derivatives at the two cells. Axial and radial
+oriented fluxes are respectively
+
+[stem]
+++++
+q_x=-A_f\frac{c_j-c_i-g_s\,ds}{dx},\qquad
+q_r=-A_f r_f\frac{c_j-c_i-g_x\,dx}{ds}.
+++++
+
+The normal difference is retained while the transverse contribution is
+removed. This reproduces affine functions of `(x,s)` in exact arithmetic
+on full-rank stencils, including a regular radial quadratic. Global `x` is
+not periodic; axial-affine tests exclude stencils crossing its discontinuity.
+Smooth periodic modes test the seam separately. Radial harmonic and power
+probes omit their nonsmooth periodic seam and record the omission.
+
+Nonorthogonal correction and least-squares reconstruction have established
+precedents, but their convergence hypotheses must not be imported without
+checking our geometry and operator. See
+https://arxiv.org/abs/1806.09180[Bonaventura and Della Rocca] and
+https://arxiv.org/abs/1606.05556[Syrakos et al.]. The transformed-coordinate
+choice and bounded time method here require their own analysis.
+
+== Capacity-limited amount update
+
+First solve the existing implicit positive Robin step for `c*`. Propose
+`delta_f=dt(q_reconstructed(c*)-q_graph(c*))` on every face. Reverse donor
+and receiver when a proposed amount is negative. For each cell, total all
+proposed outgoing magnitudes `P_i^-` and incoming magnitudes `P_i^+`.
+
+[stem]
+++++
+r_i^- = \min(1,V_i c_i^*/P_i^-),\qquad
+r_i^+ = \min(1,V_i(1-c_i^*)/P_i^+),\qquad
+\alpha_f=\min(r_{\mathrm{donor}(f)}^-,r_{\mathrm{receiver}(f)}^+).
+++++
+
+A zero requested total gets ratio one. The accepted magnitude is
+`alpha_f abs(delta_f)`. Aggregate donor and receiver budgets are necessary:
+independently limiting each face against the whole cell amount would allow
+several faces to overspend the same capacity.
+
+`FaceCorrection.lean` proves ratio bounds, aggregate accepted-transfer bounds,
+amount range preservation, total conservation through Minerva's balanced-net
+semiflow, and composition with the implicit predictor's range and release
+ledger. Eleven exported contracts have standard axiom guards. The proof is
+for exact-real transfers; it does not verify Python or floating execution.
+
+The floating limiter reserves a small rounding margin on limited ratios,
+checks the strict `[0,1]` output range, and refuses an excursion. It never
+clips concentrations or repairs one cell to hide a ledger discrepancy.
+The predictor also requires this strict range. This is intentionally stricter
+than the original diagnostic's roundoff allowance. Saturation has an exact
+equilibrium path. Time steps and cell-step work are bounded; the corrected
+runner admits horizons through one.
+
+Integrated Robin release uses `dt release(c*)`. The reported endpoint rate
+uses the corrected field. They are generally different observations of this
+split time method. Treating the endpoint rate as the step's release would
+break its ledger.
+
+== Recorded evidence and limits
+
+The 2026-09-27 matrix completes 96 spatial cases on 16 meshes and 72 corrected
+trajectories with matched baseline runs. All stencils and trajectories in
+this matrix are admitted. For the finest uniform sine field, maximum false
+radial flux falls from `0.00445802` to `9.087998e-6`; bulk amount-defect norm
+falls from `0.0483232` to `0.000532688`. The finest uniform harmonic maximum
+face error falls from `0.0577940` to `0.0105149`, and power-4 error from
+`0.0887311` to `0.0338532`. Harmonic exactness is not fitted into this operator.
+
+Maximum corrected-trajectory ledger discrepancy is `7.12e-14` and maximum
+volume-scaled predictor residual is `6.67e-15`. These floating diagnostics
+do not enclose continuum errors. An independent matrix-exponential test of
+the unlimited reconstructed finite operator checks first-order temporal
+convergence in a case where the limiter stays inactive. It is not a PDE
+reference or a proof of that operator's positivity.
+
+The strongest grading activates the limiter for empty-bath preparations.
+Several coarse temporal sequences then have nonmonotone successive changes.
+Range preservation does not establish contraction, energy decay, absence of
+oscillations or convergence. Limiter counts and rejected proposed amounts
+remain in every output. The comparison does not promote this explicit
+correction to the production method or claim universal improvement.
+
+Nine supplemental runs extend grading-3 cases to 1024 steps. On the
+16-radial-cell mesh with spherical resistance, the empty-bath maximum
+cell change is about `0.19128` from 256 to 512 steps and `0.09563` from
+512 to 1024. The sine changes are about `0.10510` and `0.05255` even without
+limiting. These large local changes remain unresolved temporal error;
+the near-two ratios do not make the finest run accurate. Small cut volumes
+make a post-step explicit correction expensive to resolve. The supplemental
+source snapshot and observations are retained in `temporal-followup.json`.
+
+The next confined boundary is to resolve the correction's time-scale and
+limiter behavior before selecting a transient operator. Surface startup
+error remains a separate limitation. PDE convergence, an observation-error
+enclosure, and native execution correspondence remain open.
+
+== Reproduction
+
+[source,shell]
+----
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B -m unittest discover -s experiments/confined -v
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B experiments/confined/correction_comparison.py --output NEW_DIRECTORY
+----
+
+The runner refuses output replacement and records source hashes before and
+after the matrix. `completed` means all prescribed cases were attempted;
+per-case refusals remain visible. The source snapshot includes the limiter
+proof. Retained results are under
+`.helen/integrations/navier-face-correction-20260927/`.

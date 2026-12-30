@@ -1,0 +1,40 @@
+project = "helena"
+experiment_name = "synth12-haar-detail-adapter-carrier-haar-history-frozen-teacher-lr3e4"
+sample_rate = 48000
+clip_duration_seconds = 0.25
+
+[source_data]
+type = "tabular"
+path = "unused-direct-audio-inputs.json"
+alignment = "paired"
+
+[target_audio]
+path = "unused-direct-audio-inputs"
+
+[target_audio.segmentation]
+window_seconds = 0.25
+overlap_seconds = 0.125
+
+[data_encoder]
+type = "vector"
+latent_dim = 2
+
+[audio_codec]
+type = "pcm"
+latent_type = "continuous"
+frame_size = 32
+channels = 2
+
+[conditional_generator]
+type = "mlp"
+
+[training]
+batch_size = 1
+learning_rate = 0.0003
+max_steps = 1152
+seed = 0
+
+[generation]
+temperature = 1.0
+guidance_scale = 1.0
+num_candidates = 1

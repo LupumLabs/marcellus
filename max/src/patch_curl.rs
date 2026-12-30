@@ -1,7 +1,8 @@
+//! Whitney interface checks on adjacent patches, chains, trees and seam graphs.
 use std::fmt;
 
 use crate::ellipsoid_curl::Rational;
-use crate::{
+use crate::replay::curl::{
     FrozenWorkCoordinates, FrozenWorkError, FrozenWorkGram, FrozenWorkReceipt, FrozenWorkSource,
     RationalValue, SquaredCurlBudget,
 };
@@ -17,22 +18,21 @@ use geometry::{GeometryAssembly, PatchGeometry};
 use matrix::{Matrix, TableError, dot};
 
 pub use chain::{
-    WhitneyPatchChainAdjoint, WhitneyPatchChainCharts, WhitneyPatchChainCheck,
-    WhitneyPatchChainCurlSystem, WhitneyPatchChainError, WhitneyPatchChainSource,
-    WhitneyPatchChainVector,
+    WhitneyPatchChainAdjoint, WhitneyPatchChainCheck, WhitneyPatchChainCurlSystem,
+    WhitneyPatchChainError, WhitneyPatchChainSource, WhitneyPatchChainVector,
 };
-pub use chart::{WhitneyChartEvidence, WhitneyChartIdentity, WhitneyPatchCharts, WhitneyPort};
+pub use chart::{WhitneyChartEvidence, WhitneyChartIdentity, WhitneyPort};
 pub use geometry::{
     WhitneyEdge, WhitneyGeometryError, WhitneyMesh, WhitneyPatchChainGeometry,
     WhitneyPatchGeometry, WhitneyTickLength,
 };
 pub use graph::{
-    WhitneyPatchGraphAdjoint, WhitneyPatchGraphCharts, WhitneyPatchGraphCurlSystem,
-    WhitneyPatchGraphError, WhitneyPatchGraphGeometry, WhitneyPatchGraphSource,
+    WhitneyPatchGraphAdjoint, WhitneyPatchGraphCurlSystem, WhitneyPatchGraphError,
+    WhitneyPatchGraphGeometry, WhitneyPatchGraphSource,
 };
 pub use tree::{
-    WhitneyPatchTreeAdjoint, WhitneyPatchTreeCharts, WhitneyPatchTreeCurlSystem,
-    WhitneyPatchTreeError, WhitneyPatchTreeGeometry, WhitneyPatchTreeSource,
+    WhitneyPatchTreeAdjoint, WhitneyPatchTreeCurlSystem, WhitneyPatchTreeError,
+    WhitneyPatchTreeGeometry, WhitneyPatchTreeSource,
 };
 
 const MAX_DIMENSION: usize = 64;
@@ -443,7 +443,7 @@ impl<'a> WhitneyPatchCurlSystem<'a> {
     /// The two fields need not agree on shared edges, as for
     /// [`WhitneyPatchChainCurlSystem`].
     ///
-    /// [`WhitneyPatchChainCurlSystem`]: crate::WhitneyPatchChainCurlSystem
+    /// [`WhitneyPatchChainCurlSystem`]: crate::replay::whitney::WhitneyPatchChainCurlSystem
     pub fn check_patch_adjoint(
         &self,
         budget: SquaredCurlBudget,

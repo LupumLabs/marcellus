@@ -1,0 +1,25 @@
+= SYNTH-12 true-prefix deployed-path objective qualification
+
+This matched WGPU arm retains the accepted four-channel representation, frozen
+causal context, `64 -> 256 -> 1024` GELU prediction head, 160-token minimum true
+prefix, 32-token evaluation rollout, optimizer, seed, corpus, and split. It
+changes only the one-step physical objective: predicted and target tokens now
+traverse the authenticated frozen macro-attention correction and Haar decoder
+under their respective copies of the same true prefix.
+
+The predicted branch remains differentiable through both frozen modules into
+the location head. The target branch is detached at the physical-band loss.
+The typed composition requires the corrector to mint a source-branded corrected
+step before the decoder accepts it, so the new objective cannot silently fall
+back to raw-code decoding or cross checkpoint identities.
+
+Code MSE remains diagnostic only. The arm retains the existing qualification
+contract: both the one-step teacher-forced control and the unchanged 32-token
+autoregressive control need normalized residual error below `0.95`, residual
+correlation of at least `0.1`, and reconstruction RMS of at least `0.5x` the
+original. A failure rejects this one-step deployed-path objective as sufficient;
+it does not select rollout training or a replacement representation by itself.
+
+The matched arm failed with results effectively unchanged from the raw decoded
+objective. The evidence and representation-boundary decision are recorded in
+link:RESULT.adoc[`RESULT.adoc`].

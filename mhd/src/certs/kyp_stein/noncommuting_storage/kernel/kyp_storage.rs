@@ -30,7 +30,7 @@ const COMPLEX_INTERVAL_BYTES: u64 = 32;
 /// Fixed 64 MiB reserve included in the baseline peak verifier memory models.
 const VERIFIER_RESERVE_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Parameters for [`verify_noncommuting_kyp_rank1_bracket`] (`(K9)-(K11)`):
+/// Parameters for [`verify_noncommuting_kyp_rank1_bracket`](super::super::verify_noncommuting_kyp_rank1_bracket) (`(K9)-(K11)`):
 /// verifies a rational lower/upper bracket `[t_lo, t_hi]` on
 /// `inf_{c in (c_-, c_+)} lambda_max(N_E(c) / Delta(c))` for `2 x 2` rational channel matrices
 /// `E_p = e_p / e_scale`, `E_d = e_d / e_scale`, where
@@ -68,7 +68,7 @@ pub struct NoncommutingKypParams {
     pub z: [i64; 2],
 }
 
-/// Verified bracket summary returned by [`verify_noncommuting_kyp_rank1_bracket`].
+/// Verified bracket summary returned by [`verify_noncommuting_kyp_rank1_bracket`](super::super::verify_noncommuting_kyp_rank1_bracket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoncommutingKypAudit {
     /// True iff `[A, B] != 0` (genuinely noncommuting channel pencil).
@@ -80,7 +80,7 @@ pub struct NoncommutingKypAudit {
     pub exact_optimum_attained: bool,
 }
 
-/// Parameters for [`classify_operator_weight_kyp_commutator`] (`(K15)-(K16)` and):
+/// Parameters for [`classify_operator_weight_kyp_commutator`](super::super::classify_operator_weight_kyp_commutator) (`(K15)-(K16)` and):
 /// high-space diagonal weight `C = diag(c_1, c_2)` and uniformly accretive skew-coupled block
 /// `D = alpha I_2 + omega [[0, -1], [1, 0]]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +118,7 @@ pub enum OperatorWeightKypVerdict {
     IndefiniteBreakdown,
 }
 
-/// Parameters for [`verify_periodic_stein_two_phase`]:
+/// Parameters for [`verify_periodic_stein_two_phase`](super::super::verify_periodic_stein_two_phase):
 /// verifies `P_0 > 0`, `P_1 > 0`, `P_0 - T_0^T P_1 T_0 - eps I_2 >= 0`, and
 /// `P_1 - T_1^T P_0 T_1 - eps I_2 >= 0` on a 2-phase (or repeated 1-phase) `2 x 2` rational cycle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,14 +141,14 @@ pub struct PeriodicSteinParams {
     pub eps_den: u64,
 }
 
-/// Audit summary returned by [`verify_periodic_stein_two_phase`].
+/// Audit summary returned by [`verify_periodic_stein_two_phase`](super::super::verify_periodic_stein_two_phase).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeriodicSteinAudit {
     /// True iff both Stein residuals `P_j - T_j^T P_{j+1} T_j - eps I_2` are strictly SPD.
     pub strict_margin_both_phases: bool,
 }
 
-/// Parameters for [`classify_sparse_graph_correlation_floor`] (`(PS5)` and):
+/// Parameters for [`classify_sparse_graph_correlation_floor`](super::super::classify_sparse_graph_correlation_floor) (`(PS5)` and):
 /// principal `2 x 2` SPD submatrix `P_I = [[a, c], [c, b]]` (`a, b > 0, c^2 < a b`) against
 /// embedded index-2 nilpotent `T_r = r p q^*` (`p = (e_i - e_j)/sqrt(2), q = (e_i + e_j)/sqrt(2)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,7 +217,7 @@ pub enum PeriodicMemoryScheme {
     DensePacked,
 }
 
-/// Parameters for [`audit_periodic_storage_memory_budget`] (`(PS9)-(PS11)`).
+/// Parameters for [`audit_periodic_storage_memory_budget`](super::super::audit_periodic_storage_memory_budget) (`(PS9)-(PS11)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeriodicMemoryBudgetParams {
     /// Subsystem state dimension `2 <= d <= MAX_MEMORY_DIM` (`65_536`).
@@ -230,7 +230,7 @@ pub struct PeriodicMemoryBudgetParams {
     pub cap_bytes: u64,
 }
 
-/// Exact integer byte accounting summary returned by [`audit_periodic_storage_memory_budget`].
+/// Exact integer byte accounting summary returned by [`audit_periodic_storage_memory_budget`](super::super::audit_periodic_storage_memory_budget).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeriodicMemoryBudgetAudit {
     /// Allocated complex-interval scalar count for one stored factor phase.

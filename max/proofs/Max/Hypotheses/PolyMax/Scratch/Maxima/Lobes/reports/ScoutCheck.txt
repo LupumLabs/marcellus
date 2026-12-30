@@ -1,0 +1,156 @@
+ADVERSARIAL CHECK OF max.Nkf0KpTI ("invariants for M <= m"), 19 December 2026
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.dnofoxjV   (Lean 4 Float programs only; repository untouched;
+none of the other agent's programs reused, only its input files and its text outputs for comparison)
+
+VERDICT IN ONE PARAGRAPH
+  Every numerical claim I recomputed reproduces.  The census of all 24 beds, 47 random and 90 perturbed
+  configurations agrees with theirs in every count.  The vertical unstable manifold of every bed maximum ends
+  at p2.  Over 447 maxima the end is the largest charge in 427.  The pointwise rules (nearest site, q/r^2, q/r^3)
+  fail in exactly the numbers they report, and the direct saddle matching fails at m5c9b X2.  Cluster Hall
+  holds in all 161 configurations.  The third lobe of gadD_m2 is real: a closed disc component of K with
+  F > 0, turning pi, 3 cusps, image disjoint from the other two images, and a direct census at a value in its
+  image finds a maximum in it.  Ray arcs are 3 for gadD_m2 and 5 for m3c5.  The union multiplicity is m in
+  every bed I ran, confirmed by direct censuses.  C5 (Paper) is correct, with one implicit hypothesis
+  (isolated umbilics) to add.  Two corrections: (a) C6's list of random k = 2 lobes with 4 or 8 cusps is
+  incomplete.  There are 8 cusps also in r9 and r47, and 6-cusp k = 2 lobes in r6, r15, r30, r36, r45; their
+  own union_rnd.txt shows r9 and r47 too.  (b) The lobe counts in C7 are low: I find m4c7 6 (they 4),
+  m5c9b 8 (6), gadA_m6 11 (9), gadB_m5 9 (8).  This strengthens C7.  New observation: in all 8 beds scanned
+  the total kernel turning over the lobes found is exactly (2m - 1) pi (= the crest count c of the bed).
+  Coverage caveat for C4: M = m occurs only in the 24 beds and 11 perturbed configurations.  The 47 random
+  configurations have M = 2 < m, where Hall is weak.
+
+PROGRAMS (all mine; compile from this directory with
+  L=$HOME/.elan/toolchains/leanprover--lean4---v4.31.0/bin; $L/lean -c X.c X.lean && $L/leanc -O2 X.c -o x)
+  Cen.lean  (binaries cen, and cen2 = after the separatrix fix below).  `./cen DENSE FLAGS FILES...`, FLAGS
+     containing 3 = vertical 3-D flows, g = planar peak graph.  Reads CFG lines (all of them, e.g. the CFG lines
+     embedded in pert_*.txt) or "x y z q" rows.
+     - planar census: damped Newton on grad f (step <= 0.3 x distance to the nearest site; converged when
+       |grad f| / sum|q|/r^2 < 2e-15 twice; accepted < 1e-12).  Starts: per site 50 log radii
+       e^-24 .. e^1.5 x (distance to the nearest other site) x 14 jittered angles, a 45 x 45 grid on a box of
+       half-width 2 diam, and 40 random points in a thin band around every pair segment.  Dedup 1e-7 x distance
+       to the nearest site.  Class from the Hessian eigenvalues (degenerate if min|eig| < 1e-9 sum|q|/r^3).
+       Every census runs TWICE (DENSE and DENSE+1, different seeds) and both counts are printed.
+       Poincare-Hopf check S + S_h = M + mu + m + 1.
+     - 3-D vertical separatrix: RK4 on grad V / |grad V| from x* + eps dmin e_z with
+       h = min(fac dmin, 0.3 |grad V| / (2 sum|q|/r^3)), for 4 runs (eps, fac) = (1e-3, .02), (1e-5, .02),
+       (1e-7, .02), (1e-5, .005).  End = positive site k once r_k < 0.2 d_k and q_k/r_k^2 > 1e3 |rest of the
+       field|.  The step bound 0.3|g|/|H| makes the approach to a site or a critical point geometric.
+     - planar separatrices: both ascending branches from s +- 1e-4 sc e+ (sc = min distance to sites and other
+       critical points), the same RK4 scheme, end at a site (as above) or, after travelling > 30 start offsets,
+       at a critical point (Newton polish, matched to the census list).  Peak graph, union-find clusters on
+       max-max saddles, Kuhn matchings (all saddles / light saddles / cluster adjacency).
+  K.lean = CenLib.lean (Cen.lean without main) + KPart2.lean (binary kmap2; kmap = earlier build without RAYS).
+     - kpt: F(x) by Cramer from alpha v_a + beta v_b = sum q_k v_k; H(x) = planar Hessian for charges F(x);
+       K = {top eigenvalue of H < 0}; z = (H11 - H22) + 2i H12 (all in x-coordinates).
+     - grid N x N, 4-connected labelling, Euler characteristic V - E + F of each component (1 = disc),
+       marching-squares loops with every crossing refined by 40 bisections on the sign of the top eigenvalue.
+       Per loop: kernel turning = (1/2) sum arg(z_{i+1}/z_i) (the kernel = top eigenline of H on the fold),
+       tangent turning, cusps = crossings of w = z conj(t^2)/|.| through +1 (kernel parallel to tangent), winding
+       of the image loop F(fold) about a value (= number of points of the component over that value, F being a
+       local diffeomorphism on K), image box in log F, umbilic cells (z winds around a grid cell).
+     - `./kmap2 max FILE N`: lobe of each maximum (window centred on it, N even, doubled until the component
+       closes).  `./kmap2 win FILE cx cy w N`: all components in a window.  `./kmap2 mult FILE N NCEN`: lobes
+       from 2 global windows + 6 windows (0.7 .. 0.008 d_k) around every site + 7 doubling windows around every
+       maximum; dedup by image box; pairwise image overlap (winding of one loop image about 200 interior
+       values of the other); multiplicity sum_lobes |winding| over all sampled interior values; direct planar
+       census at NCEN of the values attaining the maximum and at one interior value of every lobe; ray arcs
+       per lobe = (sign changes of log alpha - log beta - c along the fold loop) / 2.
+  Outputs: beds_mine.txt (+ beds_summ.txt), rnd_mine.txt (+ rnd_summ.txt, rnd_fix.txt), pert_mine.txt,
+  pert5_mine.txt (+ pert_summ.txt), kmax_all.txt, kmax_rnd.txt, mult_beds.txt, mult_gadD_m2.txt.  summ.pl only
+  reformats output lines (no numerics).
+  Commands: ./cen 1 3g <24 beds>;  ./cen 1 3g rnd/r1..r47;  ./cen 1 3g pert_1e-3.txt pert_1e-4.txt;
+  ./cen 1 3g pert_1e-5.txt;  ./cen2 1 g rnd/r8 r9 r10 r11 r15 r21 r39 r47 r28;  ./kmap2 max <beds, rnd> 400;
+  ./kmap mult <gadD_m2 m3c5 m4c7 m5c9b gadD_m3 gadA_m6 gadB_m5 gadB_m3> 300 4;  ./kmap2 mult gadD_m2|m3c5 300 1;
+  ./kmap2 win gadD_m2.txt -2.138 0.886 0.2 400.
+
+FAILURE OF MY OWN THAT I FIXED.  The first build accepted a critical point as the end of a planar separatrix
+  as soon as |grad f|/|H| was small.  At saddles with rho = l1/|l2| ~ 1e-3 the start point already passed that
+  test, so the flow "ended" at its own saddle.  This hit 8 saddles in 8 random configurations: those saddles
+  were dropped and the max-max edge was missed.  The edge count E - V had looked right because the dropped
+  saddle was not counted at all.  Fixed in cen2: no end test until the flow has moved 30 start offsets.
+  Rerun of r8, r9, r10, r11, r15, r21, r39, r47 (+ r28) in rnd_fix.txt.  The beds and the perturbed runs had
+  no such stall (grep "crit" = 0).
+
+====================================================================================================
+RESULTS PER CLAIM
+====================================================================================================
+CENSUS (basis of everything).  Float, recomputed.
+  24 beds: M = m, S = 2m + 1, S_h = mu = 0, no degenerate point, PH true, both censuses agree (beds_summ.txt).
+  47 random: M = 2 in all, m = 3..5, PH true, both censuses agree; M per file equals theirs (rnd_part13).
+  90 perturbed (CFG lines of their pert files): PH true, both censuses agree, M and m equal theirs in 90 of 90.
+  Distribution (m, M): M = m only in 11 of 90 (m3: 2, m4: 3, m5: 4, m7: 2); most have M = 2.
+
+C1 Refuted (their label) -- VALID.  gadD_m2: X = (-1.754818322, 0.911330303) and (-1.594699748, 0.380557592).
+  All 4 flows of each end at p2 (q = 1), z_max 1.24 and 1.15.  The trajectories rise to about 1.2 above the
+  plane, so they never come near the small site.  All 4 flows agree for every maximum: 100 bed maxima -> p2 =
+  largest charge (400 of 400 runs).  The 253 perturbed maxima all end at the largest charge.  The 94 random
+  maxima give 74 at the largest charge and are injective only in r2 and r12.  Total 427 of 447, exactly
+  theirs.  The mirror start needs no run: V is even in z.
+C2 Refuted -- VALID.  gadD_m2: nearest p3 for both, q/r^2 and q/r^3 p2 for both.  Failure counts
+  beds 24/24/19, perturbed 53/90/76, random 46/44/44 (nearest, q/r^2, q/r^3): identical to theirs.  q/r^3 is
+  injective exactly on gadB_m2..m5 and gadC_m2.
+C3 Refuted -- VALID.  m5c9b: X2 = (-1.432650942, -0.490222275) has the two saddles c10 (X2 -- X3) and c11
+  (X2 -- X4, rho = 1.0e-2), both max-max.  So it has no site neighbour, and the direct matching is 4/5 both
+  with all saddles and with light saddles only.  Light-only also fails in r28, r34 and r45, and in 6
+  perturbed configurations: (1e-4 #16, #18, #30, #34; 1e-5 #8, #27).  Same count as theirs.  The
+  all-saddle direct matching fails nowhere else.
+C4 Float -- VALID as a Float claim (161/161: beds 24, perturbed 90, random 47 after the fix).  Caveat on
+  coverage: the random configurations have M = 2 <= m - 1 and their two maxima share a max-max saddle in all
+  47 (mine after the fix, and their rnd_part13.txt; their REPORT text says 46 of 47).  There, Hall only asks that the cluster touch 2 sites.
+  The perturbed configurations are copies of the beds to within 1e-3.  So the claim is tested with M = m only
+  on the bed families.  In the gadget beds the cluster is everything ([m:m]), and Hall says that all m sites
+  are adjacent to the cluster.
+C5 Paper -- VALID with one hypothesis to make explicit.  Checked: B = R diag(l1, l2) R^T gives
+  B11 - B22 = (l1 - l2) cos 2theta and 2 B12 = (l1 - l2) sin 2theta.  So z = (l1 - l2) e^{2 i theta} is nonzero
+  on the boundary and the eigenline turns by pi deg(z|boundary).  On the fold, l1 = 0 > l2 (strict, since an
+  umbilic on the frontier is excluded), so the l1-line is the kernel.  Missing: "sum of the local degrees of
+  the umbilics" needs the zeros of z in D to be isolated; without it, use deg(z|boundary) only.  Also, the
+  disc must be a component of K whose closure avoids the sites and the line ab, so that B is defined on it.
+  This holds in every case computed.  Turning in x- and u-coordinates agree (J = du/dx extends over the
+  disc).  Numerically, my x-coordinate turning (from H, not from DF) is +-k pi in every lobe.  But my
+  x-coordinate umbilic cells under-count in 3 of 13 k = 2 lobes (degree 1 found where the turning gives 2).
+  So the "umbilic cells = turning" check is resolution-dependent; the identity is not.
+C6 Float -- VALID, with the cusp list corrected.  kmax_all.txt (N = 400, all 24 beds and 47 random, 194
+  maxima): every lobe of a maximum closes in its window.  Each has Euler characteristic 1 (a disc), one fold
+  loop, F > 0 at all nodes and on the loop, and sin(angle(v_a, v_b)) >= 0.5 (far from the line ab).
+  Turning: 170 have k = 1, all with 3 cusps and winding 1 at the target.  24 have k = 2: m4c7 and m5c9b (6
+  cusps, 2 points over the target); r6, r15, r30, r45 (6 cusps, 2 points); r36 (6 cusps, 1 point); r31
+  (4 cusps, 1 point); r9, r10, r37, r42, r47 (8 cusps, 2 points).  The point count over the target and over
+  sampled interior values is always <= k.  Their summary names only r10, r31, r37, r42 for 4 or 8 cusps.  r9
+  and r47 also have 8 (their union_rnd.txt agrees), and there are 6-cusp k = 2 lobes in random cases.
+  Lambda_min = 4k: UNCHECKED (I did not compute the Rims direction count).
+C7 Refuted -- VALID, and stronger.  gadD_m2: `./kmap2 win gadD_m2.txt -2.138 0.886 0.2 400` finds one closed
+  component, centroid (-2.1323, 0.9192), 3181 nodes at h = 1e-3.  It is a disc with F >= (0.167, 0.540),
+  turning pi, 3 cusps, one umbilic cell, winding 0 at the target.  Its image is log alpha in
+  [-1.7883, -1.7794], log beta in [-0.6160, -0.6118], equal to theirs.  The lobes of the two maxima close in
+  their own windows, so the three components are distinct.  A direct census at
+  F(interior node) = (0.167949, 0.541735) gives M = 1, a maximum in this lobe (mult_gadD_m2.txt).  Lobe counts
+  (lower bounds; `kmap mult`): gadD_m2 3, m3c5 5, m4c7 6, m5c9b 8, gadD_m3 5, gadB_m3 5, gadB_m5 9,
+  gadA_m6 11.  Total turning / pi: 3, 5, 7, 9, 5, 5, 9, 11 = 2m - 1 in all 8.
+  Every lobe-check census (one interior value per lobe) equals the sum of windings at that value.
+C8 Float -- VALID in what I recomputed (8 beds).  The maximum of sum|winding| over 200 interior values per lobe
+  is exactly m: gadD_m2 2, m3c5 3, m4c7 4, m5c9b 5, gadD_m3 3, gadB_m3 3, gadB_m5 5, gadA_m6 6.  The direct
+  census at 4-7 of the maximising values gives M = m in every case, including m5c9b, where they had one
+  near-fold disagreement.  Pairwise overlaps match theirs for gadD_m2 (the third lobe overlaps no image).
+  Caveat: this is a lower bound check on a found subset of lobes at sampled values.  An unfound lobe, or a
+  thin overlap missed by the sampling, could raise the multiplicity.  Their own union_rnd.txt shows the
+  sampling under-reporting (r9: "max over sampled values = 1" while the winding at the target is 2).
+  Random configurations: not rerun with mult.
+C9 Refuted -- VALID.  Ray arcs from fold-loop crossings: gadD_m2: actual ray 2 arcs (= M), max over rays 3
+  (c = log(alpha/beta) = -1.3525).  m3c5: actual 3 (= M), max 5 (c = -1.3553).  Same as theirs.  The
+  inequality M <= #arcs on the actual ray is correct as a Sketch: on an arc F is an immersion into the ray,
+  so t is strictly monotone and each arc holds at most one point over t0.
+C10 Float -- VALID in substance.  Beds: all saddles light, no site-site saddle, E - V = mu + 1 = 1.  The maxima
+  form a forest: gadget beds have M - 1 max-max saddles and one cluster, m3c5 has clusters [1:2], [2:3].
+  Random: heavy saddles in 46 of 47 and site-site saddles in 47 of 47 (S_h = 1..4).  Max-max saddle present in
+  47 of 47 after the fix (rnd_fix.txt), as in their rnd_part13.txt (their text "46 of 47" is a slip).
+
+NEW OBSERVATION (Float, from the C7 runs; lower bounds, since lobes may be missed).  In all 8 beds scanned,
+  sum over lobes of |kernel turning| / pi = 2m - 1 = c (the crest count of the bed).  If the total umbilic
+  degree of Hess_u P in K is at most 2m - 1, then M <= 2m - 1 (a linear bound).  This holds because every
+  point over a value lies in some lobe, and each lobe carries at most (turning / pi) points, which held in
+  every lobe.  The per-lobe sheet bound would need a proof.  Not tested on random configurations.
+
+WHAT I DID NOT CHECK
+  Lambda_min = 4k (C6).  C8 on the 47 random configurations.  The 14th-session K.lean.  The 1e-2 and 1e-1
+  perturbation files (which they report as empty).

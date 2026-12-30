@@ -294,9 +294,11 @@ impl InterfaceFlow {
 
     fn with(self, into_wall: Interval) -> Option<Self> {
         Some(Self {
-            fluid_to_wall: self.fluid_to_wall.add(into_wall.positive_part())?,
-            wall_to_fluid: self.wall_to_fluid.add(into_wall.neg()?.positive_part())?,
-            net_to_wall: self.net_to_wall.add(into_wall)?,
+            fluid_to_wall: self.fluid_to_wall.checked_add(into_wall.positive_part())?,
+            wall_to_fluid: self
+                .wall_to_fluid
+                .checked_add(into_wall.checked_neg()?.positive_part())?,
+            net_to_wall: self.net_to_wall.checked_add(into_wall)?,
         })
     }
 }
@@ -461,15 +463,15 @@ impl<'a> Ledger<'a> {
                 return Err(Error::WallEmf(index));
             }
             let drop = witness.potentials[face.tail]
-                .sub(witness.potentials[face.head])
+                .checked_sub(witness.potentials[face.head])
                 .ok_or(arithmetic)?;
-            let drive = drop.add(sample.emf).ok_or(arithmetic)?;
+            let drive = drop.checked_add(sample.emf).ok_or(arithmetic)?;
             let resistive = face
                 .tail_resistance
-                .add(face.head_resistance)
-                .and_then(|resistance| resistance.mul(sample.current))
+                .checked_add(face.head_resistance)
+                .and_then(|resistance| resistance.checked_mul(sample.current))
                 .ok_or(arithmetic)?;
-            let residual = resistive.sub(drive).ok_or(arithmetic)?;
+            let residual = resistive.checked_sub(drive).ok_or(arithmetic)?;
             let ohm = residual.magnitude();
             if ohm > tolerances.ohm {
                 return Err(Error::Ohm {
@@ -479,18 +481,24 @@ impl<'a> Ledger<'a> {
             }
             totals.max_ohm = totals.max_ohm.max(ohm);
 
-            outflow[face.tail] = outflow[face.tail].add(sample.current).ok_or(arithmetic)?;
-            outflow[face.head] = outflow[face.head].sub(sample.current).ok_or(arithmetic)?;
+            outflow[face.tail] = outflow[face.tail]
+                .checked_add(sample.current)
+                .ok_or(arithmetic)?;
+            outflow[face.head] = outflow[face.head]
+                .checked_sub(sample.current)
+                .ok_or(arithmetic)?;
             totals
                 .add_power(face, sample, tail, head)
                 .ok_or(arithmetic)?;
             if tail != head {
                 let into_wall = match tail {
                     Material::Fluid => sample.current,
-                    Material::Wall => sample.current.neg().ok_or(arithmetic)?,
+                    Material::Wall => sample.current.checked_neg().ok_or(arithmetic)?,
                 };
                 let component = self.layout.by_cell[face.tail];
-                exchange[component] = exchange[component].add(into_wall).ok_or(arithmetic)?;
+                exchange[component] = exchange[component]
+                    .checked_add(into_wall)
+                    .ok_or(arithmetic)?;
                 totals.interface = totals.interface.with(into_wall).ok_or(arithmetic)?;
             }
         }
@@ -506,7 +514,7 @@ impl<'a> Ledger<'a> {
         {
             let arithmetic = Error::Arithmetic(Stage::Cell(index));
             let injection = Interval::exact(i128::from(cell.injection));
-            let residual = flow.sub(injection).ok_or(arithmetic)?;
+            let residual = flow.checked_sub(injection).ok_or(arithmetic)?;
             let magnitude = residual.magnitude();
             if magnitude > tolerances.charge {
                 return Err(Error::Charge {
@@ -521,9 +529,9 @@ impl<'a> Ledger<'a> {
                 let anchor =
                     Interval::exact(witness.potentials[component.terminal_anchor].bounds().0);
                 terminal_power = potential
-                    .sub(anchor)
-                    .and_then(|voltage| voltage.mul(injection))
-                    .and_then(|power| terminal_power.add(power))
+                    .checked_sub(anchor)
+                    .and_then(|voltage| voltage.checked_mul(injection))
+                    .and_then(|power| terminal_power.checked_add(power))
                     .ok_or(arithmetic)?;
             }
         }
@@ -532,7 +540,7 @@ impl<'a> Ledger<'a> {
         for (component, flow) in self.layout.components.iter().zip(exchange) {
             let representative = component.representative;
             let residual = flow
-                .sub(Interval::exact(component.fluid_injection))
+                .checked_sub(Interval::exact(component.fluid_injection))
                 .ok_or(Error::Arithmetic(Stage::Component(representative)))?;
             let magnitude = residual.magnitude();
             if magnitude > tolerances.interface {
@@ -546,9 +554,9 @@ impl<'a> Ledger<'a> {
 
         let work_residual = totals
             .fluid_power
-            .add(totals.wall_power)
-            .and_then(|power| power.sub(totals.motional_power))
-            .and_then(|power| power.sub(terminal_power))
+            .checked_add(totals.wall_power)
+            .and_then(|power| power.checked_sub(totals.motional_power))
+            .and_then(|power| power.checked_sub(terminal_power))
             .ok_or(Error::Arithmetic(Stage::ElectricalWork))?;
         if work_residual.magnitude() > tolerances.work {
             return Err(Error::Work(work_residual));
@@ -595,15 +603,17 @@ impl Totals {
         tail: Material,
         head: Material,
     ) -> Option<()> {
-        let current_square = sample.current.square()?;
+        let current_square = sample.current.checked_square()?;
         for (material, resistance) in [(tail, face.tail_resistance), (head, face.head_resistance)] {
             let total = match material {
                 Material::Fluid => &mut self.fluid_power,
                 Material::Wall => &mut self.wall_power,
             };
-            *total = total.add(resistance.mul(current_square)?)?;
+            *total = total.checked_add(resistance.checked_mul(current_square)?)?;
         }
-        self.motional_power = self.motional_power.add(sample.emf.mul(sample.current)?)?;
+        self.motional_power = self
+            .motional_power
+            .checked_add(sample.emf.checked_mul(sample.current)?)?;
         Some(())
     }
 }

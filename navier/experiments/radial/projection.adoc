@@ -1,0 +1,205 @@
+= Conservative preparation coordinates and discarded information
+:revdate: 2026-09-27
+:stem: latexmath
+
+== Decision being tested
+
+Equal liquid amount does not determine near-surface release. Before choosing
+a reduced ODE, measure what a proposed set of shell amounts discards from
+the initial field. `projection.py` groups contiguous cells, retains their
+amounts and reconstructs a piecewise constant representative. Both the
+original and representative are then evolved by the same resolved moving
+reference. This measures preparation sensitivity, not the accuracy or speed
+of a reduced evolution law.
+
+The authoritative state remains solid stock and the admitted liquid field.
+No production coefficient, Rust API, native extraction artifact or material
+model changes. Radius motion, bath policy and kinetic convention remain
+those of link:moving.adoc[the moving reference].
+
+== Exact encoded amounts and explicit reconstruction
+
+`ShellPartition` admits only an immutable, strictly increasing tuple of cell
+stops. Its final stop must equal the prepared field's cell count. Every fine
+cell belongs to exactly one contiguous block. The existing `InitialField`
+binds immutable concentrations in [0,1] to an initial-radius mesh.
+
+For each block, volume and amount are
+
+[stem]
+++++
+V=\sum_i V_i,\qquad m=\sum_i V_i c_i,\qquad \bar c=m/V.
+++++
+
+The computation converts each stored binary64 volume and concentration to
+an exact rational before summing. It rounds the block mean once when
+constructing a new `InitialField`. The exact signed difference between the
+representative's encoded amount and the retained amount is returned for
+each block. No special-cell correction, clipping or renormalization is used.
+
+These are exact computations on the stored words. They do not make the
+rounded spherical volumes exact continuum geometry, nor do they establish
+Lean-to-Python or Aeneas/Charon correspondence. Exact real block averaging
+preserves amount; the floating representative has the reported encoding
+discrepancy. Singleton blocks preserve the input words exactly.
+
+== A sharp first-cell information bound
+
+Let the first fine cell have positive volume `v`. The other cells of its
+retained block have total volume `W >= 0`, and the retained amount is
+`0 <= m <= v+W`. Concentration bounds alone imply
+
+[stem]
+++++
+L=\max(0,(m-W)/v)\le c_0\le U=\min(1,m/v).
+++++
+
+Both endpoints are attainable in exact real arithmetic: assign amount
+`v L` or `v U` to the first cell and the remaining amount to the other
+cells. When `W > 0`, a uniform remainder concentration realizes that
+amount; when `W = 0`, the first value is determined. All other retained
+blocks can stay unchanged. These witnesses need not be representable
+exactly as binary64 concentrations.
+
+The zero-sweep Robin elimination already studied in
+link:preparation.adoc[the preparation comparison] has frozen face rate
+
+[stem]
+++++
+f(c_0)=\frac{k d}{k+d}(1-c_0),\qquad k\ge0,\quad d>0.
+++++
+
+Its feasible interval is `[f(U),f(L)]`. Any single prediction based on the
+retained amounts has maximum error at least
+
+[stem]
+++++
+\frac{f(L)-f(U)}2=\frac{k d}{2(k+d)}(U-L).
+++++
+
+The interval midpoint attains that bound over all admitted completions.
+This is a minimax statement about the frozen face observation, conditional
+on the admitted concentration range and known coefficients. It is not the
+moving-interface kinetic law, the rate of a finite implicit step, or an
+error enclosure for a future trajectory. Concentration regularity or prior
+history could narrow the interval, but is not silently assumed here.
+
+As the fine mesh is refined inside a fixed retained shell, the instantaneous
+interval can remain wide. This does not establish a large cumulative-release
+error: unresolved variations may diffuse away quickly. The interval is an
+information diagnostic, not a rule for selecting the number of coordinates
+without considering the observation window.
+
+`ShellProjection.lean` proves feasibility, endpoint attainability, uniform
+remainder realization, the monotone rate interval, a general observation
+error lower bound and midpoint optimality. Its representative-transfer
+theorem uses the Minerva-backed signed face ledger to connect equal-amount
+states without changing stock or exterior accounts. The earlier two-cell
+counterexample yields an unavoidable error of at least `3/16` for any
+total-only predictor of that face law.
+
+Retaining the first cell makes this particular interval a point. It does
+not determine the neighboring diffusive transfer or close future evolution.
+A regression preserves the first cell, redistributes amount between the
+next two cells, obtains the same encoded projected representative, and
+observes different moving release histories. Its small initial encoded
+inventory difference is checked explicitly; it is numerical evidence,
+not an exact continuum nonclosure theorem.
+
+== Comparison protocol
+
+Run from the repository root:
+
+----
+python3 experiments/radial/run_projection.py NEW_OUTPUT_DIRECTORY
+----
+
+The matrix uses intrinsic and diffusive finite kinetics with `kappa=1`,
+`epsilon=0.2`, controlled outer concentration 0.25, outer radius 5 and
+horizon 0.25. Balanced enrichment and depletion are tested for bands
+`(1,1.5),(1.5,2)` and `(1,1.37),(1.37,2.13)`. The latter deliberately
+cross the candidate shell boundaries.
+
+[cols="1,3",options="header"]
+|===
+|Projection |Retained blocks at initial radius
+|Total |(1,5)
+|Near amount |(1,2), (2,5)
+|Three shells |(1,1.5), (1.5,2), (2,5)
+|Four shells |(1,1.25), (1.25,1.5), (1.5,2), (2,5)
+|First cell |First fine cell separated from the four-shell partition
+|===
+
+The first four partitions retain fixed physical boundaries across spatial
+refinement. The first-cell variant deliberately changes its innermost
+physical width with the fine mesh. Comparing that variant across meshes
+therefore combines a changed projection with numerical refinement.
+
+The representative is constant throughout each retained block, including
+the outer block. For the unaligned preparation it changes some far-field
+concentrations too. This is the stated projection, not a claim that only
+the surface neighborhood was perturbed. Controlled boundary values and
+initial cell averages need not be classically compatible at time zero.
+
+Every preparation uses 64 and 128 cells at 2048 steps, and 1024 and 2048
+steps at 128 cells. Sixteen common readouts retain the original and
+projected histories, signed stock differences, maximum cumulative-release
+differences, exact block amounts and reconstruction discrepancies. All
+histories retain the existing range checks, balance diagnostics, radius
+floor and work limits. The frozen interval is recorded independently of
+the moving histories. No target-time bound is inferred without a positive
+removal-rate lower bound and a separately justified trajectory error.
+
+== Recorded comparison, 2026-09-27
+
+The matrix completed 86 distinct resolved histories across 24 parameter
+and resolution cases, with 120 projection records. At 128 cells and 2048
+steps, maximum stock-fraction differences over the common readouts were:
+
+[cols="2,1",options="header"]
+|===
+|Projection |Maximum absolute stock-fraction error
+|Total or near amount |0.00749896
+|Three shells |0.00148346
+|Four shells |0.000372736
+|First cell separated from four shells |0.000372736
+|===
+
+For unaligned profiles, the four-shell errors range from 0.000338602 to
+0.000372736. Maximum observed spatial change across the fixed physical
+partitions is `2.94e-5`; maximum temporal change is `4.31e-6`. These are
+two-resolution diagnostics, not convergence rates or rigorous error bounds.
+The first-cell variant has the same representative as four shells for
+these particular profiles because their first block is initially constant.
+Its separate nonclosure regression changes the subsequent stock fraction
+by about `5.73e-4` despite retaining the same first concentration and
+encoded representative.
+
+At the fine resolution, frozen minimax errors remain about 0.485 to 0.492
+for the fixed physical partitions, but vanish when retaining the first
+cell. Their ordering plainly does not identify the best future-error model.
+Maximum per-projection sum of absolute encoded block-amount errors is
+`4.07e-17`; maximum observed moving inventory residual is `2.07e-13`.
+
+After the matrix, the diagnostic coefficient upper bound was aligned with
+the moving model's `1e6` limit. An independent recheck recomputed all 120
+projections under that admission-only change: representative words, exact
+amounts, encoding errors and frozen intervals are unchanged. All other
+computational source hashes match the completed matrix. The upper edge and
+its next larger float are covered by the focused tests. No numerical kernel
+changed.
+
+== Remaining decision
+
+A partition aligned with a piecewise constant initial field can reproduce
+that field exactly. Such agreement says nothing about the dynamic adequacy
+of the retained coordinates. The unaligned preparations and the regression
+with a retained first cell expose different ways information can be lost.
+
+The next step is a conservative evolution law for candidate coordinates,
+with an explicit account of discarded initial structure and geometry
+changes. Compare its cumulative release and positive-floor times against
+the resolved reference, separately from preparation projection error.
+Moving-geometry reduction and diffusion smoothing bounds are appropriate
+external literature questions. A constant-radius kernel cannot be reused
+over a changing radius history without a new argument.

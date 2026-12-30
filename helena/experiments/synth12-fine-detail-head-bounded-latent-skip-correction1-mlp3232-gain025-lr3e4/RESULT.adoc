@@ -1,0 +1,184 @@
+= Result: correction pressure moves the gate but not skip specificity
+
+Run date:: 2026-07-17
+Git revision:: `ab8f0f3e51c3a59b7c2408a00d9e418e1d899e35`
+Projection evaluation date:: 2026-07-17
+Projection evaluation revision:: `ab8f0f3e51c3a59b7c2408a00d9e418e1d899e35`
+Carrier projection evaluation date:: 2026-07-20
+Carrier projection evaluation revision:: `674b3ed5a9e9d9aa0755fba5f67dd6bc74af669f`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:a35899a439b3844ae97009e739b03624e1f29f245e580636a17de522db9c300e`
+
+== Outcome
+
+Training completed all 1152 steps in `1525.2s` and published the final
+checkpoint as best, with epoch mean loss `7.03684` over 384 windows and final
+loss `5.53285`. Low-energy windows produced finite loss spikes up to `435.54`
+early in epoch two and `113.18` early in epoch three. Ordinary-window loss
+recovered without intervention and no optimizer step failed closed.
+
+The final checkpoint had active rank `6/16` over 144,000 observations. Across
+six exported reconstruction pairs, mean original RMS was `0.0080168`, mean
+reconstruction RMS was `0.0272439`, mean per-pair reconstruction-to-original
+RMS ratio was `3.8680x`, and mean per-pair error-to-original RMS ratio was
+`4.0192x`. Energy tracking was `0.94864`, spectral tracking was `0.48719`, and
+mean SI-SNR was `-46.33 dB`.
+
+The ordinary fine-detail and skip-correction L1 metrics were numerically equal
+at all 12 diagnostic samples, as required by their algebra: both score the same
+combined fine-detail error, while the correction term detaches the ablated
+shared path so only the skip receives its gradient. Their last values were
+`0.101480`; their means were equal within `4e-10` (`0.03978951`).
+
+== Latent-skip attribution
+
+The skip-ablated fine-detail waveform had mean RMS `0.00116059` and range
+`2.39e-7`. The combined fine-detail waveform had mean RMS `0.00116839` and
+range `4.49e-7`. The learned post-bound skip effect had mean RMS `0.0000994322`,
+range `2.88e-7` (`0.289%` of its mean), and source-RMS correlation `0.971`.
+The effect was `0.0851x` surviving fine detail and `0.00365x` final waveform
+RMS. Additive reconstruction residuals stayed below `6.92e-10` RMS.
+
+The learned effective gain was `0.00680423` against maximum absolute gain
+`0.25`, or `2.72169%` of the configured range. Relative to the no-correction
+baseline, the objective moved gain `0.00326630 -> 0.00680423` (`2.08x`) and
+learned effect RMS `0.00006316 -> 0.00009943` (`1.57x`). It also moved active
+rank `3 -> 6`, reconstruction ratio `6.804x -> 3.868x`, error ratio
+`6.891x -> 4.019x`, spectral tracking `0.246 -> 0.487`, and mean SI-SNR
+`-54.30 -> -46.33 dB` while keeping energy tracking comparable.
+
+== Two-sided projection counterfactual
+
+The provenance-pinned evaluator reran the same step-1152 checkpoint on WGPU
+with the recorded recipe, config hash, three input digests, 384-window
+denominator, and six exported pairs. Its staged report passed the denominator
+and bounded-schema publication gate. Both completion markers exist, no failure
+marker was written, and the published report digest is
+`sha256:8724105e0de45ac54fd66be3318fd89b957bd7aee22af2b99a8e9c8233268dfc`.
+
+Forcing the positive gain limit produced mean effect RMS `0.00364985`, range
+`1.0559e-5`, and source-RMS correlation `0.971`. The negative limit produced
+mean `0.00365071` and range `1.0564e-5` with the same correlation. Their means
+were `36.707x` and `36.716x` the learned-gain effect, about `3.124x` surviving
+fine-detail RMS and `0.1340x` final waveform RMS.
+
+The correction objective did not make the projection materially more specific.
+Its forced positive effect is `0.756x` the baseline projection magnitude. Its
+relative input range rose from `0.171%` to `0.289%`, but the nearly constant
+component still dominates by more than two orders of magnitude. The learned
+gate therefore moved in the intended direction while the projection continued
+to represent mostly an input-invariant correction.
+
+== Projection parameter decomposition
+
+The decomposition evaluator reran the same checkpoint from committed revision
+`7b9b1605` and published only after all six pairs contained complete finite
+weight-only and bias-only metrics at both gain signs. The separate completion
+marker exists, no decomposition failure marker was written, repeat execution
+refuses with status 2, and the published report digest is
+`sha256:b9f3499d52643f394be378df591bb1faf252208a255da4ccbc641208a8ece735`.
+
+At positive maximum gain, the weight-only counterfactual had mean effect RMS
+`0.000804875`, range `3.7492e-6` (`0.466%` of its mean), and source-RMS
+correlation `0.948`. Its mean was `0.2205x` the full forced projection,
+`8.095x` the learned-gain effect, and `0.6889x` surviving fine detail. The
+negative weight-only result was equivalent: mean `0.000805088` and relative
+range `0.467%`.
+
+The bias-only counterfactual had positive mean effect RMS `0.00355845`, or
+`0.9750x` the full forced projection, `35.79x` the learned-gain effect, and
+`3.046x` surviving fine detail. Its range was only `9.11e-10`, or
+`0.000026%` of its mean; the negative result had mean `0.00355813` and the
+same effectively zero range. Correlation is ill-conditioned at that variance
+and is intentionally not interpreted. Weight-only and bias-only effects pass
+independently through `tanh`, so their magnitudes are diagnostic and are not
+additive parts of the full waveform effect.
+
+The trained bias is therefore the dominant constant parameter component in
+this checkpoint. The weights also produce a mostly constant counterfactual,
+but with `1.61x` the full projection's relative range. The matched bias-free
+training arm already showed that deleting the bias lets the remaining system
+recreate a near-constant projection while regressing rank and reconstruction,
+so parameter removal is not a sufficient intervention.
+
+== Temporally centered weight counterfactual
+
+The centered evaluator completed from revision `fa6f87be`, passed the exact
+three-component schema gate for all six pairs, and published report digest
+`sha256:d93b7ed8c731f5b6a5ec811ecee8274437ad0d4190a617fdbf751988ea68e6b5`.
+Its completion marker exists, no failure marker was written, and repeat
+execution refuses with status 2.
+
+At positive maximum gain, the per-example temporally centered weight-only
+effect had mean RMS `0.0000978882`, range `4.0814e-6` (`4.169%` of its mean),
+and source-RMS correlation `0.605`. The negative result was equivalent: mean
+`0.0000978722` and relative range `4.170%`. Centering removed `87.84%` of the
+ordinary weight-only magnitude while increasing relative range `8.95x`; the
+remaining centered mean was `0.9845x` the checkpoint's learned-gain effect.
+
+The weight projection therefore receives a large constant contribution from
+each window's latent mean, but its within-window deviations retain measurable
+signal at approximately the current learned-effect scale. Temporal centering
+is an evaluation counterfactual only. Applying a whole-window mean inside the
+decoder would require future frames and violate the causal streaming contract.
+
+== Decision
+
+Do not sweep correction weight or gain cap, do not retry bias removal, and do
+not add noncausal temporal centering to the decoder. The evidence supports a
+variation-aware auxiliary objective instead: center the residual target and
+skip effect within each training example before scoring their correction loss.
+That removes constant gradient pressure while leaving the ordinary causal
+decoder and streaming path unchanged. The next matched arm should replace the
+existing uncentered skip-correction term with this centered correction term at
+the same weight; architecture, optimizer, data, seed, denominator, and horizon
+must remain fixed.
+
+== Final carrier projection attribution
+
+The later carrier evaluator revisited this retained checkpoint after the
+frame-centered correction and final-waveform variation objectives were both
+rejected. It pinned the original training revision and all training,
+checkpoint, recipe, config, and input bytes, then reran the same 384-window,
+six-pair WGPU denominator. Both completion markers exist, no failure marker was
+written, and the published report digest is
+`sha256:f2cc0639330302e219336910ebcc42779024fc0686008cc343cfd613f1e52d15`.
+
+The final carrier uses linear amplitudes, so its weight-only and bias-only
+waveforms sum exactly. Their mean RMS values were `0.384473` and `0.362652`, or
+`14.118x` and `13.317x` the `0.0272332` ordinary carrier. Their inferred
+waveform cosine averaged `-0.999048` across the six pairs. The ordinary output
+level is therefore represented by cancellation between two individually large
+components, not by either component alone.
+
+The bias-only waveform had effectively no input response: energy and spectral
+tracking were both `0`, with response `2.17e-7` and `2.38e-9`. The uncentered
+weight path retained useful signed alignment. Its energy tracking was `+0.9538`
+with `80.95%` of ordinary energy response; spectral tracking was `+0.6035` with
+`8.06%` of ordinary spectral response. The bias is a learned cancellation term,
+not the source of the checkpoint's input tracking.
+
+Temporally centering decoder-body features removed `99.08%` of weight-only RMS,
+leaving `0.00352981`, or `0.1296x` the ordinary carrier. That read reversed
+energy tracking to `-0.8813` and spectral tracking to `-0.3007`. Its spectral
+response was `21.35x` the ordinary carrier despite the wrong sign. The
+within-window body deviations are therefore not merely too weak; under the
+trained projection they are strongly misaligned. The useful weight-path
+direction depends on per-window feature means.
+
+== Revised architecture decision
+
+Do not remove the final bias, insert whole-window temporal centering, or resume
+carrier-gain, amplitude-activation, or standalone energy-envelope sweeps. Bias
+removal would delete one side of a `14x` cancellation, and the completed
+bias-free arm already shows that training recreates a constant response while
+regressing rank and reconstruction. Temporal centering is noncausal and its
+same-checkpoint signed response is harmful.
+
+The next base-decoder design boundary is a causal carrier shape-and-level
+factorization whose types prevent output level from depending on cancellation
+between unconstrained band weights and bias. Define the pointwise normalization,
+silence behavior, bounded level representation, streaming equivalence, and
+matched acceptance contract before implementing an arm. Keep this carrier
+parameterization defect separate from the rejected conditioning and objective
+experiments.

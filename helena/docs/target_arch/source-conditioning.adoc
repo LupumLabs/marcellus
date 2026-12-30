@@ -1,0 +1,271 @@
+= Target Architecture: Source Conditioning
+:toc: macro
+:toclevels: 3
+:icons: font
+
+The decision-grade target architecture for how helena turns arbitrary source
+data into [`ConditioningLatents`]: the typed path from manifest-declared source
+files, through first-party readers and encoders, into the conditioning surface
+consumed by generators, evaluation, and the streaming-control line.
+
+This note is the source-data complement to
+link:conditional-generator.adoc[`conditional-generator.adoc`]. That note settles
+how `ConditioningLatents` drive the prior; this one settles what must be true
+before a value may become `ConditioningLatents`. The per-module source and
+encoder notes live beside the code. This file remains the cross-crate contract
+for the source-conditioning boundary.
+
+[cols="1,3",options="header"]
+|===
+|Source |Role here
+
+|link:../PRD.adoc[PRD sections 11.1, 11.3, 13.1, 18.1]
+|Requirements for dataset ingestion, source encoders, component interfaces, and
+artifact layout.
+
+|link:../../todos.adoc[`todos.adoc` INGEST~1, ENCODE~1, PLAT~1]
+|The live slice backlog this note feeds.
+
+|link:../../crates/helena-data/src/source/mod.adoc[`helena-data::source`]
+|Per-module grounding for manifest-root path confinement and byte-to-tensor
+parsing.
+
+|link:../../crates/helena-data/src/encoders/mod.adoc[`helena-data::encoders`]
+|Per-module grounding for deterministic baseline encoders and the future fitted
+encoder boundary.
+
+|link:conditional-generator.adoc[`conditional-generator.adoc`]
+|The downstream generator contract: `z_global`, `z_temporal`, `z_event`, and
+`z_noise` are not interchangeable knobs.
+|===
+
+toc::[]
+
+== The decision in one paragraph
+
+Source conditioning is a *capability pipeline*, not a loose pile of tensors. A
+manifest grants access only to root-confined item paths; a source reader turns
+bytes into finite host tensors without assigning semantics; a data encoder turns
+validated tensors into a named `ConditioningLatents` layout; and a consumer
+accepts only the latent fields it knows how to use. Runtime encoding is
+deliberately ready-only: a value implementing `DataEncoder` is already fitted or
+parameterized. Future learned or pretrained encoders therefore need a typed
+artifact construction boundary that yields a frozen ready-to-encode capability,
+not a convention that hides fitting inside `encode`.
+
+== Boundary Chain
+
+[source,text]
+----
+DatasetManifest
+  -> DatasetItem::resolve_source_path(root)
+  -> SourceReader::read_item(bytes)
+  -> SourceBatch
+  -> DataEncoder::encode(&SourceBatch)
+  -> ConditioningLatents
+  -> generator / evaluation / control consumer
+----
+
+Each stage proves one class of invariant and then stops. This is why the code
+has several small concrete types rather than one all-knowing loader.
+
+== Manifest paths are a capability boundary
+
+Dataset roots are user-selected capabilities. Item paths in the manifest are
+root-relative labels, not arbitrary filesystem authority. `DatasetManifest`
+validation rejects empty paths, absolute paths, and parent-directory escapes;
+`DatasetItem::resolve_source_path` and `resolve_audio_path` re-check the same
+rule before I/O.
+
+This boundary is intentionally lexical today. It prevents a manifest from naming
+`/etc/passwd` or `../../outside.wav`, which is the correct local-project default.
+If helena later accepts untrusted datasets in a service, canonical root
+containment, file size caps, and symlink policy should land at this same I/O
+edge. They should not leak into encoders or training code.
+
+== Readers normalize serialization, not meaning
+
+`SourceReader` owns the first conversion from bytes into `Tensor`. The built-ins
+are closed and intentionally boring:
+
+[cols="1,2,2",options="header"]
+|===
+|Reader |Input shape |Tensor contract
+
+|`tabular`
+|JSON vector
+|non-empty rank-1 finite values
+
+|`embeddings`
+|JSON vector
+|non-empty rank-1 finite values
+
+|`time_series`
+|JSON matrix
+|non-empty, non-ragged rank-2 finite values
+|===
+
+The reader does not know whether a vector is categorical, continuous, already
+embedded, standardized, or a control curve. Those are encoder decisions. This
+keeps storage format extensibility (`INGEST-3`, Parquet or table-backed reads)
+separate from latent semantics (`ENCODE-3` / `ENCODE-4`).
+
+`SourceBatch` is ordered evidence. It preserves manifest item order exactly so
+training, evaluation, and report rows can join source items to target audio and
+generated artifacts without an implicit re-sort. It carries batch-level
+provenance but does not duplicate the manifest's item metadata into tensor
+payloads.
+
+== Encoders assign latent semantics
+
+`DataEncoder` is the semantic boundary:
+
+[source,rust]
+----
+encode(&self, batch: &SourceBatch) -> Result<ConditioningLatents>
+----
+
+The current first-party encoders each populate one latent field:
+
+[cols="1,2,2",options="header"]
+|===
+|Encoder |Proof obligation |Latent output
+
+|`VectorEncoder`
+|all items are rank-1 and share width
+|`z_global = [batch, width]`
+
+|`ScalarEncoder`
+|first feature exists; config resolution proves finite `mean` / `std`; `encode`
+re-checks `std != 0`
+|standardized `z_global = [batch, 1]`
+
+|`CategoricalEncoder`
+|first feature is finite, non-negative, whole, and within `num_classes`
+|one-hot `z_global = [batch, num_classes]`
+
+|`TemporalEncoder`
+|all items have the same `[steps, channels]`
+|`z_temporal = [batch, steps, channels]`
+|===
+
+That field choice is load-bearing. In the conditional generator, `z_global`
+feeds clip-level FiLM or adaptive normalization; `z_temporal` is the future
+coarse-scale cross-attention input; `z_event` remains a later event-stream
+contract; `z_noise` is stochastic seed structure, not source evidence. A
+consumer that silently treats these as one interchangeable vector destroys the
+conditioning contract.
+
+== Ready encoders, not stateful runtime fitting
+
+The PRD's sketch includes `fit(dataset, config)`, but the Rust runtime trait does
+not. That is intentional. The capability a generator needs at inference time is
+ready-to-encode and deterministic; it should not need the training dataset or a
+mutable fitting phase.
+
+The target shape for fitted or pretrained encoders is therefore an artifact:
+
+* encoder kind, version, and implementation identity;
+* output schema for every populated latent field;
+* fitted parameters and validation rules;
+* manifest/config/content hashes that define the fitted dataset;
+* a loader that yields a ready `DataEncoder`.
+
+This makes the effectful phase explicit and keeps illegal states hard to
+represent. A scalar standardizer, PCA/whitening transform, pretrained image or
+text tower, and user-authored plugin all become different ways to construct a
+frozen encoder value. Once loaded, the runtime call remains `encode`.
+
+== Closed built-ins, open extension seam
+
+The first-party resolvers are closed enums. `BuiltinReader` resolves
+`source_type`; `BuiltinEncoder` resolves `data_encoder.type`; both reject unknown
+kinds and unknown per-kind `extra` keys at the config trust boundary. That is
+the secure default for shipped components: typos and stale settings fail closed.
+
+The open seam is the trait, not the resolver. A plugin or artifact loader can
+return a concrete ready encoder through a capability boundary once `ENCODE-4` /
+`PLAT-2` exists. That is where trait objects become useful, because the concrete
+type is actually unknown there. Built-ins do not need dynamic dispatch to look
+extensible.
+
+== Consumer Contracts
+
+`ConditioningLatents` is shared core vocabulary, but every consumer owns the
+subset it can interpret:
+
+* The current paired conditional-generator training path consumes clip-level
+  `z_global`.
+* The conv U-Net target architecture reserves `z_temporal` for coarse-scale
+  cross-attention once paired temporal conditioning is wired end to end.
+* Evaluation uses manifest item identity and item-blocked grouping as part of
+  the statistical design; source batch order is therefore part of the evidence
+  contract.
+* The streaming-control line should not inherit the frozen-prior assumption that
+  arbitrary source conditioning already maps cleanly to the autoencoder's active
+  subspace. Control-surface policy belongs at the control layer, after the VAE
+  has exposed a stable latent basis.
+
+Consumers should reject missing or incompatible fields at their own trust
+boundary. They should not coerce an absent latent field into zeros unless zeros
+are a typed, documented semantic value for that consumer.
+
+== Resource Posture
+
+The MVP source path is eager: read all item files, parse all tensors, encode the
+batch. That is correct for the small datasets and deterministic baseline
+encoders it serves. Larger corpora need streaming or chunked readers, but the
+observable contract should stay the same:
+
+* root-confined item paths before I/O;
+* finite, non-ragged tensor construction before encoding;
+* manifest-order preservation or an explicit stable item key in every chunk;
+* bounded per-item and per-batch resource limits at the I/O edge;
+* deterministic encoding for a fixed artifact and source batch.
+
+Do not make encoders responsible for filesystem backpressure or partial-read
+cleanup. That belongs to the reader/runtime layer.
+
+== What stays a product or architecture decision
+
+* *Fitted encoder artifact format.* Needed before `ENCODE-3` and `ENCODE-4`.
+  The runtime trait can stay ready-only, but the artifact schema needs an output
+  schema richer than a single `latent_dim`.
+* *Additional source modalities.* Images, text, graphs, events, and audio
+  embeddings are not just parser variants. Each needs a source storage contract,
+  an encoder artifact, and a consumer story for the latent field it populates.
+* *Plugin capability boundary.* User-authored encoders need least-privilege
+  loading, resource limits, versioned manifests, and redacted diagnostics. That
+  belongs to `PLAT-2`, not to the baseline `BuiltinEncoder`.
+* *Temporal/event alignment.* `TemporalEncoder` can produce `z_temporal`, but
+  end-to-end training still needs a pairing policy between source time and target
+  audio windows. That is a training-data boundary, not an encoder shortcut.
+
+== Slice Decomposition
+
+The implementation path that follows this note:
+
+. *DONE: source readers and manifest confinement.* Closed built-in readers,
+  finite/non-ragged tensor validation, manifest-order `SourceBatch`, and
+  root-confined item path resolution.
+. *DONE: baseline ready encoders.* Vector, scalar, categorical, and temporal
+  encoders, closed config resolution, unknown-`extra` rejection, and
+  latent-shape validation.
+. *Next when needed: fitted encoder artifact.* A typed artifact and loader that
+  constructs a ready `DataEncoder`, carrying output schema and provenance.
+. *Next when needed: temporal pairing.* Train/eval consumers that can use
+  `z_temporal` without flattening it into `z_global`.
+. *Later: plugin loader.* Capability-scoped user-authored encoders behind the
+  same ready-to-encode trait.
+
+== References
+
+* link:../../crates/helena-data/src/source/mod.adoc[`helena-data::source`] and
+  link:../../crates/helena-data/src/encoders/mod.adoc[`helena-data::encoders`]
+  for module-local invariants.
+* link:conditional-generator.adoc[`conditional-generator.adoc`] for how
+  `ConditioningLatents` are consumed by the prior.
+* link:evaluation-trustworthiness.adoc[`evaluation-trustworthiness.adoc`] for
+  why item identity and item-blocked grouping must survive the source path.
+* link:../PRD.adoc[PRD] sections 11.1, 11.3, 13.1, and 18.1; `todos.adoc`
+  `INGEST~1`, `ENCODE~1`, and `PLAT~1`.

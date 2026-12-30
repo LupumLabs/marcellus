@@ -1,0 +1,365 @@
+= Target Architecture: Causal Temporal Prior
+:toc: macro
+:toclevels: 3
+:icons: font
+:revdate: 2026-08-21
+:status: Provisional v2 decision; pure-noise carrier tier gate calibrated; Phase 8 prototype unlocked
+
+The decision-grade boundary for autonomous continuation over the trained causal
+VAE's continuous latent stream. This is distinct from
+link:conditional-generator.adoc[`conditional-generator.adoc`], whose prior maps
+external source conditioning to a complete audio latent. The temporal prior
+extends an already accepted latent prefix while preserving strict causality and
+bounded per-stream state.
+
+[cols="1,3",options="header"]
+|===
+|Source |Role here
+
+|link:refoundation.adoc[`refoundation.adoc`]
+|Type, clock, causality, lifecycle, provenance, and owned-randomness axioms.
+
+|link:../../todos.adoc[`todos.adoc` `SYNTH-11`]
+|The deferred implementation backlog this note constrains.
+
+|https://arxiv.org/abs/2407.08551[MELLE]
+|Continuous multi-frame autoregression supports a block clock, but only in
+speech/TTS and at far larger data scale than helena.
+
+|https://arxiv.org/abs/2505.13181[SLED]
+|Direct continuous autoregression with an energy-distance proper scoring rule.
+
+|https://arxiv.org/abs/2509.06926[CALM]
+|Continuous VAE-frame autoregression with a compact consistency head.
+
+|https://arxiv.org/abs/2502.03930[DiTAR]
+|Patch-level autoregression with a local diffusion generator.
+
+|https://arxiv.org/abs/2606.03803[LiveBand]
+|Strictly causal continuous-latent generation with matched parallel training and
+streaming inference, under a different accompaniment task and data regime.
+
+|https://arxiv.org/abs/2202.09729[SaShiMi]
+|Audio evidence that multiscale reduction is load-bearing when a recurrent/SSM
+mechanism replaces a WaveNet-style raw-rate stack.
+
+|https://arxiv.org/abs/2402.19427[Griffin] and
+https://arxiv.org/abs/2406.07887[the controlled Mamba comparison]
+|Language-only evidence that bounded local attention and recurrent state can be
+complementary; not authority for helena's first history mechanism.
+|===
+
+toc::[]
+
+== Status and scope
+
+No learned temporal prior belongs in v1. The causal VAE remains under active
+reconstruction and responsiveness qualification, and a prior must never hide a
+codec-local defect. This note records enough of the v2 boundary to prevent later
+work from accidentally choosing an unbounded cache, a 1,500-step-per-second
+generation loop, a non-causal training graph, or a stochastic objective by
+convention.
+
+The outer generation factorization is provisionally selected. The conditional
+distribution, block size, bounded history mechanism, and training data remain
+experimental decisions.
+
+== The provisional decision
+
+After the codec-ready gate, the first temporal-prior prototype predicts fixed-size
+blocks of the original continuous VAE latents from bounded causal block history.
+It does not generate one latent frame at a time, introduce discrete tokens, or
+first learn a second summary representation.
+
+For latent frames `x_t` and a validated positive block length `B`, define:
+
+[source,text]
+----
+X_n = x_[nB, (n + 1)B)
+p(X_0, ..., X_N) = product_n p(X_n | H_n)
+H_n = bounded_history(X_0, ..., X_(n - 1))
+----
+
+`H_n` contains committed blocks only. One model decision emits one complete
+`B`-frame block. At the representative 1,500 Hz latent rate, `B = 8`, `16`, and
+`32` correspond to 187.5, 93.75, and 46.875 decisions per second and block
+durations of about 5.3, 10.7, and 21.3 ms. These are candidate operating points,
+not defaults.
+
+This factorization preserves the codec's latent representation and lowers the
+autoregressive decision rate without assigning local synthesis to a second
+learned hierarchy. A learned multirate planner remains a fallback if block-level
+context probes later isolate a planning failure.
+
+Block formation is latent patching, not waveform tokenization. A block retains
+the ordered `[frames, latent_dim]` field so a local convolution can mix latent
+time before any output head. It must not flatten waveform samples, Haar
+coefficients, or FFT bins into the prior target. Spectral construction remains
+behind the frozen decoder; FFT resolutions are supervision and evaluation
+choices, not token identities.
+
+The report-only bounded-history floor is specified by
+link:../../experiments/synth12-latent-bounded-history/README.adoc[`synth12-latent-bounded-history`].
+Its frame-history regression is a causal-information probe, not the block
+factorization selected here. A positive result permits a later block-size study;
+it does not select `B` or justify an autoregressive model by itself.
+
+The block output clock does not require raw flatten-and-project history input.
+A history implementation may encode committed frames within each block using a
+causal local operator. It may not read the block currently being predicted or
+silently introduce a separately trained summary target.
+
+== Decisions deliberately left open
+
+=== Conditional distribution
+
+No source establishes one preferred probability head for helena's 16-wide,
+high-rate, stereo-derived latent blocks under modest data. The first matched
+objective bakeoff should retain one history model and block clock while comparing:
+
+. deterministic L1 or Huber prediction as a conditional-location and collapse
+  diagnostic, never the intended stochastic endpoint;
+. diagonal Gaussian negative log likelihood as a calibrated misspecification
+  baseline;
+. direct one-shot stochastic block generation trained by an energy-distance
+  proper scoring rule;
+. residualized energy-distance generation only if a separately specified causal
+  predictor measurably simplifies the target distribution.
+
+Few-step flow, diffusion, and consistency heads remain later candidates. Their
+direct evidence is encouraging but primarily speech/TTS, large-scale, or vocoder
+specific. Their true sequential cost is the block rate multiplied by solver
+evaluations per block.
+
+=== Innovation is a hypothesis, not an invariant
+
+A decomposition such as `X = location(H) + innovation(H, noise)` is not identified
+by the output distribution alone. An arbitrary history-dependent offset can move
+between the two terms without changing `X`. Residualization may enter an experiment
+only with an explicit identifying rule, for example:
+
+* a separately trained and frozen conditional mean or median predictor;
+* a proved zero-conditional-mean innovation parameterization; or
+* a staged objective whose tests demonstrate the intended ownership.
+
+The implementation must not expose named `baseline` and `innovation` effects when
+the objective cannot prove that distinction.
+
+=== Energy-distance constraints
+
+Energy distance is a leading one-shot stochastic candidate, not the default by
+literature authority. A valid implementation must:
+
+* use at least two independent generated samples for the repulsive training term;
+* use a semimetric of negative type if it claims a proper scoring rule;
+* account for the training and memory cost of multiple samples;
+* test sensitivity to temporal and cross-dimension dependence as block dimension
+  grows; and
+* distinguish population properness from finite-optimization mode collapse.
+
+Huber or custom block-edge distances may not inherit the properness claim without
+a proof. Non-negative weighted sums are acceptable only when every component
+retains the required negative-type property.
+
+=== History mechanism
+
+The factorization does not select attention, convolution, recurrence, or an SSM.
+The first history mechanism should have a fixed capacity and an exact eviction
+contract. Reduced-rate bounded local attention remains the strongest current
+hypothesis for content-addressable recent history; an SSM or recurrent carry is
+admissible only when a probe demonstrates useful influence after exact history
+has been evicted.
+
+=== EpisodicDiagram nomenclature
+
+`EpisodicDiagram` names a possible later long-horizon memory, not the first
+bounded-history prototype. Its purpose would be semantic reduction of closed
+episodes: retaining evidence useful for melodic return, development, causation,
+or other logical recurrence after sample-level and block-level detail is no
+longer affordable. It does not mean uniform temporal downsampling, a tree, or a
+stack of progressively slower feature maps.
+
+The model concept is a diagram because one later episode may depend on several
+earlier episodes, and one earlier episode may inform several later developments.
+If this hypothesis is promoted, its candidate structural contract is an
+append-only temporal DAG:
+
+* each node identifies a closed committed source interval and the recipe that
+  produced its representation;
+* a new edge may reference only an earlier committed node, making cycles
+  unrepresentable under monotonic commit indices;
+* node payloads and edges are immutable after commit; correction and merging
+  append new nodes, while compaction atomically publishes a new generation and
+  retires the old generation without reusing node identities;
+* the online working set, retrieval fanout, node payload, and durable archive are
+  independently bounded, with explicit compaction or rejection at quota; and
+* an incomplete episode remains private proposal state and cannot be retrieved.
+
+This nomenclature deliberately separates semantic intent from storage shape.
+`EpisodicTrellis` would suggest a more regular lattice than the design requires,
+while `hierarchy` incorrectly implies single-parent or strictly layered
+organization. No representation, segmentation rule, retrieval objective, or
+credit-assignment scheme is selected yet, and the candidate DAG lifecycle above
+is not a binding v2 boundary. Promotion requires evidence that a bounded
+recent-history model loses a specific long-range dependency that an episodic
+diagram recovers.
+
+== Causal and lifecycle invariants
+
+=== One block lattice
+
+Internal block boundaries are derived from the latent `TimeBase` and validated
+plan, never from caller chunk boundaries. External chunks may partition an input
+prefix arbitrarily, but only complete internal blocks can become committed history.
+Trailing partial-block behavior is a plan decision: reject it or finalize it by
+one deterministic rule shared by batch and streaming execution.
+
+=== Transactional proposal
+
+Generation advances model state and owned randomness together:
+
+[source,text]
+----
+CommittedModelState + CommittedRandomState
+  -> ProposedBlock + ProposedModelState + ProposedRandomState
+  -> validate
+  -> commit all three, or discard all three
+----
+
+Cancellation, retry, timeout, and numeric rejection cannot partially advance a
+cache or consume randomness invisibly. Retry semantics state whether the same
+proposal is reproduced or a new draw is deliberately requested. Backend-global
+randomness cannot satisfy this contract.
+
+`ProposedBlock` and `AcceptedBlock` are distinct states. Acceptance proves shape,
+clock, block index, finiteness, and any configured latent bound before the block
+can enter committed history. The implementation should use single-owner state and
+buffer swaps or staged writes; "transactional" does not imply cloning an entire
+device cache or adding a lock.
+
+=== Runtime dimensions remain values
+
+The representative latent width is 16, but it is not a type-level constant.
+Blocks carry the existing continuous-latent kind and `TimeBase`; a private
+validated payload proves `[frames, dim]` at construction. Do not encode
+`[f32; 16 * B]` or another generic-const shape into the public boundary. This
+preserves the refoundation rule that types carry semantic axes while validated
+values carry dimensions and rates.
+
+=== Multirate fallback
+
+If summary `s_k` is computed from high-rate index set `I_k`, a prediction beginning
+at high-rate index `t` may observe `s_k` only when:
+
+[source,text]
+----
+max(I_k) < t
+----
+
+For aligned non-overlapping summaries of one fast block, block `n` may observe
+summary `n - 1`, never summary `n`. Batch training must preserve the same shift.
+A reducer may accumulate an incomplete summary privately, but planner-visible
+state, reducer state, local state, and random state commit together.
+
+== Training and inference agreement
+
+Whole-sequence training may parallelize over a block-causal mask. It must preserve
+the same dependency graph and block shift used by streaming inference. Teacher
+forcing therefore creates a state-distribution mismatch, not permission to change
+the graph.
+
+Scheduled sampling is not the default remedy. First measure the teacher-forced to
+free-running gap over increasing rollout horizons. Block-aligned history corruption
+or sampled-history training is an additive experiment only after that gap is
+observed and its clean recent-history contract is defined.
+
+Padding, normalization, reduction, framing, and block embedding are part of the
+causal proof. No statistic may read the prediction target or future block. A full
+sequence and every legal external chunk partition must emit equivalent accepted
+blocks and revision history within one declared floating-point contract.
+
+== Falsification before scale
+
+The first prototype is rejected on any hard contract failure:
+
+* per-stream state grows with session duration after warmup;
+* p99 block compute approaches or exceeds emitted block duration on target hardware;
+* cancellation or rejection changes committed model or random state;
+* full and chunked execution disagree beyond the declared tolerance;
+* block boundaries have materially larger latent jumps than matched within-block
+  positions; or
+* any training path can observe a frame in the block it predicts.
+
+Modeling evidence must separately cover:
+
+* proper held-out conditional score or likelihood;
+* free-running degradation relative to one-step conditioning across horizon;
+* decoded boundary energy and spectral continuity;
+* silence-to-transient recovery;
+* stochastic diversity that changes meaningful structure rather than only noise;
+* latent norm, covariance, and innovation-scale drift; and
+* counterfactual context use within the declared history budget.
+
+Do not compare conditional sample variance with marginal variance across unrelated
+histories or impose an arbitrary target ratio. Do not make ASR, text-prompt, or
+speech-embedding metrics universal requirements for general audio. Select domain
+measures through the evaluation plan and retain item-blocked uncertainty.
+
+== Codec-ready and data gates
+
+Temporal-prior work begins only after held-out evidence establishes acceptable
+codec reconstruction amplitude, spectral preservation, conditioning response,
+latent stability, and full/stream equivalence. Ground-truth latent decode remains
+the ceiling that prevents a prior from receiving credit for a codec repair.
+
+Codec qualification separates two architectural tiers:
+
+* **Pure filtered-noise carrier tier (Phase 8 prototype target):** calibrated
+  against the measured noise-phase-independent carrier benchmarks on the 12
+  active-body clips (`511`-tap Blackman `independent_per_band` `sc = 0.6767
+  (±0.0053)`, `logmag = 0.8322`; ideal 32-band brickwall noise `sc = 0.6459
+  (±0.0344)`), rather than a raw `< 0.5` tonal `sc` bar that pure filtered
+  noise does not clear on narrowband sub-`1.5 kHz` tonal peaks. Admissibility
+  requires:
+  - MR-STFT `sc` close to the measured carrier benchmark paired with converged
+    `logmag` (satisfied by `run-08`: `sc = 0.7625`, `logmag = 0.9653`);
+  - full-rank, isotropic, non-collapsed posterior (`active_rank = 16/16`,
+    bounded finite `logvar`, strong posterior SNR);
+  - balanced multi-axis expressive control tracking and response (`energy` and
+    `spectral` tracking/response, signed step contrast, guarded restrike parity,
+    and phase-matched loop return);
+  - verified full/stream and CPU/WGPU numerical parity (`<= 1e-6`) with
+    real-time Metal block headroom; and
+  - strictly positive multi-frame causal-history evidence across every held-out
+    source under `latent_bounded_history_profile_v1` (satisfied by `run-08`
+    across `H in {4, 8, 16, 32}`, peaking at `H = 8` `+0.3499` vs. `H = 1` and
+    `H = 16` `+0.2950` vs. shuffled).
+* **Tonal-hybrid tier (`fine_detail` `HarmonicSource` / `DirectWaveform`,
+  deferred to Phase 9):** retained as a separate higher-fidelity tier for
+  clearing sub-`1.5 kHz` narrowband tonal `sc < 0.5` without blocking Phase 8
+  pure-carrier temporal-prior prototyping.
+
+The current three-file corpus (`000000`, `000001`, `000002`, plus excerpt
+`000002a`) is sufficient for matched codec falsification and Phase 8 prototype
+falsification (contract verification, causal masking, transactional state,
+Metal block latency, teacher-forced vs. free-running rollout diagnostics, and
+the matched-objective bakeoff on contiguous, horizon-separated, session-disjoint
+latent exports), not for autonomous-continuation promotion. Promotion to
+autonomous continuation still requires independent multi-session contiguous
+recordings beyond the three-file corpus with session-level provenance, cues
+separated by the intended history horizon, session-blocked train/evaluation
+splits, and item-blocked uncertainty. Dataset size follows the number of
+independent sessions and probe power; no literature-derived hour count is a
+gate.
+
+== Product decisions required before block-size selection
+
+* acceptable algorithmic and p99 block latency;
+* target hardware and required concurrent streams;
+* useful continuation horizon before drift becomes failure;
+* desired conditional diversity and whether best-of-N sampling is allowed;
+* reproducibility tolerance across backend and hardware;
+* full-block-only versus deterministic partial finalization; and
+* whether later auxiliary conditioning may enter autonomous continuation.
+
+Until these are fixed, block size and history capacity remain experiment values.

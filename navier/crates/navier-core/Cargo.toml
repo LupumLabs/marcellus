@@ -1,20 +1,21 @@
 [package]
 name = "navier-core"
-description = "Core ownership, resource-budget, verdict, and canonical framing primitives for Navier"
-version = "0.1.0"
+description = "Uniform staggered grids, a checked 2D incompressible projection, and fast f64 flow kernels in 2D and 3D"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.98"
 license = "AGPL-3.0-only"
 repository = "https://github.com/LupumLabs/marcellus"
 readme = "README.md"
-keywords = ["verification", "ownership", "no-std", "simulation"]
-categories = ["mathematics", "no-std", "science"]
+keywords = ["cfd", "finite-volume", "incompressible", "projection", "no-std"]
+categories = ["mathematics", "no-std", "science", "simulation"]
 # The licence test reads the root licence, which lies outside the package.
 exclude = ["/tests/licence.rs"]
 
-[features]
-default = ["alloc"]
-alloc = []
+[dependencies]
+num-bigint = { version = "0.4", default-features = false }
+num-rational = { version = "0.4.1", default-features = false, features = ["num-bigint"] }
+thiserror = { version = "2.0", default-features = false }
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }

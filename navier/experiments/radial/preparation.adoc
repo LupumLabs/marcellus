@@ -1,0 +1,163 @@
+= Equal-inventory near-field preparations
+:stem: latexmath
+
+The link:quasisteady.adoc[harmonic comparison] measures discrepancies caused
+by discarding liquid history, but its initial harmonic field differs from
+the resolved initial field. This experiment instead evolves pairs of
+nonuniform fields with the same solid stock, mesh, boundary concentration
+and analytically matched liquid amount. It asks whether those aggregate
+quantities determine subsequent dissolution.
+
+[source,sh]
+----
+python3 -B -m unittest discover -s experiments/radial -p 'test_*.py' -v
+python3 -B experiments/radial/run_preparation.py /path/to/new-output-directory
+----
+
+== Admission and ownership
+
+`InitialField(mesh, concentration)` owns an immutable tuple of finite cell
+averages in `[0,1]`. Its mesh must have radius one. The tuple length must
+match the mesh; evolution requires exact agreement with the problem's
+outer radius and cell count. There is no interpolation of a mismatched
+preparation and no caller-supplied initial inventory. Mutable arrays are
+refused rather than retained by reference.
+Element admission requires built-in floats or integers; booleans and
+nonnumeric values receive the same typed refusal as out-of-range values.
+This intentionally tightens the experimental concentration boundary.
+
+`evolve(initial=...)` accepts either this field or the existing uniform
+scalar shorthand. Both paths use the same validation, evolution and
+volume-weighted initial inventory. Failed preparation or evolution leaves
+the caller's immutable field unchanged. Radius, step, cell, retreat and
+work bounds remain those of the link:moving.adoc[moving reference].
+
+Closed-bath capacity also accepts a prepared field. With initial liquid
+amount `M_0` it uses
+
+----
+max(0, [1-epsilon B³+3 epsilon M_0]/(1-epsilon)).
+----
+
+This replaces the uniform shortcut with the actual admitted amount,
+including for scalar preparations. It remains a floating capacity
+diagnostic without a finite-time arrival guarantee. No production Rust
+API, material law, dependency or extraction artifact changes.
+Evaluation uses the equivalent deficit form
+`max(0,1-3 epsilon sum_i V_i(1-u_i)/(1-epsilon))`. Exact saturation returns
+one without cancellation between large inventories; results cannot exceed
+the initial stock.
+
+== Conservative spatial preparations
+
+Start from uniform concentration `theta=0.25`. Use a near band `(1,1.5)`
+and a compensating band `(1.5,2)`. Their spherical volumes, without `4 pi`,
+are `V_near` and `V_far`. For signed transfer `mu`, the prepared profile is
+
+----
+u(r) = theta + mu/V_near,     1 < r < 1.5
+u(r) = theta - mu/V_far,     1.5 < r < 2
+u(r) = theta,                2 < r < B.
+----
+
+The pair uses `mu=±0.15 V_near`, giving near concentrations 0.1 and 0.4.
+Both profiles have the same total liquid amount in exact arithmetic.
+They are declared initial preparations, not reconstructed past solutions
+of the moving PDE. The initial field need not satisfy classical boundary
+compatibility at time zero; comparisons use positive-time release bins.
+
+Each cell receives the exact overlap-volume average of this piecewise
+profile before floating evaluation. Cells intersecting a band boundary
+therefore represent the same physical preparation under refinement.
+The helper also admits other finite positive-width bands and signed
+transfers, refusing any resulting concentration outside `[0,1]`. It does
+not clip, renormalize or adjust a special cell to force a match.
+
+Conservation is exact for normalized band weights in the real-algebra
+contract. Binary64 overlap volumes, division and concentration updates
+introduce rounding. The runner records both the difference of `fsum`
+inventories and a separately computed difference of exact rational dot
+products of the stored volume and concentration words. Equality of the
+rounded totals does not imply exact equality of those word-level products,
+nor are the stored volumes exact continuum geometry.
+The report retains the exact rational numerator and denominator alongside
+the rounded magnitude of this encoded-word discrepancy.
+
+== Exact obstruction to a total-only face law
+
+For a frozen two-cell mesh with edges `1,2,3`, shell volumes are `7/3`
+and `19/3`, and inner diffusive conductance is `3`. At unit kinetic
+conductance, both finite conventions have the same frozen Robin
+elimination. Its transfer per unit time is
+
+----
+f(c_0) = (3/4)(1-c_0).
+----
+
+The profiles `(0,3/10)` and `(1/2,11/95)` both contain liquid amount
+`19/10`. Their frozen face rates are respectively `3/4` and `3/8`.
+The second profile is obtained by transferring amount `7/6` internally
+from the outer cell to the inner cell. Solid and exterior accounts do
+not change.
+
+`RadialPreparation.lean` proves the signed internal transfer in the
+Minerva-backed face network, its conserved total, normalized redistribution
+conservation, amount-to-concentration admission, the frozen face formula
+and its strict dependence on the first-cell concentration. The explicit
+counterexample proves that no function of total liquid amount can equal
+that face law on all admitted two-cell profiles at these fixed parameters.
+
+This is an exact-real discrete obstruction. The face law is evaluated at
+a given cell state; it is not a finite-step implicit solution or a proof
+about the continuum boundary trace. The full moving histories supply
+separate numerical evidence. Neither result proves that one additional
+surface variable is sufficient, chooses a mode count or certifies an
+approximate reduced ODE.
+
+== Comparisons and evidence scope
+
+Both finite laws use `kappa=1`, `epsilon=0.2`, controlled bath concentration
+0.25 and horizon 0.25. Each law compares 32/64/128 cells at 2048 steps,
+then 512/1024/2048 steps at 128 cells. Sixteen readouts retain cumulative
+stock gaps and finite-bin release rates, including the startup bin.
+
+Extending `B=5` at 128 cells to `B=9` at 256 cells preserves the entire
+inner mesh at each radius. The added region begins at the same uniform
+bath concentration. Pair inventories match within each domain; extending
+the domain adds background inventory and does not claim to preserve the
+total amount between domains.
+
+The runner checks field ranges and fluid/interface/kinetic residuals,
+records preparation discrepancies and separates refinement axes. A fresh
+output directory preserves failed evidence. Sources are hashed before and
+after execution. All comparisons retain the resolved reference's bounded
+cell-solve budget per history.
+
+The proof and comparison do not establish floating execution refinement,
+PDE existence or convergence, a rigorous trajectory bound or native
+Aeneas/Charon correspondence. The next decision is which conservative
+liquid coordinates to retain and how to bound the effect of discarded
+preparation information on cumulative release and target time.
+
+== Recorded comparison, 2026-09-27
+
+At 128 cells and 2048 steps, the near-enriched preparation retains
+1.493311 percentage points more solid for intrinsic kinetics and 1.419025
+percentage points more for diffusive kinetics at time 0.25. The largest
+last spatial and temporal stock changes are `2.74e-5` and `4.31e-6`.
+The matched-inner-mesh outer extension changes no recorded stock value
+at binary64 resolution.
+
+All rounded pair inventories agree. The largest discrepancy between exact
+dot products of the stored volume and concentration words is `3.46e-17`;
+its rational representation is retained. Maximum observed ledger error
+is `5.33e-13`. These finite comparisons separate a substantial preparation
+effect from measured numerical sensitivities; they are not rigorous error
+bounds or proof that the encoded initial inventories are mathematically
+identical. Three saved uniform-initial histories retain every existing
+observation exactly.
+
+The link:projection.adoc[conservative projection comparison] now measures
+the initial information discarded by candidate shell amounts. It supplies
+sharp frozen-face intervals and separately evolves reconstructed fields.
+This does not yet provide a closed reduced evolution law.

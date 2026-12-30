@@ -516,10 +516,11 @@ fn eval_relative12_validated(
 
 /// Evaluate cut-corrected relative helicity `12 * H_R^#(target, reference)`.
 ///
-/// Validates complete mesh incidence, exact induced boundary `wall.boundary == partial(mesh)`,
-/// full handle basis completeness (`b_1 == k`), longitude/cut duality, rim incidence,
-/// discrete curls `b = D a`, normal boundary trace agreement `b|_bdry = b_ref|_bdry`,
-/// and returns `12 * P(a + a_ref, b - b_ref) - 12 * sum_i G_i(a + a_ref) * F_i(b - b_ref)`.
+/// Validates complete mesh incidence, exact induced boundary `wall.boundary == partial(mesh)`
+/// (vertex/edge-link manifoldness is an explicit caller precondition), full handle basis
+/// completeness (`b_1 == k`), longitude/cut duality, rim incidence, discrete curls `b = D a`,
+/// normal boundary trace agreement `b|_bdry = b_ref|_bdry`, and returns
+/// `12 * P(a + a_ref, b - b_ref) - 12 * sum_i G_i(a + a_ref) * F_i(b - b_ref)`.
 pub fn verify_relative_snapshot(
     mesh: &SimplicialMesh<'_>,
     wall: &BoundedWall<'_>,
@@ -535,10 +536,10 @@ pub fn verify_relative_snapshot(
 /// Verify the exact 5-term cut-corrected relative helicity midpoint ledger on a bounded
 /// or multiply connected simplicial 3-complex.
 ///
-/// Validates complete mesh incidence, exact induced boundary, complete handle basis and
-/// cut duality once, checks both endpoint snapshots and discrete Faraday
-/// `b_old - b_new = D emf` for both target and reference fields, and checks exact equality
-/// `sum(terms24) == 2 * (relative12_after - relative12_before)`.
+/// Validates complete mesh incidence, exact induced boundary (vertex/edge-link manifoldness is
+/// an explicit caller precondition), complete handle basis and cut duality once, checks both
+/// endpoint snapshots and discrete Faraday `b_old - b_new = D emf` for both target and
+/// reference fields, and checks exact equality `sum(terms24) == 2 * (relative12_after - relative12_before)`.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_relative_step(
     mesh: &SimplicialMesh<'_>,

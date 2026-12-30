@@ -6,6 +6,7 @@ import Navier.WeightedBarycentric.Regressions
 section
 
 set_option pp.universes true
+set_option pp.unicode.fun false
 
 /-- info: Navier.WeightedBarycentric.Slope : Type -/
 #guard_msgs (whitespace := lax) in

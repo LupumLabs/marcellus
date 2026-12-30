@@ -9,7 +9,7 @@
 use super::WallCertReject;
 use crate::exact_limbs::{u256_add, u256_le, u256_mul_u64, u256_mul_u128_exact};
 
-/// Inclusive node-interval cap (`128`) for [`verify_sbp_1d_operator_contract`] so exact
+/// Inclusive node-interval cap (`128`) for [`verify_sbp_1d_operator_contract`](super::super::verify_sbp_1d_operator_contract) so exact
 /// polynomial-moment and skew-boundary scans stay strictly bounded in `i128`.
 pub const MAX_SBP_BOX_INTERVALS: usize = 128;
 

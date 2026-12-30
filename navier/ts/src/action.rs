@@ -1,7 +1,7 @@
 //! Exact two-slab action benchmarks.
 
+use hce::WorkBudget;
 use navier_action::{benchmarks, producer::ProducerError};
-use navier_core::WorkBudget;
 use neon::{prelude::*, types::JsBigInt};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;

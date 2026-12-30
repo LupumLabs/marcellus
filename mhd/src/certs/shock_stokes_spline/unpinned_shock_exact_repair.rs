@@ -11,12 +11,12 @@
 //!   conducting-box circulation audit defeating the quartic two-pattern witness
 //!   (`1_431_896_709 / 134_217_728 > 10`), and exact 5-cell bulk/wall `F_3` extraction.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     CANONICAL_300FACE_PLANES, ConditionalTransonicAudit, ConditionalTransonicParams,

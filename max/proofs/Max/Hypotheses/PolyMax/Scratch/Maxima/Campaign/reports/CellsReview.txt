@@ -1,0 +1,221 @@
+Independent review of Cells F1 and F2, 20 December 2026
+
+Pass for Circle, Wall, TwoSided, Chart, Cone and Section at the stated scope.
+I compiled each from source into a private external output tree with warnings as
+errors. All 129 public theorem closures were checked, using only propext,
+Classical.choice and Quot.sound. The six modules use Mathlib, gated library
+results and their own inquiry. The author has been alerted to the old Support
+references in introductory material. The inherited round-three report was read
+in place, not edited. Its observed SHA256 was
+f01fe90d4dcf306772656a33c1f63d74b922044c6721c8eb9f1b4fba19c80c78.
+
+The scope agrees with C3 in section 3 of that report. With marks at ±1 in the
+horizontal axis, site plane X₂ = 0 in zero-based Lean coordinates and
+A|X|² + B X₀ + C − X₁ = 0, only X₂ > 0 is admitted. A ≠ 0 gives centre
+(−B/(2A),1/(2A),0) and squared radius (B²+1−4AC)/(4A²). A = 0 is the
+vertical plane X₁ = B X₀ + C. Centres on the marked axis and vertical planes
+perpendicular to it are outside these coordinates. Negative or zero squared
+radius gives empty upper section. Chart.osc_empty handles the zero-radius
+contact case explicitly. No uniqueness claim covers the lower hemisphere
+together with the upper hemisphere, a rim maximum or a planar osculating germ.
+
+The two inverse distances recover X₀ and |X|² by difference and sum. The
+section equation recovers X₁ and the strict positive square root recovers X₂.
+Chart.domain is open. Both chart maps are C² at the points used. Their local
+composition gives a left inverse on derivatives, so the parametrization is
+regular. Chart.localMax_iff uses relative neighborhoods on the section and
+ordinary neighborhoods on the open domain in both directions.
+
+For one planar source (ξ,η), the signed coefficients in Circle give squared
+distance to the source after substituting the section equation. The square
+contains X₂² > 0. The L and φ identities by themselves need no claim about
+derivatives at zero. In Cone the genuine positive radicands hold locally at
+each endpoint. For φ = (a/u² + b/v² + c)^(−1/2), the first partial is
+a u^(−3) φ³, the pure second partial is −3a u^(−4) φ³ + 3a² u^(−6) φ⁵,
+and the mixed partial is 3ab u^(−3)v^(−3) φ⁵. The Hessian form counts the
+mixed term twice, with the correct sign. Cone.hess_value independently
+differentiates the true Fréchet slope. The signed edge formulas use positive
+radicands at both endpoints, without assuming coefficient positivity or a
+regular segment connecting the endpoints. TwoSided uses the strict certificate
+in one direction and the weak one in reverse, and equality of gradients
+forces the summed defects to vanish.
+
+Section.Marks implies distinct labels. Subtracting the marked weights once
+each leaves zero there and the original nonnegative weights elsewhere.
+The linear terms have coefficients −q k and −q l, subtracted in Cone.value.
+Section.germ gives local equality for the library potential, transferring both
+derivative orders. The trivial kernel criterion applies to the constrained
+Hessian in the regular chart, not an ambient 3 by 3 matrix. At a stationary
+point this criterion is intrinsic. Section.unique_stationary excludes even
+a distinct stationary competitor with seminegative constrained Hessian.
+Section.unique allows a degenerate second maximum.
+
+I independently checked that the conclusion is nonvacuous. In the plane
+A = B = C = 0 take X = (0,0,1), unit positive charge at (0,2,0), and each
+marked weight −(2/5)^(3/2)/2. The two coordinates are 1/√2, the three
+coefficients are (1/2,1/2,3), and φ = 1/√5. The gradient vanishes and the
+Hessian is −6φ³ I + 6φ⁵ times the all-ones matrix, negative definite.
+This check is a paper example, separate from the Lean theorem. No contact
+sweep, bound on the number of distinct sections, or global S2 follows here.
+
+Additional independent review of Cells F3, 20 December 2026
+
+Plane and Contact pass. I rebuilt them privately with warnings as errors and
+checked all 46 public theorem closures against the same three standard axioms.
+Plane.hess_comp retains both slots. Criticality kills the second derivative
+of the change of chart multiplied by the outer gradient. Injectivity of the
+chart derivative then transfers strict negativity in every nonzero direction.
+Plane.planar_max_iff uses the actual restricted maximum on the entire plane.
+The inverse-distance chart itself uses positive heights, so the two sheets
+are never identified in its injectivity claim.
+
+For a deformed source with radicand |z−P|²−d|z−x|², the directional curvature
+at x is 3((x−P)·v)²/r⁵ − (1−d)|v|²/r³. Every charge is planar, and the
+exclusion of x from the range of the sites guarantees positive radicands in
+a neighborhood. At d = 0 the two-dimensional trace contributes 1/r³. The
+vertical first derivative is ∑q η/r³ − x₂ ∑q/r³ in Cartesian coordinates.
+Consequently d = η/x₂ contributes precisely the physical trace times |v|²
+at a stationary point of positive height. There is no extra factor of two or
+sign condition on the charges. The contact equality uses true derivatives
+of the library potential pulled back by Plane.snap.
+
+The criterion osc_iff is strictly a criterion for the deformed potential.
+For instance a hypothetical Hessian diag(−3,1) has trace −2 and becomes
+diag(−5,−1) after the shift. The proof transfers physical maxima to
+osculating maxima in the valid direction and avoids the converse. No
+nonempty upper section is presumed at the osculating parameters.
+
+Gap and Cell also pass, with 15 more public closures rebuilt and audited.
+Gap.quantitative is the oriented tangent minus value bound. The affine
+marked terms cancel, and the endpoint Hessian tests in basic and strict
+are in inverse-distance coordinates. No convexity assumption on the domain
+or connecting segment enters. Cell.cell_iff includes every positive-height
+label in its strict hyperbolic comparisons, even a label of zero weight.
+The negative-height and axis cases supply positive radicands automatically.
+The identity osc_eq is algebraic with Lean's totalized functions, while the
+derivative and local claims use actual positive radicands in an open cell.
+
+Cell.strict assumes a nondegenerate maximum of the continuation at contact
+and only a seminegative chart Hessian at its competitor. Away from critical
+points that Hessian condition depends on the chart. Cell.unique starts with
+an actual planar nondegenerate maximum and allows a degenerate competitor
+for the same continuation on its own open cell. Neither theorem directly
+compares maxima for different osculating profiles or bounds the number of
+such profiles.
+
+Compare passes C4 and C5. Its 11 public theorem closures passed the same
+warning and axiom checks, bringing the six F1/F2 and five F3 modules to
+201 public closures. Compare.surface_contact proves equality of values and
+first derivatives at x in the physical chart. Thus the directed gap at z
+has the extra term osc(x,z) minus physical(z), with a plus sign in front
+of that difference. Its lower tangent uses the signed vertical moment
+evaluated at z and the offset |z−x|²/(2 height(x)). Either sign of the
+marked charges is harmless because their heights vanish. The pair bound
+uses mutual membership in the two open cells, which also excludes source
+collisions. The two tangent terms sum to the negative gradient difference
+paired with the displacement in one chart. At two critical points this
+gives a nonpositive sum of corrected certificates. No sign of the individual
+correction is presumed or proved.
+
+Independent review of Cells F4, 20 December 2026
+
+Envelope, Variation and Sweep pass. All 31 public theorem closures were
+rebuilt and audited privately with warnings as errors and the standard
+three axioms. The stationarity map takes values in the continuous dual.
+Its derivative in the chart variables is the Hessian. Kernel triviality
+and the finite-dimensional equality of ranks give the isomorphism required
+for the implicit function theorem. Uniform negativity near the starting
+point follows by compactness of the unit sphere, and the resulting nearby
+stationary points are genuine nondegenerate local maxima.
+
+Differentiating the stationary equation against the fixed vector u′ at a
+given parameter and using Hessian symmetry gives the envelope curvature
+F_tt − F_zz[u′,u′]. The minus sign increases the lower bound at a maximum.
+Holding coordinates fixed, a single source contributes η φ³ to the first
+parameter derivative and 3η² φ⁵ to the second. The marked terms are constant
+in this parameter and both marked heights vanish. Strict positivity requires
+a positive label away from the marked line. This is exactly Active, which
+also covers negative source heights by squaring.
+
+The profile selection is continuous on its given set and C¹ at its interior
+points by local persistence and uniqueness. This does not assume smoothness
+of an arbitrary initial choice. Strict slope and value convexity require
+existence throughout the given interval with A and B fixed. missing_between
+correctly excludes regular nondegenerate profile maxima at some intervening
+parameter, including when the endpoint slopes agree. It says nothing about
+degenerate maxima there. spatial evaluates flux and potential at actual
+positive-height constrained maxima with no regularity of their selection
+assumed. None of these statements bounds the number of connected components
+of the existence set.
+
+Rim passes with 14 more public closures checked. The projection lens is
+the strict double inequality −2y < Q < 0 for positive y, since the
+reconstructed height squared is −Q(2y+Q). Neither equality corresponds to
+an interior point. On a rim point the varying intercept is t−Q, giving a
+minus sign in front of the flux times dQ in the physical differential.
+The pencil identity tests the displacement in inverse distances and allows
+a totalized end value. The quantitative bound separately excludes charges
+at both endpoints to supply the actual positive radicands. No derivative
+of the square root at height zero enters.
+
+Independent review of Cells F5, 20 December 2026
+
+Birth passes its 11 public theorem closures, rebuilt privately with
+warnings as errors and the standard axioms. The geometric section at
+t = C(x)−r²/(2y) is the open upper hemisphere of radius r about the planar
+point x. Along any differentiable chart path through the contact, the
+squared height has derivative −2y with respect to t. The in-plane squared
+displacement contributes zero derivative at that point. Hence positive
+small radii correspond to the strict left-hand neighborhood, where height
+is real and positive. The argument takes the derivative of squared height
+and never differentiates the height at zero. The regular continued branch
+comes from a physical planar nondegenerate maximum, followed by osculation
+and persistence. The conclusion gives a genuine nondegenerate constrained
+maximum on every sufficiently small hemisphere and excludes even a second
+degenerate local maximum there. It makes no assertion at the equator or
+about arbitrary larger radii.
+
+Growth passes 8 additional public theorem and axiom checks. Run quantifies
+existence for all strictly positive radii through and including the endpoint.
+The parameter interval includes C(x), where the proof uses a peak of the
+continued profile and does not posit a hemisphere peak at radius zero.
+The negative planar trace gives moment yΔ < 0 at the centre, so there is a
+positive source strictly below the line and activity follows. A mean-value
+point of the increasing slope gives a strict lower tangent bound evaluated
+at the smaller intercept. The increment equals −Δ r²/2, with a positive
+sign when Δ is negative. Endpoint uniqueness transfers both the moment and
+value conclusions to the actual constrained maximum on the given hemisphere.
+The theorem explicitly requires a full run and positive radius.
+
+Shell and Exit pass. I rebuilt and audited all 11 additional public theorem
+closures. In Shell, mass is the sum of the negative parts of q_i η_i. The
+centred negative moment makes it strictly positive. The strict endpoint
+moment bound forces one negative term with inverse-cube distance above the
+threshold, with distance positive because the endpoint has positive height.
+Each negative term is a positive charge at negative ordinate since the two
+exceptional labels have zero ordinate. The reverse triangle inequality
+gives the advertised radius shell. A missing shell implies a missed radius
+no later than that test radius. It does not imply nonexistence at the test
+radius if availability already failed earlier.
+
+In Exit a nearby regular profile continues to a genuine upper-section
+maximum by continuity and strictly positive squared height. Consequently
+availability is open in radius. The supremum of positive uninterrupted
+radii is finite, strictly positive and approached from below. Availability
+there would extend the full run, giving a contradiction. This proves a
+unique first missing positive radius. It excludes neither a degenerate
+maximum at that radius nor a later return of nondegenerate maxima.
+
+Independent review of Cells F6, 20 December 2026
+
+Centre passes 7 public closures, privately compiled with warnings as errors
+and checked against the standard axiom set. In the inverse distances the
+two gradient equations combine to give total = 2 A vertical and horizontal
+= −B vertical. The marked coefficients are counted once each. These
+identities do not require signs. Recovering the two parameters by division
+does require a nonzero signed vertical moment, as stated. A point of the
+uninterrupted spherical family has moment strictly below the negative
+moment of the planar maximum. Hence the signed total is negative and
+strictly less than the initial Laplacian, and the signed barycentre
+recovers the given planar centre. No assertion is made when the moment
+vanishes.

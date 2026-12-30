@@ -1,0 +1,60 @@
+Independent review of the one-near ridge counterexample
+
+Verdict. Pass. Both maximum arcs belong to one component of the regular
+angular maximum locus for the open side of the marks. Their positive
+charge images overlap on a neighborhood of the specified charge. Neither
+image has zero in its closure. The conclusion concerns distinct arcs.
+It does not require or prove consecutiveness. A count of two is allowed.
+
+Independent reconstruction. Starting from the six (K,t) pairs in the
+report, I solved the linear system over rational numbers by elimination.
+Every position, ratio and signed inverse-cube weight agrees exactly with
+RidgeExampleData. The sites are distinct and on the claimed strict sides.
+Only site 2 is positive on the side under test. The two candidates have
+zero field. With δ = 1/32768, my exact determinant and Hessian checks
+give the following rounded values at (±δ,0), with the left point first.
+
+  Hxx                   Hxy                  Hyy              det H
+  −5.63437055e−10       1.33305440e−5      −0.99999999944     3.85733651e−10
+  −5.63437055e−10      −1.33359760e−5      −1.00013145655     3.85662866e−10
+
+The small determinant makes floating point peak-finding an unreliable
+substitute for the exact certificate. Both leading minors have the
+correct strict signs. The proof uses the physical potential, excluding
+all sites. Both observations are in the open side and in the plane.
+
+I independently enclosed the entire connecting rectangle in intervals
+rounded outward with unit 2⁻⁶². Put d = z − p₂, sᵢ = p₂ − pᵢ, rᵢ = d + sᵢ,
+wᵢ = qᵢ / |rᵢ|³ and cᵢ = det(d,sᵢ). Omitting the pole, the contributions
+to B, B_y and D_Z B can be computed without differentiating an interval
+field matrix, as
+
+  wᵢ cᵢ,
+  −wᵢ (sᵢ₁ + 3 rᵢ₂ cᵢ / |rᵢ|²),
+  −wᵢ (d · sᵢ + 3 cᵢ² / |rᵢ|²).
+
+This includes the derivative of the rotating tangent. Repeated bisection
+of the longer side needed 251 boxes with maximum depth 15. Lower bounds
+were 0.6298, 0.2382, 0.001099, 0.001146, 0.002415, 0.002145 respectively
+for B_y, D_Z B, −F₀x, −B on the bottom, B on the top and −Fx on the
+right where the angular interval contains zero. The rectangle excludes
+all six sites. The squared radius on the right is above two, exceeding
+both candidate radii squared. The Lean proof checks its own 2⁻³⁰ boxes.
+
+Connectivity and freshness. The angular function is strictly monotone
+on each vertical segment and has opposite endpoint signs. The compact
+zero graph therefore projects homeomorphically to the entire horizontal
+interval. Its charge is positive. The later point of higher charge is
+on this same component. On a maximum arc, charge decreases with radius.
+A lower-charge point past the later radius would force the arc through
+the unique point at that radius, a contradiction. Between the two radii
+the same uniqueness ensures the point lies on the compact graph. There
+is thus a strictly positive lower bound for the charge on each full arc,
+even if an exit from the open side is considered. Connectivity merely
+within a cropped rectangle would not by itself give this conclusion.
+
+I audited the transitive axioms of 483 constants in all thirteen modules.
+Only propext, Classical.choice and Quot.sound occur. An independent Lean
+test in Campaign/Checks.md proves S2 implies RidgeFar.OneNear, which
+forces equality at two here and excludes a simultaneous active old arc.
+The example alone gives neither a third maximum nor that upper bound.

@@ -20,7 +20,7 @@ pub struct BlochBlockSummary {
     pub gamma_lower_f44: i64,
 }
 
-/// Outcome of [`verify_bloch_block_inverse`].
+/// Kernel outcome used by [`verify_bloch_block_inverse`](super::super::verify_bloch_block_inverse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlochBlockOutcome {
     /// Exact division-free Schur-Neumann check certifies `sigma_min(B) >= gamma_lower`.

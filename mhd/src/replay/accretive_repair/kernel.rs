@@ -27,13 +27,14 @@ pub use bloch::{BlochBlockOutcome, BlochBlockSummary, verify_bloch_block_inverse
 pub use dense_woodbury::{
     DenseWoodburyOutcome, DenseWoodburySummary, verify_dense_two_sided_woodbury_repair,
 };
-pub use f44_interval::{
-    ComplexInterval, Interval, ceil_sqrt_u128_checked, floor_sqrt_u128, u256_add, u256_from_u128,
-    u256_le, u256_mul,
-};
+pub use f44_interval::{ComplexInterval, Interval};
+#[cfg(test)]
+pub(super) use f44_interval::{ceil_sqrt_u128_checked, floor_sqrt_u128, u256_from_u128};
+#[cfg(test)]
+pub(super) use woodbury::column_matrix_gram_norm_upper_f44;
 pub use woodbury::{
     WoodburyCertificateInput, WoodburyCertificateSummary, WoodburyOutcome,
-    column_matrix_gram_norm_upper_f44, verify_two_sided_woodbury_certificate,
+    verify_two_sided_woodbury_certificate,
 };
 
 /// Fixed-point fractional bit width (`2^-44` units, matching F44 certificates).
@@ -45,14 +46,14 @@ pub const ONE_F44: i64 = 1_i64 << FRAC_BITS;
 /// Inclusive magnitude cap (`2^60`) on every [`Interval`] endpoint so pairwise products fit in `i128`.
 pub const ENDPOINT_CAP: i64 = 1_i64 << 60;
 
-/// Maximum supported dense block order for [`verify_bloch_block_inverse`] (matches `12 x 12` orbits).
+/// Maximum supported dense block order for [`verify_bloch_block_inverse`](super::verify_bloch_block_inverse) (matches `12 x 12` orbits).
 pub const MAX_BLOCH_DIM: usize = 12;
 
-/// Maximum supported matrix order `dim` (and rank `rank <= dim`) in [`verify_dense_two_sided_woodbury_repair`].
+/// Maximum supported matrix order `dim` (and rank `rank <= dim`) in [`verify_dense_two_sided_woodbury_repair`](super::verify_dense_two_sided_woodbury_repair).
 pub const MAX_DENSE_DIM: usize = 256;
 
 /// Maximum scalar multiply-accumulate count (`rows * cols * cols <= 2^24`) allowed in
-/// [`column_matrix_gram_norm_upper_f44`], bounding runtime even for wide matrices.
+/// `column_matrix_gram_norm_upper_f44`, bounding runtime even for wide matrices.
 pub const MAX_GRAM_OPS: usize = 1 << 24;
 
 /// Unsigned 256-bit integer stored as little-endian `[u64; 4]` limbs (`sum l_k * 2^(64 k)`).

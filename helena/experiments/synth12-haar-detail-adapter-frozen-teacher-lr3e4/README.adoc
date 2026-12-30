@@ -1,0 +1,44 @@
+= SYNTH-12 frozen-teacher Haar detail adapter
+
+This is the first integration arm for the accepted four-band Haar detail
+representation. It freezes the accepted stereo carrier VAE and Haar teacher,
+materializes authenticated latent/code pairs, and trains only the causal
+stride-32 to stride-16 adapter.
+
+The experiment reuses the qualification split byte-for-byte. Training selects
+384 windows from the embargoed training complement. Evaluation selects 18
+held-out windows, exactly two from each of three blocks in each of three
+sources. The denominator and control order therefore match the teacher
+qualification.
+
+`run.command` pins both source chains by recipe, step, sidecar, weights, report,
+source revision, and terminal state. It authenticates the split and ordered
+audio. Corpus freezing and adapter optimization both use WGPU; publication
+requires `wgpu_batched` freezing with group size 16. The checkpoint gate requires
+schema 2, stereo output layout, content-addressed weights, and the exact VAE,
+teacher, and normalization identities.
+
+`evaluate.command` re-authenticates all three checkpoints and evaluates on CPU
+with the adapter evaluator's fixed batch size of one. It requires identity,
+zero, temporal mean, same-source cross-block mismatch, and four band ablations
+in that order. The report is published atomically only after finite-value,
+identity, denominator, mismatch, and held-out coverage checks pass.
+
+`evaluate-teacher-codes.command` reuses the accepted adapter checkpoint from its
+pinned training revision and publishes a distinct CPU held-out report with
+per-band adapter-to-teacher code diagnostics.
+
+`evaluate-training-codes.command` selects the exact deterministic 384-window
+training complement bound into the adapter recipe. It publishes only predicted
+and teacher code diagnostics, records every authenticated source coordinate, and
+does not spend work decoding held-out ownership controls.
+
+All command launchers bind execution to one clean, unchanged Git revision, atomically
+claim output directories, and record post-claim failures. `HELENA_RUN_ROOT`
+selects a new output root; `HELENA_SOURCE_RUN_ROOT` selects the root containing
+the accepted VAE and Haar teacher runs. Existing run or evaluation directories
+are never overwritten.
+
+The authenticated run passed the integration-boundary criteria with limited,
+predominantly low-band fidelity. See link:RESULT.adoc[`RESULT.adoc`] for pinned
+artifacts, held-out controls, band ownership, and the next research boundary.

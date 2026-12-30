@@ -10,12 +10,12 @@
 //!   collapse envelope, fundamental Beltrami `sin(pi/8)` unconditional invertibility
 //!   floor, and exact 3D integer lattice Pontryagin negative-index enumeration.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller-premise contracts.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     BeltramiShellAudit, CoupledKypMarginParams, DiscreteCollapseParams, HallSpectralReject,

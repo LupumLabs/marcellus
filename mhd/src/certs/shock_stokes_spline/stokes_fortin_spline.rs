@@ -12,12 +12,12 @@
 //!   exclusion across both transonic (`Re p(i omega) != 0`) and subcritical `1 < s < 9/5`
 //!   (`Im p(i omega) != 0`) branches.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     ConductingBoxFlowAudit, ConductingBoxFlowParams, MAX_FORTIN_PARAM, MAX_SHOCK_PARAM,

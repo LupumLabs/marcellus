@@ -91,7 +91,7 @@ def euler_word.Admitted.impl.terminal
   ok self.terminal
 
 /-- [max::euler_word::Error]
-    Source: 'src/euler_word.rs', lines 103:0-136:1
+    Source: 'src/euler_word.rs', lines 103:0-127:1
     Visibility: public -/
 inductive euler_word.Error where
 | Dimension : euler_word.Error
@@ -102,11 +102,10 @@ inductive euler_word.Error where
 | StateDenominator : Std.Usize → euler_word.Error
 | GeneratorDenominator : Std.Usize → euler_word.Error
 | DurationDenominator : Std.Usize → euler_word.Error
-| StepOverflow : Std.Usize → Std.Usize → euler_word.Error
 | StepIdentity : Std.Usize → Std.Usize → euler_word.Error
 
 /-- [max::euler_word::row_dot_residue_sum]: loop body 0:
-    Source: 'src/euler_word.rs', lines 360:4-364:5 -/
+    Source: 'src/euler_word.rs', lines 348:4-352:5 -/
 @[rust_loop_body]
 def euler_word.row_dot_residue_sum_loop.body
   (s : Slice Std.I64) (s1 : Slice Std.I64) (modulus : Std.I128)
@@ -129,7 +128,7 @@ def euler_word.row_dot_residue_sum_loop.body
   else ok (done dot)
 
 /-- [max::euler_word::row_dot_residue_sum]: loop 0:
-    Source: 'src/euler_word.rs', lines 360:4-364:5 -/
+    Source: 'src/euler_word.rs', lines 348:4-352:5 -/
 @[rust_loop]
 def euler_word.row_dot_residue_sum_loop
   (s : Slice Std.I64) (s1 : Slice Std.I64) (modulus : Std.I128)
@@ -143,7 +142,7 @@ def euler_word.row_dot_residue_sum_loop
     (column, dot)
 
 /-- [max::euler_word::row_dot_residue_sum]:
-    Source: 'src/euler_word.rs', lines 350:0-366:1 -/
+    Source: 'src/euler_word.rs', lines 338:0-354:1 -/
 def euler_word.row_dot_residue_sum
   (generator : euler_word.Generator) (state : euler_word.State)
   (row : Std.Usize) (modulus : Std.I128) :
@@ -155,7 +154,7 @@ def euler_word.row_dot_residue_sum
     modulus dimension offset 0#usize 0#i128
 
 /-- [max::euler_word::row_residual_is_zero]:
-    Source: 'src/euler_word.rs', lines 337:0-348:1 -/
+    Source: 'src/euler_word.rs', lines 325:0-336:1 -/
 def euler_word.row_residual_is_zero
   (current : euler_word.State) (step : euler_word.Step) (row : Std.Usize)
   (modulus : Std.I128) :
@@ -185,12 +184,12 @@ def euler_word.row_residual_is_zero
   ok (i14 = 0#i128)
 
 /-- [max::euler_word::residue_row_identity::BASE]
-    Source: 'src/euler_word.rs', lines 330:4-330:31 -/
+    Source: 'src/euler_word.rs', lines 318:4-318:31 -/
 @[global_simps, irreducible]
 def euler_word.residue_row_identity.BASE : Result Std.I128 := 1#i128 <<< 50#i32
 
 /-- [max::euler_word::residue_row_identity]:
-    Source: 'src/euler_word.rs', lines 327:0-335:1 -/
+    Source: 'src/euler_word.rs', lines 315:0-323:1 -/
 def euler_word.residue_row_identity
   (current : euler_word.State) (step : euler_word.Step) (row : Std.Usize) :
   Result Bool
@@ -214,7 +213,7 @@ def euler_word.residue_row_identity
   else ok false
 
 /-- [max::euler_word::row_dot]: loop body 0:
-    Source: 'src/euler_word.rs', lines 316:4-325:1 -/
+    Source: 'src/euler_word.rs', lines 304:4-313:1 -/
 @[rust_loop_body]
 def euler_word.row_dot_loop.body
   (s : Slice Std.I64) (s1 : Slice Std.I64) (dimension : Std.Usize)
@@ -237,7 +236,7 @@ def euler_word.row_dot_loop.body
   else ok (done (some dot))
 
 /-- [max::euler_word::row_dot]: loop 0:
-    Source: 'src/euler_word.rs', lines 316:4-325:1 -/
+    Source: 'src/euler_word.rs', lines 304:4-313:1 -/
 @[rust_loop]
 def euler_word.row_dot_loop
   (s : Slice Std.I64) (s1 : Slice Std.I64) (dimension : Std.Usize)
@@ -250,7 +249,7 @@ def euler_word.row_dot_loop
     (column, dot)
 
 /-- [max::euler_word::row_dot]:
-    Source: 'src/euler_word.rs', lines 311:0-325:1 -/
+    Source: 'src/euler_word.rs', lines 299:0-313:1 -/
 def euler_word.row_dot
   (generator : euler_word.Generator) (state : euler_word.State)
   (row : Std.Usize) :
@@ -262,7 +261,7 @@ def euler_word.row_dot
     offset 0#usize 0#i128
 
 /-- [max::euler_word::checked_row_identity]:
-    Source: 'src/euler_word.rs', lines 287:0-309:1 -/
+    Source: 'src/euler_word.rs', lines 275:0-297:1 -/
 def euler_word.checked_row_identity
   (current : euler_word.State) (step : euler_word.Step) (row : Std.Usize) :
   Result (Option Bool)
@@ -301,7 +300,7 @@ def euler_word.checked_row_identity
           | some right => ok (some (left = right))
 
 /-- [max::euler_word::check_step_coordinate]:
-    Source: 'src/euler_word.rs', lines 271:0-285:1 -/
+    Source: 'src/euler_word.rs', lines 259:0-273:1 -/
 def euler_word.check_step_coordinate
   (current : euler_word.State) (step : euler_word.Step) (index : Std.Usize)
   (row : Std.Usize) :
@@ -317,7 +316,7 @@ def euler_word.check_step_coordinate
   else ok (core.result.Result.Err (euler_word.Error.StepIdentity index row))
 
 /-- [max::euler_word::check_step]: loop body 0:
-    Source: 'src/euler_word.rs', lines 262:4-269:1 -/
+    Source: 'src/euler_word.rs', lines 250:4-257:1 -/
 @[rust_loop_body]
 def euler_word.check_step_loop.body
   (s : Slice Std.I64) (i : Std.U32) (s1 : Slice Std.I64) (i1 : Std.U32)
@@ -341,7 +340,7 @@ def euler_word.check_step_loop.body
   else ok (done (core.result.Result.Ok ()))
 
 /-- [max::euler_word::check_step]: loop 0:
-    Source: 'src/euler_word.rs', lines 262:4-269:1 -/
+    Source: 'src/euler_word.rs', lines 250:4-257:1 -/
 @[rust_loop]
 def euler_word.check_step_loop
   (s : Slice Std.I64) (i : Std.U32) (s1 : Slice Std.I64) (i1 : Std.U32)
@@ -355,7 +354,7 @@ def euler_word.check_step_loop
     row
 
 /-- [max::euler_word::check_step]:
-    Source: 'src/euler_word.rs', lines 249:0-269:1 -/
+    Source: 'src/euler_word.rs', lines 237:0-257:1 -/
 def euler_word.check_step
   (current : euler_word.State) (step : euler_word.Step) (index : Std.Usize) :
   Result (core.result.Result Unit euler_word.Error)
@@ -379,7 +378,7 @@ def euler_word.check_step
           step.next.numerators step.next.denominator index dimension 0#usize
 
 /-- [max::euler_word::endpoint]:
-    Source: 'src/euler_word.rs', lines 206:0-212:1 -/
+    Source: 'src/euler_word.rs', lines 194:0-200:1 -/
 def euler_word.endpoint
   (word : euler_word.Word) (dimension : Std.Usize) (step : Std.Usize)
   (denominator : Std.U32) :
@@ -393,7 +392,7 @@ def euler_word.endpoint
   ok { numerators := s, denominator }
 
 /-- [max::euler_word::state_after]:
-    Source: 'src/euler_word.rs', lines 214:0-221:1 -/
+    Source: 'src/euler_word.rs', lines 202:0-209:1 -/
 def euler_word.state_after
   (word : euler_word.Word) (dimension : Std.Usize) (count : Std.Usize) :
   Result euler_word.State
@@ -406,7 +405,7 @@ def euler_word.state_after
     euler_word.endpoint word dimension step sh.next_denominator
 
 /-- [max::euler_word::check_at]:
-    Source: 'src/euler_word.rs', lines 223:0-236:1 -/
+    Source: 'src/euler_word.rs', lines 211:0-224:1 -/
 def euler_word.check_at
   (word : euler_word.Word) (dimension : Std.Usize) (width : Std.Usize)
   (index : Std.Usize) :
@@ -429,7 +428,7 @@ def euler_word.check_at
     } index
 
 /-- [max::euler_word::replay_steps]: loop body 0:
-    Source: 'src/euler_word.rs', lines 240:4-247:1 -/
+    Source: 'src/euler_word.rs', lines 228:4-235:1 -/
 @[rust_loop_body]
 def euler_word.replay_steps_loop.body
   (s : Slice Std.I64) (i : Std.U32) (s1 : Slice euler_word.StepHeader)
@@ -455,7 +454,7 @@ def euler_word.replay_steps_loop.body
   else ok (done (core.result.Result.Ok ()))
 
 /-- [max::euler_word::replay_steps]: loop 0:
-    Source: 'src/euler_word.rs', lines 240:4-247:1 -/
+    Source: 'src/euler_word.rs', lines 228:4-235:1 -/
 @[rust_loop]
 def euler_word.replay_steps_loop
   (s : Slice Std.I64) (i : Std.U32) (s1 : Slice euler_word.StepHeader)
@@ -469,7 +468,7 @@ def euler_word.replay_steps_loop
     index
 
 /-- [max::euler_word::replay_steps]:
-    Source: 'src/euler_word.rs', lines 238:0-247:1 -/
+    Source: 'src/euler_word.rs', lines 226:0-235:1 -/
 @[reducible]
 def euler_word.replay_steps
   (word : euler_word.Word) (dimension : Std.Usize) (width : Std.Usize) :
@@ -479,7 +478,7 @@ def euler_word.replay_steps
     word.steps word.generators word.endpoints dimension width 0#usize
 
 /-- [max::euler_word::verify]:
-    Source: 'src/euler_word.rs', lines 174:0-204:1
+    Source: 'src/euler_word.rs', lines 162:0-192:1
     Visibility: public -/
 def euler_word.verify
   (word : euler_word.Word) :

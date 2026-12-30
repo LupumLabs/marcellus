@@ -13,23 +13,23 @@ use crate::exact_limbs::{
     u256_mul_u128_exact, u512_from_u64, u512_from_u256, u512_le, u512_mul_u64, u512_mul_u128,
 };
 
-/// Inclusive denominator cap (`32`) for [`eval_1d_extremal_spline_exact`].
+/// Inclusive denominator cap (`32`) for [`eval_1d_extremal_spline_exact`](super::super::eval_1d_extremal_spline_exact).
 /// For degree `<= 15` and max integer coefficient `< 2^23`, every `d^3/dt^3` term is strictly
 /// bounded by `2730 * 2^23 * 32^15 < 2^110`, fitting cleanly in `i128` without overflow.
 pub const MAX_EXTREMAL_SPLINE_DEN: u64 = 32;
 
-/// Inclusive absolute numerator cap (`1_000_000`) for [`verify_wall_jet_minimax_contract`].
+/// Inclusive absolute numerator cap (`1_000_000`) for [`verify_wall_jet_minimax_contract`](super::super::verify_wall_jet_minimax_contract).
 pub const MAX_WALL_JET_NUM_ABS: i64 = 1_000_000;
 
-/// Inclusive positive denominator cap (`1_000_000`) for [`verify_wall_jet_minimax_contract`].
+/// Inclusive positive denominator cap (`1_000_000`) for [`verify_wall_jet_minimax_contract`](super::super::verify_wall_jet_minimax_contract).
 pub const MAX_WALL_JET_DEN: u64 = 1_000_000;
 
 /// Inclusive absolute numerator cap (`1_000_000_000`) for
-/// [`verify_single_piece_c2_flux_deg10_floor`].
+/// [`verify_single_piece_c2_flux_deg10_floor`](super::super::verify_single_piece_c2_flux_deg10_floor).
 pub const MAX_C2_FLOOR_NUM_ABS: i64 = 1_000_000_000;
 
 /// Inclusive positive denominator cap (`1_000_000`) for
-/// [`verify_single_piece_c2_flux_deg10_floor`].
+/// [`verify_single_piece_c2_flux_deg10_floor`](super::super::verify_single_piece_c2_flux_deg10_floor).
 pub const MAX_C2_FLOOR_DEN: u64 = 1_000_000;
 
 /// Family of exact-integer width-4 cardinal solenoidal splines.
@@ -60,7 +60,7 @@ pub enum ExtremalSplineKind {
     C2FluxDeg13,
 }
 
-/// Exact rational 1D evaluation returned by [`eval_1d_extremal_spline_exact`].
+/// Exact rational 1D evaluation returned by [`eval_1d_extremal_spline_exact`](super::super::eval_1d_extremal_spline_exact).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtremalSplineEval1D {
     /// Positive common integer denominator `table_den * t_den^deg`.
@@ -84,7 +84,7 @@ pub struct ExtremalSplineEval1D {
     pub c2_flux_seam_matched: bool,
 }
 
-/// Exact wall-jet minimax summary returned by [`verify_wall_jet_minimax_contract`].
+/// Exact wall-jet minimax summary returned by [`verify_wall_jet_minimax_contract`](super::super::verify_wall_jet_minimax_contract).
 ///
 /// All scaled values share the positive denominator `scale = 4 * p0_den * p1_den`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +117,7 @@ pub enum SinglePieceC2WitnessPoint {
     MidThreeSixteenthsQuarter,
 }
 
-/// Witness returned by [`verify_single_piece_c2_flux_deg10_floor`].
+/// Witness returned by [`verify_single_piece_c2_flux_deg10_floor`](super::super::verify_single_piece_c2_flux_deg10_floor).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SinglePieceC2FloorWitness {
     /// Active dyadic bulk witness point certifying `R > 342/25 = 13.68`.
@@ -128,7 +128,7 @@ pub struct SinglePieceC2FloorWitness {
     pub floor_den: u64,
 }
 
-/// Summary returned by [`verify_degree_free_elementary_bulk_floor`].
+/// Summary returned by [`verify_degree_free_elementary_bulk_floor`](super::super::verify_degree_free_elementary_bulk_floor).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ElementaryBulkFloorSummary {
     /// Certified universal bulk lower bound numerator (`585`).

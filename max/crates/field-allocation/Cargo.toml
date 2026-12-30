@@ -1,0 +1,16 @@
+[package]
+name = "max-field-allocation"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Counts what max::field allocates"
+license = "AGPL-3.0-only"
+publish = false
+
+# Apart from `max`, which forbids unsafe code in its tests too: only an unsafe trait
+# can count allocations.
+[dependencies]
+max = { path = "../..", default-features = false, features = ["field-io"] }
+
+[lints.rust]
+missing_docs = "deny"

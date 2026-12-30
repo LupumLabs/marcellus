@@ -1,5 +1,9 @@
-//! Conservative transport, Stokes flow, and physical simulation with discrete
-//! interventions.
+//! Incompressible flow, conservative transport and checked physical simulation.
+//!
+//! Start with `flow` to step the 2D or 3D Navier-Stokes equations in `f64`
+//! and inspect the energy and scalar balances. Enable `io` to save exact
+//! checkpoints and write ParaView series. Restart preserves mixed walls,
+//! prescribed scalar fluxes and the sampled force and source fields.
 //!
 //! The default `simulation` feature combines numerical operators with owned
 //! workflows that check a candidate against its source and record the committed
@@ -10,7 +14,11 @@
 //! # Features
 //!
 //! - `simulation` (default) adds the transport, flow, and hybrid APIs and
-//!   includes `maxwell` and `tube`.
+//!   includes `io`, `maxwell` and `tube`.
+//! - `flow` supports no-slip and free-slip walls, immersed bodies, buoyancy,
+//!   spatial body forces and volumetric scalar sources. Sample the solution
+//!   with point probes, planar profiles and field or profile averages.
+//! - `io` adds ParaView files and exact checkpoints for `flow`, and includes it.
 //! - `maxwell` adds low-induction face currents, Lorentz force, and heating.
 //!   This feature uses `alloc`.
 //! - `surface` adds the bounded free-surface, reference, and stationary
@@ -20,13 +28,21 @@
 //!   endpoints and includes `surface`.
 //! - `tube` adds rational free-surface error tube checks and includes `surface`.
 //!
-//! The crate uses `no_std` whenever `surface` is disabled.
+//! The crate uses `no_std` whenever `flow` and `surface` are both disabled.
 //!
 //! # Starting points
 //!
 //! - [`film`] provides the bounded drop model in every configuration.
 //! - [`unit_sign`] replays exact sign certificates for polynomials on `[0, 1]` in every
 //!   configuration.
+#![cfg_attr(
+    feature = "flow",
+    doc = "
+- [`flow::Flow`] advances a velocity and an optional scalar.
+- [`flow::PointProbe`] samples a fixed location.
+- [`flow::ProfileAverager`] collects equally weighted planar observations.
+"
+)]
 #![cfg_attr(
     feature = "simulation",
     doc = "
@@ -51,10 +67,12 @@
 //!
 //! Numerical diagnostics, checked installation, and mathematical certificates
 //! have separate contracts. Each certificate applies to its stated model and
-//! premises. Selected implementation correspondences are developed in the
-//! separate Lean workspace.
+//! premises. The Lean workspace checks selected kernels, including the
+//! step bound, energy and mass accounting, pressure modes, interpolation
+//! and checkpoint admission. See `proofs/Verification.md` in the source
+//! tree for the assumptions behind each result.
 #![forbid(unsafe_code)]
-#![cfg_attr(not(feature = "surface"), no_std)]
+#![cfg_attr(not(any(feature = "flow", feature = "surface")), no_std)]
 
 #[cfg(feature = "maxwell")]
 extern crate alloc;
@@ -74,6 +92,8 @@ mod binary64;
 pub mod barrier;
 #[cfg(feature = "simulation")]
 pub mod cartesian;
+#[cfg(feature = "flow")]
+pub mod flow;
 #[cfg(feature = "surface")]
 pub mod free_surface;
 #[cfg(feature = "simulation")]

@@ -1,0 +1,33 @@
+= SYNTH-12 factorized physical Haar macro-prior qualification
+
+This matched WGPU arm retains the frozen raw-code context, shape MLP, 160-token
+minimum true prefix, 32-token evaluation rollout, optimizer, seed, corpus,
+split, and held-out denominator from the direct-physical arm. It adds one
+four-value gain projection from the existing 256-value hidden state, for exactly
+1,028 learned parameters.
+
+For every token and Haar band, the model emits one positive bounded physical
+gain shared across audio lanes and one signed shape with pooled unit RMS. The
+training-only normalization derives the fixed eight-sigma gain caps and
+initializes each gain at one training scale. Corpus preflight rejects any target
+outside the model's exact representable interval. Training optimizes only the
+composed denormalized physical coefficient quadratic; per-band gain MSE and
+unit-shape cosine remain detached diagnostics.
+
+Teacher-forced and autoregressive synthesis use the composed physical token
+directly. Only normalized feedback enters the authenticated streaming Haar
+encoder for the next raw-code context. No learned decoder or macro correction
+transforms an emitted token.
+
+The unchanged qualification gate requires both controls to reach normalized
+residual error below `0.95`, residual correlation at least `0.1`, and
+reconstruction RMS at least `0.5x` the original. The launcher pins the exact
+topology, objective, 14-scalar training vocabulary, 1,028-parameter delta,
+synthesis path, denominators, upstream artifacts, and source revision.
+
+Run from a visible Terminal, which is the only supported GPU launch surface:
+
+[source,sh]
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior-factorized-physical-haar-mlp256/run.command
+----

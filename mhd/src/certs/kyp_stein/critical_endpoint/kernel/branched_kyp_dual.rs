@@ -6,10 +6,10 @@
 use super::{CriticalEndpointKypSteinReject, abs_u64};
 use crate::exact_limbs::{u256_le, u256_lt, u256_mul_u128_exact};
 
-/// Maximum integer parameter accepted by [`verify_branched_kyp_dual_penalty`].
+/// Maximum integer parameter accepted by [`verify_branched_kyp_dual_penalty`](super::super::verify_branched_kyp_dual_penalty).
 pub const MAX_KYP_DUAL_PARAM: u64 = 100_000;
 
-/// Selected dual residual certification branch for [`verify_branched_kyp_dual_penalty`].
+/// Selected dual residual certification branch for [`verify_branched_kyp_dual_penalty`](super::super::verify_branched_kyp_dual_penalty).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KypResidualBranch {
     /// Explicit `-G >= 0` Sylvester witness branch yielding exact zero penalty (`0`),
@@ -20,7 +20,7 @@ pub enum KypResidualBranch {
     EntrywiseHalfOffDiagFallback,
 }
 
-/// Parameters for [`verify_branched_kyp_dual_penalty`].
+/// Parameters for [`verify_branched_kyp_dual_penalty`](super::super::verify_branched_kyp_dual_penalty).
 ///
 /// Rational convention:
 /// - symmetric `2 x 2` KYP residual `G = [[g00, g01], [g01, g11]] / scale` (explicitly checks
@@ -73,7 +73,7 @@ pub struct BranchedKypDualParams {
     pub branch: KypResidualBranch,
 }
 
-/// Audit record for [`verify_branched_kyp_dual_penalty`].
+/// Audit record for [`verify_branched_kyp_dual_penalty`](super::super::verify_branched_kyp_dual_penalty).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BranchedKypDualAudit {
     /// Certified branch that produced the residual penalty bound.

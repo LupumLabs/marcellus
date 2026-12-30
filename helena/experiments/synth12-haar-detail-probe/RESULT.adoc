@@ -1,0 +1,147 @@
+= SYNTH-12 Haar detail probe result
+:revdate: 2026-07-22
+:status: Accepted representation qualification
+
+== Decision
+
+Accept the fixed four-band Haar detail representation for VAE integration
+design. On authenticated temporal holdouts, each window's own code reconstructs
+the accepted-carrier residual substantially better than zero, temporal-mean,
+and same-source cross-block codes. The result establishes representation
+ownership within the observed recording domain. It does not establish
+generalization to an unseen recording or accept a particular VAE integration.
+
+== Pinned evidence
+
+The WGPU trainer and CPU evaluator ran from Git revision
+`fda361cba87fa6ed10260158d4a5fe48ea9296bd`. Training used 384 windows from the
+derived complement, 1,152 steps, and the accepted step-1,152 carrier. Evaluation
+used 18 windows: exactly two from each of three held-out blocks in each of three
+recordings. A one-second embargo separates every evaluation block from training.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Probe recipe
+|`sha256:48bc78c8368c7f7f282d56afba775486eb6a5d8e6bc2df96d98bb4d9009aba77`
+
+|Probe weights
+|`sha256:57b56a72d9e994617fd0f57f45f9779c73947d4442db409ebca1f046677cc950`
+
+|Normalization
+|`sha256:477f263b313ec96ba143df3e3e4244058a2da0d16e5abfe63358cd3d47700d2a`
+
+|Training report
+|`sha256:2411004c1e989a79e007c53af4ffd3e88924586aa30fa3528a43845ddd7b6497`
+
+|Evaluation report
+|`sha256:45916513f54c88853793b179581b5b84672dd82820dfe26732216f5b63c3c8e9`
+|===
+
+The final training loss was `0.19874251`. The best epoch mean loss was
+`0.18452065` over epoch 3's 384 samples. Normalization observed 2,304,000
+training coefficients and no evaluation coefficients.
+
+== Held-out controls
+
+[cols="2,1,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation |Reconstruction error/original RMS
+
+|Identity
+|`0.103808`
+|`0.985705`
+|`0.129686`
+
+|Zero
+|`0.999999`
+|`-0.000536`
+|`1.000810`
+
+|Temporal mean
+|`0.999974`
+|`0.005165`
+|`1.000711`
+
+|Same-source cross-block mismatch
+|`1.511547`
+|`-0.049179`
+|`1.733736`
+|===
+
+Identity reduces normalized residual error by `89.62%` relative to zero and
+temporal mean. Mismatch performs worse than zero despite retaining source
+identity and code energy. The accepted result therefore depends on the target
+window's time-varying code, not a constant, source signature, or decoder bias.
+
+== Band ownership
+
+[cols="2,1,1",options="header"]
+|===
+|Ablated code group |Normalized residual error |Increase over identity
+
+|Low
+|`0.995304`
+|`858.8%`
+
+|Low-mid
+|`0.122326`
+|`17.84%`
+
+|High-mid
+|`0.108204`
+|`4.23%`
+
+|High
+|`0.107449`
+|`3.51%`
+|===
+
+All four code groups contribute on the held-out denominator. The low group owns
+most residual energy, while the other groups provide smaller improvements that
+remain directionally consistent with the identity acceptance result. This does
+not justify removing the higher groups: the qualification contract requires the
+fixed phase-complete four-band representation, and each ablation degrades fit.
+
+== Qualified evidence recreation
+
+The accepted control was recreated from clean revision
+`8634140890d1bd0ed4ee58f8840fcff71255a567` after its historical run directory
+was lost. The trainer reproduced the recipe with newly content-addressed weights.
+Its current checkpoint, sidecar, training report, and 18-window evaluation report
+are:
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Probe weights
+|`sha256:da38ac3c7429eac2e04b430093d4112efc7c1c65f33dfbdbde24518e380e465d`
+
+|Checkpoint sidecar
+|`sha256:9aeb8ac0460afeab63069156e2c9cec080fe5ddaceee609f9cea0404678d87ea`
+
+|Training report
+|`sha256:f77b3fcb90efeae7b4dc15928658833d37f431ed4d01378d105f7a4f8a0e0fd6`
+
+|Evaluation report
+|`sha256:299336d6d39a68d0dc98020bd4fccc8c89eb3de55078592374afa0554ed921e0`
+|===
+
+The same held-out decision passes. Identity normalized residual error is
+`0.104075`, versus `0.999999` for zero, `0.999976` for temporal mean, and
+`1.517942` for same-source cross-block mismatch. Identity residual correlation
+is `0.985696`. Low, low-mid, high-mid, and high ablations increase normalized
+error to `0.995305`, `0.122550`, `0.108466`, and `0.107704`. The recreated
+checkpoint is therefore qualified as the accepted two-channel control; matching
+the recipe alone was not treated as sufficient evidence.
+
+== Boundary
+
+The next change requires an explicit VAE integration design. It must preserve
+the accepted carrier bit-exactly, retain band and normalization identities, and
+define whether the qualified codec is frozen or jointly trained without letting
+evaluation observations, carrier capabilities, or cross-band consumers enter
+the detail optimizer boundary. Whole-file holdout remains a secondary OOD stress
+test after that integration decision.

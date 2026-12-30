@@ -44,7 +44,7 @@ pub struct CondensedEnrichmentParams {
     pub weak_pressure_dim: u64,
 }
 
-/// Audit record for [`verify_condensed_enrichment_obstruction`].
+/// Audit record for [`verify_condensed_enrichment_obstruction`](super::super::verify_condensed_enrichment_obstruction).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CondensedEnrichmentAudit {
     /// True iff `A_eff = A_00 - C^2 / A_zz > 0` (enriched block energy SPD).
@@ -81,7 +81,7 @@ pub struct FiveNodeStokesParams {
     pub kappa_den: u64,
 }
 
-/// Audit record for [`verify_five_node_coupled_stokes_escape`].
+/// Audit record for [`verify_five_node_coupled_stokes_escape`](super::super::verify_five_node_coupled_stokes_escape).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FiveNodeStokesAudit {
     /// Certified exact `z = J^T c` factorization and exact cubic annihilation `z^T (1, x, x^2, x^3) = 0`.
@@ -155,7 +155,7 @@ pub struct UniversalLinearExactParams {
     pub c3_den: u64,
 }
 
-/// Audit record for [`verify_universal_linear_exact_collapse`].
+/// Audit record for [`verify_universal_linear_exact_collapse`](super::super::verify_universal_linear_exact_collapse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UniversalLinearExactAudit {
     /// Certified exact universal residual identity `h^2 v_0 == e^2 (2 v_2 + 4 v_3 + 3 v_4)` on

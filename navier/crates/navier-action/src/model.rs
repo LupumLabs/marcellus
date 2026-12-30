@@ -2,7 +2,7 @@
 //!
 //! Mirrors `Navier.HangingFaceFluxSource.RT0Episode.ActionLedger.DualArc.Model`.
 
-use navier_core::{CanonicalId, FrameError, FrameWriter};
+use hce::{CanonicalId, FrameError, FrameWriter};
 use num_bigint::Sign;
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};

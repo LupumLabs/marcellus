@@ -127,6 +127,10 @@ theorem Holds.limit (hx : Holds i x) (hy : Holds j y) (hp : 0 ≤ x) (hu : x ≤
     · exact hx.2
     · exact hu.trans hy.2
 
+theorem Holds.nonempty (hx : Holds i x) (h : i.hi < i.lo) : False := by
+  have : (i.hi.val : ℝ) < i.lo.val := by exact_mod_cast (show i.hi.val < i.lo.val from h)
+  exact (not_lt_of_ge (hx.1.trans hx.2)) this
+
 private theorem Holds.nonnegative (hx : Holds i x) (hp : 0 ≤ x) (hn : i.hi < 0#i128) :
     False := by
   have hu : (i.hi.val : ℝ) < 0 := by exact_mod_cast (show i.hi.val < 0 from hn)

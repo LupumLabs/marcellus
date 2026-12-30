@@ -179,7 +179,8 @@ open LineProfiles
 
 variable [Fintype ι] {p : ι → V} {q : ι → ℝ} {S : Set V}
 
-private theorem recover {o e : V} (he : ‖e‖ = 1)
+/-- Recover a balanced profile chart on an exceptional line. -/
+theorem recover {o e : V} (he : ‖e‖ = 1)
     (inf : {x | x ∈ Set.range (fun t : ℝ => o + t • e) ∧ Exceptional p q x}.Infinite) :
     (chart p o he).Balanced q := by
   apply (chart p o he).balanced_of_infinite

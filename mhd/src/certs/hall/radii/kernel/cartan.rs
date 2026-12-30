@@ -44,8 +44,8 @@ impl PeriodicGridSpec {
     }
 }
 
-/// Exact fixed-point discrete Cartan commutator summary produced exclusively by
-/// [`summarize_periodic_cartan_from_potential`].
+/// Exact fixed-point discrete Cartan commutator summary checked by
+/// [`certify_periodic_cartan_ideal`](super::super::certify_periodic_cartan_ideal) and [`certify_periodic_cartan_hodge`](super::super::certify_periodic_cartan_hodge).
 ///
 /// Fields are private so callers cannot fabricate a summary without validating the underlying
 /// periodic potential and Hall-coefficient arrays.
@@ -570,7 +570,7 @@ pub const fn certify_cartan_hodge_penalty(
     }
 }
 
-/// Rational input contract for [`verify_two_sided_woodbury_margin`] (`WoodburyBoundGoal`).
+/// Rational input contract for [`verify_two_sided_woodbury_margin`](super::super::verify_two_sided_woodbury_margin) (`WoodburyBoundGoal`).
 ///
 /// Represents `gamma = gamma_num / gamma_den`, `m = m_num / m_den > 0`, `s = s_num / s_den > 0`,
 /// and `beta_py_pz = beta_py_pz_num / beta_py_pz_den >= 0` (upper bound on `beta * p_Y * p_Z`).

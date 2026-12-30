@@ -1,4 +1,4 @@
-//! Canonical binary transcript encoding, SHA-256 digest binding, and hermetic replay.
+//! Canonical binary transcript encoding, SHA-256 digest binding, and replay.
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -27,10 +27,13 @@ pub const MAX_TRANSCRIPT_BYTES: usize = 54 + MAX_TRANSCRIPT_ACTIONS * (13 + MAX_
 ///
 /// Uses wire format version 2 (`MHDRLVR\x02`), binding backend-specific [`TaskPhysics`]
 /// solver limits and all five [`TaskKind`] families; version 1 transcripts are rejected.
-/// Replaying a [`Transcript`] through [`replay_and_verify`] deterministically
+/// Replaying a [`Transcript`] through [`replay_and_verify`]
 /// reconstructs the exact [`TaskSpec`] from `(task_kind, difficulty, seed)`,
 /// verifies the canonical SHA-256 digest over the model fingerprint, initial
-/// physical state, and action sequence, and reproduces the exact [`EpisodeVerdict`].
+/// physical state, and action sequence, and recomputes the [`EpisodeVerdict`]. The Hall
+/// families give the same verdict on every platform. The margins and error bounds of
+/// [`TaskKind::StokesShearControl`] can differ on another operating system or CPU. See the
+/// [replay scope](crate::rlvr#replay-scope).
 /// Asynchronous cancellation is not encoded in transcripts; replay runs without
 /// external cancellation.
 #[derive(Clone, Debug, PartialEq)]
@@ -95,8 +98,14 @@ impl Transcript {
     /// nonfinite floating-point values.
     pub fn encode_bytes(&self) -> Result<Vec<u8>, RlvrError> {
         self.validate_canonical()?;
+        let mut exact_len = 54usize;
+        for action in &self.actions {
+            exact_len = exact_len
+                .checked_add(encoded_action_len(action))
+                .ok_or(RlvrError::Allocation)?;
+        }
         let mut out = Vec::new();
-        out.try_reserve_exact(64 + self.actions.len().saturating_mul(32))
+        out.try_reserve_exact(exact_len)
             .map_err(|_| RlvrError::Allocation)?;
         out.extend_from_slice(&MAGIC);
         out.push(self.task_kind.tag());
@@ -115,8 +124,8 @@ impl Transcript {
     /// Enforces header magic/version, action and nested payload length caps, finite
     /// IEEE-754 floats, valid enum tags, and absence of trailing bytes. Finite actions
     /// that fail task-level domain checks (such as negative timesteps or zero slab counts)
-    /// are preserved so refused attempts replay deterministically. Call [`replay_and_verify`]
-    /// to verify the SHA-256 digest against the generated task and reproduce the verdict.
+    /// are preserved so refused attempts replay as refusals. Call [`replay_and_verify`]
+    /// to verify the SHA-256 digest against the generated task and recompute the verdict.
     pub fn decode_bytes(bytes: &[u8]) -> Result<Self, RlvrError> {
         let mut cursor = Cursor::new(bytes);
         let magic = cursor.read_exact::<8>()?;
@@ -134,6 +143,11 @@ impl Transcript {
         let action_count = cursor.read_u32()? as usize;
         if action_count > MAX_TRANSCRIPT_ACTIONS {
             return Err(RlvrError::InvalidTranscript("action count exceeds cap"));
+        }
+        // Smallest canonical action (`BranchWitness`) takes 6 bytes; reject truncated headers
+        // before reserving the action vector.
+        if action_count.saturating_mul(6) > cursor.bytes.len() {
+            return Err(RlvrError::InvalidTranscript("unexpected end of transcript"));
         }
         let mut actions = Vec::new();
         actions
@@ -248,10 +262,13 @@ pub(super) fn write_batch_verification_report(
     w.push_char('}')
 }
 
-/// Hermetically replay and verify a batch of transcripts across up to `max_threads` workers.
+/// Replay and verify a batch of transcripts across up to `max_threads` workers.
 ///
 /// Produces a bit-identical [`BatchVerificationReport`] and [`BatchVerificationReport::batch_digest`]
-/// regardless of `max_threads`. Rejects empty batches or batches exceeding [`MAX_SUITE_EPISODES`]
+/// regardless of `max_threads`. The digest covers objective values, margins and reported error
+/// bounds. See the [replay scope](crate::rlvr#replay-scope).
+///
+/// Rejects empty batches or batches exceeding [`MAX_SUITE_EPISODES`]
 /// with [`RlvrError::BatchSize`], preflights action and nested payload caps before spawning
 /// workers, and falls back inline on the calling thread if thread creation fails.
 pub fn replay_and_verify_parallel(
@@ -271,13 +288,36 @@ pub fn replay_and_verify_parallel(
     for t in transcripts {
         refs.push(t);
     }
-    replay_and_verify_refs_parallel(&refs, max_threads)
+    let replay = replay_batch(&refs, max_threads)?;
+    match replay.failure {
+        Some(error) => Err(error),
+        None => Ok(aggregate_batch_verification(replay.items)),
+    }
 }
 
-pub(super) fn replay_and_verify_refs_parallel(
+/// Replays of a batch in order, up to the first record that failed.
+pub(super) struct BatchReplay {
+    pub(super) items: Vec<BatchVerificationItem>,
+    /// Failure of the record at index `items.len()`.
+    pub(super) failure: Option<RlvrError>,
+}
+
+/// Replay each transcript on up to `max_threads` workers. The result does not depend on
+/// `max_threads`. A replay that panics fails its record with [`RlvrError::WorkerPanicked`].
+pub(super) fn replay_batch(
     transcripts: &[&Transcript],
     max_threads: usize,
-) -> Result<BatchVerificationReport, RlvrError> {
+) -> Result<BatchReplay, RlvrError> {
+    replay_batch_with(transcripts, max_threads, replay_and_verify)
+}
+
+pub(super) type Replay = fn(&Transcript) -> Result<EpisodeVerdict, RlvrError>;
+
+pub(super) fn replay_batch_with(
+    transcripts: &[&Transcript],
+    max_threads: usize,
+    replay: Replay,
+) -> Result<BatchReplay, RlvrError> {
     let total = transcripts.len();
     if total == 0 || total > MAX_SUITE_EPISODES {
         return Err(RlvrError::BatchSize {
@@ -294,23 +334,7 @@ pub(super) fn replay_and_verify_refs_parallel(
         }
     }
 
-    let workers = max_threads.clamp(1, total);
-    if workers <= 1 {
-        let mut items = Vec::new();
-        items
-            .try_reserve_exact(total)
-            .map_err(|_| RlvrError::Allocation)?;
-        for (index, &transcript) in transcripts.iter().enumerate() {
-            let verdict = replay_and_verify(transcript)?;
-            items.push(BatchVerificationItem {
-                index,
-                digest: transcript.digest,
-                verdict,
-            });
-        }
-        return Ok(aggregate_batch_verification(items));
-    }
-
+    let workers = super::effective_worker_count(max_threads, total);
     let chunk_size = total.div_ceil(workers);
     let num_chunks = total.div_ceil(chunk_size);
 
@@ -354,7 +378,7 @@ pub(super) fn replay_and_verify_refs_parallel(
                     .take()
                     .expect("work item present");
                 let res = catch_unwind(AssertUnwindSafe(|| {
-                    verify_transcript_chunk(base, slice, local_out)
+                    verify_transcript_chunk(base, slice, local_out, replay)
                 }))
                 .map_err(|_| ());
                 slots.push(Slot::Inline(res));
@@ -366,7 +390,7 @@ pub(super) fn replay_and_verify_refs_parallel(
                     .expect("uncontended slot")
                     .take()
                     .expect("work item present");
-                verify_transcript_chunk(base, slice, local_out)
+                verify_transcript_chunk(base, slice, local_out, replay)
             }) {
                 Ok(handle) => slots.push(Slot::Spawned(handle)),
                 Err(_) => {
@@ -377,7 +401,7 @@ pub(super) fn replay_and_verify_refs_parallel(
                         .take()
                         .expect("work item present");
                     let res = catch_unwind(AssertUnwindSafe(|| {
-                        verify_transcript_chunk(base, slice, local_out)
+                        verify_transcript_chunk(base, slice, local_out, replay)
                     }))
                     .map_err(|_| ());
                     slots.push(Slot::Inline(res));
@@ -392,7 +416,7 @@ pub(super) fn replay_and_verify_refs_parallel(
             .take()
             .expect("chunk 0 present");
         match catch_unwind(AssertUnwindSafe(|| {
-            verify_transcript_chunk(base0, slice0, out0)
+            verify_transcript_chunk(base0, slice0, out0, replay)
         })) {
             Ok(res) => chunk_results.push(res),
             Err(_) => any_panic = true,
@@ -419,25 +443,38 @@ pub(super) fn replay_and_verify_refs_parallel(
     items
         .try_reserve_exact(total)
         .map_err(|_| RlvrError::Allocation)?;
-    for chunk in chunk_results {
-        for res in chunk {
-            items.push(res?);
+    // A chunk ends at its first failure, so nothing after the first failure is kept.
+    for res in chunk_results.into_iter().flatten() {
+        match res {
+            Ok(item) => items.push(item),
+            Err(error) => {
+                return Ok(BatchReplay {
+                    items,
+                    failure: Some(error),
+                });
+            }
         }
     }
-    Ok(aggregate_batch_verification(items))
+    Ok(BatchReplay {
+        items,
+        failure: None,
+    })
 }
 
 fn verify_transcript_chunk(
     base_index: usize,
     slice: &[&Transcript],
     mut out: Vec<Result<BatchVerificationItem, RlvrError>>,
+    replay: Replay,
 ) -> Vec<Result<BatchVerificationItem, RlvrError>> {
     for (offset, &transcript) in slice.iter().enumerate() {
-        let res = replay_and_verify(transcript).map(|verdict| BatchVerificationItem {
-            index: base_index + offset,
-            digest: transcript.digest,
-            verdict,
-        });
+        let res = catch_unwind(|| replay(transcript))
+            .unwrap_or(Err(RlvrError::WorkerPanicked))
+            .map(|verdict| BatchVerificationItem {
+                index: base_index + offset,
+                digest: transcript.digest,
+                verdict,
+            });
         let is_err = res.is_err();
         out.push(res);
         if is_err {
@@ -513,7 +550,9 @@ fn check_action_finite(action: &Action) -> Result<(), RlvrError> {
     }
 }
 
-fn aggregate_batch_verification(items: Vec<BatchVerificationItem>) -> BatchVerificationReport {
+pub(super) fn aggregate_batch_verification(
+    items: Vec<BatchVerificationItem>,
+) -> BatchVerificationReport {
     let total = items.len();
     let mut verified_count = 0usize;
     let mut h = Sha256::new();
@@ -809,6 +848,28 @@ fn encode_solver(out: &mut Vec<u8>, solver: SolverProposal) -> Result<(), RlvrEr
     Ok(())
 }
 
+fn encoded_solver_len(solver: SolverProposal) -> usize {
+    match solver {
+        SolverProposal::Picard => 1,
+        SolverProposal::Anderson { .. } | SolverProposal::Newton { .. } => 2,
+        SolverProposal::NewtonBackground { .. } => 10,
+    }
+}
+
+fn encoded_action_len(action: &Action) -> usize {
+    match action {
+        Action::AdaptiveStep { solver, .. } => 17 + encoded_solver_len(*solver),
+        Action::DrivenStep { solver, drives, .. } => {
+            18 + encoded_solver_len(*solver) + drives.len() * 20
+        }
+        Action::BranchWitness { .. } => 6,
+        Action::MaterialProfile {
+            hall_coefficients, ..
+        } => 13 + hall_coefficients.len() * 8,
+        Action::StokesStep { .. } => 34,
+    }
+}
+
 fn encode_action(out: &mut Vec<u8>, action: &Action) -> Result<(), RlvrError> {
     match action {
         Action::AdaptiveStep {
@@ -964,6 +1025,9 @@ fn decode_action(cursor: &mut Cursor<'_>) -> Result<Action, RlvrError> {
             if count > MAX_COIL_DRIVES {
                 return Err(RlvrError::InvalidTranscript("coil drive count exceeds cap"));
             }
+            if count.saturating_mul(20) > cursor.bytes.len() {
+                return Err(RlvrError::InvalidTranscript("unexpected end of transcript"));
+            }
             let mut drives = Vec::new();
             drives
                 .try_reserve_exact(count)
@@ -1007,6 +1071,9 @@ fn decode_action(cursor: &mut Cursor<'_>) -> Result<Action, RlvrError> {
                 return Err(RlvrError::InvalidTranscript(
                     "material profile length exceeds cap",
                 ));
+            }
+            if len.saturating_mul(8) > cursor.bytes.len() {
+                return Err(RlvrError::InvalidTranscript("unexpected end of transcript"));
             }
             let mut hall_coefficients = Vec::new();
             hall_coefficients

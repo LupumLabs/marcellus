@@ -128,7 +128,7 @@ pub const CANONICAL_300FACE_PLANES: [[[i8; 5]; 5]; 12] = [
     ],
 ];
 
-/// Parameters for [`verify_sextic_endpoint_repair_bracket`]:
+/// Parameters for [`verify_sextic_endpoint_repair_bracket`](super::super::verify_sextic_endpoint_repair_bracket):
 /// rational interval `[lo, hi]` (`6 <= lo < hi`) isolating the unique positive root `C_*` of
 /// `P(C) = 9 C^6 - 54 C^5 - 63 C^4 + 36 C^3 - 9 C^2 - 6 C - 1 = 0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +143,7 @@ pub struct SexticRepairBracketParams {
     pub hi_den: u64,
 }
 
-/// Verified root-isolation summary returned by [`verify_sextic_endpoint_repair_bracket`].
+/// Verified root-isolation summary returned by [`verify_sextic_endpoint_repair_bracket`](super::super::verify_sextic_endpoint_repair_bracket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SexticRepairBracketAudit {
     /// True iff `lo > 693 / 100` and `hi < 694 / 100` (inside the standard `6.93..6.94` window).
@@ -152,7 +152,7 @@ pub struct SexticRepairBracketAudit {
     pub width_at_most_1e_minus_15: bool,
 }
 
-/// Audit summary returned by [`verify_5cell_conducting_box_circulation`].
+/// Audit summary returned by [`verify_5cell_conducting_box_circulation`](super::super::verify_5cell_conducting_box_circulation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConductingBoxCirculationAudit {
     /// Number of nonzero interior face entries out of `300`.
@@ -169,7 +169,7 @@ pub struct ConductingBoxCirculationAudit {
     pub exceeds_ten_at_dyadic_point: bool,
 }
 
-/// Audit summary returned by [`verify_300face_circulation_and_f3_extraction`].
+/// Audit summary returned by [`verify_300face_circulation_and_f3_extraction`](super::super::verify_300face_circulation_and_f3_extraction).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct F3ExtractionAudit {
     /// Full 300-face circulation audit on `CANONICAL_300FACE_PLANES`.

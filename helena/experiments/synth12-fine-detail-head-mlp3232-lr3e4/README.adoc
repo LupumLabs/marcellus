@@ -1,0 +1,25 @@
+= SYNTH-12 dedicated fine-detail head stabilization arm
+
+This directory is the durable definition of the WGPU arm that tests whether a
+lower Adam learning rate stabilizes the dedicated pointwise fine-detail MLP.
+It is identical to `synth12-fine-detail-head-mlp3232` except that the learning
+rate is `0.0003` instead of `0.001`. Architecture, objective, data, seed,
+384-window denominator, and 1152-step horizon remain fixed.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-mlp3232-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-mlp3232-lr3e4`. `HELENA_RUN_ROOT`
+defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher refuses to overwrite an
+existing run directory and records a failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same bounded active-rank and reconstruction diagnostics without
+representing the training run as complete.
+
+The completed 2026-07-12 run is summarized in
+link:RESULT.adoc[`RESULT.adoc`].

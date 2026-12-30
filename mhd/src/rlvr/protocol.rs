@@ -143,7 +143,7 @@ impl SessionEnv {
 /// Supports creating environments from explicit, split-derived, or curriculum-scheduled seeds,
 /// in-place resets, GRPO-style sibling `fork`ing, structured or normalized `step` and parallel
 /// `step_batch`, group-relative `score_group` advantage computation, baseline suite evaluation,
-/// baseline action queries, and canonical binary transcript export and hermetic verification.
+/// baseline action queries, and canonical binary transcript export and verification.
 #[derive(Debug)]
 pub struct RlvrSession {
     envs: BTreeMap<u64, SessionEnv>,
@@ -195,7 +195,8 @@ impl RlvrSession {
                 &ProtocolError::new("line_too_long", "request line exceeds maximum byte limit"),
             );
         }
-        let mut parser = JsonParser::with_limits(line, MAX_SESSION_ENVS, MAX_TRANSCRIPT_HEX_BYTES);
+        let mut parser =
+            JsonParser::with_limits(line, MAX_SESSION_ENVS, MAX_TRANSCRIPT_HEX_BYTES, 24_576);
         let root = match parser.parse_value(0) {
             Ok(v) => v,
             Err(err) => return format_error_response(None, &ProtocolError::from_rlvr(err)),
@@ -1607,7 +1608,7 @@ fn run_parallel_batch(
     include_features: bool,
 ) -> Result<Vec<BatchLaneOut>, RlvrError> {
     let count = extracted.len();
-    let workers = max_threads.clamp(1, count);
+    let workers = super::effective_worker_count(max_threads, count);
     let mut out = Vec::new();
     out.try_reserve_exact(count)
         .map_err(|_| RlvrError::Allocation)?;

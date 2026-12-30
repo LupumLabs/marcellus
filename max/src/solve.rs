@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::error::zeros;
 use crate::sum::ExactSum;
-use crate::{Circuit, CurrentState, Error, Inputs, Node, Stage};
+use crate::{Circuit, CurrentState, Error, Face, Inputs, Node, Stage};
 
 /// Static fields and ideal boundary-current ports for [`Circuit::solve_potential`].
 ///
@@ -186,12 +186,205 @@ impl PotentialSolution<'_> {
     }
 }
 
+mod decision;
+use decision::Excess;
+
 #[derive(Default)]
 struct ResidualMeasurement {
     max_amperes: f64,
-    exceeds_tolerance: bool,
-    free_exceeds_tolerance: bool,
+    excess: Excess,
     has_free_residual: bool,
+}
+
+/// How the search goes on after a trial that was not accepted.
+enum Next<'a> {
+    /// Along the updated conjugate direction, with its new `rho`.
+    Direction(f64),
+    /// From the measured residual of this trial, which only a full measurement has.
+    Restart(&'a ResidualMeasurement),
+}
+
+/// The faces of each cell in circuit order, laid out for repeated row access.
+struct Rows {
+    /// Cell `c` has the entries `start[c]..start[c + 1]`.
+    start: Vec<usize>,
+    face: Vec<usize>,
+    /// The cell across the face, or [`Self::ELECTRODE`].
+    across: Vec<usize>,
+    conductance: Vec<f64>,
+}
+
+impl Rows {
+    /// No cell has this index, since a `Vec` of potentials cannot be that long.
+    const ELECTRODE: usize = usize::MAX;
+
+    fn new(circuit: &Circuit) -> Result<Self, Error> {
+        let mut start = zeros(circuit.volumes.len() + 1, 0)?;
+        let cell_ends = |face: &Face| {
+            decision::cell_ends(face.tail, face.head)
+                .into_iter()
+                .flatten()
+        };
+        for (cell, _) in circuit.faces().iter().flat_map(cell_ends) {
+            start[cell] += 1;
+        }
+        let mut entries = 0;
+        for end in &mut start {
+            entries += *end;
+            *end = entries;
+        }
+        let mut rows = Self {
+            start,
+            face: zeros(entries, 0)?,
+            across: zeros(entries, Self::ELECTRODE)?,
+            conductance: zeros(entries, 0.0)?,
+        };
+        // Backwards from the end of each row, which leaves its faces in circuit order.
+        for (i, face) in circuit.faces().iter().enumerate().rev() {
+            for (cell, other) in cell_ends(face) {
+                rows.start[cell] -= 1;
+                let at = rows.start[cell];
+                rows.face[at] = i;
+                rows.conductance[at] = circuit.conductance[i];
+                if let Node::Cell(other) = other {
+                    rows.across[at] = other;
+                }
+            }
+        }
+        Ok(rows)
+    }
+
+    fn faces(&self, cell: usize) -> &[usize] {
+        &self.face[self.start[cell]..self.start[cell + 1]]
+    }
+
+    /// What lies across each face of a cell, [`Self::ELECTRODE`] or a cell, and the
+    /// conductance to it.
+    fn neighbours(&self, cell: usize) -> impl Iterator<Item = (usize, f64)> {
+        let row = self.start[cell]..self.start[cell + 1];
+        let across = self.across[row.clone()].iter().copied();
+        across.zip(self.conductance[row].iter().copied())
+    }
+
+    /// The conductance Laplacian on free cells, and zero at gauges.
+    ///
+    /// A term that is not finite leaves its sum so, which is checked once per row.
+    fn laplacian(
+        &self,
+        vector: &[f64],
+        cell_gauges: &[usize],
+        result: &mut [f64],
+    ) -> Result<(), SolveError> {
+        for (cell, out) in result.iter_mut().enumerate() {
+            *out = 0.0;
+            if cell_gauges[cell] == cell {
+                continue;
+            }
+            let row = self.start[cell]..self.start[cell + 1];
+            let across = &self.across[row.clone()];
+            for (&g, &other) in self.conductance[row].iter().zip(across) {
+                let there = vector.get(other).copied().unwrap_or(0.0);
+                *out += g * (vector[cell] - there);
+            }
+            checked(*out)?;
+        }
+        Ok(())
+    }
+}
+
+/// What turns a residual on free cells into a search direction.
+struct Preconditioner<'a> {
+    rows: &'a Rows,
+    cell_gauges: &'a [usize],
+    /// Of the Laplacian on free cells, positive there.
+    diagonal: Vec<f64>,
+    /// The pivots `P` of a modified incomplete Cholesky factor
+    /// `(P + L) P^-1 (P + L)^T`, with `L` the Laplacian below its diagonal. The
+    /// product is positive definite for any positive pivots.
+    pivots: Option<Vec<f64>>,
+}
+
+impl Preconditioner<'_> {
+    /// Iterations with the diagonal alone. It is exact on symmetric circuits that
+    /// take a step or two, and a factor pays off only over many.
+    const PATIENCE: usize = 32;
+    /// The share of the neglected fill that a pivot makes up for. All of it would
+    /// keep row sums, at the edge of a zero pivot.
+    const FILL: f64 = 0.97;
+    /// A pivot below this share of its diagonal is mostly cancellation.
+    const LEAST: f64 = 1e-8;
+
+    fn is_free(&self, cell: usize) -> bool {
+        self.cell_gauges[cell] != cell
+    }
+
+    /// Goes over to the incomplete factor.
+    fn factor(&mut self) -> Result<(), Error> {
+        let n = self.diagonal.len();
+        // For each cell, its conductance to free cells of higher index.
+        let mut above = zeros(n, 0.0)?;
+        // And that of the current cell to each of lower index, zero between cells.
+        let mut below = zeros(n, 0.0)?;
+        let mut pivots = zeros(n, 0.0)?;
+        for cell in (0..n).filter(|&cell| self.is_free(cell)) {
+            let whole = self.diagonal[cell];
+            let mut left = whole;
+            let neighbours = || {
+                let cells = self.rows.neighbours(cell).filter(|&(other, _)| other < n);
+                cells.filter(|&(other, _)| self.is_free(other))
+            };
+            for (other, g) in neighbours() {
+                if other > cell {
+                    above[cell] += g;
+                } else {
+                    below[other] += g;
+                }
+            }
+            for (other, _) in neighbours().filter(|&(other, _)| other < cell) {
+                // Faces side by side are one entry, which the first of them takes.
+                let g = std::mem::take(&mut below[other]);
+                let fill = Self::FILL * (above[other] - g);
+                left -= g / pivots[other] * (g + fill);
+            }
+            // Nor is a pivot usable that is not finite.
+            let usable = left > Self::LEAST * whole && left <= whole;
+            pivots[cell] = if usable { left } else { whole };
+        }
+        self.pivots = Some(pivots);
+        Ok(())
+    }
+
+    /// Fills `z` from a residual `r` that is zero at gauges, and returns their
+    /// product.
+    fn solve(&self, r: &[f64], z: &mut [f64]) -> Result<f64, SolveError> {
+        let Some(pivots) = &self.pivots else {
+            for (z, (r, diagonal)) in z.iter_mut().zip(r.iter().zip(&self.diagonal)) {
+                *z = checked(r / diagonal)?;
+            }
+            return positive(dot(r, z)?);
+        };
+        z.fill(0.0);
+        for cell in (0..z.len()).filter(|&cell| self.is_free(cell)) {
+            let mut sum = r[cell];
+            for (other, g) in self.rows.neighbours(cell) {
+                if other < cell {
+                    sum += g * z[other];
+                }
+            }
+            z[cell] = checked(sum / pivots[cell])?;
+        }
+        for cell in (0..z.len()).rev().filter(|&cell| self.is_free(cell)) {
+            let mut sum = 0.0;
+            for (other, g) in self.rows.neighbours(cell) {
+                if other > cell {
+                    // Zero across electrodes.
+                    sum += g * z.get(other).copied().unwrap_or(0.0);
+                }
+            }
+            z[cell] = checked(z[cell] + sum / pivots[cell])?;
+        }
+        positive(dot(r, z)?)
+    }
 }
 
 #[derive(Default)]
@@ -203,10 +396,18 @@ struct RestartCycle {
 }
 
 impl RestartCycle {
+    /// Starts over with the same memory.
+    fn forget(&mut self) {
+        self.span = 0;
+        self.elapsed = 0;
+    }
+
     // Brent's exponentially spaced checkpoint over measured restarts.
     fn repeats(&mut self, potential: &[f64], accounting_failed: bool) -> Result<bool, Error> {
         if self.span == 0 {
-            self.checkpoint = zeros(potential.len(), 0.0)?;
+            if self.checkpoint.is_empty() {
+                self.checkpoint = zeros(potential.len(), 0.0)?;
+            }
             self.span = 2;
         } else {
             if self.accounting_failed == accounting_failed
@@ -234,20 +435,26 @@ impl RestartCycle {
 impl Circuit {
     /// Solve static discrete current continuity for this admitted face network.
     ///
-    /// Uses Jacobi-preconditioned, matrix-free conjugate gradients on the
-    /// symmetric conductance Laplacian. Electrode voltages provide Dirichlet
-    /// anchors. Every floating connected component, including isolated cells,
-    /// has its lowest-index cell pinned to zero. The reduced Laplacian and
-    /// Jacobi preconditioner accumulate only free rows. The solver compares
+    /// Uses preconditioned, matrix-free conjugate gradients on the
+    /// symmetric conductance Laplacian: with its diagonal at first, and after 32
+    /// iterations with a modified incomplete Cholesky factor. Electrode voltages
+    /// provide Dirichlet anchors. Every floating connected component, including
+    /// isolated cells, has its lowest-index cell pinned to zero. The reduced
+    /// Laplacian and both preconditioners take in only free rows. The solver compares
     /// each floating component's exact completed net inflow with `tolerance_amperes`
     /// and returns [`SolveError::Arithmetic`] if that net rounds to infinity.
     /// Internal motional currents scatter conservatively.
     ///
-    /// The solver measures the initial potential and every updated iterate.
-    /// Trials use the binary64 current law of [`Circuit::evaluate`]. The solver
-    /// sums face inflows and the ideal port exactly at **every** cell, including
-    /// gauge pins. Each completed sum must round finite and its exact magnitude
-    /// must be within tolerance. Optimistic recursive residuals
+    /// The solver decides on the initial potential and on every updated iterate.
+    /// Trials use the binary64 current law of [`Circuit::evaluate`]. To accept
+    /// one, the solver sums face inflows and the ideal port exactly at **every**
+    /// cell, including gauge pins. Each completed sum must round finite and its
+    /// exact magnitude must be within tolerance. While the largest recursive
+    /// residual exceeds the tolerance, budget remains, and no accounting refusal is
+    /// on record, the solver first sums only the cell with that residual. If the
+    /// exact sum exceeds the tolerance too, the trial is refused: the other cells
+    /// are not evaluated, nor are their overflows reported. Every other trial is
+    /// measured in full. Optimistic recursive residuals
     /// can trigger a measured restart under the same budget. When only gauges
     /// fail, a floating component's predicted gauge uses its net inflow minus
     /// its recursive free-cell residual sum. A repeated restart state returns
@@ -262,7 +469,7 @@ impl Circuit {
     /// equals electrode plus ideal-port input minus
     /// `sum(phi_cell * continuity_residual)`, up to floating-point arithmetic.
     ///
-    /// Each CG iteration applies the Laplacian and measures the trial in
+    /// Each CG iteration applies the Laplacian and decides on the trial in
     /// O(cells + faces) work with reused scratch. Full accounting includes
     /// supply entries for isolated electrodes and uses
     /// O(cells + faces + electrodes) work and peak scratch.
@@ -430,7 +637,14 @@ impl Circuit {
             }
         }
         let mut z = zeros(n, 0.0)?;
-        let mut rho = preconditioned_rho(&residual, &diagonal, &mut z)?;
+        let rows = Rows::new(self)?;
+        let mut preconditioner = Preconditioner {
+            rows: &rows,
+            cell_gauges,
+            diagonal,
+            pivots: None,
+        };
+        let mut rho = preconditioner.solve(&residual, &mut z)?;
         let mut direction = zeros(n, 0.0)?;
         direction.copy_from_slice(&z);
         let mut product = zeros(n, 0.0)?;
@@ -439,39 +653,76 @@ impl Circuit {
         let mut previous_restart = None;
         let mut gauge_candidates = Vec::new();
         for iterations in 1..=options.max_iterations {
-            self.laplacian(&direction, cell_gauges, &mut product)?;
+            rows.laplacian(&direction, cell_gauges, &mut product)?;
             let denominator = positive(dot(&direction, &product)?)?;
             let alpha = positive(checked(rho / denominator)?)?;
             let mut changed = false;
-            for (voltage, &direction) in potential.iter_mut().zip(&direction) {
-                let trial = checked(*voltage + checked(alpha * direction)?)?;
+            // The cell with the largest residual that the recurrence predicts.
+            let (mut worst, mut predicted) = (0, 0.0_f64);
+            for (c, voltage) in potential.iter_mut().enumerate() {
+                let trial = checked(*voltage + checked(alpha * direction[c])?)?;
                 changed |= trial.to_bits() != voltage.to_bits();
                 *voltage = trial;
+                let next = (residual[c] - alpha * product[c]).abs();
+                if next > predicted {
+                    (worst, predicted) = (c, next);
+                }
             }
-            let trial = self.measure(
+            // One exact row above the tolerance refuses the trial, whatever the others
+            // hold. The last trial is reported in full, and an accounting refusal may
+            // restart from the full residual.
+            let refused = decision::may_probe(
+                iterations,
+                options.max_iterations,
+                accounting_error.is_some(),
+                predicted > options.tolerance_amperes,
+            ) && self.row_exceeds(
+                rows.faces(worst),
+                worst,
                 &potential,
                 input,
-                &mut rate_sums,
-                &mut measured,
-                cell_gauges,
                 options.tolerance_amperes,
             )?;
-            if let Some(accounting) =
-                trial.account(self, &potential, &rate_sums, input, accounting_error)?
-            {
-                return Ok(PotentialSolution {
-                    potential,
-                    gauge_cells,
-                    residual: measured,
-                    iterations,
-                    accounting,
-                });
+            let trial = if refused {
+                None
+            } else {
+                #[cfg(test)]
+                tests::observe_measurement();
+                Some(self.measure(
+                    &potential,
+                    input,
+                    &mut rate_sums,
+                    &mut measured,
+                    cell_gauges,
+                    options.tolerance_amperes,
+                )?)
+            };
+            if let Some(trial) = &trial {
+                if let Some(accounting) =
+                    trial.account(self, &potential, &rate_sums, input, accounting_error)?
+                {
+                    return Ok(PotentialSolution {
+                        potential,
+                        gauge_cells,
+                        residual: measured,
+                        iterations,
+                        accounting,
+                    });
+                }
+                if iterations == options.max_iterations {
+                    return Err(SolveError::Nonconvergence {
+                        iterations,
+                        residual_amperes: trial.max_amperes,
+                    });
+                }
             }
-            if iterations == options.max_iterations {
-                return Err(SolveError::Nonconvergence {
-                    iterations,
-                    residual_amperes: trial.max_amperes,
-                });
+            // Before the next direction, whichever way it is found.
+            let upgrade = iterations == Preconditioner::PATIENCE;
+            if upgrade {
+                preconditioner.factor()?;
+                // A potential seen before now leads elsewhere.
+                restart_cycle.forget();
+                previous_restart = None;
             }
             let update = (|| -> Result<_, SolveError> {
                 let mut recursive_max = 0.0_f64;
@@ -480,65 +731,72 @@ impl Circuit {
                     recursive_max = recursive_max.max(residual[c].abs());
                 }
                 let tolerance = options.tolerance_amperes;
-                let optimistic_free = recursive_max <= tolerance
-                    && (trial.free_exceeds_tolerance
-                        || (recursive_max == 0.0 && trial.has_free_residual));
-                if optimistic_free
-                    || (trial.exceeds_tolerance
-                        && !trial.free_exceeds_tolerance
-                        && optimistic_gauge(
-                            cell_gauges,
-                            &gauge_cells,
-                            input.boundary_inflow,
-                            &residual,
-                            &mut rate_sums,
-                            &mut gauge_candidates,
-                            tolerance,
-                        )
-                        .map_err(solver_sum_error)?)
-                {
-                    return Ok(None);
+                // One refused row is a free cell that both residuals hold above the
+                // tolerance, so neither test below could ask for a restart.
+                if let Some(trial) = &trial {
+                    let optimistic_free = recursive_max <= tolerance
+                        && (matches!(trial.excess, Excess::Free)
+                            || (recursive_max == 0.0 && trial.has_free_residual));
+                    if optimistic_free
+                        || (matches!(trial.excess, Excess::PinsOnly)
+                            && optimistic_gauge(
+                                cell_gauges,
+                                &gauge_cells,
+                                input.boundary_inflow,
+                                &residual,
+                                &mut rate_sums,
+                                &mut gauge_candidates,
+                                tolerance,
+                            )
+                            .map_err(solver_sum_error)?)
+                    {
+                        return Ok(Next::Restart(trial));
+                    }
                 }
-                let next = preconditioned_rho(&residual, &diagonal, &mut z)?;
-                let beta = checked(next / rho)?;
+                let next = preconditioner.solve(&residual, &mut z)?;
+                // Earlier directions are not conjugate to what the factor gives.
+                let beta = if upgrade { 0.0 } else { checked(next / rho)? };
                 for c in 0..n {
                     direction[c] = checked(z[c] + checked(beta * direction[c])?)?;
                 }
-                Ok(Some(next))
+                Ok(Next::Direction(next))
             })();
-            let next = match update {
+            let next = match (update, &trial) {
                 // An unusable recurrence can still leave a measured correction.
-                Err(SolveError::Arithmetic | SolveError::Breakdown)
+                (Err(SolveError::Arithmetic | SolveError::Breakdown), Some(trial))
                     if accounting_error.is_some() && trial.has_free_residual =>
                 {
-                    None
+                    Next::Restart(trial)
                 }
-                result => result?,
+                (result, _) => result?,
             };
-            if let Some(next) = next {
-                rho = next;
-                previous_restart = None;
-            } else {
-                // At a restart the potential determines the new CG direction.
-                // Only the presence of a retained accounting error affects later steps.
-                let accounting_failed = accounting_error.is_some();
-                if (!changed && previous_restart == Some(accounting_failed))
-                    || restart_cycle.repeats(&potential, accounting_failed)?
-                {
-                    return Err(SolveError::Stagnation {
-                        iterations,
-                        residual_amperes: trial.max_amperes,
-                    });
+            match next {
+                Next::Direction(next) => {
+                    rho = next;
+                    previous_restart = None;
                 }
-                #[cfg(test)]
-                tests::observe_restart(iterations, max_abs(&residual), trial.max_amperes);
-                std::mem::swap(&mut residual, &mut measured);
-                for &cell in &gauge_cells {
-                    residual[cell] = 0.0;
+                Next::Restart(trial) => {
+                    // At a restart the potential determines the new CG direction.
+                    // Only the presence of a retained accounting error affects later steps.
+                    let accounting_failed = accounting_error.is_some();
+                    if (!changed && previous_restart == Some(accounting_failed))
+                        || restart_cycle.repeats(&potential, accounting_failed)?
+                    {
+                        return Err(SolveError::Stagnation {
+                            iterations,
+                            residual_amperes: trial.max_amperes,
+                        });
+                    }
+                    #[cfg(test)]
+                    tests::observe_restart(iterations, max_abs(&residual), trial.max_amperes);
+                    std::mem::swap(&mut residual, &mut measured);
+                    for &cell in &gauge_cells {
+                        residual[cell] = 0.0;
+                    }
+                    rho = preconditioner.solve(&residual, &mut z)?;
+                    direction.copy_from_slice(&z);
+                    previous_restart = Some(accounting_failed);
                 }
-                rho = preconditioned_rho(&residual, &diagonal, &mut z)?;
-                direction.copy_from_slice(&z);
-                previous_restart = Some(accounting_failed);
             }
         }
         unreachable!("nonzero iteration budget returns at its final measured check")
@@ -576,10 +834,7 @@ impl Circuit {
                     SolveError::Arithmetic
                 });
             };
-            if sum.exceeds(tolerance) {
-                measurement.exceeds_tolerance = true;
-                measurement.free_exceeds_tolerance |= !pinned;
-            }
+            measurement.excess = measurement.excess.include(pinned, sum.exceeds(tolerance));
             *rate = total;
             measurement.has_free_residual |= !pinned && *rate != 0.0;
             measurement.max_amperes = measurement.max_amperes.max(rate.abs());
@@ -587,28 +842,40 @@ impl Circuit {
         Ok(measurement)
     }
 
-    fn laplacian(
+    /// Whether the exact residual of `cell` alone is above the tolerance.
+    ///
+    /// `faces` are those of the cell. Their currents follow the law of
+    /// [`Self::evaluate`], which the full measurement applies before it accepts
+    /// anything. False if the row has no finite sum: the full measurement then says
+    /// which part of it failed.
+    fn row_exceeds(
         &self,
-        vector: &[f64],
-        cell_gauges: &[usize],
-        result: &mut [f64],
-    ) -> Result<(), SolveError> {
-        result.fill(0.0);
-        for (face, &g) in self.faces().iter().zip(&self.conductance) {
-            let value = |node| match node {
-                Node::Cell(c) => vector[c],
-                Node::Electrode(_) => 0.0,
-            };
-            let flux = checked(g * checked(value(face.tail) - value(face.head))?)?;
-            for (node, sign) in [(face.tail, 1.0), (face.head, -1.0)] {
-                if let Node::Cell(c) = node
-                    && cell_gauges[c] != c
-                {
-                    result[c] = checked(result[c] + sign * flux)?;
-                }
+        faces: &[usize],
+        cell: usize,
+        potential: &[f64],
+        input: PotentialInputs<'_>,
+        tolerance: f64,
+    ) -> Result<bool, Error> {
+        let voltage = |node| match node {
+            Node::Cell(c) => potential[c],
+            Node::Electrode(e) => input.electrode_potential[e],
+        };
+        let mut sum = ExactSum::default();
+        let inflows = faces.iter().map(|&i| {
+            let face = &self.faces()[i];
+            let (motion, _) =
+                face.motional_voltage_and_cross(input.velocity[i], input.magnetic_induction[i]);
+            let drop = voltage(face.tail) - voltage(face.head);
+            let current = self.conductance[i] * (drop + motion);
+            decision::inflow(face.head, cell, current)
+        });
+        for inflow in inflows.chain([input.boundary_inflow[cell]]) {
+            match sum.add_for_total(inflow, cell) {
+                Err(Error::Arithmetic { .. }) => return Ok(false),
+                added => added?,
             }
         }
-        Ok(())
+        Ok(sum.total().is_some() && sum.exceeds(tolerance))
     }
 }
 
@@ -657,7 +924,7 @@ impl ResidualMeasurement {
         input: PotentialInputs<'_>,
         accounting_error: &mut Option<SolveError>,
     ) -> Result<Option<TrialAccounting<'a>>, SolveError> {
-        if self.exceeds_tolerance {
+        if !self.excess.within_tolerance() {
             return Ok(None);
         }
         match account_trial(circuit, potential, rate_sums, input) {
@@ -730,12 +997,6 @@ fn root(parent: &mut [usize], mut c: usize) -> usize {
     }
     c
 }
-fn preconditioned_rho(r: &[f64], diagonal: &[f64], z: &mut [f64]) -> Result<f64, SolveError> {
-    for c in 0..r.len() {
-        z[c] = checked(r[c] / diagonal[c])?;
-    }
-    positive(dot(r, z)?)
-}
 fn checked(x: f64) -> Result<f64, SolveError> {
     if x.is_finite() {
         Ok(x)
@@ -771,17 +1032,347 @@ fn max_abs(values: &[f64]) -> f64 {
 mod tests {
     use super::*;
     use crate::{Axis, Face, Limits};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     // Test-only, per-thread observation: no solver state or API in normal builds.
     thread_local! {
         static RESTARTS: RefCell<Vec<(usize, f64, f64)>> = const { RefCell::new(Vec::new()) };
+        static MEASUREMENTS: Cell<usize> = const { Cell::new(0) };
+    }
+    pub(super) fn observe_measurement() {
+        MEASUREMENTS.set(MEASUREMENTS.get() + 1);
     }
     pub(super) fn observe_restart(iterations: usize, recursive: f64, measured: f64) {
         RESTARTS.with(|events| events.borrow_mut().push((iterations, recursive, measured)));
     }
     fn take_restarts() -> Vec<(usize, f64, f64)> {
         RESTARTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
+    }
+
+    /// A square plate of `n * n` cells between two electrodes, with a hundredfold
+    /// change of conductivity, a parallel path and motion across a field.
+    fn plate(n: usize) -> Circuit {
+        let at = |i: usize, j: usize| Node::Cell(i * n + j);
+        let mut faces = Vec::new();
+        let mut join = |tail, head, axis, conductivity| {
+            faces.push(Face {
+                tail,
+                head,
+                axis,
+                distance: 1.0,
+                area: 1.0,
+                conductivity,
+            });
+        };
+        for i in 0..n {
+            for j in 0..n {
+                let sigma = if (i / 2 + j / 2) % 3 == 0 { 100.0 } else { 1.0 };
+                if i == 0 {
+                    join(Node::Electrode(0), at(i, j), Axis::X, sigma);
+                }
+                let end = if i + 1 == n {
+                    Node::Electrode(1)
+                } else {
+                    at(i + 1, j)
+                };
+                join(at(i, j), end, Axis::X, sigma);
+                if j + 1 < n {
+                    join(at(i, j), at(i, j + 1), Axis::Y, sigma);
+                }
+            }
+        }
+        join(at(0, 0), at(0, 1), Axis::Z, 3.0);
+        let limits = Limits {
+            cells: n * n,
+            electrodes: 2,
+            faces: faces.len(),
+        };
+        Circuit::new(vec![1.0; n * n], 2, faces, limits).unwrap()
+    }
+
+    #[test]
+    fn one_row_decides_as_the_full_measurement_does() {
+        let n = 5;
+        let circuit = plate(n);
+        let faces = circuit.faces().len();
+        let port: Vec<_> = (0..n * n).map(|c| (c as f64 * 0.7).sin()).collect();
+        let velocity: Vec<_> = (0..faces).map(|i| [0.1 * i as f64, 1.0, -0.3]).collect();
+        let input = PotentialInputs {
+            electrode_potential: &[1.0, -2.0],
+            velocity: &velocity,
+            magnetic_induction: &vec![[0.2, -0.5, 1.0]; faces],
+            boundary_inflow: &port,
+        };
+        let potential: Vec<_> = (0..n * n).map(|c| (c as f64 * 1.3).cos() / 3.0).collect();
+        let mut sums = ExactSum::zeros(n * n).unwrap();
+        let mut residual = vec![0.0; n * n];
+        let anchored = vec![n * n; n * n];
+        circuit
+            .measure(&potential, input, &mut sums, &mut residual, &anchored, 0.0)
+            .unwrap();
+        let rows = Rows::new(&circuit).unwrap();
+        for (cell, sum) in sums.iter().enumerate() {
+            // The rounded residual is the hardest tolerance: only the exact sum can tell.
+            let rounded = residual[cell].abs();
+            assert!(rounded > 0.0);
+            for tolerance in [0.0, rounded.next_down(), rounded, rounded.next_up()] {
+                let alone = circuit
+                    .row_exceeds(rows.faces(cell), cell, &potential, input, tolerance)
+                    .unwrap();
+                assert_eq!(alone, sum.exceeds(tolerance), "{cell} {tolerance:e}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pin_can_exceed_tolerance_by_one_subnormal_after_parallel_faces_cancel() {
+        use Node::{Cell, Electrode};
+        let large = 2.0_f64.powi(500);
+        let tiny = f64::from_bits(1);
+        let faces = [
+            (Cell(0), Cell(1)),
+            (Cell(0), Cell(2)),
+            (Cell(1), Cell(0)),
+            (Electrode(0), Cell(3)),
+        ];
+        let circuit = Circuit::new(
+            vec![1.0; 4],
+            1,
+            faces
+                .into_iter()
+                .map(|(tail, head)| Face {
+                    tail,
+                    head,
+                    axis: Axis::X,
+                    distance: 1.0,
+                    area: 1.0,
+                    conductivity: 1.0,
+                })
+                .collect(),
+            Limits {
+                cells: 4,
+                electrodes: 1,
+                faces: 4,
+            },
+        )
+        .unwrap();
+        let rows = Rows::new(&circuit).unwrap();
+        let input = PotentialInputs {
+            electrode_potential: &[0.5],
+            velocity: &[large, tiny, large, 0.0].map(|v| [0.0, v, 0.0]),
+            magnetic_induction: &[[0.0, 0.0, 1.0]; 4],
+            boundary_inflow: &[-1.0, 1.0, 0.0, 0.0],
+        };
+        let potential = [0.0; 4];
+        let gauges = [0, 0, 0, 4];
+        let check = |sums: &mut [ExactSum], tolerance, above: [bool; 4]| {
+            let mut rounded = [0.0; 4];
+            let measured = circuit
+                .measure(&potential, input, sums, &mut rounded, &gauges, tolerance)
+                .unwrap();
+            assert_eq!(rounded, [-1.0, 1.0, tiny, 0.5]);
+            assert_eq!(measured.excess.within_tolerance(), !above[0]);
+            assert_eq!(matches!(measured.excess, Excess::Free), above[1]);
+            for (cell, expected) in above.into_iter().enumerate() {
+                let probed = circuit
+                    .row_exceeds(rows.faces(cell), cell, &potential, input, tolerance)
+                    .unwrap();
+                assert_eq!(probed, expected);
+                assert_eq!(probed, sums[cell].exceeds(tolerance));
+            }
+        };
+        // At 1 A the excess is invisible after rounding.
+        let mut sums = ExactSum::zeros(4).unwrap();
+        let pins_only = [true, false, false, false];
+        check(&mut sums, 1.0, pins_only);
+
+        // Force three separate magnitudes into the first row. The next full
+        // scan clears the wide buffer while the probe starts compact.
+        let warm = PotentialInputs {
+            velocity: &[large, 1.0, tiny, 0.0].map(|v| [0.0, v, 0.0]),
+            ..input
+        };
+        circuit
+            .measure(&potential, warm, &mut sums, &mut [0.0; 4], &gauges, 1.0)
+            .unwrap();
+        check(&mut sums, 1.0, pins_only);
+        check(&mut sums, 1.0_f64.next_down(), [true, true, false, false]);
+        check(&mut sums, 1.0_f64.next_up(), [false; 4]);
+    }
+
+    #[test]
+    fn an_unroundable_probe_defers_the_error_to_the_full_measurement() {
+        let circuit = Circuit::new(
+            vec![1.0],
+            2,
+            (0..2)
+                .map(|e| Face {
+                    tail: Node::Electrode(e),
+                    head: Node::Cell(0),
+                    axis: Axis::X,
+                    distance: 1.0,
+                    area: 1.0,
+                    conductivity: 1.0,
+                })
+                .collect(),
+            Limits {
+                cells: 1,
+                electrodes: 2,
+                faces: 2,
+            },
+        )
+        .unwrap();
+        let rows = Rows::new(&circuit).unwrap();
+        let mut sums = ExactSum::zeros(1).unwrap();
+        let mut check = |first, second, port, exceeds| {
+            let input = PotentialInputs {
+                electrode_potential: &[first, second],
+                velocity: &[[0.0; 3]; 2],
+                magnetic_induction: &[[0.0; 3]; 2],
+                boundary_inflow: &[port],
+            };
+            let probe = circuit
+                .row_exceeds(rows.faces(0), 0, &[0.0], input, f64::MAX)
+                .unwrap();
+            assert_eq!(probe, exceeds);
+            let mut rounded = [0.0];
+            let measured =
+                circuit.measure(&[0.0], input, &mut sums, &mut rounded, &[1], f64::MAX)?;
+            Ok((rounded[0], measured.excess.within_tolerance()))
+        };
+
+        // MAX plus half its spacing rounds to infinity, even though each
+        // current is finite. Immediately below the tie, the exact excess matters.
+        let half = 2_f64.powi(970);
+        for sign in [-1.0, 1.0] {
+            let max = sign * f64::MAX;
+            let tie = sign * half;
+            assert_eq!(
+                check(max, sign * half.next_down(), 0.0, true),
+                Ok((max, false))
+            );
+            assert_eq!(
+                check(max, tie, 0.0, false),
+                Err(SolveError::Evaluation(Error::Arithmetic {
+                    stage: Stage::Continuity,
+                    index: 0,
+                }))
+            );
+            assert_eq!(check(max, 0.0, tie, false), Err(SolveError::Arithmetic));
+            assert_eq!(check(max, tie, -tie, false), Ok((max, true)));
+        }
+    }
+
+    #[test]
+    fn a_long_solve_measures_every_cell_only_near_its_end() {
+        let circuit = plate(24);
+        let faces = circuit.faces().len();
+        let input = PotentialInputs {
+            electrode_potential: &[1.0, 0.0],
+            velocity: &vec![[0.0, 1.0, 0.0]; faces],
+            magnetic_induction: &vec![[0.0, 0.0, 0.1]; faces],
+            boundary_inflow: &[0.0; 24 * 24],
+        };
+        let options = SolveOptions {
+            tolerance_amperes: 1e-9,
+            max_iterations: 10_000,
+        };
+        MEASUREMENTS.set(0);
+        let solved = circuit.solve_potential(input, options).unwrap();
+        assert!(solved.iterations() > 100, "{}", solved.iterations());
+        assert!(MEASUREMENTS.get() <= 3, "{}", MEASUREMENTS.get());
+        // What is returned was still measured in full.
+        assert!(solved.max_residual_amperes() <= options.tolerance_amperes);
+        solved.currents().check_steady(1e-9).unwrap();
+    }
+
+    /// With the diagonal alone. A gauge is a cell that `cell_gauges` maps to itself.
+    fn preconditioner<'a>(
+        circuit: &Circuit,
+        rows: &'a Rows,
+        cell_gauges: &'a [usize],
+    ) -> Preconditioner<'a> {
+        let mut diagonal = vec![0.0; cell_gauges.len()];
+        for (cell, sum) in diagonal.iter_mut().enumerate() {
+            let row = rows.faces(cell).iter();
+            *sum = row.map(|&face| circuit.conductance[face]).sum();
+        }
+        Preconditioner {
+            rows,
+            cell_gauges,
+            diagonal,
+            pivots: None,
+        }
+    }
+
+    #[test]
+    fn the_factor_inverts_a_chain_whatever_its_conductances() {
+        // Without loops there is no fill to neglect, and faces side by side are none.
+        let conductances = [1.0, 1e-9, 1e7, 3.0, 1e-3];
+        let link = |cell, conductivity| Face {
+            tail: Node::Cell(cell),
+            head: Node::Cell(cell + 1),
+            axis: Axis::X,
+            distance: 1.0,
+            area: 1.0,
+            conductivity,
+        };
+        let faces: Vec<_> = conductances
+            .iter()
+            .enumerate()
+            .flat_map(|(cell, &g)| [link(cell, 0.25 * g), link(cell, 0.75 * g)])
+            .collect();
+        let limits = Limits {
+            cells: 6,
+            electrodes: 0,
+            faces: 10,
+        };
+        let circuit = Circuit::new(vec![1.0; 6], 0, faces, limits).unwrap();
+        let rows = Rows::new(&circuit).unwrap();
+        let mut factor = preconditioner(&circuit, &rows, &[0; 6]);
+        factor.factor().unwrap();
+        let exact = [0.0, 1.0, -2.0, 0.5, 4.0, 3.0];
+        let mut residual = [0.0; 6];
+        rows.laplacian(&exact, &[0; 6], &mut residual).unwrap();
+        let mut found = [f64::NAN; 6];
+        let product = factor.solve(&residual, &mut found).unwrap();
+        assert!(product > 0.0);
+        // The weak link rounds away in the rows beside the strong one.
+        let mut back = [0.0; 6];
+        rows.laplacian(&found, &[0; 6], &mut back).unwrap();
+        assert_eq!(found[0], 0.0);
+        for (back, residual) in back.iter().zip(residual) {
+            assert!((back - residual).abs() <= 1e-15 * 1e7, "{back} {residual}");
+        }
+    }
+
+    #[test]
+    fn the_factor_is_symmetric_and_positive_on_a_plate_with_loops_and_a_gauge() {
+        let n = 4;
+        let circuit = plate(n);
+        let rows = Rows::new(&circuit).unwrap();
+        // Cell 5 stands for a component of its own.
+        let gauges: Vec<_> = (0..n * n).map(|c| if c == 5 { 5 } else { n * n }).collect();
+        let mut factor = preconditioner(&circuit, &rows, &gauges);
+        factor.factor().unwrap();
+        let columns: Vec<Vec<f64>> = (0..n * n)
+            .map(|cell| {
+                let (mut unit, mut column) = (vec![0.0; n * n], vec![f64::NAN; n * n]);
+                if cell != 5 {
+                    unit[cell] = 1.0;
+                    let product = factor.solve(&unit, &mut column).unwrap();
+                    assert!(product > 0.0 && product == column[cell]);
+                    assert_eq!(column[5], 0.0);
+                }
+                column
+            })
+            .collect();
+        for i in (0..n * n).filter(|&i| i != 5) {
+            for j in (0..i).filter(|&j| j != 5) {
+                let (a, b) = (columns[i][j], columns[j][i]);
+                assert!((a - b).abs() <= 1e-15 * columns[i][i], "{i} {j}");
+            }
+        }
     }
 
     #[test]
@@ -793,6 +1384,12 @@ mod tests {
             assert!(!cycle.repeats(&[voltage], false).unwrap());
         }
         assert!(cycle.repeats(&[4.0], false).unwrap());
+        // What it forgets is no repeat, and it keeps the memory.
+        let memory = cycle.checkpoint.as_ptr();
+        cycle.forget();
+        assert!(!cycle.repeats(&[4.0], false).unwrap());
+        assert!(cycle.repeats(&[4.0], false).unwrap());
+        assert_eq!(cycle.checkpoint.as_ptr(), memory);
     }
 
     #[test]
@@ -851,7 +1448,8 @@ mod tests {
         .unwrap();
         let large = f64::MAX * 0.75;
         let mut product = [f64::NAN; 3];
-        circuit
+        Rows::new(&circuit)
+            .unwrap()
             .laplacian(&[0.0, large, large], &[0, 0, 0], &mut product)
             .unwrap();
         assert_eq!(product, [0.0, large, large]);

@@ -9,7 +9,7 @@
 
 use super::WallCertReject;
 
-/// Inclusive denominator cap (`64`) for [`eval_1d_high_order_c2_spline_exact`].
+/// Inclusive denominator cap (`64`) for [`eval_1d_high_order_c2_spline_exact`](super::super::eval_1d_high_order_c2_spline_exact).
 /// Guarantees `48 * t_den^9 <= 48 * 2^54 < 2^60`, fitting cleanly in `i128` without overflow.
 pub const MAX_HIGH_ORDER_SPLINE_DEN: u64 = 64;
 

@@ -113,7 +113,8 @@ pub struct FamilyReport {
     pub total_work_credits: u64,
     /// Mean logical operation credits billed per episode in this slice.
     pub mean_work_credits: f64,
-    /// Largest certified error bound observed across accepted steps in this slice.
+    /// Largest bound across accepted steps in this slice, in the units given by
+    /// [`EpisodeVerdict::worst_certified_error`](super::EpisodeVerdict::worst_certified_error).
     pub worst_certified_error: f64,
 }
 
@@ -132,7 +133,8 @@ pub struct SuiteReport {
     pub total_work_credits: u64,
     /// Mean logical operation credits billed per episode.
     pub mean_work_credits: f64,
-    /// Largest certified error bound observed across all evaluated episodes.
+    /// Largest value over all evaluated episodes. Units differ between task families, so
+    /// compare [`FamilyReport::worst_certified_error`] instead.
     pub worst_certified_error: f64,
     /// Per-family aggregate breakdown in suite specification order.
     pub families: Vec<FamilyReport>,
@@ -271,7 +273,7 @@ impl BenchmarkSuite {
     where
         F: Fn(&RlvrEnv, &Observation) -> Action + Sync,
     {
-        let workers = max_threads.clamp(1, self.total_episodes);
+        let workers = super::effective_worker_count(max_threads, self.total_episodes);
         if workers <= 1 {
             return match catch_unwind(AssertUnwindSafe(|| {
                 self.evaluate(|env, obs| policy(env, obs))

@@ -4,26 +4,28 @@
 //!
 //! Policies submit untrusted `(upper_deficit, lower_deficit)` polynomial-slab
 //! histories over a fixed positive horizon. The environment replays every
-//! candidate through `navier::barrier::evaluate` under [`navier_core::Owner`],
+//! candidate through `navier::barrier::evaluate` under [`hce::Owner`],
 //! bills exact rational operations (`read_words`) and visited boxes (`rounds`)
 //! on both acceptance and refusal, monotonically intersects verified release
 //! intervals `[lower, upper]`, and exposes pinpoint PDE stage refusals
 //! (`Initial`, `Slope`, `Bulk`, `Kinetic`, `OuterBoundary`, `SpatialJoin`,
 //! `TemporalJoin`, `Zero`, `Radius`).
+//!
+//! Needs the `certificates` feature.
 
 use std::io;
 use std::sync::Arc;
 
+use hce::{
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkUsage,
+};
 use navier::barrier::{
     AmountBounds, Boundary, Budget as BarrierBudget, CheckError, Graph, InputError, Mesh,
     Observation, Pair, Parameters, Problem, Proposal, Refinement, ReleaseInterval, Scalar, Slab,
     StartupError, evaluate, propose_startup,
 };
 use navier_action::poly::{cmp_canonical_rational, eq_rational_safe};
-use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
-    WorkUsage,
-};
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_rational::BigRational;
@@ -32,7 +34,7 @@ use thiserror::Error;
 
 use crate::action::eq_opt_rational_safe;
 use crate::episode::{Episode, Turn, episode_accessors, outcome};
-use crate::grader::{GraderError, TaskBoundReceipt, normalized_work_ratio, unit_ratio_to_f64_rne};
+use crate::grader::{GraderError, TaskBoundReceipt, nearest_f64, normalized_work_ratio};
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
 };
@@ -549,7 +551,7 @@ struct BarrierState {
 /// Interactive, forkable, work-metered RLVR environment for `navier::barrier`.
 ///
 /// Shares the immutable [`BarrierTask`] via [`Arc`] so [`Environment::fork`]
-/// clones only the compact best-interval receipt and [`navier_core::Owner`].
+/// clones only the compact best-interval receipt and [`hce::Owner`].
 #[derive(Clone, Debug)]
 pub struct BarrierEnv {
     task: Arc<BarrierTask>,
@@ -972,7 +974,7 @@ fn exact_width_tightening_f64(best_width: &BigRational, fallback_width: &BigRati
         return 0.0;
     }
     let reduction = (fallback_width - best_width) / fallback_width;
-    unit_ratio_to_f64_rne(reduction.numer().magnitude(), reduction.denom().magnitude())
+    nearest_f64(reduction.numer(), reduction.denom().magnitude())
 }
 
 /// One batch evaluation request pairing a [`BarrierTask`] with an action sequence.
@@ -1920,7 +1922,7 @@ mod tests {
         assert!(matches!(
             o2.verdict,
             Verdict::Refused(BarrierRefusal::Budget(BudgetExceeded {
-                resource: navier_core::WorkResource::ReadWords,
+                resource: hce::WorkResource::ReadWords,
                 ..
             }))
         ));
@@ -1940,7 +1942,7 @@ mod tests {
         assert!(matches!(
             b2.verdict,
             Verdict::Refused(BarrierRefusal::Budget(BudgetExceeded {
-                resource: navier_core::WorkResource::Rounds,
+                resource: hce::WorkResource::Rounds,
                 ..
             }))
         ));

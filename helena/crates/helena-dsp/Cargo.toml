@@ -1,0 +1,36 @@
+[package]
+name = "helena-dsp"
+description = "One spectral vocabulary for helena: framing, windows, and the multi-resolution ladder, shared by the differentiable MR-STFT loss and the FFT MR-STFT metric."
+# Kept unpublished until further testing; only `helena` is released for now.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+# The differentiable transform needs the tensor API without backend defaults.
+# A caller can supply a checkpointed device through feature unification.
+burn-tensor = { workspace = true, optional = true, features = ["autodiff"] }
+burn = { workspace = true, default-features = false, optional = true }
+# Fast half: the `realfft` real-to-complex FFT, mirroring `helena-eval`.
+realfft = { workspace = true, optional = true }
+
+[features]
+# The differentiable matmul-DFT half (the trainer's spectral vocabulary).
+burn = ["dep:burn", "dep:burn-tensor"]
+# The `realfft` fast half (the evaluator's spectral vocabulary).
+fft = ["dep:realfft"]
+
+[dev-dependencies]
+approx = { workspace = true }
+proptest = { workspace = true }
+# A concrete serde format to exercise the `#[serde(try_from)]` validation gates
+# (round-trip and rejection tests). Test-only: the crate's runtime dependency
+# surface stays serde + thiserror.
+serde_json = { workspace = true }
+# CPU device for transform parity tests.
+burn = { workspace = true, features = ["std", "ndarray"] }

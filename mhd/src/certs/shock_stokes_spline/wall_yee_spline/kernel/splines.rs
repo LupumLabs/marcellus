@@ -213,7 +213,7 @@ pub const fn eval_1d_spline_basis_exact(
     })
 }
 
-/// Conducting-wall face-zero mask for a single cell in [`verify_wall_cell_div_free`].
+/// Conducting-wall face-zero mask for a single cell in [`verify_wall_cell_div_free`](super::super::verify_wall_cell_div_free).
 ///
 /// Each flag `[minus, plus]` marks whether the corresponding cell face lies on a physical
 /// conducting wall (requiring its normal magnetic face flux to be identically zero).

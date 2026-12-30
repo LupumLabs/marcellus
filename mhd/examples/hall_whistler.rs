@@ -7,6 +7,8 @@
 //! `mhd::hall_ct::certify::certify_midpoint_branch`, and demonstrates
 //! mesh-uniform resistive midpoint Jacobian coercivity certification.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::{
     f64::consts::TAU,
     num::{NonZeroU32, NonZeroU64},
@@ -216,14 +218,14 @@ fn run_whistler_demo(verbose: bool) -> Result<DemoOutput, Box<dyn std::error::Er
         if verbose {
             println!(
                 "{},{:.6},{},{:+.6e},{:.12e},{:.3e},{:.3e},{:.3e}",
-                receipt.step,
-                receipt.endpoint_time,
-                receipt.iterations,
+                receipt.step(),
+                receipt.endpoint_time(),
+                receipt.iterations(),
                 phase_shift,
-                receipt.magnetic_energy_after,
-                receipt.energy_defect,
-                receipt.max_divergence,
-                receipt.max_faraday_residual,
+                receipt.magnetic_energy_after(),
+                receipt.energy_defect(),
+                receipt.max_divergence(),
+                receipt.max_faraday_residual(),
             );
         }
 

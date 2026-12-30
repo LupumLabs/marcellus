@@ -15,7 +15,7 @@ set_option maxRecDepth 2048
 namespace Mhd.Generated.NativeCt
 
 /-- [mhd::native_ct_replay::kernel::Layout]
-    Source: 'src/native_ct_replay/kernel.rs', lines 8:0-14:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 7:0-13:1 -/
 structure native_ct_replay.kernel.Layout where
   nx : Std.Usize
   ny : Std.Usize
@@ -24,7 +24,7 @@ structure native_ct_replay.kernel.Layout where
   sites : Std.Usize
 
 /-- [mhd::native_ct_replay::kernel::Weights]
-    Source: 'src/native_ct_replay/kernel.rs', lines 16:0-22:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 15:0-21:1 -/
 structure native_ct_replay.kernel.Weights where
   hodge : Array Std.I64 3#usize
   area : Array Std.I64 3#usize
@@ -33,7 +33,7 @@ structure native_ct_replay.kernel.Weights where
   motion_right : Array Std.I64 3#usize
 
 /-- [mhd::native_ct_replay::kernel::widen]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 64:0-67:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 63:0-66:1 -/
 def native_ct_replay.kernel.widen
   (row : Array Std.I16 3#usize) : Result (Array Std.I64 3#usize) := do
   let x ← Array.index_usize row 0#usize
@@ -45,7 +45,7 @@ def native_ct_replay.kernel.widen
   ok (Array.make 3#usize [ i, i1, i2 ])
 
 /-- [mhd::native_ct_replay::kernel::weights]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 24:0-36:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 23:0-35:1 -/
 def native_ct_replay.kernel.weights
   (axis_lengths : Array Std.U8 3#usize) (guide : Array Std.I16 3#usize) :
   Result native_ct_replay.kernel.Weights
@@ -91,7 +91,7 @@ def native_ct_replay.kernel.weights
     }
 
 /-- [mhd::native_ct_replay::kernel::neighbors]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 39:0-55:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 38:0-54:1 -/
 def native_ct_replay.kernel.neighbors
   (site : Std.Usize) (extent : Std.Usize) (stride : Std.Usize) :
   Result (Std.Usize × Std.Usize)
@@ -110,7 +110,7 @@ def native_ct_replay.kernel.neighbors
        ok (minus, plus)
 
 /-- [mhd::native_ct_replay::kernel::site_neighbors]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 57:0-62:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 56:0-61:1 -/
 def native_ct_replay.kernel.site_neighbors
   (layout : native_ct_replay.kernel.Layout) (site : Std.Usize) :
   Result ((Array Std.Usize 3#usize) × (Array Std.Usize 3#usize))
@@ -121,7 +121,7 @@ def native_ct_replay.kernel.site_neighbors
   ok (Array.make 3#usize [ xm, ym, zm ], Array.make 3#usize [ xp, yp, zp ])
 
 /-- [mhd::native_ct_replay::kernel::scale]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 69:0-73:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 68:0-72:1 -/
 def native_ct_replay.kernel.scale
   (row : Array Std.I64 3#usize) (weights : Array Std.I64 3#usize) :
   Result (Array Std.I64 3#usize)
@@ -138,7 +138,7 @@ def native_ct_replay.kernel.scale
   ok (Array.make 3#usize [ i, i1, i2 ])
 
 /-- [mhd::native_ct_replay::kernel::negate]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 75:0-78:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 74:0-77:1 -/
 def native_ct_replay.kernel.negate
   (row : Array Std.I64 3#usize) : Result (Array Std.I64 3#usize) := do
   let x ← Array.index_usize row 0#usize
@@ -150,7 +150,7 @@ def native_ct_replay.kernel.negate
   ok (Array.make 3#usize [ i, i1, i2 ])
 
 /-- [mhd::native_ct_replay::kernel::curl_component]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 80:0-87:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 79:0-86:1 -/
 def native_ct_replay.kernel.curl_component
   (positive_plus : Std.I64) (positive_minus : Std.I64)
   (negative_plus : Std.I64) (negative_minus : Std.I64) :
@@ -161,7 +161,7 @@ def native_ct_replay.kernel.curl_component
   i - i1
 
 /-- [mhd::native_ct_replay::kernel::curl]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 89:0-99:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 88:0-98:1 -/
 def native_ct_replay.kernel.curl
   (center : Array Std.I64 3#usize) (x : Array Std.I64 3#usize)
   (y : Array Std.I64 3#usize) (z : Array Std.I64 3#usize) :
@@ -182,7 +182,7 @@ def native_ct_replay.kernel.curl
   ok (Array.make 3#usize [ i, i1, i2 ])
 
 /-- [mhd::native_ct_replay::kernel::current_row]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 101:0-109:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 100:0-108:1 -/
 def native_ct_replay.kernel.current_row
   (flux : Slice (Array Std.I16 3#usize)) (hodge : Array Std.I64 3#usize)
   (site : Std.Usize) (minus : Array Std.Usize 3#usize) :
@@ -207,7 +207,7 @@ def native_ct_replay.kernel.current_row
   native_ct_replay.kernel.negate a12
 
 /-- [mhd::native_ct_replay::kernel::motion_component]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 111:0-120:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 110:0-119:1 -/
 def native_ct_replay.kernel.motion_component
   (left_weight : Std.I64) (left_center : Std.I64) (left_partner : Std.I64)
   (right_weight : Std.I64) (right_center : Std.I64) (right_partner : Std.I64) :
@@ -220,7 +220,7 @@ def native_ct_replay.kernel.motion_component
   i1 - i3
 
 /-- [mhd::native_ct_replay::kernel::motional_voltage_row]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 122:0-140:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 121:0-139:1 -/
 def native_ct_replay.kernel.motional_voltage_row
   (velocity : Slice (Array Std.I16 3#usize))
   (weights : native_ct_replay.kernel.Weights) (site : Std.Usize)
@@ -259,7 +259,7 @@ def native_ct_replay.kernel.motional_voltage_row
   ok (Array.make 3#usize [ i, i1, i2 ])
 
 /-- [mhd::native_ct_replay::kernel::ideal_rate_row]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 142:0-145:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 141:0-144:1 -/
 def native_ct_replay.kernel.ideal_rate_row
   (voltage : Slice (Array Std.I64 3#usize)) (site : Std.Usize)
   (plus : Array Std.Usize 3#usize) :
@@ -275,7 +275,7 @@ def native_ct_replay.kernel.ideal_rate_row
   native_ct_replay.kernel.curl a a1 a2 a3
 
 /-- [mhd::native_ct_replay::kernel::resistive_rate_row]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 147:0-160:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 146:0-159:1 -/
 def native_ct_replay.kernel.resistive_rate_row
   (current : Slice (Array Std.I64 3#usize)) (hodge : Array Std.I64 3#usize)
   (site : Std.Usize) (plus : Array Std.Usize 3#usize) :
@@ -296,7 +296,7 @@ def native_ct_replay.kernel.resistive_rate_row
   native_ct_replay.kernel.negate a8
 
 /-- [mhd::native_ct_replay::kernel::lorentz_row]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 162:0-177:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 161:0-176:1 -/
 def native_ct_replay.kernel.lorentz_row
   (current : Slice (Array Std.I64 3#usize))
   (weights : native_ct_replay.kernel.Weights) (site : Std.Usize)
@@ -331,7 +331,7 @@ def native_ct_replay.kernel.lorentz_row
   ok (Array.make 3#usize [ i, i1, i2 ])
 
 /-- [mhd::native_ct_replay::kernel::NativeCtStage]
-    Source: 'src/native_ct_replay/kernel.rs', lines 180:0-186:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 179:0-185:1 -/
 @[discriminant isize]
 inductive native_ct_replay.kernel.NativeCtStage where
 | Current : native_ct_replay.kernel.NativeCtStage
@@ -341,7 +341,7 @@ inductive native_ct_replay.kernel.NativeCtStage where
 | Lorentz : native_ct_replay.kernel.NativeCtStage
 
 /-- [mhd::native_ct_replay::kernel::compute_row]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 188:0-205:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 187:0-204:1 -/
 def native_ct_replay.kernel.compute_row
   (layout : native_ct_replay.kernel.Layout)
   (stage : native_ct_replay.kernel.NativeCtStage)
@@ -365,7 +365,7 @@ def native_ct_replay.kernel.compute_row
     native_ct_replay.kernel.lorentz_row source weights site plus
 
 /-- [mhd::native_ct_replay::kernel::fill]: loop body 0:
-    Source: 'src/native_ct_replay/kernel.rs', lines 217:4-220:5 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 216:4-219:5 -/
 @[rust_loop_body]
 def native_ct_replay.kernel.fill_loop.body
   (layout : native_ct_replay.kernel.Layout)
@@ -389,7 +389,7 @@ def native_ct_replay.kernel.fill_loop.body
   else ok (done out)
 
 /-- [mhd::native_ct_replay::kernel::fill]: loop 0:
-    Source: 'src/native_ct_replay/kernel.rs', lines 217:4-220:5 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 216:4-219:5 -/
 @[rust_loop]
 def native_ct_replay.kernel.fill_loop
   (layout : native_ct_replay.kernel.Layout)
@@ -407,7 +407,7 @@ def native_ct_replay.kernel.fill_loop
     (out, site)
 
 /-- [mhd::native_ct_replay::kernel::fill]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 207:0-221:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 206:0-220:1 -/
 @[reducible]
 def native_ct_replay.kernel.fill
   (layout : native_ct_replay.kernel.Layout)
@@ -423,7 +423,7 @@ def native_ct_replay.kernel.fill
     out 0#usize
 
 /-- [mhd::native_ct_replay::kernel::pressure_divergence]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 223:0-236:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 222:0-235:1 -/
 def native_ct_replay.kernel.pressure_divergence
   (velocity : Slice (Array Std.I16 3#usize)) (area : Array Std.I64 3#usize)
   (site : Std.Usize) (plus : Array Std.Usize 3#usize) :
@@ -459,7 +459,7 @@ def native_ct_replay.kernel.pressure_divergence
   i6 + i9
 
 /-- [mhd::native_ct_replay::kernel::pressure_force]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 238:0-249:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 237:0-248:1 -/
 def native_ct_replay.kernel.pressure_force
   (pressure : Slice Std.I16) (area : Array Std.I64 3#usize) (site : Std.Usize)
   (minus : Array Std.Usize 3#usize) :
@@ -482,7 +482,7 @@ def native_ct_replay.kernel.pressure_force
   native_ct_replay.kernel.scale (Array.make 3#usize [ i3, i6, i9 ]) area
 
 /-- [mhd::native_ct_replay::kernel::difference]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 251:0-255:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 250:0-254:1 -/
 def native_ct_replay.kernel.difference
   (left : Array Std.I64 3#usize) (right : Array Std.I64 3#usize) :
   Result (Array Std.I64 3#usize)
@@ -499,7 +499,7 @@ def native_ct_replay.kernel.difference
   ok (Array.make 3#usize [ i, i1, i2 ])
 
 /-- [mhd::native_ct_replay::kernel::second_difference]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 257:0-259:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 256:0-258:1 -/
 def native_ct_replay.kernel.second_difference
   (minus : Array Std.I64 3#usize) (center : Array Std.I64 3#usize)
   (plus : Array Std.I64 3#usize) :
@@ -510,7 +510,7 @@ def native_ct_replay.kernel.second_difference
   native_ct_replay.kernel.difference a a1
 
 /-- [mhd::native_ct_replay::kernel::viscous_force]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 261:0-280:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 260:0-279:1 -/
 def native_ct_replay.kernel.viscous_force
   (velocity : Slice (Array Std.I16 3#usize)) (viscous : Array Std.I64 3#usize)
   (site : Std.Usize) (minus : Array Std.Usize 3#usize)
@@ -570,7 +570,7 @@ def native_ct_replay.kernel.viscous_force
   ok (Array.make 3#usize [ i4, i9, i14 ])
 
 /-- [mhd::native_ct_replay::kernel::dot]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 282:0-286:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 281:0-285:1 -/
 def native_ct_replay.kernel.dot
   (left : Array Std.I64 3#usize) (right : Array Std.I64 3#usize) :
   Result Std.I128
@@ -594,7 +594,7 @@ def native_ct_replay.kernel.dot
   i6 + i9
 
 /-- [mhd::native_ct_replay::kernel::viscous_loss]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 288:0-296:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 287:0-295:1 -/
 def native_ct_replay.kernel.viscous_loss
   (velocity : Slice (Array Std.I16 3#usize)) (viscous : Array Std.I64 3#usize)
   (site : Std.Usize) (plus : Array Std.Usize 3#usize) :
@@ -630,7 +630,7 @@ def native_ct_replay.kernel.viscous_loss
   i6 + i9
 
 /-- [mhd::native_ct_replay::kernel::WorkLedger]
-    Source: 'src/native_ct_replay/kernel.rs', lines 303:0-322:1
+    Source: 'src/native_ct_replay/kernel.rs', lines 302:0-321:1
     Visibility: public -/
 structure native_ct_replay.kernel.WorkLedger where
   ideal_edge_work_numerator : Std.I128
@@ -644,7 +644,7 @@ structure native_ct_replay.kernel.WorkLedger where
   viscous_force_work_numerator : Std.I128
 
 /-- [mhd::native_ct_replay::kernel::add_work]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 324:0-341:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 323:0-340:1 -/
 def native_ct_replay.kernel.add_work
   (left : native_ct_replay.kernel.WorkLedger)
   (right : native_ct_replay.kernel.WorkLedger) :
@@ -680,7 +680,7 @@ def native_ct_replay.kernel.add_work
     }
 
 /-- [mhd::native_ct_replay::kernel::work_row]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 347:0-379:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 346:0-378:1 -/
 def native_ct_replay.kernel.work_row
   (layout : native_ct_replay.kernel.Layout)
   (weights : native_ct_replay.kernel.Weights)
@@ -739,7 +739,7 @@ def native_ct_replay.kernel.work_row
     }
 
 /-- [mhd::native_ct_replay::kernel::diagnostics]: loop body 0:
-    Source: 'src/native_ct_replay/kernel.rs', lines 413:4-429:5 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 412:4-428:5 -/
 @[rust_loop_body]
 def native_ct_replay.kernel.diagnostics_loop.body
   (layout : native_ct_replay.kernel.Layout)
@@ -766,7 +766,7 @@ def native_ct_replay.kernel.diagnostics_loop.body
   else ok (done work)
 
 /-- [mhd::native_ct_replay::kernel::diagnostics]: loop 0:
-    Source: 'src/native_ct_replay/kernel.rs', lines 413:4-429:5 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 412:4-428:5 -/
 @[rust_loop]
 def native_ct_replay.kernel.diagnostics_loop
   (layout : native_ct_replay.kernel.Layout)
@@ -788,7 +788,7 @@ def native_ct_replay.kernel.diagnostics_loop
     (work, site)
 
 /-- [mhd::native_ct_replay::kernel::diagnostics]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 385:0-431:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 384:0-430:1 -/
 @[reducible]
 def native_ct_replay.kernel.diagnostics
   (layout : native_ct_replay.kernel.Layout)
@@ -817,7 +817,7 @@ def native_ct_replay.kernel.diagnostics
     } 0#usize
 
 /-- [mhd::native_ct_replay::kernel::replay]:
-    Source: 'src/native_ct_replay/kernel.rs', lines 438:0-516:1 -/
+    Source: 'src/native_ct_replay/kernel.rs', lines 437:0-515:1 -/
 def native_ct_replay.kernel.replay
   (layout : native_ct_replay.kernel.Layout)
   (axis_lengths : Array Std.U8 3#usize)

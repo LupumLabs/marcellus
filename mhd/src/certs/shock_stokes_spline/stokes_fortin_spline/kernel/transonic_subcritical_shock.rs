@@ -9,10 +9,10 @@
 use super::{StokesFortinSplineReject, abs_u64};
 use crate::exact_limbs::{u256_lt, u256_mul_u128_exact};
 
-/// Maximum rational numerator/denominator accepted by [`verify_shock_dulac_and_hopf_exclusion`].
+/// Maximum rational numerator/denominator accepted by [`verify_shock_dulac_and_hopf_exclusion`](super::super::verify_shock_dulac_and_hopf_exclusion).
 pub const MAX_SHOCK_PARAM: u64 = 100_000;
 
-/// Parameters for [`verify_shock_dulac_and_hopf_exclusion`].
+/// Parameters for [`verify_shock_dulac_and_hopf_exclusion`](super::super::verify_shock_dulac_and_hopf_exclusion).
 ///
 /// Encodes:
 /// - `s = 6/5` onset parameter `a_onset = a_onset_num / a_onset_den` tested against the
@@ -54,7 +54,7 @@ pub struct ShockHopfParams {
     pub s_den: u64,
 }
 
-/// Audit record for [`verify_shock_dulac_and_hopf_exclusion`].
+/// Audit record for [`verify_shock_dulac_and_hopf_exclusion`](super::super::verify_shock_dulac_and_hopf_exclusion).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShockHopfAudit {
     /// True iff `1/20 <= a_onset <= 9/100` (exact `s = 6/5` onset bracket).

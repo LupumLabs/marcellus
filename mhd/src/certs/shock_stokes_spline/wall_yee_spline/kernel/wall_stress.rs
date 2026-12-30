@@ -9,7 +9,7 @@ use crate::exact_limbs::{
 };
 use crate::outward_log::kernel::U256;
 
-/// Input contract for [`verify_yee_wall_rt0_reaction`].
+/// Input contract for [`verify_yee_wall_rt0_reaction`](super::super::verify_yee_wall_rt0_reaction).
 ///
 /// Represents the two tangential magnetic-field component pairs `(by_m, by_p)` and `(bz_m, bz_p)`
 /// on a boundary wall cell as exact scaled integer numerators (`by_m = by_m_num / den`, etc.) over
@@ -131,7 +131,7 @@ pub const fn verify_yee_wall_rt0_reaction(p: WallRt0ReactionParams) -> Result<()
     }
 }
 
-/// Input contract for [`verify_mac_cartan_anisotropic_margin`].
+/// Input contract for [`verify_mac_cartan_anisotropic_margin`](super::super::verify_mac_cartan_anisotropic_margin).
 ///
 /// Represents positive time step `tau = tau_num / tau_den > 0`, nonnegative post-zeroed face-drift
 /// Lipschitz bound `L = lip_num / lip_den >= 0`, and target singular margin
@@ -196,7 +196,7 @@ pub const fn verify_mac_cartan_anisotropic_margin(
     }
 }
 
-/// Input contract for [`verify_resistive_sbp_wall_rate`].
+/// Input contract for [`verify_resistive_sbp_wall_rate`](super::super::verify_resistive_sbp_wall_rate).
 ///
 /// Represents nonnegative drift Lipschitz bound `L = lip_num / lip_den`, nonnegative normal wall
 /// drift magnitude `a = a_num / a_den` (`|g_n| <= a`), positive slab width `L_x = lx_num / lx_den`,
@@ -312,7 +312,7 @@ pub const fn verify_resistive_sbp_wall_rate(
     }
 }
 
-/// Input contract for [`verify_whitney_smooth_helicity_ledger_bound`].
+/// Input contract for [`verify_whitney_smooth_helicity_ledger_bound`](super::super::verify_whitney_smooth_helicity_ledger_bound).
 ///
 /// Represents exact rational parameters certifying that a proposed upper cap `h_num / h_den`
 /// dominates the smooth-data `O(S)` Whitney helicity-rate bound
@@ -449,7 +449,7 @@ pub enum YeeFloorRegime {
     },
 }
 
-/// Input contract for [`verify_yee_slab_consistency_floor`] (& H2b).
+/// Input contract for [`verify_yee_slab_consistency_floor`](super::super::verify_yee_slab_consistency_floor) (& H2b).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YeeConsistencyFloorParams {
     /// Obstruction regime specifying the denominator factor.
@@ -576,10 +576,10 @@ pub const fn verify_q1_nonneg_cone(
 }
 
 /// Maximum cell count (`256`, covering `6^3 = 216` conducting-box witnesses) supported by the
-/// zero-allocation `#![no_std]` circulation verifier [`verify_circulation_weak_duality`].
+/// zero-allocation `#![no_std]` circulation verifier [`verify_circulation_weak_duality`](super::super::verify_circulation_weak_duality).
 pub const MAX_CIRCULATION_CELLS: usize = 256;
 
-/// Maximum active face count (`2_048`) supported by [`verify_circulation_weak_duality`].
+/// Maximum active face count (`2_048`) supported by [`verify_circulation_weak_duality`](super::super::verify_circulation_weak_duality).
 pub const MAX_CIRCULATION_FACES: usize = 2_048;
 
 /// Single oriented face in a discrete solenoidal circulation witness.
@@ -595,7 +595,7 @@ pub struct CirculationFace {
     pub to_cell: Option<usize>,
 }
 
-/// Verified exact primal-dual circulation summary returned by [`verify_circulation_weak_duality`].
+/// Verified exact primal-dual circulation summary returned by [`verify_circulation_weak_duality`](super::super::verify_circulation_weak_duality).
 ///
 /// By weak duality (Lean `circulation_weak_duality`), `primal_obj <= dual_upper` holds
 /// for every valid divergence-free flow `|v_e| <= 1`; equality (`primal_obj == dual_upper`)

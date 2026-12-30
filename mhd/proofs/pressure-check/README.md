@@ -343,7 +343,8 @@ those modules in `proofs/Mhd/`.
   oriented sum of the target fine fluxes on its child faces.
   [HallTerminalReplay](../Mhd/Replay/HallTerminalReplay.lean) proves the extracted
   arithmetic and closed tolerance decision under that coverage. Run
-  `sh proofs/helicity-replay-check/check.sh` to replay Charon, Aeneas and Lean.
+  `merci verify run helicity-replay --repo-root .` to replay Charon, Aeneas and Lean.
+  It needs the tools listed in the [replay guide](../replay-check/README.md#standalone-verification).
 - The [streaming receipt](../../src/signed_current_replay/native_ct/helicity/terminal/stream.rs)
   binds the two paths to that same physical subject and exact window. Each
   path can use its own partition and physical true-curl cutoff. For each slab
@@ -359,7 +360,7 @@ those modules in `proofs/Mhd/`.
   certified slab integrals, using integrability of the retained rate over the
   window. [HallStreamingReplay](../Mhd/Replay/HallStreamingReplay.lean) connects
   both time partitions and the extracted running sums to the physical interval.
-- The [streaming producer](../../src/signed_current_replay/native_ct/helicity/terminal/producer.rs)
+- The [streaming producer](../../src/signed_current_replay/native_ct/helicity/terminal/stream/producer.rs)
   derives the verifier's words from two kinds of trusted evidence. Signed rate
   bounds cover the target's retained rate throughout a slab, including the
   numerical error of the trajectory or rate approximation. The caller binds
@@ -432,7 +433,7 @@ those modules in `proofs/Mhd/`.
   [HelicityLedgerReplay](../Mhd/Replay/HelicityLedgerReplay.lean) verifies the
   extracted arithmetic and combines it with checks on admitted rows and
   finite sums. The Rust entry points check geometry and dense row
-  admission. Run `sh proofs/helicity-replay-check/check.sh` from the
+  admission. Run `merci verify run helicity-replay --repo-root .` from the
   checkout root to compare the pinned extraction and build the integrated
   Lean statements.
 - [HelicityRestriction](../Mhd/Helicity/HelicityRestriction.lean) characterizes

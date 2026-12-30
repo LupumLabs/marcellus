@@ -1,7 +1,7 @@
 //! Exact Tier-1 verification for low-rank accretive repair, two-sided
 //! Woodbury-Schur singular-value bounds, and complex Bloch block inverses.
 //!
-//! Wraps the `core`-only Charon/Aeneas-ready [`kernel`] source module (no `std`
+//! Wraps the `core`-only Charon/Aeneas-ready `kernel` source module (no `std`
 //! items, zero heap allocations, explicit `while` loops, zero closures, zero
 //! floats, and zero 128-bit integer division intrinsics) with typed domain
 //! errors ([`RepairError`]) and sealed verification receipts.
@@ -13,7 +13,7 @@
 
 use thiserror::Error;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     BasisShiftOutcome, BasisShiftSummary, BlochBlockOutcome, BlochBlockSummary, ComplexInterval,

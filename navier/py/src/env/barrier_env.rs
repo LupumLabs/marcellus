@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
+use hce::{Verdict, WorkBudget as RustWorkBudget};
 use navier::barrier::{
     AmountBounds, Boundary, CheckError, Graph, Mesh, Observation, Pair, Parameters, Problem,
     Proposal, Role, Scalar, Slab, Stage,
 };
-use navier_core::{Verdict, WorkBudget as RustWorkBudget};
 use navier_env::{
     BarrierAction, BarrierEnv as RustBarrierEnv, BarrierEnvConfig, BarrierObservation,
     BarrierProbe, BarrierRefusal, BarrierStepCertified, BarrierTask as RustBarrierTask,
@@ -1037,11 +1037,11 @@ struct SharedBarrierBatchItem {
 }
 
 struct SharedBarrierBatchResult {
-    task_id: navier_core::CanonicalId,
+    task_id: hce::CanonicalId,
     status: navier_env::EpisodeStatus,
     best_receipt: Option<CertifiedBarrierInterval>,
-    total_usage: navier_core::WorkUsage,
-    counters: navier_core::OwnerCounters,
+    total_usage: hce::WorkUsage,
+    counters: hce::OwnerCounters,
     verdicts: Vec<BarrierVerdict>,
     last_refusal: Option<BarrierRefusal>,
 }

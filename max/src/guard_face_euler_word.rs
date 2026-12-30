@@ -2,7 +2,7 @@
 //!
 //! A word records its initial state and the endpoint of each chronological
 //! step. Replay checks the implicit Euler identities against the generators in
-//! [`crate::guard_face_envelope_replay`]. It also checks that the terminal displacement of
+//! [`crate::replay::euler::guard_face_envelope_replay`]. It also checks that the terminal displacement of
 //! coordinate 2 squared is at most the read multiplier squared times the
 //! Euclidean energy loss between the submitted endpoints.
 

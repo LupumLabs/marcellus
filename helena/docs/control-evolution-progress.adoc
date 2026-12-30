@@ -1,0 +1,673 @@
+= Control evolution progress
+:revdate: 2026-12-02
+
+== Ownership and scope
+
+The control-evolution worktree owns new clocked control foundations and their
+integration with the cached VAE. It starts from Helena `2d4ce0a` and excludes
+concurrent bounded-history experiment and `todos.adoc` edits in the primary
+checkout. The design is in
+link:target_arch/control-evolution.adoc[clocked control evolution].
+
+== Clocked trajectory foundation
+
+Implemented: checked frame extents, exclusive prepared advancement, bounded
+scheduled trajectories, and source-lowered integer admission. Prepared values
+cannot overlap, and control samples do not depend on rendering partitions.
+
+Verification so far:
+
+* `cargo test -p helena --lib time::`: 10 passed, including wide-integer
+  admission properties and contiguous prefix partitioning.
+* `cargo test --locked --offline -p helena --doc`: 3 passed, including the
+  compile-fail check forbidding overlapping prepared cursor steps.
+* `cargo test --locked --offline -p helena --lib`: 277 passed.
+* `cargo test --locked -p helena-infer --lib control::trajectory`: 17 passed,
+  including arbitrary-partition and origin-translation properties and retained
+  capacity normalization. Admitted knots and coordinates use boxed slices;
+  caller spare capacity is not retained under a length-only storage budget.
+* `python3 proofs/verify_frame_advance.py generate` and `check`, with the pinned
+  Aeneas checkout: passed fresh extraction and all six guarded Lean theorems.
+* `python3 -B -m unittest discover -s proofs -p test_verify_frame_advance.py`:
+  17 passed. Relocated verification passed; a mutated production leaf was
+  rejected before extraction.
+* The first offline invocation could not resolve `realfft` from the local
+  registry cache. The online invocation provisioned dependencies and passed.
+  No dependency or lockfile change was made.
+
+Helen's formatting, Clippy, workspace checks, and read-only review passed.
+The foundation was committed through `helen elenchus approba` as `7fb7af7`.
+The reviewer found no actionable defects and checked retained source hashes
+and axiom guards; fresh extraction and Lean verification are separately recorded
+above. Initial gate attempts were blocked by an uncached locked dependency and
+disk capacity. Dependency provisioning and generated compiler-cache cleanup
+resolved those environment failures without changing the checks or lockfile.
+
+Acoustic responsiveness remains an empirical qualification; this foundation
+establishes execution geometry and source-level integer guarantees. The
+extracted claim excludes Rust wrapper ownership, floating interpolation, and
+neural computation.
+
+== Checked VAE execution
+
+Implemented: `ControlRuntime` binds the trajectory, surface, and continuing
+decoder into one consuming owner. Admission requires origin zero, matching
+clocks and widths, whole blocks, a cached unconditioned decoder, explicit host
+buffer ceilings, and an exact algorithmic-latency ceiling before opening.
+
+Successful pushes return a consumed input extent independently of emitted PCM.
+Refusal preserves ownership; execution failure retires it. Finish drains only
+the accepted prefix, including early finish. Dropping the owner abandons the
+tail. Existing codec numerics, recompute APIs, and failure semantics are
+unchanged. All public additions are additive; no dependency or schema changes
+are required.
+
+Verification:
+
+* Focused runtime suite: 14 passed, including CPU hold/ramp output compared bit
+  exactly with offline projection and decoding at block sizes 1, 2, 3, and 6.
+* Infer library suite in Helen's isolated candidate: 139 passed; 1 GPU test ignored.
+* Runtime doctests: 2 passed, including consuming-owner misuse rejection.
+* Focused Clippy with `-D warnings`, formatting, and diff hygiene: passed.
+
+Tests cover the empty first emission, finish tail, early finish, unchanged
+projection refusal, injected push/finish failures, independent abandonment,
+admission geometry, resource ceilings, and the exact latency boundary.
+Limits bound individual host buffers and the admitted horizon. Total backend
+memory and wall-clock execution deadlines remain outside that policy.
+
+Helen's full workspace checks and read-only review passed with no actionable
+findings. The runtime was committed through `helen elenchus approba` as `f712eb8`.
+The reviewer noted the runtime candidate's CPU-mono-only coverage;
+the observation slice below adds direct CPU-stereo coverage. GPU execution
+remains outside the new regression evidence.
+
+== Continuing-session observations
+
+Implemented: checked PCM positions and windows, explicit observation budgets,
+and `measure_control_response`. One baseline and ordered nonoverlapping later
+windows are admitted before opening one fresh runtime. Capture includes the
+finish tail and verifies the complete decoded extent, even when requested
+windows end earlier. Short or out-of-horizon requests are typed preflight errors;
+callbacks receive only complete windows.
+
+Reports retain finite signed differences and distinguish `ExactlyUnchanged`
+from `DifferenceObserved`. They retain the actual borrowed codec, surface,
+trajectory, descriptor, and window specification, plus runtime limits. These
+references establish process-local source association, not durable identity or
+a snapshot of descriptor state. No pass/fail threshold, causal claim, or semantic
+control certification is inferred.
+
+The harness retains at most one PCM window and bounds all retained descriptor
+and delta payloads, metadata counts, callback counts, and callback input sizes.
+Descriptor internals remain a trusted extension boundary. Runtime admission
+separately bounds the decoded horizon and individual decoder buffers.
+
+Verification:
+
+* `cargo test --locked -p helena-infer --lib control::observation`: 11 passed.
+  Independent offline window comparisons cover mono and stereo, block sizes
+  1, 2, 3, and 6, interleaved boundaries, and finish output. Partition properties,
+  signed positive/negative/flat descriptors, admission limits, short coverage,
+  callback failure/width, and arithmetic overflow are covered.
+* `cargo test --locked -p helena-infer --doc`: 2 passed.
+* `cargo clippy --locked -p helena-infer --lib --tests -- -D warnings`: passed.
+* Owned-file formatting, diff hygiene, and independent read-only integration
+  review: passed with no P1/P2 findings.
+
+Helen's formatting, Clippy, full workspace checks, and read-only review passed
+with no actionable findings. The integrated infer suite passed 150 tests with
+one GPU test ignored. The reviewer confirmed direct CPU mono/stereo coverage
+and recorded GPU behavior as unverified. This result-only progress update is a
+documentation addendum to that passing review; the code is unchanged.
+
+== Live guarded continuation
+
+`ControlRuntime::new_guarded` opens one admitted cached decoder for a release
+and a trigger-relative edit. The first completed signed-mean window at or
+above the threshold selects the edit at the next unaccepted block. The cue
+records its window, the enclosing emission's finalized PCM endpoint, and the
+accepted latent cut. The monitor stores only one running sum and one decision.
+A miss continues the release. A preflight refusal preserves the pending edit
+and its owner. Fixed controls repeat a projection refusal at the same cut.
+Execution failure retires both. Finish drains the accepted prefix, and the cue
+observes only push emissions.
+
+The additions are confined to the control API. Guarded runs use the same
+consuming push and finish operations as fixed trajectories.
+
+The focused control suite covers partitioned windows, ties, channel selection,
+the last editable endpoint, empty first emissions, and repeated projection
+refusal followed by finishing the accepted prefix. CPU mono and upsampled
+stereo regressions match an independently selected and assembled offline edit
+bit for bit, including the finalized release prefix and the finish tail. A
+delayed hit uses the later push to set the edit's frame zero. A hit at the
+last editable endpoint exercises a one-block edit. These fixtures establish
+control routing and sample alignment on initialized codecs.
+
+== Integration with the Navier wavetable
+
+The integration combines the Navier wavetable at `4ed96d0` and guarded VAE
+continuations at `7b12ede`. Admission counts the held amplitude only when a
+later push can render it with a full block. It checks rounded noise-table
+tiling and the initialized decoder's intermediate tensor extents before
+opening the decoder. These checks establish host addressability for the
+modeled buffers. Device workspace and available memory need backend evidence.
+
+The frame-advance verifier authenticates the raw Git objects used to build
+pinned dependencies and hashes translator bytes as it copies them. It bounds
+subprocess output during execution and reads retained evidence through
+size-limited file descriptors. It publishes one validated generation through
+the `current` symlink. See
+link:../proofs/frame_advance/README.adoc[the source-backed proof lane].
+
+The focused suites passed 26 control runtime, 29 noiseband synthesis, two
+decoder shape, and 69 proof-runner tests. A fresh pinned extraction rebuilt
+the Aeneas dependency graph and passed all six frame-advance axiom guards.
+
+== Matched signed response and live phase
+
+The Navier wavetable's `--paired-strokes` mode compares positive and negative
+edits with release after rest, a positive earlier stroke, and a negative
+earlier stroke. It uses one continuing owner per take and publishes an aligned
+WAV set after all nine takes and their calibrations pass. The cut is sample
+38,400 on the shared 48 kHz clock. All six edits first differ from release at
+sample 38,401. Their signed velocity projections are within `1e-6` of their
+targets of `+1` and `-1`. The complete published traces preserve the height
+null and agree with signed superposition within one 24-bit count on this host.
+All 31 experiment tests passed with the pinned Navier and Minerva sources.
+See link:../experiments/navier-wavetable/README.adoc[the listening experiment].
+
+All 27 focused control runtime tests passed. The cached CPU motif returns
+bitwise at the predicted carrier phase after eight repetitions. A separate
+run that finishes at the comparison seam changes the held hop. The exact
+models for stopped accents, carrier phase, receipt scheduling, and the
+quadrature intervention passed 42 axiom guards on Lean 4.31.0.
+See link:../proofs/README.adoc#_expressive_control_models[the reference checks].
+
+== Metal WGPU parity, latency, and checkpoint qualification
+
+Added opt-in `burn-wgpu` parity regressions in
+`crates/helena-infer/src/control/runtime/tests/wgpu.rs` covering
+`ControlRuntime` across mono and stereo layouts, `Hold` and `Linear`
+interpolation, and block sizes `1`, `2`, `3`, and `6`, plus
+`ControlRuntime::new_guarded`, eight-repetition live timbre rejoin, and
+`measure_control_response`. Also added the release-mode qualification harness
+`crates/helena-infer/examples/wgpu_control_qual.rs`.
+
+Verification on Apple M3 Max (Metal 4, 40 GPU cores, 128 GB unified memory):
+
+* Existing suites passed: `helena-model` (490), `helena-infer` (170 plus the
+  ignored WGPU physical evaluator smoke), and `helena-train` (340 plus the
+  ignored WGPU VAE smoke). All 4 new `control::runtime::tests::wgpu` tests
+  passed on Metal within `1e-5` of CPU `burn-ndarray`, with fixed and guarded
+  streaming also verified within `1e-5` of WGPU offline decodes.
+* Release-mode profile (`wgpu_control_qual profile`, 48 kHz pure-carrier
+  `ShapeAndLevel` VAE, 256 base channels, 16-D latent, stride 32, 24 mono and
+  stereo cells; `noise_len = 262,144` for fixed/guarded cells and motif-matched
+  `noise_len = 512..3,072` for live-rejoin cells): CPU vs. Metal max absolute
+  difference stayed in `2.83e-7..5.96e-7` (`rms_diff` `5.27e-8..7.22e-8`),
+  guarded cue selection matched across all 8 cells, and 8-repetition live rejoin
+  returned with `0.00e+00` error.
+* Per-block wall-clock latency on Metal is 13x to 20x faster than CPU (stereo
+  block 6: `2.94..3.49 ms` Metal p50 vs. `60.0..60.9 ms` CPU p50) but hits a
+  `~2.6..4.5 ms` fixed dispatch and readback floor. Blocks `1`, `2`, and `3`
+  (`0.67..2.00 ms` deadlines) are below real-time; stereo block `6` (`4.00 ms`
+  deadline) meets its `4.00 ms` deadline at p50 and misses it at p99
+  (`4.05..5.62 ms`). Cold first-push latency takes `0.2..5.4 s`.
+  Peak unified memory footprint measured separately via `/usr/bin/time -l`
+  (`peak memory footprint`) across all 24 profile codecs was `1.37 GiB`
+  (startup/end `ps -o rss=` was `17.2 MiB` to `561.3 MiB`).
+* Trained an unconditioned pure-carrier stereo 48 kHz `ShapeAndLevel` VAE on
+  Metal (`1152` steps over `384` corpus windows, `351.4 s` wall time, steady
+  `0.1716 s/step` or `2,186` latent frames/s, `/usr/bin/time -l` peak unified
+  footprint `1.65 GiB`, best epoch mean loss `4.342`, `active_rank = 4/16`,
+  mean 6-clip MR-STFT `3.991`).
+* Checkpoint-specific qualification (`wgpu_control_qual qualify`): `±2σ` steps
+  on PC0 gave first difference above `1e-5` at offset `1` inside the preceding
+  held synthesis hop (`-7` samples before nominal cut `24,000`), 10%-of-peak
+  onset at `69` samples (`1.44 ms`) from that boundary, and `-0.999931` signed
+  polarity cosine; reversal against a matched positive-hold prefix gave
+  `peak_d = 0.1334`, `rms_d = 0.0245`, offset `1` (`-7` from nominal cut
+  `36,000`), and `64`-sample 10%-of-peak onset; PC1 was ~200x weaker
+  (`peak_d = 1.09e-3`, `rms_d = 6.0e-5`). Under a sustained `±10%` 256-sample
+  RMS criterion, none of the filtered-noise interventions settled permanently
+  (`None`) due to intrinsic short-window noise variance. Guarded restrike
+  matched CPU cue selection and offline edit (`max_abs_diff = 3.54e-7`, miss
+  `0.0` vs. release, hit onset at sample offset `1`). Eight-repetition loop
+  returned with zero measured absolute error (`0.0`) on the `262,144`-sample
+  noise table with `0.0` stopped-prefix drift and `3.67e-3` held-hop seam
+  divergence; opposite prefix histories settled below `1e-5` within `539`
+  samples (`11.2 ms`) of a neutral suffix.
+* Bounded causal-history screen (`vae-export-latents` +
+  `latent_history_profile.py`, 56 training and 32 held-out sequences across two
+  disjoint held-out sources): `H = 1` beat shuffled controls (`+0.5526`), but
+  every multi-frame history `H in {2, 4, 8, 16, 32}` had negative overall
+  advantage vs. `H = 1` (`-0.2838` to `-2.1291`) and failed on the second
+  held-out source (`-0.3577` to `-2.4954`). A learned temporal prior is not yet
+  justified on this checkpoint.
+
+== Metal larger-block headroom and pure-carrier expressivity diagnosis
+
+Extended `wgpu_control_qual` with configurable `--blocks`, `cue_selected_push`
+telemetry on guarded profiles, and `step_pos_pc2` qualification, then ran a
+Phase 4 latency and pure-carrier expressivity study on Apple M3 Max:
+
+* Larger-block Metal latency (`--blocks 2,8,12,16 --warmup 8 --iters 64`,
+  `1.31 GiB` peak unified memory, CPU vs. Metal parity `2.98e-7..5.96e-7`,
+  `cue_selected_push = 10` inside the timed window for every guarded cell):
+  **Block 12** (`8.00 ms` deadline) clears p99 across all six mono and stereo
+  modes without async readback (stereo fixed p50 `2.54 ms` / p99 `3.78 ms`,
+  `2.12x` headroom; guarded p50 `2.57 ms` / p99 `5.91 ms`, `1.35x`; live rejoin
+  p50 `2.54 ms` / p99 `3.78 ms`, `2.11x`). **Block 8** (`5.33 ms`) clears stereo
+  p99 (`3.88..4.74 ms`, `1.12x..1.37x`) while mono fixed borders the deadline
+  (`5.46 ms`, `0.98x`). **Block 16** (`10.67 ms`) clears p99 on all six cells
+  (`1.36x..3.93x`), though stereo p50 rises from `~2.54 ms` to `4.33..5.47 ms`,
+  making Block 12 the stereo sweet spot. Stereo Block 2 dropped from `27.16 ms`
+  in Phase 1 to `3.99 ms` p99/max on an idle GPU, showing that the earlier spike
+  did not recur in that measurement. Cold first-push latency reached `1,260.6 ms`
+  (`mono b=8`), while fresh sessions on cached shapes took `5.8..24.2 ms` on
+  push 0 before settling to `~2.5 ms`, setting a clear off-callback pre-warm
+  contract per `(channels, block_frames)` shape.
+* Pure-carrier multi-axis expressivity sweep (`384` stereo 48 kHz windows):
+  - **Run 02a** (pure horizon control, exact Run 01 recipe trained to 10 epochs /
+    `3,840` steps, best epoch 8 = step `3,072`, `0.156 s/step`): epoch loss fell
+    `4.342 -> 3.246` and `active_rank` rose `4/16 -> 7/16` (`PC0 = 80.2%`), but
+    per-dim latent stds shrank further (`0.0012..0.0138`), MR-STFT `sc` worsened
+    (`1.0058 -> 1.2321`), and all six clips still collapsed to one static average
+    spectrum (`rms = 0.0044`, centroid `2,833 Hz`), proving duration alone does
+    not break the static-mean attractor.
+  - **Run 03** (single variable change: `[smoothness]` disabled, 10 epochs /
+    `3,840` steps, best epoch 7 = step `2,688`, `0.064 s/step`, 2.6x faster):
+    `active_rank` reached `8/16` (`PC0 = 63.8%`, `PC1 = 18.6%`, `PC2 = 7.2%`),
+    `energy.tracking = 0.928`, `spectral.tracking = 0.070`, and MR-STFT total
+    dropped to `3.1173` (`sc = 1.0039`, `logmag = 2.1134`). Qualification showed
+    balanced relative axis ratios (`PC0 = 4.35e-6`, `PC1 = 3.77e-6`, `PC2 =
+    3.13e-6` delta RMS; WGPU vs. CPU `<= 2.06e-7`), but absolute modulation depth
+    remained `~0.13%` of the `0.00338` stereo release signal RMS (WAV peak
+    `-36.8 dBFS`) because `std(mu)` (`0.0026..0.0107`) stayed at or below
+    `exp(0.5 * logvar)` (`0.054 -> 0.011`).
+  - **Run 04** (`[smoothness]` disabled, `latent_spread` lifted to
+    `min_std = 0.5, weight = 4.0`, 15 epochs / `5,760` steps, `0.070 s/step`):
+    best epoch loss reached `2.862`, `per-dim stds` rose to `1.28..1.68`, and
+    `energy.response` jumped 5,800x (`4.9e-5 -> 0.285`), breaking the amplitude
+    deadlock. However, marginal-only `latent_spread` collapsed the 16
+    coordinates into a nearly one-dimensional subspace (`active_rank = 1/16`,
+    `PC0 = 99.11%`), and band ratios stayed static (`sc = 0.9593`,
+    `spectral.tracking = -0.532`).
+* Root-cause diagnosis: (1) marginal `latent_spread` lacks off-diagonal
+  decorrelation; (2) `ShapeAndLevel(max_level = 0.5)` scales every L2-normalized
+  softmax band amplitude by `level = max_level * tanh(level_logit)`, so on quiet
+  corpus targets (`rms ~ 0.004`, with shared-noise cross-band covariance
+  amplifying uniform band outputs above unit RMS) the decoder operates at very
+  small `|level|`, strongly attenuating shape-logit gradients relative to
+  `level_logit` while `bias_only_rms` (`0.108`) is 52x larger than
+  `waveform_rms` (`0.002`); and (3) a 63-tap symmetric Blackman window
+  (62-sample span) at 48 kHz has its first null at `~2,323 Hz` and a
+  null-to-null main-lobe width of `~4,645 Hz`, causing bands `0..14`
+  (`20..555 Hz`) to overlap heavily.
+* Refreshed causal-history screen on `run-03` (`56` train / `32` held-out
+  sequences, disjoint `track-02` and `track-02a`): `H = 1` beat shuffled
+  controls (`+0.5587`), while every `H in {2, 4, 8, 16, 32}` remained negative
+  overall vs. `H = 1` (`-0.1744` to `-1.3990`) and strictly negative on
+  `track-02a` (`-0.2109` to `-1.6178`).
+* **Temporal prior verdict on `run-03`: NO-GO.** This checkpoint fails the
+  bounded causal-history evidence floor and misses our Phase 4 experimental
+  targets (MR-STFT `sc < 0.5`, full-rank non-collinear latents, and strong
+  spectral-shape tracking); see
+  link:target_arch/temporal-prior.adoc[the temporal-prior architecture gate] for
+  the authoritative codec and data qualification contract.
+
+== Phase 5 pure-carrier bottleneck isolation (Metal WGPU)
+
+To test the three bottlenecks identified in Phase 4 without rewriting the
+synthesis backend prematurely, we ran a filterbank resolution oracle followed
+by three staged Metal training runs and added optional VICReg-style
+off-diagonal covariance regularization (`latent_spread.covariance_weight`) to
+`VaeLatentSpread` (default `None`, preserving backward-compatible serialization
+and recipe hashes when omitted):
+
+* **Filterbank resolution oracle** (direct optimization of `ShapeAndLevel`
+  carrier logits with no encoder bottleneck against Helena's exact
+  512/1024/2048 MR-STFT loss on 12 stereo 0.25 s windows across the three
+  corpus tracks, normalized to `rms = 0.1`):
+  - `63`-tap Blackman (shared noise, baseline): `sc = 0.4579`, `logmag = 1.5931`,
+    total `2.0510`, low-15 adjacent-band correlation `1.000`, uniform-sum RMS
+    ratio `3.61`.
+  - `255`-tap Blackman / Hann / Kaiser(`beta = 6`) (shared noise): `sc = 0.2875`
+    / `0.3089` / `0.3071`, total `1.5913` / `1.5931` / `1.5973`.
+  - `511`-tap Blackman / Hann / Kaiser(`beta = 6`) (shared noise): `sc = 0.3157`
+    / `0.3015` / `0.3053`, total `1.5755` / `1.5318` / `1.5777`, low-15
+    adjacent-band correlation `0.946`, uniform-sum RMS ratio `2.19`.
+  - `511`-tap Blackman with independent per-band noise: `sc = 0.2910`,
+    `logmag = 1.2122`, total `1.5032`, low-15 adjacent-band correlation `0.087`,
+    uniform-sum RMS ratio `1.00`, matching an ideal brickwall 32-band FFT
+    filter (`sc = 0.2884`, `logmag = 1.2172`, total `1.5056`).
+  - On a 3-window complement against random-phase 1024/256 overlap-add
+    STFT/iFFT, `511`-tap Blackman (`sc = 0.3589`, total `1.8102`) had much
+    lower spectral convergence than both 32-log-band STFT/iFFT (`sc = 0.7504`,
+    total `1.8361`) and full-bin STFT/iFFT (`sc = 0.7993`, total `1.7560`),
+    while full-bin STFT/iFFT achieved a lower aggregate MR-STFT sum via lower
+    log-magnitude loss (`0.9567` vs. `1.4513`). Because the Phase 5 carrier
+    bottleneck is `sc` selectivity (gating on `sc < 0.5`) and `511`-tap FIR
+    already approaches the 32-band brickwall `sc` floor without adding
+    per-block runtime work, retaining the existing FIR carrier is justified
+    before considering an STFT/iFFT backend rewrite.
+  - Because `NoiseBandSynthConfig::try_init` precomputes the fixed
+    `[channels * bands, noise_len]` table once offline, longer `filter_taps`
+    adds zero per-block runtime compute in `NoiseBandSynth::forward_from`.
+    `wgpu_control_qual profile --blocks 12 --filter-taps 255` and `511`
+    measured WGPU-vs.-CPU PCM maximum absolute differences of `<= 3.87e-7`
+    and `<= 2.98e-7` (within the `1e-5` WGPU parity tolerance), guarded cue
+    agreement (`cue_match = true` at `cue_selected_push = 10`), and exact
+    zero loop return error (`loop_ret = 0.0`). Wall-clock latency during those
+    profile runs reflected concurrent host CPU load (idle Block 12 headroom
+    remains `1.35x..2.12x` from Phase 4).
+* **Staged Metal ablation sweep** (all 10 epochs / `3,840` steps, `384` stereo
+  48 kHz 0.25 s windows, `[smoothness]` disabled, `beta = 1e-4` with 100-step
+  warmup, `free_bits = 0.1`):
+  - **Corpus window and level change (`run-05..07`)**: the first 128 windows
+    (`0..16 s`) of all three tracks used in `run-01..04` were quiet fade-in
+    intros (median RMS `0.0055..0.0103`), whereas the active `60..76.125 s`
+    body sits at `0.176..0.254` RMS. For `run-05..07`, each track's active
+    `60..76.125 s` body was selected and scaled by one clean scalar (`0.3937`,
+    `0.4337`, `0.5675`, zero clipping) to `rms = 0.1000` (`-20.0 dBFS`,
+    `p10..p90 = 0.044..0.143` RMS). Evaluated on those same normalized body
+    windows, `run-03` scored `sc = 0.9859`, `logmag = 2.1530`, total `3.1389`.
+  - **Run 05** (active-body windows normalized to `rms = 0.1` with `run-03`'s
+    exact objective and architecture, changing both window selection and input
+    scale relative to `run-03`): `active_rank = 9/16` (`PC0 = 92.5%`), MR-STFT
+    `sc = 0.9392` / `logmag = 2.1233` (total `3.0626`), release RMS rose
+    `3.6x` (`0.00338 -> 0.01226`), and `PC0` step `delta_rms` rose `6.1x`
+    (`4.35e-6 -> 2.67e-5`, still `0.22%` of release RMS; `PC1 = 2.11e-6`,
+    `PC2 = 1.34e-6`). Posterior SNR stayed `0.032`
+    (`responsiveness.spectral.response = 5.72e-6`), showing that moving to
+    normalized active-body windows under weak `latent_spread` (`min_std = 0.05,
+    weight = 0.1`) is insufficient by itself to produce strong latent
+    modulation.
+  - **Run 06** (same normalized active-body windows as `run-05`, jointly
+    raising marginal `latent_spread` from `min_std = 0.05, weight = 0.1` to
+    `min_std = 0.5, weight = 4.0` and enabling `covariance_weight = 2.0`):
+    `active_rank = 11/16`, posterior SNR jumped `1,700x` to `54.59`, top-6
+    explained variance balanced to `[19.2%, 17.9%, 13.5%, 12.2%, 10.3%, 8.5%]`,
+    `energy.tracking = 0.558` (`response = 0.540`), `spectral.tracking = 0.650`
+    (`response = 0.188`), and MR-STFT dropped to `sc = 0.9245` /
+    `logmag = 1.8899` (total `2.8143`). Qualification showed audible multi-axis
+    modulation (`PC0 = 1.59e-3` = `24.0%` of release RMS, `PC1 = 9.48e-4` =
+    `14.3%`, `PC2 = 8.38e-4` = `12.7%`, `pos_neg_cos = -0.957`,
+    `gpu_cpu <= 1.23e-7`, `loop_ret = 0.0`, prefix forget `719` samples /
+    `15.0 ms`). Because `run-06` changes marginal spread and covariance
+    regularization together relative to `run-05`, the improvement reflects
+    their combined policy on the normalized body (consistent with Phase 4's
+    `run-04`, where strong marginal spread without covariance regularization
+    raised amplitude response but collapsed to `active_rank = 1/16` on the
+    intro windows).
+  - **Run 07** (isolating `filter_taps: 63 -> 511` Blackman on top of
+    `run-06`, 10 epochs in `10m 25s`, `0.134 s/step` steady):
+    `active_rank = 12/16`, `SNR = 58.41`, top-6 explained variance
+    `[19.9%, 16.3%, 14.0%, 10.4%, 8.6%, 7.7%]`, `spectral.tracking = 0.878`,
+    `spectral.response = 0.518` (`22,000x` over `run-03`), and MR-STFT dropped
+    further to `sc = 0.8675` / `logmag = 1.8923` (total `2.7599`, still
+    falling at epoch 10). Qualification confirmed strong multi-axis spectral
+    contrast (`PC0 = 1.44e-2` = `177.8%` of release RMS, flipping
+    `20..300 Hz` / `300..1500 Hz` energy from `[0.797, 0.045]` to
+    `[0.053, 0.925]`; `PC1 = 4.84e-3` = `59.8%`, centroid `-345 Hz`;
+    `PC2 = 7.52e-3` = `93.0%`, centroid `-976 Hz`; `reversal = 2.69e-2` =
+    `332.5%`; `pos_neg_cos = -0.981`; `gpu_cpu <= 1.65e-7`;
+    `cue_exact_match = true`; `loop_ret = 0.0`; prefix forget `702` samples /
+    `14.6 ms`, confirming no prefix-forgetting penalty from `511` taps).
+* **Temporal prior verdict on `run-07`: NO-GO (not unlocked).** `run-07`
+  decisively cleared the multi-axis rank (`12/16`, `PC0 = 19.9%`) and audible
+  spectral-modulation bars, but MR-STFT `sc = 0.8675` remains above the
+  `< 0.5` Phase 5 unlock bar, so `latent_history_profile.py` was not re-run and
+  no temporal prior was trained.
+
+== Phase 6 horizon control and independent per-band noise (Metal WGPU)
+
+Before adding new training levers, we ran a 40-epoch horizon control on `run-07`
+with zero code changes, landed `.helen/threat-model.md` and
+`.codex/review-policy.md`, and implemented optional independent per-band noise
+excitation (`NoiseBandExcitation::IndependentPerBand`, default `Shared`) on
+`NoiseBandSynthConfig`:
+
+* **Wire and configuration contract**: `NoiseBandExcitation::Shared` serializes
+  byte-for-byte identically to the pre-change 8-field JSON object (preserving
+  legacy 8-element positional array compatibility).
+  `NoiseBandExcitation::IndependentPerBand` serializes as a legacy-rejecting
+  tagged object `{ "excitation": "independent_per_band", "synth": { ... } }` so
+  older Burn-derived checkpoint readers fail closed rather than silently falling
+  back to shared noise, parsed via a strict `serde::de::Visitor` with
+  duplicate-key rejection and bounded static diagnostics. Training configs accept
+  flat `[vae.synth] excitation = "independent_per_band"` and normalize before
+  deserialization.
+* **Run 07-long** (40-epoch / `15,360`-step horizon control on `run-07`'s exact
+  shared-noise `filter_taps = 511` recipe, `66.9 min`, `0.258 s/step` steady):
+  best epoch `40` (`epoch_mean_loss = 2.0558`, reconstruction still falling from
+  `3.91 -> 1.99` with stable `logvar_min = -13.92`), `active_rank = 16/16`,
+  posterior `SNR = 66.52`, top-6 explained variance
+  `[18.0%, 7.4%, 6.1%, 6.0%, 5.9%, 5.7%]`. MR-STFT `logmag` dropped sharply
+  (`1.8923 -> 1.1320`, total `2.7599 -> 1.9742`), while `sc` barely moved
+  (`0.8675 -> 0.8422`, per-pair `[0.759, 0.841, 0.948, 0.820]`). Under shared
+  noise, `energy.tracking` regressed to `-0.193` (`response = 0.282`) with
+  under-predicted pair RMS ratios (`0.098..0.651`), while `spectral.tracking`
+  reached `+0.937` (`response = 0.798`).
+* **Run 07b** (20 epochs / `7,680` steps, `filter_taps = 511`,
+  `excitation = "independent_per_band"`, `23.3 min`, `0.182 s/step` steady):
+  best epoch `16` (`step 6,144`, `epoch_mean_loss = 2.5609`, reconstruction
+  `3.47 -> 2.38`), `active_rank = 15/16`, posterior `SNR = 5.99`, top-6
+  explained variance `[33.0%, 11.2%, 8.8%, 7.6%, 6.7%, 6.1%]`.
+  - Independent per-band noise fixed the shared-noise energy-tracking failure
+    (`energy.tracking = +0.987`, `response = 0.394`; `spectral.tracking =
+    +0.918`, `response = 0.843`), tightened eval pair RMS ratios to
+    `0.498..0.749`, and lowered MR-STFT `sc` to `0.8144` (per-pair
+    `[0.808, 0.803, 0.773, 0.875]`, `logmag = 1.6561`, total `2.4705`), beating
+    40-epoch shared-noise `run-07-long` (`sc = 0.8422`) in half the epochs.
+  - Late training instability diagnosis: epochs `1..16` descended smoothly
+    (`kl = 48.2`, `logvar_min = -22.1`), then epochs `17..20` plunged
+    `logvar_min` to `-102.8..-172.5` (`kl` spiked to `201.5`) under constant
+    `lr = 3e-4` and unclamped `logvar`, stalling further improvement past epoch
+    `16`.
+  - Qualification (`wgpu_control_qual qualify` on `run-07b`): `release_rms`
+    lifted `3.5x` over `run-07` (`0.00809 -> 0.02848`), `PC0 = 0.03689`
+    (`129.5%` of release), `PC1 = 0.00269` (`9.5%`), `PC2 = 0.00461` (`16.2%`),
+    `reversal = 0.07032` (`246.9%`), `pos_vs_neg_step_cosine = -0.925`,
+    `guarded cue_exact_match_cpu_wgpu = true` (`hit_vs_offline = 9.69e-8`,
+    `miss = 0.0`, `onset = 2` samples), `loop_ret = 0.0`,
+    `stopped_prefix = 0.0`, `prefix_forget = 714` samples (`14.9 ms`), and WGPU
+    vs. CPU parity `<= 2.68e-7`.
+* **Block 12 Metal latency re-check at `filter_taps = 511`** (shared-noise
+  profile default in `wgpu_control_qual.rs`, `8.00 ms` deadline, lower-load
+  host run at load avg `8.98 -> 13.10`, RSS `18.3 MiB -> 587.3 MiB`, WGPU vs.
+  CPU `<= 4.17e-7`, `cue_match = true`, `loop_ret = 0.0`): 5 of 6 cells cleared
+  `8.00 ms` at p99 (`mono fixed` p50 `4.24 ms` / p99 `6.20 ms`, `1.29x`; `mono
+  guarded` p50 `3.53 ms` / p99 `5.23 ms`, `1.53x`; `stereo fixed` p50 `4.53 ms`
+  / p99 `6.90 ms`, `1.16x`; `stereo guarded` p50 `2.70 ms` / p99 `5.20 ms`,
+  `1.54x`; `stereo live_timbre_rejoin` p50 `3.77 ms` / p99 `5.08 ms`, `1.57x`).
+  Only `mono live_timbre_rejoin` showed a repeated p95/p99 spike (`p50 = 6.02
+  ms`, `p95 = 38.09 ms`, `p99 = 85.49 ms`; earlier loaded run `62.89 ms`) under
+  `--warmup 8`, hypothesized as a first-time `noise_len = 6144` Metal pipeline
+  hit and subsequently diagnosed in Phase 7.
+* **Temporal prior verdict on `run-07b`: NO-GO (not unlocked).** Both
+  `run-07-long` (`sc = 0.8422`) and `run-07b` (`sc = 0.8144`) remained above
+  the Phase 5 `sc < 0.5` experimental bar at the close of Phase 6, so no
+  temporal prior was trained.
+
+== Phase 7 noise-phase oracle diagnosis, streaming slice fix, and stabilized `run-08` (Metal WGPU)
+
+To isolate the remaining `sc` gap (`0.814` vs. the Phase 5 `0.291` oracle), we
+ran a 12-window overfit ceiling study, tested noise-realization invariance on
+the carrier oracle, fixed a per-block streaming copy in `NoiseBandSynth`, and
+added training-time `logvar` clamping and cosine LR decay:
+
+* **Refutation of the `0.291` fixed-noise oracle and measured
+  noise-phase-independent carrier benchmark**:
+  - Evaluating the Phase 5 oracle envelopes against a shifted noise realization
+    (`+5,000` samples) exploded `sc` from `0.3464 -> 1.1860` (`6,000 Hz`
+    amplitude rate), `0.3026 -> 0.9260` (`1,500 Hz`), and `0.3435 -> 0.9187`
+    (`94 Hz`), proving the `0.291` score depended on inverting one fixed seeded
+    noise table.
+  - Optimizing envelopes while rolling noise offsets every step (averaged over
+    5 held-out offsets on the 12 active-body clips) established a measured
+    noise-phase-independent carrier benchmark of **`sc = 0.6767 (±0.0053)`,
+    `logmag = 0.8322`, total `1.5089`, `rms_ratio = 0.768`** for `511`-tap
+    Blackman `independent_per_band` (`94 Hz` envelope rate), and **`sc = 0.6459
+    (±0.0344)`, `logmag = 0.8292`, total `1.4751`** for an ideal 32-band
+    brickwall noise filter (full-bin `|FFT(x)| * random_phase` scores `sc =
+    0.8149`). Squared error decomposition showed `85..100%` of squared `sc`
+    error sits below `1.5 kHz` on strong narrowband tonal peaks (`23, 47, 70,
+    94, 117, 562 Hz`), compounded by Rayleigh STFT magnitude variance.
+  - **12-window autoencoder ceiling (`200` epochs / `2,400` steps)**:
+    - `diag-12win-ae` (`beta = 0`, no `latent_spread`, `4.8 min`): collapsed to
+      a constant bias (`rms_p = 0.0387` on all 12 clips, `SNR = 0.22`, `sc =
+      0.8480`) because `VaeTrainer` still applies unit-variance reparameterization
+      noise at initialization.
+    - `diag-12win-vicreg` (`beta = 0`, with `latent_spread`, `8.7 min`): reached
+      **`sc = 0.7156`, `logmag = 1.0430`, total `1.7586`**, `active_rank =
+      16/16`, `SNR = 362.4`, `energy.tracking = +0.957`, `spectral.tracking =
+      +0.984` (already within `0.039` of the `0.6767` measured `511`-tap
+      carrier benchmark), proving encoder/decoder capacity was not the
+      bottleneck.
+* **Exact-window streaming slice (`NoiseBandSynth::noise_from`) and synthetic
+  shared-noise Block 12 Metal latency (`filter_taps = 511`)**:
+  - Replaced full-table rolling (`64 MiB` `Tensor::cat` per non-zero-phase
+    stereo push at `noise_len = 262,144`) with exact modular `samples`-wide
+    slicing (`narrow` when non-wrapping, minimal `samples`-wide `Tensor::cat`
+    across wrap/tile boundaries; bit-identical across a 63-cell `(phase,
+    samples)` test grid and `4/4` Metal WGPU control tests).
+  - Diagnosed and eliminated the `mono live_timbre_rejoin` p99 spike: with
+    `block_frames = 12` (`48` new amplitude frames per push plus `1` held
+    interpolation frame, `hop = 8`), zero-based push 15 starts at sample
+    `5,752` and requests `392` samples (ending exactly at `noise_len = 6,144`,
+    still served by `narrow`), so zero-based **push 16** (`6,136 + 392 >
+    6,144`) is the first wrap-around push taking the `Tensor::cat` path. Under
+    `--warmup 8`, push 16 fell inside the timed window (producing `35.6..85.5
+    ms` spikes, inferred to be first-use Metal compilation of the 2D
+    `Tensor::cat` shader). With `--warmup 20` (crossing push 16 during warmup),
+    **all 6 of 6 synthetic shared-noise Block 12 cells cleared the `8.00 ms`
+    deadline at p99/max** (load avg `25 -> 17`, RSS `18.2 -> 521 MiB`, WGPU
+    vs. CPU `<= 4.47e-7`, `cue_match = true`, `loop_ret = 0.0`): `mono fixed`
+    p50 `2.72 ms` / p99 `4.31 ms` (`1.85x`), `mono guarded` p50 `3.68 ms` /
+    p99 `5.31 ms` (`1.51x`), `mono live_timbre_rejoin` p50 `4.24 ms` / p99
+    `6.21 ms` (`1.29x`), `stereo fixed` p50 `3.25 ms` / p99 `4.70 ms`
+    (`1.70x`), `stereo guarded` p50 `4.50 ms` / p99 `5.37 ms` (`1.49x`), and
+    `stereo live_timbre_rejoin` p50 `4.33 ms` / p99 `5.71 ms` (`1.40x`). CPU
+    Block 12 p50 latency dropped from `42..95 ms` to `16.35..21.09 ms`.
+  - **Live host off-callback pre-warm contract**: for each `(channels,
+    block_frames)` shape on Metal WGPU, pre-warm at least one non-wrapping push
+    (`render_samples <= noise_len - (phase % noise_len)`) and one wrap-around
+    push (`render_samples > noise_len - (phase % noise_len)`) before entering
+    real-time callbacks so both `narrow` and `cat` pipelines compile
+    off-callback.
+* **Stabilized training controls (`VaeLogvarClamp` + `VaeLrSchedule::CosineDecay`)
+  and `run-08`**:
+  - Added optional training-time `posterior.logvar` clamping (`[-30, 20]`,
+    persisted in `VaeCheckpointMeta::logvar_clamp` with resume and embedded
+    source-checkpoint compatibility verification) and optional cancellation-free
+    cosine LR decay (`sin(pi/2 * remaining / total)^2`, skipping Adam updates
+    at an exact `0.0` floor, guarded by non-finite gradient checks before
+    parameter or step mutation).
+  - **Run 08** (`30` epochs / `11,520` steps on 384 normalized active-body
+    windows, `filter_taps = 511`, `excitation = "independent_per_band"`,
+    `logvar_clamp = [-12.0, 4.0]`, `cosine_decay` `3e-4 -> 3e-5`, `50.5 min`,
+    `0.263 s/step`):
+    - Eliminated `run-07b`'s epoch-17 `logvar` plunge (`logvar_min` clamped
+      cleanly at `-12.00`, `kl` steady at `67.09`) and converged monotonically
+      to `best_ep = 30` (`epoch_mean_loss = 2.1840`).
+    - Full-rank isotropic latent space: **`active_rank = 16/16`**, posterior
+      **`SNR = 381.38`**, top-6 explained variance **`[9.1%, 7.6%, 7.5%, 7.1%,
+      7.0%, 6.8%]`**, **`energy = { tracking: +0.964, response: 0.536 }`**,
+      **`spectral = { tracking: +0.988, response: 0.978 }`**.
+    - Exact Helena MR-STFT (4 eval pairs): **`sc = 0.7625`** (per-pair `[0.782,
+      0.701, 0.770, 0.797]`, within `0.086` of the `0.6767` measured `511`-tap
+      carrier benchmark), **`logmag = 0.9653`** (down from `1.6561` on
+      `run-07b`), **total `1.7278`**, `rms_ratios = [0.551, 0.584, 0.472,
+      0.582]`.
+    - Qualification (`wgpu_control_qual qualify` on `run-08`, blocks `1, 2, 3,
+      6`): `release_rms = 0.04266` (`5.3x` `run-07`, `1.5x` `run-07b`), strong
+      balanced multi-axis modulation (`PC0 = 0.07089` / `166.2%`, `PC1 =
+      0.02897` / `67.9%`, `PC2 = 0.03113` / `73.0%`, `reversal = 0.12650` /
+      `296.5%`, `pos_vs_neg_step_cosine = -0.984`), `guarded
+      cue_exact_match_cpu_wgpu = true` (`hit_vs_offline = 1.19e-7`, `miss =
+      0.0`, `onset = 1`), `loop_ret = 0.0`, `stopped_prefix = 0.0`, `seam =
+      1.2e-4`, `prefix_forget = 685` samples (`14.3 ms`), and WGPU vs. CPU
+      parity `<= 3.58e-7`. Post-slice CPU block latencies on `run-08`
+      (`independent_per_band`, blocks `1, 2, 3, 6`) fell to `7.36..23.97 ms`
+      p50 (`WGPU` p50 `2.58..4.29 ms`, p99 `4.07..5.72 ms`).
+    - Direct `independent_per_band` and pinned `run-08` Block 12 / Block 16
+      profiling (`wgpu_control_qual profile` on `9ce0b660`):
+      - **Pinned `run-08` Block 12 (`8.00 ms` deadline, stereo, `filter_taps =
+        511`, `independent_per_band`, `noise_len = 262,144`)**:
+        - `--warmup 20 --iters 48` (`wraps = (0, 0)`): `control_runtime` WGPU
+          p50 `4.28 ms` / p95 `4.71 ms` / p99 `4.72 ms` (`1.69x`), CPU p50
+          `18.12 ms`, parity `1.34e-7`; `control_runtime_guarded` WGPU p50
+          `4.23 ms` / p95 `4.81 ms` / p99 `5.01 ms` (`1.60x`), CPU p50
+          `16.55 ms`, parity `1.19e-7`, `cue_match = true`. Unmodified
+          `live_timbre_rejoin` is explicitly omitted at Block 12 because
+          `262,144` is not divisible by `8 * 384 = 3,072` for a single-period
+          8-repetition loop.
+        - `--warmup 690 --iters 700` (`wraps = (1, 1)`, crossing `262,144` at
+          push `682` in warmup and push `1,365` in timed): `control_runtime`
+          WGPU p50 `4.23 ms` / p95 `5.56 ms` / p99 `6.50 ms` (`1.23x`, parity
+          `2.68e-7`; `3.98 / 4.57 / 4.96 ms` / `1.61x` in an earlier lower-load
+          run); `control_runtime_guarded` WGPU p50 `4.87 ms`, parity `1.94e-7`,
+          `cue_match = true` (with a `92.9 ms` p99 tail during an external host
+          load surge to `61.50` that pushed CPU p99 to `314.6 ms`).
+      - **Pinned `run-08` Block 16 (`10.67 ms` deadline, `--warmup 20 --iters
+        48`, `noise_len = 262,144`)**: `control_runtime` WGPU p50 `4.10 ms` /
+        p99 `4.62 ms` (`2.31x`, parity `1.64e-7`), and unmodified 8-repetition
+        `live_timbre_rejoin` WGPU p50 `4.39 ms` / p99 `6.15 ms` (`1.73x`,
+        `return_max_abs = 0.0`, parity `2.98e-7`); `control_runtime_guarded`
+        ran during the `61.50` host load surge (`CPU` p99 `319.7 ms`).
+      - **Synthetic `independent_per_band` Block 12 (`filter_taps = 511`,
+        `--warmup 20 --iters 48`)**: steady-state Metal latency matched
+        `shared` noise (`mono fixed` p99 `4.34 ms` / `1.84x`, `mono rejoin`
+        `wraps = (1, 3)` p99 `6.41 ms` / `1.25x` and `return_max_abs = 0.0`,
+        `stereo fixed` p99 `5.37 ms` / `1.49x`, `stereo guarded` p99 `5.78 ms`
+        / `1.38x`, `stereo rejoin` `wraps = (1, 3)` p99 `4.93 ms` / `1.62x` and
+        `return_max_abs = 0.0`, all WGPU vs. CPU `<= 1.64e-7`; `mono guarded`
+        spiked to `11.42 ms` under load vs. `4.10 ms` / `1.95x` in a lower-load
+        check).
+  - **Informational bounded causal-history screen (`latent_history_profile.py`,
+    56 training / 32 held-out sequences across disjoint `track-02` and
+    `track-02a`)**:
+    - `run-07b` showed the first positive overall multi-frame advantage over
+      `H = 1` at `H = 16` (`+0.0047`, `track-02 = +0.2189`, `track-02a =
+      -0.0410`).
+    - **`run-08` cleared the bounded-history evidence floor across every
+      horizon `H in {4, 8, 16, 32}` overall and on every held-out source** over
+      both `H = 1` and source-preserving shuffled controls:
+      - `H = 4`: overall vs. `H = 1` `+0.2921` (`track-02 = +0.2652`,
+        `track-02a = +0.3020`), vs. shuffled `+0.2746` (`+0.4535` / `+0.1700`).
+      - `H = 8`: overall vs. `H = 1` **`+0.3499`** (`track-02 = +0.2342`,
+        `track-02a = +0.3922`), vs. shuffled `+0.2932` (`+0.4408` / `+0.1954`).
+      - `H = 16`: overall vs. `H = 1` `+0.3360` (`track-02 = +0.1837`,
+        `track-02a = +0.3917`), vs. shuffled **`+0.2950`** (`+0.4284` /
+        `+0.2037`).
+      - `H = 32`: overall vs. `H = 1` `+0.3200` (`track-02 = +0.1347`,
+        `track-02a = +0.3877`), vs. shuffled `+0.2806` (`+0.4092` / `+0.1893`).
+
+== Remaining empirical qualification
+
+`run-08` (`independent_per_band`, `filter_taps = 511`) reaches `sc = 0.7625` /
+`logmag = 0.9653` (within `0.086` of the `0.6767` measured `511`-tap
+noise-phase-independent carrier benchmark on the 12 active-body clips), clears
+full-rank multi-axis control responsiveness (`16/16`, `PC0..PC2 = 166% / 68% /
+73%`), passes `wgpu_control_qual qualify` across blocks `1, 2, 3, 6` (`WGPU`
+vs. `CPU` `<= 3.58e-7`), clears Block 12 Metal latency on `control_runtime`
+(`4.72 ms` p99 / `1.69x` non-wrapping, and `6.50 ms` p99 / `1.23x` across a
+live `262,144`-sample wrap) and on short non-wrapping `control_runtime_guarded`
+(`5.01 ms` p99 / `1.60x`, `wraps = (0, 0)`) as well as unmodified Block 16
+`live_timbre_rejoin` (`6.15 ms` p99, `return_max_abs = 0.0`, `WGPU` vs. `CPU`
+`<= 2.98e-7`), and clears the bounded causal-history evidence floor across
+every held-out source (`H = 4..32`, peak `+0.350` at `H = 8`). Wrap-crossing
+`control_runtime_guarded` Block 12 latency remains unverified pending an
+uncontended host measurement (the contended wrap-crossing run recorded `92.9
+ms` p99 under a `61.50` host load surge). Temporal-prior training remains
+deferred pending the session-blocked multi-session data gate in
+link:target_arch/temporal-prior.adoc[the temporal-prior architecture gate]
+(required regardless of carrier choice) and an explicit codec-gate decision
+between: (1) recalibrating the pure-noise carrier gate against the measured
+`0.677` (`511`-tap) / `0.646` (ideal 32-band) noise-phase-independent carrier
+benchmarks, or (2) enabling a deterministic `fine_detail` (`HarmonicSource` /
+`DirectWaveform`) tonal residual branch to push sub-`1.5 kHz` tonal `sc` below
+`0.5` before training a temporal prior.

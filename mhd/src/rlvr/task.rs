@@ -1,6 +1,6 @@
 //! Deterministic seeded procedural task generators and RLVR curriculum specifications.
 
-use std::{f64::consts::TAU, num::NonZeroU32};
+use std::num::NonZeroU32;
 
 use num_bigint::{BigInt, BigUint};
 
@@ -12,53 +12,11 @@ use crate::{
         HallCtGridLimits, HallCtLimits, HallCtSpec,
         certify::wave::{WaveGraph, WaveReference},
     },
+    portable::sin_cos_turns,
     sha256::Sha256,
 };
 
 use super::RlvrError;
-
-/// Portable IEEE-754 sine and cosine of `turns * 2*pi` using only basic floating operations.
-///
-/// Avoids platform-dependent libm `sin`/`cos` so seeded task generation and coil EMF
-/// synthesis produce bit-identical fields and transcript digests across targets.
-pub(crate) fn det_sin_cos_turns(turns: f64) -> (f64, f64) {
-    let t = turns - turns.round();
-    let q = (t * 4.0).round();
-    let u = t - q * 0.25;
-    let x = u * TAU;
-    let x2 = x * x;
-    let s = x
-        * (1.0
-            - x2 / 6.0
-                * (1.0
-                    - x2 / 20.0
-                        * (1.0
-                            - x2 / 42.0
-                                * (1.0
-                                    - x2 / 72.0
-                                        * (1.0
-                                            - x2 / 110.0
-                                                * (1.0 - x2 / 156.0 * (1.0 - x2 / 210.0)))))));
-    let c = 1.0
-        - x2 / 2.0
-            * (1.0
-                - x2 / 12.0
-                    * (1.0
-                        - x2 / 30.0
-                            * (1.0
-                                - x2 / 56.0
-                                    * (1.0
-                                        - x2 / 90.0
-                                            * (1.0
-                                                - x2 / 132.0
-                                                    * (1.0 - x2 / 182.0 * (1.0 - x2 / 240.0)))))));
-    match (q as i32).rem_euclid(4) {
-        0 => (s, c),
-        1 => (c, -s),
-        2 => (-s, -c),
-        _ => (-c, s),
-    }
-}
 
 /// Conservative outward upper bound on the piecewise-linear form norm
 /// `sqrt(sum_i |s_{i+1} - s_i|^2 / rho_i)` on the unit grid.
@@ -154,7 +112,7 @@ impl Difficulty {
     }
 }
 
-/// Verifiable RLVR task family built directly on `mhd`'s formal certificates.
+/// Verifiable RLVR task family built on `mhd`'s numerical certificates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TaskKind {
     /// Adaptive pure-Hall time-stepping and solver selection gated by `certify_temporal` + `certify_frozen`.
@@ -193,6 +151,9 @@ impl TaskKind {
 }
 
 /// Task-family-specific verification parameters and terminal goal bounds.
+///
+/// Every `horizon_time` has a relative slack of `1e-12`, because the simulated clock adds rounded
+/// steps. A clock that is short of the horizon by less has reached it.
 #[derive(Clone, Debug)]
 pub enum TaskGoal {
     /// Reach `horizon_time` with every step passing local ODE temporal and frozen-current checks.
@@ -207,6 +168,9 @@ pub enum TaskGoal {
         background_k: f64,
     },
     /// Steer fluctuation magnetic energy into `[target_energy_lo, target_energy_hi]` safely.
+    ///
+    /// The band is compared with the exact energy of the installed field, not with its rounded value.
+    /// No gate certifies time accuracy, so a custom `max_timestep` must be chosen with care.
     ResistiveControl {
         /// Target physical horizon time in seconds (optional ceiling; reaching band also wins).
         horizon_time: f64,
@@ -242,9 +206,12 @@ pub enum TaskGoal {
         reference: WaveReference,
         /// Number of midpoint steps verified inside each `WaveRun` evaluation.
         horizon_steps: u32,
-        /// Maximum allowed `WaveCertificate::field_error` in T sqrt(m).
+        /// Maximum allowed `WaveCertificate::field_error` in T sqrt(m). Seeded tasks set it far
+        /// above the field size, so it is informational there.
         max_wave_error: f64,
-        /// Maximum allowed `WaveCertificate::accumulated_defect` in T sqrt(m).
+        /// Maximum allowed `WaveCertificate::accumulated_defect` in T sqrt(m) for a run at the
+        /// longest allowed timestep. The defect grows with simulated time, so a shorter timestep
+        /// gets a proportionally smaller limit.
         max_accumulated_defect: f64,
         /// Allowed Hall-coefficient search range `[min_k, max_k]`.
         hall_coeff_bounds: [f64; 2],
@@ -252,6 +219,10 @@ pub enum TaskGoal {
         timestep_bounds: [f64; 2],
     },
     /// Brake 3D periodic shear kinetic energy into a target band with Ohmic heating under hotspot limits.
+    ///
+    /// Every kinetic energy that the exact flow on the same grid could have after the same
+    /// inductions must lie inside the band. The bound on its distance from the installed velocity
+    /// includes solver residuals. It grows with each step, and faster for coarse ones.
     StokesShearControl {
         /// Target physical horizon time ceiling in seconds.
         horizon_time: f64,
@@ -259,9 +230,14 @@ pub enum TaskGoal {
         target_kinetic_lo: f64,
         /// Upper bound of the terminal fluid kinetic energy band in J.
         target_kinetic_hi: f64,
-        /// Minimum cumulative Ohmic heat required across accepted steps in J.
+        /// Minimum cumulative Ohmic heat in J. The exact flow must make it, so a lower bound on its
+        /// heat over the accepted steps is compared, not the observed backward Euler value.
         min_ohmic_heat: f64,
         /// Maximum per-cell Ohmic heat permitted in any single step in J (thermal safety envelope).
+        /// The reported heat of every cell must meet it, and so must an upper bound on the heat of any
+        /// one cell in the exact flow. That bound is tight for short steps and for flows that decay at
+        /// one rate, as long as the errors of the solvers and of earlier steps are small. Otherwise a
+        /// step can be refused although no cell exceeds the limit.
         max_cell_ohmic_heat: f64,
         /// Maximum absolute imposed magnetic induction per axis (`|Bx|, |By|, |Bz|`) in T.
         max_induction_tesla: f64,
@@ -445,9 +421,9 @@ fn seeded_divergence_free_flux(
         let fx = x as f64 / nx as f64;
         let fy = y as f64 / ny as f64;
         let fz = z as f64 / nz as f64;
-        let (sx, _) = det_sin_cos_turns(fy + fz + phi_x);
-        let (_, cy) = det_sin_cos_turns(fx + fz + phi_y);
-        let (sz, _) = det_sin_cos_turns(fx + fy + phi_z);
+        let (sx, _) = sin_cos_turns(fy + fz + phi_x);
+        let (_, cy) = sin_cos_turns(fx + fz + phi_y);
+        let (sz, _) = sin_cos_turns(fx + fy + phi_z);
         potential.push([amp * sx, amp * cy, amp * sz]);
     }
     Ok(model.flux_from_potential(&potential, guide_flux)?)
@@ -513,7 +489,7 @@ fn generate_adaptive_whistler(
         flux.try_reserve_exact(sites)
             .map_err(|_| RlvrError::Allocation)?;
         for z in 0..8 {
-            let (s, c) = det_sin_cos_turns((z as f64) / 8.0 + phase0);
+            let (s, c) = sin_cos_turns((z as f64) / 8.0 + phase0);
             flux.push([amp * c, amp * s, guide_z]);
         }
         flux
@@ -711,7 +687,7 @@ fn generate_material_wave_design(
         .try_reserve_exact(n)
         .map_err(|_| RlvrError::Allocation)?;
     for i in 0..n {
-        let (s, c) = det_sin_cos_turns((i as f64) / (n as f64) + phase0);
+        let (s, c) = sin_cos_turns((i as f64) / (n as f64) + phase0);
         let sample = [amp * c, amp * s];
         reference_samples.push(sample);
         initial_flux.push([1.0, sample[0], sample[1]]);
@@ -917,7 +893,7 @@ fn generate_stokes_shear_control(
                 if amps[0] == 0.0 {
                     0.0
                 } else {
-                    let (_, c) = det_sin_cos_turns((y as f64) / (shape[1] as f64) + phi_y);
+                    let (_, c) = sin_cos_turns((y as f64) / (shape[1] as f64) + phi_y);
                     amps[0] * c
                 }
             }
@@ -925,7 +901,7 @@ fn generate_stokes_shear_control(
                 if amps[1] == 0.0 {
                     0.0
                 } else {
-                    let (_, c) = det_sin_cos_turns((z as f64) / (shape[2] as f64) + phi_z);
+                    let (_, c) = sin_cos_turns((z as f64) / (shape[2] as f64) + phi_z);
                     amps[1] * c
                 }
             }
@@ -933,7 +909,7 @@ fn generate_stokes_shear_control(
                 if amps[2] == 0.0 {
                     0.0
                 } else {
-                    let (_, c) = det_sin_cos_turns((x as f64) / (shape[0] as f64) + phi_x);
+                    let (_, c) = sin_cos_turns((x as f64) / (shape[0] as f64) + phi_x);
                     amps[2] * c
                 }
             }

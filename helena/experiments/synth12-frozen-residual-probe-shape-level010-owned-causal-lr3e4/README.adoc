@@ -1,0 +1,58 @@
+= SYNTH-12 frozen residual-ownership probe
+
+This directory defines the smallest discriminating residual-information arm. It
+freezes the accepted `shape_and_level`, `max_level = 0.1` VAE at step 1152 and
+trains only an independently owned causal residual decoder from deterministic
+posterior means. The source checkpoint's encoder, carrier decoder, fixed
+synthesizer, and fine-detail path are absent from the optimizer.
+
+The probe owns a latent-rate projection and residual block, ×2 and ×2 causal
+upsampling stages, dilation `{1, 2, 4}` blocks after each stage, and a bounded
+stereo head that emits eight waveform samples per 6 kHz frame. Its
+latent-to-waveform factor is exactly 32, matching the frozen encoder stride.
+The raw output projection is zero-initialized, so training starts from the exact
+frozen carrier render. The objective retains the accepted three-resolution
+spectral loss and carrier-detached residual L1 term. It does not add a phase,
+frame-variation, KL, conditioning, or shared-feature intervention.
+
+Training uses 384 bounded windows selected from source groups `000000` and
+`000001`. Group `000002` is reserved for held-out evaluation. The source VAE
+was trained on all three groups; the split isolates residual-probe fitting, not
+source-representation pretraining.
+
+The launcher pins the source checkpoint recipe, step, sidecar digest, weights
+digest, and original training-report digest before taking its run claim and
+again after building. The two training inputs and reserved held-out input are
+also digest-pinned. It builds a locked release CLI into the claimed run
+directory, freezes equal-shaped source windows in bounded WGPU batches, requires
+a clean stable source revision, and refuses repeated publication.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-frozen-residual-probe-shape-level010-owned-causal-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and build artifacts are written under
+`$HELENA_RUN_ROOT/synth12-frozen-residual-probe-shape-level010-owned-causal-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`.
+
+Finite completion is necessary but not sufficient. A separate pinned evaluator
+must compare the learned residual on held-out `000002` windows against zero,
+constant, shuffled-latent, and mismatched-pair controls. Accept decoder ownership
+only if error ratio improves on `1.28581x`, spectral and energy tracking do not
+fall below `+0.25451` and `+0.95744`, residual RMS relative range reaches `1%`,
+signed residual fit improves materially over zero, the weight-conditioned effect
+exceeds bias-only behavior, and full/streamed output agrees. Training loss or
+residual magnitude alone cannot accept the architecture.
+
+The evaluator fixes those controls as zero latent, per-dimension temporal mean,
+one-position latent-dimension rotation, and a cyclic next-window mismatch. It
+reports reconstruction and residual-fit metrics for every control, decomposes the
+bounded output into bias-only and exact post-activation weight-conditioned effect,
+and checks the learned causal decoder with one latent frame per streaming push.
+Run the provenance-pinned WGPU evaluation through Terminal with:
+
+----
+open -a Terminal ./experiments/synth12-frozen-residual-probe-shape-level010-owned-causal-lr3e4/evaluate.command
+----

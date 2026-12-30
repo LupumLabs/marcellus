@@ -17,7 +17,7 @@ pub const MAX_JORDAN_PARAM: u64 = 1_000;
 /// Maximum Jordan chain dimension `m` verified explicitly by minor recurrence.
 pub const MAX_JORDAN_M: u32 = 32;
 
-/// Maximum Fourier grid size `n` accepted by [`verify_two_plane_hall_schur_witness`].
+/// Maximum Fourier grid size `n` accepted by [`verify_two_plane_hall_schur_witness`](super::super::verify_two_plane_hall_schur_witness).
 pub const MAX_HALL_GRID_N: u64 = 1024;
 
 /// Parameters for a symmetric `3 x 3` path-graph matrix `X = [[d0, e01, 0], [e01, d1, e12],
@@ -56,7 +56,7 @@ pub struct Chordal3x3Params {
     pub z2_22: i64,
 }
 
-/// Audit record for [`verify_chordal_sum_of_cliques_3x3`].
+/// Audit record for [`verify_chordal_sum_of_cliques_3x3`](super::super::verify_chordal_sum_of_cliques_3x3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Chordal3x3Audit {
     /// True iff both `2 x 2` clique principal blocks have strictly positive diagonal and det.
@@ -85,7 +85,7 @@ pub struct FactorRescalingParams {
     pub r_den: u64,
 }
 
-/// Audit record for [`verify_factor_rescaling_conditioning`].
+/// Audit record for [`verify_factor_rescaling_conditioning`](super::super::verify_factor_rescaling_conditioning).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FactorRescalingAudit {
     /// True iff `(t^2 - r)^2 < 4 r t^2`, i.e. `A^T M + M A > 0`.
@@ -126,7 +126,7 @@ pub struct SparseCancellation2x2Params {
     pub g_hi_den: u64,
 }
 
-/// Audit record for [`verify_sparse_cancellation_2x2`].
+/// Audit record for [`verify_sparse_cancellation_2x2`](super::super::verify_sparse_cancellation_2x2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SparseCancellation2x2Audit {
     /// Exact determinant numerator `g00 * g11 - g01^2 > 0` of `g_den * G`.
@@ -172,7 +172,7 @@ pub enum JordanRegime {
     },
 }
 
-/// Audit record for [`verify_generalized_jordan_accretivity`].
+/// Audit record for [`verify_generalized_jordan_accretivity`](super::super::verify_generalized_jordan_accretivity).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JordanAccretivityAudit {
     /// Classified conditioning regime relative to `gamma_c = a alpha`.
@@ -199,7 +199,7 @@ pub struct TwoPlaneHallParams {
     pub q2: i64,
 }
 
-/// Audit record for [`verify_two_plane_hall_schur_witness`].
+/// Audit record for [`verify_two_plane_hall_schur_witness`](super::super::verify_two_plane_hall_schur_witness).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwoPlaneHallAudit {
     /// Squared tangential wavenumber `Q = q1^2 + q2^2`.

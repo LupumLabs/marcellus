@@ -1,10 +1,10 @@
 //! Exact public controls for simultaneous resistance changes on an admitted circuit.
 
-use max::{
-    Axis, Circuit, ExactResistanceValue, Face, Limits, Node, ResistanceEdit,
-    ResistancePatchError as Rejection, ResistancePatchWitness, ResistanceReplayLoad,
-    ResistanceUnitResponses,
+use max::cert::circuit::{
+    ExactResistanceValue, ResistanceEdit, ResistancePatchError as Rejection,
+    ResistancePatchWitness, ResistanceReplayLoad, ResistanceUnitResponses,
 };
+use max::{Axis, Circuit, Face, Limits, Node};
 
 fn face(tail: Node, head: Node, conductivity: f64) -> Face {
     Face {

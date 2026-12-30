@@ -1,0 +1,98 @@
+= Result: phase expansion does not make residual information material
+
+Run date:: 2026-07-20
+Git revision:: `ac99c08621a6105a19b6e721a33fb1463a90f900`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:f2961e29537c652d57ac902c489cd4a7cec8d157ee97f9f9ade625a51933bec7`
+Config:: `sha256:7cf6e1c53b2abc5fb5fa54b8d67ea98520d21a3432be9ee3f097b24c877307f5`
+Train report:: `sha256:b1230f73f0174440a54cf27810dbd1f8c1c382bd17d93d1fec54827e061aa643`
+Active-rank report:: `sha256:8bf77cedc8e688d1d39acc98de61945ae0d93183a4e54e35e8a8f42977c08613`
+Active-rank artifact:: `sha256:8e6b45363008518e18843cee1cf86837fa46235c0b938f6e0c6dc8c4c90e0459`
+Reconstruction report:: `sha256:c32dc4c4d328faf47a5bcb6a5c4f8c913e406133e917dce4cff5e95821648efb`
+
+== Outcome
+
+Training completed all 1152 steps in `847.4s` without a non-finite optimizer
+step or failure marker. The step-1152 final checkpoint was best with epoch mean
+loss `3.340466` over 384 windows; final loss was `3.619350`. All three reports
+agree on recipe, config, WGPU backend, checkpoint step, three input digests, and
+the 384-window denominator. Active rank was `8/16` over 144,000 observations.
+
+Across the fixed six reconstruction pairs, mean original RMS was `0.0080168`,
+mean reconstruction RMS was `0.0051963`, and mean error RMS was `0.0096686`.
+Mean per-pair reconstruction and error RMS ratios were `0.73740x` and
+`1.26649x`. Reconstruction RMS relative range was `0.76793%`. Energy tracking
+was `+0.96790`; spectral tracking was `+0.23609`. Mean SI-SNR was `-44.68 dB`.
+
+[cols="2,1,1,1",options="header"]
+|===
+|Criterion |Required |Observed |Result
+
+|Training horizon
+|1152 finite steps
+|1152 finite steps
+|Pass
+
+|Active rank
+|At least `6/16`
+|`8/16`
+|Pass
+
+|Mean reconstruction RMS ratio
+|At most `0.77393x`
+|`0.73740x`
+|Pass
+
+|Mean error RMS ratio
+|Below `1.28581x`
+|`1.26649x`
+|Pass
+
+|Spectral tracking
+|At least `+0.25451`
+|`+0.23609`
+|Fail
+
+|Energy tracking
+|Positive
+|`+0.96790`
+|Pass
+
+|Fine-detail RMS relative range
+|At least `1%`
+|`0.01641%`
+|Fail
+|===
+
+== Matched comparison
+
+Against the accepted repeated-projection carrier arm, phase expansion improved
+active rank from `6/16` to `8/16`, reconstruction ratio from `0.77393x` to
+`0.73740x`, error ratio from `1.28581x` to `1.26649x`, energy tracking from
+`+0.95744` to `+0.96790`, and mean SI-SNR from `-44.95 dB` to `-44.68 dB`.
+Spectral tracking regressed from `+0.25451` to `+0.23609`, and reconstruction
+RMS relative range fell from `1.04197%` to `0.76793%`.
+
+Fine-detail mean RMS increased from `0.0010480` to `0.0015382`, but its relative
+range moved only from `0.01194%` to `0.01641%`. The learned skip effect shrank
+from `8.80e-6` to `2.21e-6` RMS as effective gain fell from `0.0005590` to
+`0.0001631`, only `0.06526%` of its configured range. At positive maximum gain,
+the phase-expanded effect averaged `0.0033797` RMS and varied by `0.17596%`,
+versus `0.05439%` for the repeated projection. The temporally centered
+weight-only component varied by `6.3258%`, but averaged only `0.0000746` RMS;
+the nearly invariant bias-only component dominated at `0.0033609` RMS. Phase
+expansion exposes more relative structure in the small input-dependent component
+without making that information material in the trained output.
+
+== Decision
+
+Reject this phase-expanded head under the pinned joint contract. It improves rank
+and amplitude metrics, but fails both the spectral floor and the explicit residual
+variation requirement. Do not sweep its gain, correction weight, bias policy,
+width, optimizer, or carrier cap. The repeated-frame constraint was not the main
+residual-information bottleneck.
+
+The next architecture boundary is whether to give fine detail a separately owned
+causal residual decoder or a residual-specific encoder latent. That decision changes
+parameter ownership or the VAE latent contract and does not follow mechanically
+from this arm.

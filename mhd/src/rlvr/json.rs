@@ -27,6 +27,12 @@ const MAX_JSON_FIELDS: usize = 32;
 /// Maximum decoded UTF-8 byte length of a single JSON string literal during action parsing.
 const MAX_JSON_STRING_BYTES: usize = 256;
 
+/// Maximum decoded UTF-8 byte length of any JSON object key across all RLVR parsers.
+const MAX_JSON_KEY_BYTES: usize = 64;
+
+/// Maximum total JSON values admitted during action parsing.
+const DEFAULT_MAX_JSON_NODES: usize = 256;
+
 /// Maximum JSON array length admitted during action parsing.
 const MAX_JSON_ARRAY_LEN: usize = MAX_DESIGN_CELLS;
 
@@ -1050,17 +1056,25 @@ pub(super) struct JsonParser<'a> {
     pos: usize,
     max_array_len: usize,
     max_string_bytes: usize,
+    max_nodes: usize,
+    nodes: usize,
 }
 
 impl<'a> JsonParser<'a> {
     pub(super) const fn new(src: &'a str) -> Self {
-        Self::with_limits(src, MAX_JSON_ARRAY_LEN, MAX_JSON_STRING_BYTES)
+        Self::with_limits(
+            src,
+            MAX_JSON_ARRAY_LEN,
+            MAX_JSON_STRING_BYTES,
+            DEFAULT_MAX_JSON_NODES,
+        )
     }
 
     pub(super) const fn with_limits(
         src: &'a str,
         max_array_len: usize,
         max_string_bytes: usize,
+        max_nodes: usize,
     ) -> Self {
         Self {
             src,
@@ -1068,6 +1082,8 @@ impl<'a> JsonParser<'a> {
             pos: 0,
             max_array_len,
             max_string_bytes,
+            max_nodes,
+            nodes: 0,
         }
     }
 
@@ -1093,6 +1109,10 @@ impl<'a> JsonParser<'a> {
         if depth > MAX_JSON_DEPTH {
             return Err(RlvrError::InvalidJson("JSON nesting exceeds depth limit"));
         }
+        if self.nodes >= self.max_nodes {
+            return Err(RlvrError::InvalidJson("JSON value count exceeds cap"));
+        }
+        self.nodes += 1;
         self.skip_ws();
         let Some(b) = self.peek() else {
             return Err(RlvrError::InvalidJson("unexpected end of JSON input"));
@@ -1100,7 +1120,9 @@ impl<'a> JsonParser<'a> {
         match b {
             b'{' => self.parse_object(depth + 1),
             b'[' => self.parse_array(depth + 1),
-            b'"' => Ok(JsonValue::String(self.parse_string()?)),
+            b'"' => Ok(JsonValue::String(
+                self.parse_string_with_limit(self.max_string_bytes)?,
+            )),
             b't' => self.parse_literal(b"true", JsonValue::Bool(true)),
             b'f' => self.parse_literal(b"false", JsonValue::Bool(false)),
             b'n' => self.parse_literal(b"null", JsonValue::Null),
@@ -1145,7 +1167,7 @@ impl<'a> JsonParser<'a> {
                     "JSON object field count exceeds cap",
                 ));
             }
-            let key = self.parse_string()?;
+            let key = self.parse_string_with_limit(MAX_JSON_KEY_BYTES)?;
             if fields.iter().any(|(existing, _)| existing == &key) {
                 return Err(RlvrError::InvalidJson("duplicate key in JSON object"));
             }
@@ -1203,7 +1225,7 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn parse_string(&mut self) -> Result<String, RlvrError> {
+    fn parse_string_with_limit(&mut self, max_bytes: usize) -> Result<String, RlvrError> {
         self.pos += 1; // opening '"'
         let mut out = String::new();
         while let Some(&b) = self.bytes.get(self.pos) {
@@ -1230,7 +1252,7 @@ impl<'a> JsonParser<'a> {
                         b'u' => self.parse_unicode_escape()?,
                         _ => return Err(RlvrError::InvalidJson("invalid escape sequence")),
                     };
-                    if out.len() + ch.len_utf8() > self.max_string_bytes {
+                    if out.len() + ch.len_utf8() > max_bytes {
                         return Err(RlvrError::InvalidJson("JSON string exceeds length limit"));
                     }
                     out.try_reserve(ch.len_utf8())
@@ -1249,7 +1271,7 @@ impl<'a> JsonParser<'a> {
                         .next()
                         .ok_or(RlvrError::InvalidJson("invalid UTF-8"))?;
                     self.pos += ch.len_utf8();
-                    if out.len() + ch.len_utf8() > self.max_string_bytes {
+                    if out.len() + ch.len_utf8() > max_bytes {
                         return Err(RlvrError::InvalidJson("JSON string exceeds length limit"));
                     }
                     out.try_reserve(ch.len_utf8())

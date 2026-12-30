@@ -112,7 +112,6 @@ impl AndersonScratch {
         if depth == 0 {
             return Ok(false);
         }
-        let sites = trial_flux.len();
         let f_at = |site: usize, a: usize| -> ScaledPairErr {
             let x_ex = ScaledPairErr::from_f64(trial_flux[site][a]);
             ScaledPairErr::sum_slice(&[g_flux[site][a], x_ex.neg()])
@@ -132,13 +131,13 @@ impl AndersonScratch {
         // Pass 1: determine block exponents for f_k, dx = x_k - x_{k-1}, df = f_k - f_{k-1}.
         charge_passes(budget, 1)?;
         let (mut f_peak, mut dx_peak, mut df_peak) = (i32::MIN, i32::MIN, i32::MIN);
-        for site in 0..sites {
-            for a in 0..3 {
+        for (site, x) in trial_flux.iter().enumerate() {
+            for (a, &xa) in x.iter().enumerate() {
                 let fk = f_at(site, a);
                 if fk.hi.m != 0.0 {
                     f_peak = f_peak.max(fk.hi.e);
                 }
-                let dx_hi = exact_sum_pair(trial_flux[site][a], -self.prev_x[site][a]).0;
+                let dx_hi = exact_sum_pair(xa, -self.prev_x[site][a]).0;
                 if dx_hi.m != 0.0 {
                     dx_peak = dx_peak.max(dx_hi.e);
                 }
@@ -167,10 +166,10 @@ impl AndersonScratch {
                 scale_pow2(sv.m, diff)
             }
         };
-        for site in 0..sites {
-            for a in 0..3 {
+        for (site, x) in trial_flux.iter().enumerate() {
+            for (a, &xa) in x.iter().enumerate() {
                 let fk = f_at(site, a);
-                let dx_hi = exact_sum_pair(trial_flux[site][a], -self.prev_x[site][a]).0;
+                let dx_hi = exact_sum_pair(xa, -self.prev_x[site][a]).0;
                 let df_hi = ScaledPairErr::sum_slice(&[fk, self.prev_f[site][a].neg()]).hi;
                 self.cur_f[site][a] = norm_sv(fk.hi, f_peak);
                 self.dx[slot].vals[site][a] = norm_sv(dx_hi, dx_peak);

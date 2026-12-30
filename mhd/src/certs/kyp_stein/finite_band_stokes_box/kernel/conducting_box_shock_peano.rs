@@ -19,7 +19,7 @@ pub const MAX_BOX_CAP_PARAM: u64 = 100_000;
 /// radii-polynomial parameters.
 pub const MAX_PEANO_RADII_PARAM: u64 = 10_000;
 
-/// Parameters for [`verify_conducting_box_peano_and_shock_radii`].
+/// Parameters for [`verify_conducting_box_peano_and_shock_radii`](super::super::verify_conducting_box_peano_and_shock_radii).
 ///
 /// Combines three exact division-free rational checks:
 /// 1. **Symmetric Degree-10 Mask Unit Integral & Relaxed Cap Hierarchy**: for a symmetric mask
@@ -90,7 +90,7 @@ pub struct ConductingBoxPeanoRadiiParams {
     pub lam_den: u64,
 }
 
-/// Exact audit returned by [`verify_conducting_box_peano_and_shock_radii`].
+/// Exact audit returned by [`verify_conducting_box_peano_and_shock_radii`](super::super::verify_conducting_box_peano_and_shock_radii).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConductingBoxPeanoRadiiAudit {
     /// `true` iff `int_0^1 w(t) dt == 1` identically for the symmetric degree-10 mask.

@@ -3,9 +3,12 @@
 use std::num::NonZeroU32;
 
 use mhd::{
-    Axis3, CouplingError, CouplingWorkspace, EnergyCheck, Error, Grid3, GridLimits, PeriodicMhd3,
-    SolveError, SolveOptions, StepBudget, StepLimits, Stokes3Cancellation, Stokes3Error,
-    Stokes3Limits, TransverseTransfer,
+    CouplingError, CouplingWorkspace, EnergyCheck, Error, PeriodicMhd3, StepBudget, StepLimits,
+    TransverseTransfer,
+    interop::{
+        Axis3, Grid3, GridLimits, SolveError, SolveOptions, Stokes3Cancellation, Stokes3Error,
+        Stokes3Limits,
+    },
 };
 use proptest::prelude::*;
 
@@ -41,8 +44,8 @@ fn model_with_lengths(induction: [f64; 3], lengths: [f64; 3]) -> PeriodicMhd3 {
 }
 
 fn limits() -> StepLimits {
-    StepLimits {
-        fluid: Stokes3Limits {
+    StepLimits::new(
+        Stokes3Limits {
             workspace_values: 100_000,
             momentum: 1e-12,
             divergence: 1e-12,
@@ -50,12 +53,83 @@ fn limits() -> StepLimits {
             pressure_imaginary: 1e-12,
             work_balance: 1e-9,
         },
-        electric: SolveOptions {
+        SolveOptions {
             tolerance_amperes: 1e-12,
             max_iterations: 200,
         },
-        coupling_iterations: NonZeroU32::new(40).unwrap(),
-        energy_joules: 1e-9,
+        NonZeroU32::new(40).unwrap(),
+        1e-9,
+    )
+    .unwrap()
+}
+
+#[test]
+fn explicit_limits_refuse_invalid_tolerances_before_a_solve() {
+    let valid = limits();
+    let fluid = valid.fluid;
+    for invalid in [
+        -f64::from_bits(1),
+        f64::NEG_INFINITY,
+        f64::NAN,
+        f64::INFINITY,
+    ] {
+        for candidate in [
+            Stokes3Limits {
+                momentum: invalid,
+                ..fluid
+            },
+            Stokes3Limits {
+                divergence: invalid,
+                ..fluid
+            },
+            Stokes3Limits {
+                velocity_imaginary: invalid,
+                ..fluid
+            },
+            Stokes3Limits {
+                pressure_imaginary: invalid,
+                ..fluid
+            },
+            Stokes3Limits {
+                work_balance: invalid,
+                ..fluid
+            },
+        ] {
+            assert!(matches!(
+                StepLimits::new(candidate, valid.electric, NonZeroU32::MIN, 0.0),
+                Err(Error::Limits)
+            ));
+        }
+        let electric = SolveOptions {
+            tolerance_amperes: invalid,
+            ..valid.electric
+        };
+        for (solver, energy) in [(electric, 0.0), (valid.electric, invalid)] {
+            assert!(matches!(
+                StepLimits::new(fluid, solver, NonZeroU32::MIN, energy),
+                Err(Error::Limits)
+            ));
+        }
+    }
+}
+
+#[test]
+fn exact_zero_tolerances_are_valid_limits() {
+    let valid = limits();
+    for zero in [0.0, -0.0] {
+        let fluid = Stokes3Limits {
+            momentum: zero,
+            divergence: zero,
+            velocity_imaginary: zero,
+            pressure_imaginary: zero,
+            work_balance: zero,
+            ..valid.fluid
+        };
+        let electric = SolveOptions {
+            tolerance_amperes: zero,
+            ..valid.electric
+        };
+        StepLimits::new(fluid, electric, NonZeroU32::MIN, zero).unwrap();
     }
 }
 
@@ -99,14 +173,14 @@ fn implicit_shear_matches_the_discrete_mode_and_deposits_endpoint_heat() {
         let receipt = state.advance(timestep, limits, &mut budget).unwrap();
         let amplitude = (1.0 + timestep * rate).powi(-(step as i32));
         assert_eq!(state.step(), step);
-        assert_eq!(receipt.step, step);
-        assert_eq!(receipt.source_time, (step - 1) as f64 * timestep);
+        assert_eq!(receipt.step(), step);
+        assert_eq!(receipt.source_time(), (step - 1) as f64 * timestep);
         assert_eq!(state.time(), step as f64 * timestep);
-        assert_eq!(receipt.endpoint_time, state.time());
-        assert!(receipt.coupling_iterations > 1);
+        assert_eq!(receipt.endpoint_time(), state.time());
+        assert!(receipt.coupling_iterations() > 1);
         assert!(budget.remaining() < 1_000_000);
-        assert!(receipt.max_momentum_residual <= limits.fluid.momentum);
-        assert!(receipt.max_divergence <= limits.fluid.divergence);
+        assert!(receipt.max_momentum_residual() <= limits.fluid.momentum);
+        assert!(receipt.max_divergence() <= limits.fluid.divergence);
         assert!(receipt.electric().max_residual_amperes() <= limits.electric.tolerance_amperes);
         assert!(receipt.electric().iterations() > 0);
         assert_eq!(receipt.electric().gauge_cells(), &[0]);
@@ -131,19 +205,19 @@ fn implicit_shear_matches_the_discrete_mode_and_deposits_endpoint_heat() {
             };
             near(current.current(), expected, 1e-11);
         }
-        for (cell, heat) in receipt.cell_ohmic_heat.iter().enumerate() {
+        for (cell, heat) in receipt.cell_ohmic_heat().iter().enumerate() {
             let drive = amplitude * phase(grid, cell) * INDUCTION[1];
             let expected = timestep * grid.cell_volume() * CONDUCTIVITY * drive * drive;
             near(*heat, expected, 1e-12);
         }
-        let work = receipt.energy;
-        assert!(work.kinetic_after < work.kinetic_before);
-        assert!(work.viscous_dissipation > 0.0);
-        assert!(work.temporal_dissipation > 0.0);
-        near(work.ohmic_heat, work.circuit_heat, 1e-12);
-        near(work.native_force_work, work.lorentz_work, 1e-12);
-        near(work.lorentz_work, -work.ohmic_heat, 1e-12);
-        near(work.balance, 0.0, 1e-10);
+        let work = receipt.energy();
+        assert!(work.kinetic_after() < work.kinetic_before());
+        assert!(work.viscous_dissipation() > 0.0);
+        assert!(work.temporal_dissipation() > 0.0);
+        near(work.ohmic_heat(), work.circuit_heat(), 1e-12);
+        near(work.native_force_work(), work.lorentz_work(), 1e-12);
+        near(work.lorentz_work(), -work.ohmic_heat(), 1e-12);
+        near(work.balance(), 0.0, 1e-10);
     }
 }
 
@@ -175,10 +249,10 @@ fn quadratic_transfer_recovers_projected_nyquist_loss_and_endpoint_heat() {
         near(velocity, base * amplitude, 1e-12);
     }
     let heat = 0.5 * amplitude * amplitude;
-    near(receipt.energy.ohmic_heat, heat, 1e-12);
-    near(receipt.cell_ohmic_heat.iter().sum(), heat, 1e-12);
-    near(receipt.energy.balance, 0.0, 1e-11);
-    assert!(receipt.max_momentum_residual <= limits().fluid.momentum);
+    near(receipt.energy().ohmic_heat(), heat, 1e-12);
+    near(receipt.cell_ohmic_heat().iter().sum(), heat, 1e-12);
+    near(receipt.energy().balance(), 0.0, 1e-11);
+    assert!(receipt.max_momentum_residual() <= limits().fluid.momentum);
 }
 
 #[test]
@@ -206,9 +280,9 @@ fn nyquist_shear_has_zero_magnetic_loss_even_with_a_closed_energy_ledger() {
             .iter()
             .all(|face| face.current() == 0.0)
     );
-    assert_eq!(receipt.energy.ohmic_heat, 0.0);
-    assert!(receipt.energy.viscous_dissipation > 0.0);
-    near(receipt.energy.balance, 0.0, 1e-12);
+    assert_eq!(receipt.energy().ohmic_heat(), 0.0);
+    assert!(receipt.energy().viscous_dissipation() > 0.0);
+    near(receipt.energy().balance(), 0.0, 1e-12);
     for (&velocity, base) in with_field.velocity().iter().zip(nyquist) {
         near(velocity, base * (64.0 / 67.0), 1e-12);
     }
@@ -227,7 +301,7 @@ fn nyquist_shear_has_zero_magnetic_loss_even_with_a_closed_energy_ledger() {
         .map(|face| face.current().abs())
         .fold(0.0, f64::max);
     near(max_current, 192.0 / 71.0, 1e-12);
-    near(receipt.energy.ohmic_heat, 24576.0 / 5041.0, 1e-11);
+    near(receipt.energy().ohmic_heat(), 24576.0 / 5041.0, 1e-11);
 }
 
 #[test]
@@ -287,9 +361,9 @@ fn refused_electric_fluid_and_coupled_trials_preserve_the_installed_state() {
     assert_eq!(state.velocity(), velocity);
     assert_eq!(state.pressure(), pressure);
     let retry = state.advance(0.03125, limits, &mut budget).unwrap();
-    assert_eq!(retry.step, 2);
-    assert_eq!(retry.source_time, 0.0625);
-    assert_eq!(retry.endpoint_time, 0.09375);
+    assert_eq!(retry.step(), 2);
+    assert_eq!(retry.source_time(), 0.0625);
+    assert_eq!(retry.endpoint_time(), 0.09375);
 }
 
 #[test]
@@ -332,10 +406,10 @@ fn zero_induction_recovers_the_native_viscous_step() {
     let receipt = state
         .advance(timestep, limits, &mut StepBudget::new(1_000_000))
         .unwrap();
-    assert_eq!(receipt.coupling_iterations, 1);
-    assert_eq!(receipt.energy.ohmic_heat, 0.0);
-    assert_eq!(receipt.energy.native_force_work, 0.0);
-    assert!(receipt.cell_ohmic_heat.iter().all(|&heat| heat == 0.0));
+    assert_eq!(receipt.coupling_iterations(), 1);
+    assert_eq!(receipt.energy().ohmic_heat(), 0.0);
+    assert_eq!(receipt.energy().native_force_work(), 0.0);
+    assert!(receipt.cell_ohmic_heat().iter().all(|&heat| heat == 0.0));
     for (&value, base) in state.velocity().iter().zip(initial) {
         near(value, base / (1.0 + timestep * shear_rate(0.0)), 1e-12);
     }
@@ -365,9 +439,12 @@ fn kinetic_balance_resolves_shear_loss_beneath_a_large_parallel_mean() {
         state.velocity()[grid.face_index(0, Axis3::Y).unwrap()],
         mean
     );
-    assert_eq!(receipt.energy.kinetic_before, receipt.energy.kinetic_after);
-    assert!(receipt.energy.ohmic_heat > 1.0);
-    near(receipt.energy.balance, 0.0, 1e-10);
+    assert_eq!(
+        receipt.energy().kinetic_before(),
+        receipt.energy().kinetic_after()
+    );
+    assert!(receipt.energy().ohmic_heat() > 1.0);
+    near(receipt.energy().balance(), 0.0, 1e-10);
 }
 
 #[test]
@@ -429,14 +506,14 @@ fn varying_conductivity_closes_the_current_through_periodic_layers() {
         near(current.current(), expected_current, 1e-11);
         near(state.velocity()[index], expected_velocity, 1e-12);
     }
-    for (cell, heat) in receipt.cell_ohmic_heat.iter().enumerate() {
+    for (cell, heat) in receipt.cell_ohmic_heat().iter().enumerate() {
         let z = grid.coordinates(cell).unwrap()[2];
         let mean_resistance = (resistances[z] + resistances[(z + 3) % 4]) / 2.0;
         let expected = timestep * grid.cell_volume() * current_density.powi(2) * mean_resistance;
         near(*heat, expected, 1e-12);
     }
     assert!(receipt.electric().iterations() > 0);
-    near(receipt.energy.balance, 0.0, 1e-10);
+    near(receipt.energy().balance(), 0.0, 1e-10);
 }
 
 proptest! {
@@ -459,7 +536,7 @@ proptest! {
         near(state.velocity()[0], expected, 1e-12);
         let z_face = model.grid().face_index(0, Axis3::Z).unwrap();
         near(receipt.electric().currents().faces()[z_face].current(), 2.0 * CONDUCTIVITY * by * expected, 1e-11);
-        near(receipt.energy.balance, 0.0, 1e-10);
+        near(receipt.energy().balance(), 0.0, 1e-10);
     }
 }
 
@@ -506,11 +583,9 @@ fn subnormal_shear_work_refuses_a_tight_limit_and_accepts_equality() {
     // The endpoint shear is unchanged. Its 64 forward y differences have
     // squared magnitude four, so rho * dt * nu * 64 * 4 = 10 * unit.
     let exact = 10.0 * unit;
-    let mut limits = StepLimits {
-        energy_joules: 9.0 * unit,
-        coupling_iterations: NonZeroU32::new(1).unwrap(),
-        ..limits()
-    };
+    let mut limits = limits();
+    limits.energy_joules = 9.0 * unit;
+    limits.coupling_iterations = NonZeroU32::MIN;
     let mut budget = StepBudget::new(1_000_000);
     let refusal = state.advance(dt, limits, &mut budget);
     assert!(
@@ -526,9 +601,9 @@ fn subnormal_shear_work_refuses_a_tight_limit_and_accepts_equality() {
 
     limits.energy_joules = exact;
     let receipt = state.advance(dt, limits, &mut budget).unwrap();
-    assert_eq!(receipt.energy.balance, exact);
-    assert_eq!(receipt.energy.viscous_dissipation, exact);
-    assert_eq!(receipt.energy.ohmic_heat, 0.0);
+    assert_eq!(receipt.energy().balance(), exact);
+    assert_eq!(receipt.energy().viscous_dissipation(), exact);
+    assert_eq!(receipt.energy().ohmic_heat(), 0.0);
     assert_eq!(state.velocity(), velocity);
     assert_eq!(state.step(), 1);
 }
@@ -548,11 +623,9 @@ proptest! {
         let mut state = model.state(velocity, 0.0, 0.0).unwrap();
         let mut budget = StepBudget::new(1_000_000);
         let dt = 2.0_f64.powi(-600);
-        let mut limits = StepLimits {
-            energy_joules: nearest,
-            coupling_iterations: NonZeroU32::new(1).unwrap(),
-            ..limits()
-        };
+        let mut limits = limits();
+        limits.energy_joules = nearest;
+        limits.coupling_iterations = NonZeroU32::MIN;
         let refusal = state.advance(dt, limits, &mut budget);
         let exceeded = matches!(
             refusal,
@@ -563,7 +636,7 @@ proptest! {
         prop_assert_eq!(state.step(), 0);
         limits.energy_joules = ceiling;
         let receipt = state.advance(dt, limits, &mut budget).unwrap();
-        prop_assert_eq!(receipt.energy.balance, nearest);
+        prop_assert_eq!(receipt.energy().balance(), nearest);
     }
 }
 
@@ -597,10 +670,10 @@ fn uniform_current_allocations_match_the_circuit_at_a_tight_heat_limit() {
     let receipt = state
         .advance(1.0, limits, &mut StepBudget::new(1_000_000))
         .unwrap();
-    assert!(receipt.cell_ohmic_heat.iter().all(|&q| q == g));
-    assert_eq!(receipt.energy.ohmic_heat, 64.0 * g);
-    assert_eq!(receipt.energy.circuit_heat, 64.0 * g);
-    assert_eq!(receipt.energy.balance, 0.0);
+    assert!(receipt.cell_ohmic_heat().iter().all(|&q| q == g));
+    assert_eq!(receipt.energy().ohmic_heat(), 64.0 * g);
+    assert_eq!(receipt.energy().circuit_heat(), 64.0 * g);
+    assert_eq!(receipt.energy().balance(), 0.0);
 }
 
 #[test]
@@ -633,26 +706,21 @@ fn scaled_viscous_readout_retains_a_fraction_of_the_smallest_native_rate() {
     .unwrap();
     let mut state = model.state(old.clone(), 0.0, 0.0).unwrap();
     let exact = 5.0 * 2.0_f64.powi(-76);
+    let mut policy = limits();
+    policy.energy_joules = exact;
     let receipt = state
-        .advance(
-            1.0,
-            StepLimits {
-                energy_joules: exact,
-                ..limits()
-            },
-            &mut StepBudget::new(1_000_000),
-        )
+        .advance(1.0, policy, &mut StepBudget::new(1_000_000))
         .unwrap();
     assert_eq!(state.velocity(), old);
-    assert_eq!(receipt.energy.ohmic_heat, 0.0);
-    assert_eq!(receipt.energy.temporal_dissipation, 0.0);
-    assert_eq!(receipt.energy.balance, exact);
-    assert_eq!(receipt.energy.viscous_dissipation, exact);
+    assert_eq!(receipt.energy().ohmic_heat(), 0.0);
+    assert_eq!(receipt.energy().temporal_dissipation(), 0.0);
+    assert_eq!(receipt.energy().balance(), exact);
+    assert_eq!(receipt.energy().viscous_dissipation(), exact);
 }
 
 #[test]
 fn accelerated_load_recovers_stiff_mixed_shear_and_retries_from_the_source() {
-    use mhd::MAX_COUPLING_DEPTH;
+    assert_eq!(CouplingWorkspace::max_depth(), 32);
     for transfer in [
         TransverseTransfer::Midpoint,
         TransverseTransfer::OrientedQuadratic,
@@ -674,16 +742,15 @@ fn accelerated_load_recovers_stiff_mixed_shear_and_retries_from_the_source() {
             lim.coupling_iterations = NonZeroU32::new(2).unwrap();
             let mut budget = StepBudget::new(1_000_000);
             if field == 4.0 {
-                let same_cap = StepLimits {
-                    coupling_iterations: NonZeroU32::new(6).unwrap(),
-                    ..lim
-                };
+                let mut same_cap = lim;
+                same_cap.coupling_iterations = NonZeroU32::new(6).unwrap();
                 assert!(matches!(
                     state.advance(dt, same_cap, &mut budget),
                     Err(Error::Coupling { iterations: 6, momentum }) if momentum > 200.0
                 ));
             }
-            for depth in [0, MAX_COUPLING_DEPTH + 1] {
+            CouplingWorkspace::for_model(&model, CouplingWorkspace::max_depth()).unwrap();
+            for depth in [0, CouplingWorkspace::max_depth() + 1] {
                 assert!(matches!(
                     CouplingWorkspace::for_model(&model, depth),
                     Err(CouplingError::Depth(d)) if d == depth
@@ -700,7 +767,7 @@ fn accelerated_load_recovers_stiff_mixed_shear_and_retries_from_the_source() {
             let receipt = state
                 .advance_with_anderson(dt, lim, &mut ws, &mut budget)
                 .unwrap();
-            assert!(receipt.coupling_iterations <= 5);
+            assert!(receipt.coupling_iterations() <= 5);
             let field_rate = field * field * CONDUCTIVITY / DENSITY;
             let first = 1.0 / (1.0 + dt * (2.0 * VISCOSITY + field_rate));
             let projected = if transfer == TransverseTransfer::Midpoint {
@@ -714,8 +781,8 @@ fn accelerated_load_recovers_stiff_mixed_shear_and_retries_from_the_source() {
             }
             let heat =
                 dt * DENSITY * 32.0 * field_rate * (first * first + projected * second * second);
-            near(receipt.energy.ohmic_heat, heat, 1e-10);
-            near(receipt.energy.balance, 0.0, 1e-10);
+            near(receipt.energy().ohmic_heat(), heat, 1e-10);
+            near(receipt.energy().balance(), 0.0, 1e-10);
         }
     }
 }
@@ -780,14 +847,14 @@ fn accelerated_oblique_heterogeneous_step_matches_picard_after_budget_refusal() 
         let receipt = state
             .advance_with_anderson(dt, limits(), &mut ws, &mut budget)
             .unwrap();
-        assert!(receipt.coupling_iterations > 3);
+        assert!(receipt.coupling_iterations() > 3);
         for (&actual, &expected) in state.velocity().iter().zip(reference.velocity()) {
             near(actual, expected, 1e-12);
         }
         for (&actual, &expected) in state.pressure().iter().zip(reference.pressure()) {
             near(actual, expected, 2e-11);
         }
-        for (&actual, &expected) in receipt.cell_ohmic_heat.iter().zip(&base.cell_ohmic_heat) {
+        for (&actual, &expected) in receipt.cell_ohmic_heat().iter().zip(base.cell_ohmic_heat()) {
             near(actual, expected, 1e-11);
         }
     }

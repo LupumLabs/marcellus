@@ -1,0 +1,26 @@
+= SYNTH-12 dedicated fine-detail head arm
+
+This directory is the durable definition of the WGPU arm that tests whether a
+dedicated pointwise MLP can make the direct-waveform residual carry more signal.
+The denominator is the documented three-file `SYNTH-12` branch: 384 balanced
+windows, 1152 steps, frame-energy conditioning, free bits, latent spread,
+interpolation consistency, and explicit fine-detail residual supervision. The
+only intended architecture lever is `fine_detail_head = mlp([32, 32])`.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-mlp3232/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-mlp3232`. `HELENA_RUN_ROOT` defaults to
+`${HELENA_RUNS:-./helena-runs}`. The launcher refuses to overwrite any existing run
+directory and records a failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same bounded active-rank and reconstruction diagnostics against that
+checkpoint without representing the training run as complete.
+
+The 2026-07-12 run and its step-384 evaluation are summarized in
+link:RESULT.adoc[`RESULT.adoc`].

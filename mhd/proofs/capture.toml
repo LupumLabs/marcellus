@@ -651,3 +651,103 @@ namespace = "Mhd.Generated.HallRounding"
 subdir = "Mhd/Generated"
 lean_file = "HallRounding.lean"
 strip_trailing_blanks = true
+
+[capture.coupled-arithmetic]
+source = "src/hall_ct/coupled/arithmetic.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::motion", "crate::balance", "crate::inverse"]
+namespace = "Mhd.Generated.CoupledArithmetic"
+subdir = "Mhd/Generated"
+lean_file = "CoupledArithmetic.lean"
+
+[capture.coupled-pairing]
+source = "src/hall_ct/coupled/pairing.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::adjust", "crate::paired", "crate::quantize_bits"]
+namespace = "Mhd.Generated.CoupledPairing"
+subdir = "Mhd/Generated"
+lean_file = "CoupledPairing.lean"
+
+[capture.eddy-midpoint]
+source = "src/eddy/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::coefficient", "crate::load", "crate::step", "crate::faraday", "crate::restored", "crate::heat", "crate::balanced"]
+namespace = "Mhd.Generated.EddyMidpoint"
+subdir = "Mhd/Generated"
+lean_file = "EddyMidpoint.lean"
+
+[capture.case-scaling]
+source = "src/case/scaling.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::hartmann", "crate::diffusivity", "crate::wave", "crate::conductivity"]
+namespace = "Mhd.Generated.CaseScaling"
+subdir = "Mhd/Generated"
+lean_file = "CaseScaling.lean"
+
+[capture.axial-helicity]
+source = "src/simplicial_helicity/axial/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::fluctuation", "crate::accumulate"]
+namespace = "Mhd.Generated.AxialHelicity"
+subdir = "Mhd/Generated"
+lean_file = "AxialHelicity.lean"
+
+[capture.checkpoint]
+source = "src/io/checkpoint/framing.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::fits", "crate::finite", "crate::gauge", "crate::within"]
+namespace = "Mhd.Generated.Checkpoint"
+subdir = "Mhd/Generated"
+lean_file = "Checkpoint.lean"
+
+[capture.drift-upper]
+source = "src/experiment/drift/upper.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::encode"]
+namespace = "Mhd.Generated.DriftUpper"
+subdir = "Mhd/Generated"
+lean_file = "DriftUpper.lean"
+
+[capture.dyadic]
+source = "src/binary64/dyadic.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::split_bits"]
+namespace = "Mhd.Generated.Dyadic"
+subdir = "Mhd/Generated"
+lean_file = "Dyadic.lean"
+
+[capture.periodic-helicity]
+source = "src/simplicial_helicity/spatial/kernel.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::advance", "crate::curl", "crate::pair"]
+namespace = "Mhd.Generated.PeriodicHelicity"
+subdir = "Mhd/Generated"
+lean_file = "PeriodicHelicity.lean"
+
+[capture.word-sum]
+source = "src/binary64/limbs.rs"
+crate_name = "mhd"
+edition = "2024"
+allow_lints = ["dead_code"]
+start_from = ["crate::add"]
+namespace = "Mhd.Generated.WordSum"
+subdir = "Mhd/Generated"
+lean_file = "WordSum.lean"

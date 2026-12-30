@@ -1,0 +1,379 @@
+= Target Architecture: Evaluation Trustworthiness
+:toc: macro
+:toclevels: 3
+:icons: font
+
+The decision-grade target architecture for how helena *knows whether a
+generator works* (PRD §16): the protocol that turns the `helena::eval` /
+`helena-eval` metric surface into a trustworthy verdict for helena's regime
+(scarce paired data, one-to-many conditioning, no stable absolute reference
+scale, a tens-to-low-hundreds human-rating budget).
+
+This note is the *evaluation* complement to
+link:conditional-generator.adoc[`conditional-generator.adoc`]: that note settles
+*what to train*, this one settles *how to know it worked*. It synthesizes the
+trustworthy-evaluation brief into one pinned protocol, grounded against the
+metrics that exist today. It is the design layer DOCS-5 is meant to hold for the
+`EVAL~1` epic. The per-module evaluation notes now live at
+link:../../crates/helena/src/eval/mod.adoc[`helena::eval`] and
+link:../../crates/helena-eval/src/mod.adoc[`helena-eval`]; those notes ground
+module responsibilities, while this file remains the authoritative cross-crate
+protocol for evaluation.
+
+[cols="1,3",options="header"]
+|===
+|Source |Role here
+
+|link:../lit-review/trustworthy-evaluation-small-sample-conditional-generators.md[Trustworthy evaluation for small-sample one-to-many generators]
+|*Returned.* The protocol this note pins, plus the grounded helena reading that
+seeds the slices below.
+
+|link:conditional-generator.adoc[`conditional-generator.adoc`]
+|The system this protocol judges; the objective bakeoff lives at the seam
+between the two notes (see <<mechanism-quality>>).
+
+|link:../lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[Part 1 — objective] / link:../lit-review/objective-design-scarce-data-latent-diffusion-prior.md[Part 1.5 — objective interior]
+|*Returned.* Settle the objective; this note validates whether the chosen
+objective actually worked, rather than assuming a proxy did.
+
+|link:../PRD.adoc[PRD §16, §7.5, §21, §22] |The evaluation framework, the
+faithfulness-over-realism priority, and the still-open product decisions.
+|link:../../todos.adoc[`todos.adoc` EVAL~1] |The live slice backlog this note feeds.
+|link:../../crates/helena/src/eval/mod.adoc[`helena::eval`] / link:../../crates/helena-eval/src/mod.adoc[`helena-eval`]
+|Per-module `DOCS-4` grounding for the dependency-free metric core and the dependency-carrying measurement crate.
+|===
+
+[WARNING]
+====
+*Naming caution, load-bearing for anyone editing the backlog.* This note grades
+evaluation hypotheses *E-H1..E-H4*. They are *not* the *H1..H4* already live in
+`todos.adoc` and the objective briefs, which name the *diffusion objective
+interior* (x0-vs-v parameterization, per-SNR weighting, timestep density,
+scheduled CFG). A bare "H1" in an EVAL context collides with the GEN register.
+Keep the `E-` prefix.
+====
+
+toc::[]
+
+== The decision in one paragraph
+
+The most trustworthy protocol for this regime is *not a single benchmark score*.
+It is a blocked, multi-criterion, small-sample *meta-evaluation*: automated
+metrics are *candidates that must be validated against human judgment*, on the
+same generated outputs, under the same conditioning items, with uncertainty
+reported throughout. The deliverable is not "metric X is the truth" but "under
+this domain, this extractor, this reference protocol, and this sample budget,
+metric X tracks humans with these confidence intervals and these known failure
+modes." helena already honors the half of this that says *use metrics to
+diagnose, never to self-certify*: axis-separated metrics, a fidelity / diversity
+/ faithfulness split, the controllability response curve the brief ranks first,
+and no headline Fréchet anywhere. It has essentially *none* of the other half:
+humans define truth, the metrics are meta-evaluated against them, and uncertainty
+is quantified. The uncertainty layer (`EVAL-8`) was the first piece of that second
+half; the pairwise aggregation core (`EVAL-9` item (a): a Bradley-Terry fit plus a
+Krippendorff-alpha reliability read over human judgments) is the second, and the
+item-blocked rank-agreement meta-evaluation (`EVAL-9` item (b): Kendall/Spearman
+between an automated metric's per-item deltas and human preference margins) is the
+third, all just landed, still on synthetic judgments until a study runs. This note pins three things: the *battery* (<<battery>>), the
+*mechanism-vs-quality split* the objective bakeoff sits on (<<mechanism-quality>>),
+and the *slice sequencing* that builds the rest core-math-first, operating the
+human study only when there is a non-trivial system worth judging
+(<<slices>>).
+
+Four conclusions are load-bearing and drive everything below:
+
+. Finite-sample Fréchet distances (FID, and for audio FAD) are biased,
+  sample-size sensitive, and extractor- and reference-dependent; two systems can
+  be mis-ranked *even at equal sample size*, so fixing the sample count does not
+  fix it.
+. Fidelity and diversity must be reported *separately* (precision/recall or
+  density/coverage), never as one blend that can *improve while diversity is
+  sacrificed* (truncation is the classic example).
+. With no stable absolute scale, *relative* human judgments (pairwise,
+  best-worst, ranking) are more reliable and more sample-efficient than absolute
+  ratings (MOS/ACR).
+. Metric trustworthiness is itself a statistical object to be *measured*, not
+  assumed. The central claim of the work is a meta-evaluation claim, not a
+  benchmark claim.
+
+== What helena already gets right
+
+Cite this table before the gaps, so the gaps land in proportion. Every row is a
+brief recommendation helena already honors.
+
+[cols="2,2,2",options="header"]
+|===
+|Brief recommendation |helena has it |Where
+
+|Never headline one blended scalar; report by question
+|`EVAL-1..8` are axis-separated by construction
+|link:../../todos.adoc[`todos.adoc` EVAL~1]
+
+|Separate fidelity / diversity / faithfulness (E-H3)
+|`sample_dispersion` (diversity) vs `GenerationDiagnostics::{within,between}_condition`
+(diversity vs controllability, split by the law of total variance) vs
+`CorrelationPreservation` / `NeighborhoodPreservation` (structure) vs
+`SpectralDistance` (reconstruction)
+|`eval/latent/dispersion.rs`, `eval/latent/diagnostics.rs`,
+`eval/preservation.rs`, `helena-eval/src/spectral/`
+
+|Edit-response / controllability curves, the brief's *highest-ranked* automated family
+|`ResponseCurve::{net_response,monotonicity}`, `sweep_response`, `helena sweep`
+|`eval/latent/response.rs`
+
+|Do not headline raw Fréchet/FAD on small OOD references (E-H1, the brief's #1 warning)
+|helena measures in *latent and waveform space directly*; there is no
+embedding-Fréchet anywhere, so the estimator-bias / extractor-sensitivity failure
+mode is structurally sidestepped
+|the absence is the feature
+
+|Block everything by conditioning item
+|the condition × seed grid (`sample_grid` / `generate_grid`) and per-item
+`evaluate` / `diversity` are already item-blocked
+|`eval/latent/diagnostics.rs`, `eval/latent/sampling.rs`
+
+|Keep a reconstruction ceiling as an anchor
+|PRD §16.4 reconstruction upper bound + the bakeoff's L2 baseline arm
+|link:conditional-generator.adoc[`conditional-generator.adoc`]
+|===
+
+[#mechanism-quality]
+== The mechanism-vs-quality split
+
+This is the distinction the brief sharpens and the one our docs currently blur.
+It is the conceptual reason the objective bakeoff is trustworthy *and* the reason
+it must not be over-read.
+
+The bakeoff (`EVAL-6` / `EVAL-7`) has two reads: the *per-SNR clean-target loss
+curve* (`eval/latent/snr_loss.rs`) and the *few-step gap* (`eval/latent/step_gap.rs`).
+Both are *white-box* diagnostics of the diffusion objective's internals: where the
+optimizer spends capacity across the SNR range, and whether the few-step sampler
+has converged toward its many-step reference. The brief's anti-Fréchet critique
+does *not* bite them, because they make no claim to measure realism. The bakeoff
+is therefore *sound for the mechanism question*: "is the live issue per-SNR
+weighting (`GEN-9`/`GEN-10`) or x0 parameterization (`GEN-12`)?" White-box metrics
+answer that decisively.
+
+What the bakeoff *cannot* answer, and currently appears to, is the *quality*
+question: "does Arm C make better-sounding, more faithful, appropriately-diverse
+audio?" That rests on `GenerationDiagnostics` + `SpectralDistance`, whose tracking
+of human judgment for our *abstract / textural / environmental* domain is
+unvalidated. `conditional-generator.adoc` concedes exactly this: the target domain
+is "thinner in the literature than speech/music, so transfer is plausible but
+unproven; this is what the resolving experiment is for", yet the resolving
+experiment as built is *automated-only*.
+
+*The pin.* The bakeoff is sound for the mechanism question and *silent on the
+quality question*. The fix is not to distrust the bakeoff; it is to stop letting
+its mechanism verdict stand in for a quality verdict. `EVAL-9` (meta-evaluation)
+is what earns the right to say "this objective is *better*" (a quality claim), as
+opposed to "this objective *spends capacity differently*" (a mechanism claim, the
+bakeoff already delivers). Until then, a bakeoff "winner" is reported as a
+mechanism result, with a CI (`EVAL-8`) so within-noise differences are not
+dressed up as either.
+
+[#battery]
+== The minimal trustworthy battery
+
+The pinned battery, ordered by *evidence strength* (not convenience), each layer
+mapped to helena's surface. "Have" means landed; "deferred/gated" means it must
+arrive with a named prerequisite or not at all.
+
+[cols="1,3,1",options="header"]
+|===
+|Layer |Role |helena status
+
+|*Primary human criterion*
+|Blocked *pairwise* judgments on matched conditioning items: two ordered
+questions (faithfulness first, then overall), ties allowed; aggregated with a
+scaling model (Bradley-Terry / Thurstone / Plackett-Luce / TrueSkill) plus a
+reliability statistic (Krippendorff alpha). The gold-standard layer.
+|*Aggregation math landed* (`BradleyTerry` + `Reliability`, `eval/pairwise.rs`);
+the human study itself -> `EVAL-9`(c) + `EVAL-5`
+
+|*Automated controllability*
+|Edit-response monotonicity, sensitivity, and structure preservation on the
+*same held-out items* humans saw. The brief's highest-ranked automated family
+and the most directly relevant reference-free evidence for a conditional
+generator.
+|*Have* (`ResponseCurve`, `sweep_response`, `*Preservation`); the read that validates
+it against humans is landed (`rank_agreement`, `eval/metaeval.rs`), the study -> `EVAL-9`(c) + `EVAL-5`
+
+|*Automated fidelity / coverage*
+|Density and coverage with bootstrapped uncertainty under *at least two
+embeddings*. The strongest general-purpose fidelity-vs-support decomposition.
+|*Deferred, gated* -> `EVAL-10` (needs an embedding extractor helena does not have)
+
+|*Secondary global discrepancy*
+|MMD-family distance, or bias-corrected Fréchet *only with strong caveats*, under
+multiple embeddings and a fixed reference protocol.
+|*Deferred with layer 3* -> `EVAL-10`
+
+|*Conditional diversity*
+|Within-condition diversity reported *only jointly with* faithfulness (diversity
+among outputs that pass a faithfulness threshold, or stratified by faithfulness
+band).
+|*Partial* (`GenerationDiagnostics::within_condition` exists; the gating is the
+`EVAL-4` refinement, blocked on a per-sample faithfulness score)
+
+|*Internal anchors*
+|Decoder reconstruction ceiling and at least one naive/random baseline. Not
+quality metrics, but interpretation and human-study calibration anchors (the
+MUSHRA role).
+|*Have* (`EVAL-5a` emits codec-recon ceiling and random-pairing system outputs;
+`EVAL-5b` adds deterministic rule-based sonification; `EVAL-5c` adds source-space
+nearest-neighbor retrieval)
+|===
+
+*Two exclusions, pinned.* Do not report a single overall score that hides the
+fidelity / diversity / faithfulness tradeoff. Do not headline raw FID/FAD unless
+the report also shows sample-size sensitivity, extractor sensitivity, bootstrap
+uncertainty, and the exact reference construction, without which the number looks
+more stable and comparable than the literature justifies.
+
+== Statistical design: uncertainty is part of the result
+
+A point estimate over a few hundred clustered observations can reorder two
+systems on resampling alone, so a delta within sampling noise is not a result.
+
+* *Clustered bootstrap, landed (`EVAL-8`).* `ClusterBootstrap` / `ConfidenceInterval`
+  resample conditioning *items* with replacement, then observations *within each
+  drawn item* (the coherent unit, because same-condition draws are not
+  independent), and summarize with the mean of per-cluster means. Our grids are
+  already item × seed structured (`sample_grid` / `generate_grid`), so this is a
+  natural additive fold over existing harness output. The companion non-mean
+  statistic bootstrap is now landed with `EVAL-9c` as
+  `ClusterBootstrap::measure_cluster_statistic`: correlations and system-level ranking
+  accuracy resample conditioning-item clusters, then recompute the full statistic
+  instead of reducing each item to a mean first.
+* *Three variances, decomposed separately: item, seed, rater.* Humans cannot
+  rescue a metric whose conclusions flip when the item subset changes; more items
+  cannot rescue a generator whose ranking depends mainly on seed luck. Reporting
+  one pooled error bar hides which of the three is the live risk.
+* *Relative over absolute, under the budget.* Pairwise with ties, two questions,
+  a BT/Thurstone-style fit. Absolute MOS/ACR needs roughly an order of magnitude
+  more items for adequate power near parity and is the wrong start when there is
+  no stable internal "correct answer".
+* *Multiple-comparison control.* Holm's sequentially rejective procedure across
+  the family of metric-comparison hypotheses, so a battery of metrics does not
+  manufacture a false winner by sheer count.
+* *"Validated" is local.* The defensible claim names the domain D, the extractor
+  E, and the reference protocol R, and reports it beat trivial baselines with CIs
+  that do not overlap the wrong way. There is no universal threshold (no "rho >
+  0.7 means solved"); the standard is *comparative*.
+
+== Where the brief over-reaches for helena
+
+Two honest amendments, so we do not import recommendations that do not fit the
+stack.
+
+. *The anti-Fréchet apparatus is N/A today, and adopting the fidelity layer would
+  create the very problem it warns about.* helena has no embedding extractor in
+  the eval path, so the entire multi-extractor sensitivity analysis (E-H1) is
+  currently moot. It becomes relevant *only if* we add density/coverage or MMD
+  (battery layers 3-4), each of which *needs* an embedding and so *introduces* the
+  extractor-sensitivity factor. Net: layer 4 is not "free best practice"; it is
+  gated work that must arrive *with* its multi-extractor protocol or not at all.
+  Given PRD §7.5 (faithfulness prioritized over realism), deferring it is the
+  principled default, not a gap.
+. *The full apparatus is heavier than our state warrants.* 120-200 matched
+  comparisons, 4-6 systems, BT models, system-level Soft Pairwise Accuracy, Holm
+  correction: appropriate for a paper, premature to *operate* while `GEN-12` is
+  still blocked on a learned codec that does not exist (the `PcmCodec`-only
+  caveat). The discipline is the brief's own low-budget logic applied to our
+  timeline: land the *core math* early (total, deterministic, proptestable on
+  *synthetic* judgments before any human is recruited), and run the *study* only
+  when there is a non-trivial system to validate.
+
+== What stays a product or policy decision (do not take in code)
+
+* *When to operate the human study.* Gated on at least two non-trivial systems
+  worth judging (the `EVAL-5` substrate) and a model past the `GEN-12` blocker.
+  The aggregation math lands now; standing up a study is a later operational call.
+* *The embedding extractor for the distributional layer (`EVAL-10`).* Choosing one
+  *introduces* the extractor-sensitivity factor and must be bundled with a
+  multi-extractor sensitivity protocol. A product/research decision, not a code
+  default (PRD §22).
+* *PRD §22 Q1/Q2, flagship modality and output domain.* The thin-literature
+  caveat (abstract/textural vs speech/music) is exactly why meta-evaluation, not
+  benchmark transfer, is the central claim of helena's evaluation.
+
+[#slices]
+== Slice decomposition (feeds `todos.adoc` EVAL~1)
+
+Ordered as helena's state actually wants them. Each keeps the existing doctrine:
+a total, deterministic, host-side, proptested fold that fails closed at the trust
+boundary, then a CLI consumer (the `sample_dispersion` -> `diversity` / `sweep`
+pattern), and each cites this note as the GEN slices cite
+`conditional-generator.adoc`.
+
+. *`EVAL-8` uncertainty layer.* DONE (core): the clustered bootstrap. Its named
+  follow-up (1), wiring `ConfidenceInterval` into the *consumer reports* so each headline
+  number carries a CI, is now *landed across all three consumers*. The `bakeoff` per-SNR bin
+  and step-gap reads each carry one (the motivating case, where a "winner" between two
+  checkpoints whose curves differ by less than the interval is noise): the core folds
+  *expose the clustered observations they already compute* (`grid_cell_distances` split from
+  `grid_distance`; `PerSnrLossCurve::bin_intervals` over per-item losses), the harness
+  clusters them *by conditioning item* (a clip's per-SNR windows are one cluster, not one per
+  window), and the report serializes the CI; the curve point-estimate types are untouched and
+  each interval is centered on the *pooled* headline it brackets, via the size-weighted
+  `ClusterBootstrap::measure_pooled`. `evaluate` (the MR-STFT faithfulness means, grouped) and
+  `diversity` (per-item dispersion) then took the *same fold over their already item-blocked
+  output*, but with the equal-weight `ClusterBootstrap::measure`: there the conditioning item
+  *is* the unit of analysis (one scalar per item), so the headline mean is read against
+  item-to-item, not within-item, noise. Follow-up (2), the non-mean-statistic bootstrap,
+  is now landed with `EVAL-9` core math as `ClusterBootstrap::measure_cluster_statistic`.
+. *`EVAL-9` pairwise human core + meta-evaluation.* (a) *Landed* (core, on synthetic
+  judgments): the host-side aggregation in `eval/pairwise.rs` — a Bradley-Terry
+  MLE fit (`BradleyTerry`, Hunter's MM iteration, *fail-closed* on a non-identifiable
+  win graph per Ford's condition rather than a prior-shaped strength) plus nominal
+  Krippendorff alpha reliability (`Reliability`), both over the shared `Judgment`
+  record; Thurstone / Plackett-Luce stay documented alternatives, an ordinal alpha a
+  documented refinement. (b) *Landed* (the brief's *secondary* statistic, point
+  estimates): item-blocked rank agreement in `eval/metaeval.rs` — `rank_agreement`
+  assembles matched *within-item* (human margin, metric delta) units from `Judgment`s
+  and a validated `MetricScores` table, then reports Kendall's tau-b and Spearman's rho
+  (`kendall_tau_b` / `spearman_rho`). The within-item differencing is the blocking the
+  brief requires: it stops a metric that merely tracks item difficulty from scoring a
+  spurious correlation. The margin is one vote per rater, so a rater who judged a
+  comparison twice is rejected (the same shape the reliability read rejects). Fails
+  closed when too few units match or the margins/deltas have no variability to correlate.
+  Its confidence intervals now land through `rank_agreement_intervals`. (c) *Landed
+  (core, on synthetic judgments):* the primary system-level Soft Pairwise Accuracy
+  (`soft_pairwise_accuracy`) plus `soft_pairwise_accuracy_interval`. `PairedPermutationTest`
+  converts item-level human margins and metric deltas into one-tailed paired sign-flip
+  p-values; SPA then averages `1 - abs(p_human - p_metric)` over an explicit closed
+  system set and fails closed if any declared pair lacks matched evidence. The interval
+  path resamples conditioning-item clusters and recomputes the whole statistic, so the
+  pair denominator cannot drift silently across bootstrap draws. (d) *Landed* (CLI
+  consumers, still feature-gated): `helena judge` ingests strict named JSON/TOML
+  judgments and reports Bradley-Terry ranking plus reliability; `helena meta-eval`
+  ingests strict metric scores over the same item/system names and reports rank-agreement
+  and SPA intervals with permutation/bootstrap provenance. The human study waits for
+  `EVAL-5` and a model worth judging.
+. *`EVAL-5` reframe + completed pull-forward.* Recast from "baseline numbers" to
+  *the multi-system substrate for meta-evaluation*: SPA and rank agreement are
+  undefined with one system, so `EVAL-5` is a *prerequisite* for `EVAL-9`'s study,
+  not a follow-on. *Landed (`EVAL-5a`):* `helena eval-baselines` emits the brief's
+  minimum anchor set: codec-round-tripped `reconstruction-ceiling` outputs and a
+  seeded-derangement `random-pairing` system over the same closed manifest item set.
+  *Landed (`EVAL-5b`):* the same command now adds deterministic bounded
+  `rule-based-sonification` outputs from source tensors. *Landed (`EVAL-5c`):* it
+  also adds deterministic source-space non-self `nearest-neighbor-retrieval`. The
+  report pins every source/target item cell mapping for later metric-score and
+  human-judgment files.
+. *`EVAL-10` distributional fidelity/coverage (deferred, gated).* Density/coverage
+  or MMD *with a mandatory multi-extractor sensitivity protocol*, taken only once
+  an embedding extractor exists and a question arises that reconstruction +
+  dispersion cannot answer. Lowest urgency; see the over-reach note above.
+. *`EVAL-4` refinement, faithfulness-gated diversity.* Within-condition diversity
+  reported jointly with, or stratified by, a *validated* per-sample faithfulness
+  score, once one exists. A small additive refinement to `GenerationDiagnostics`,
+  the E-H3 corollary.
+
+The central claim helena's evaluation should be built to earn is a
+*meta-evaluation* claim: "this metric tracked human judgment, under this domain
+and this protocol, with these confidence intervals." Use humans to define truth,
+use automated metrics to diagnose, keep fidelity / diversity / faithfulness
+separate, block everything by conditioning item, and quantify uncertainty
+throughout.

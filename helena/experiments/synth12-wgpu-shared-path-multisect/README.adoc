@@ -1,0 +1,47 @@
+= SYNTH-12 WGPU shared-path multisect
+
+This matched matrix localizes the steady training cost left unresolved by the
+decoder-head matrix. It uses the same WGPU workload, sixteen 250 ms stereo
+windows, eight steps, three warmup steps, three content-pinned FLACs, and
+concatenative frame-energy architecture.
+
+[cols="1,3",options="header"]
+|===
+|Case |Single intended intervention
+
+|`reference`
+|Retained bounded latent-skip head, correction loss, smoothness, and three
+reconstruction STFT resolutions.
+
+|`correction_off`
+|Disable latent-skip correction scoring while retaining the same fine-detail
+architecture and waveform L1 supervision.
+
+|`fine_detail_off`
+|Remove the entire fine-detail mechanism and its losses while retaining
+smoothness and the three reconstruction STFT resolutions.
+
+|`smoothness_off`
+|Remove interpolation consistency while retaining the reference model,
+fine-detail losses, and reconstruction objective.
+
+|`smoothness_off_one_stft`
+|Starting from `smoothness_off`, retain only the middle 1024/256 reconstruction
+STFT resolution.
+|===
+
+Interpret `correction_off` and `fine_detail_off` against `reference`.
+Interpret `smoothness_off` against `reference`, then
+`smoothness_off_one_stft` against `smoothness_off`. Large movements identify
+the relevant shared path; differences within the earlier few-percent timing
+band are not architecture evidence.
+
+Run `./run.command` from a clean working tree. The launcher uses the same
+optimized, content-pinned, revision-revalidated, atomically stateful evidence
+boundary as the completed decoder-head matrix and refuses to overwrite its run
+directory.
+
+The completed evidence and decision are recorded in `RESULT.adoc`. Smoothness
+accounts for the primary matched timing movement; reconstruction MR-STFT is the
+second material cost center. The follow-up recorded there accepts
+semantics-preserving smoothness batching at `1.269x` reference speedup.

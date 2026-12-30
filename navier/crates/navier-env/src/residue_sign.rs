@@ -2,23 +2,23 @@
 //! modular-residue rational sign certification.
 //!
 //! Each episode assigns a validated rational comparison `sum(terms) - candidate`
-//! bound to a canonical [`navier_core::CanonicalId`]. The policy submits a
+//! bound to a canonical [`hce::CanonicalId`]. The policy submits a
 //! claimed exact [`Sign`] together with a positive scaling (`Scale::Product` or
 //! `Scale::Common`) and a coprime CRT modulus + cofactor-inverse schedule.
 //! Exact work charges (`read_words` and `rounds`) mirror
 //! [`navier::residue_sign::certify_sign`].
+//!
+//! Needs the `certificates` feature.
 
 use std::convert::Infallible;
 use std::io;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
+use hce::{BudgetExceeded, CanonicalId, FrameError, FrameWriter, Verdict, WorkBudget, WorkUsage};
 use navier::residue_sign::{
     Limits, MAX_MODULI, MAX_TERMS, Modulus, Refusal as KernelRefusal, Scale, Sign, Term, Usage,
     certify_sign_with_usage,
-};
-use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Verdict, WorkBudget, WorkUsage,
 };
 use thiserror::Error;
 

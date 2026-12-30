@@ -108,7 +108,7 @@ pub(in crate::hall_ct) fn check_frozen(
     criterion: FrozenCriterion,
     budget: &mut HallCtBudget,
 ) -> Result<FrozenCertificate, FrozenError> {
-    let geometry = Geometry::new(model, unforced, receipt.duration)?;
+    let geometry = Geometry::new(model, unforced, receipt.duration())?;
     let Geometry {
         inverse_area,
         curl_sq,
@@ -121,7 +121,7 @@ pub(in crate::hall_ct) fn check_frozen(
         .into_iter()
         .fold(ScaledVal::ZERO, ScaledVal::add_abs_up);
     let count = u64_to_scaled_up(model.site_count() as u64);
-    let residual = ScaledVal::from_f64(receipt.max_faraday_residual)
+    let residual = ScaledVal::from_f64(receipt.max_faraday_residual())
         .mul_abs_up(sqrt_scaled_val_up(weight.mul_abs_up(count)));
     let (q, margin) = match criterion {
         FrozenCriterion::InitialFluctuation => {

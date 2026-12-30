@@ -14,16 +14,16 @@ use crate::exact_limbs::{
 /// (`720 * 100_000^6 = 7.2 * 10^32 < i128::MAX`).
 pub const MAX_KYP_ENTRY: u64 = 100_000;
 
-/// Maximum phase count supported by [`verify_periodic_cycle_product_law`].
+/// Maximum phase count supported by [`verify_periodic_cycle_product_law`](super::super::verify_periodic_cycle_product_law).
 pub const MAX_CYCLE_PHASES: usize = 8;
 
-/// Maximum rational numerator/denominator per phase in [`verify_periodic_cycle_product_law`].
+/// Maximum rational numerator/denominator per phase in [`verify_periodic_cycle_product_law`](super::super::verify_periodic_cycle_product_law).
 pub const MAX_CYCLE_RAT: u64 = 1_000;
 
-/// Maximum matrix dimension `d` accepted by [`audit_periodic_streaming_memory`].
+/// Maximum matrix dimension `d` accepted by [`audit_periodic_streaming_memory`](super::super::audit_periodic_streaming_memory).
 pub const MAX_STREAM_DIM: u64 = 65_536;
 
-/// Maximum phase count `M` accepted by [`audit_periodic_streaming_memory`].
+/// Maximum phase count `M` accepted by [`audit_periodic_streaming_memory`](super::super::audit_periodic_streaming_memory).
 pub const MAX_STREAM_PHASES: u64 = 1024;
 
 /// Strict 1 GiB byte cap (`1_073_741_824` bytes) from the reference H3b.
@@ -32,13 +32,13 @@ const ONE_GIB_BYTES: u64 = 1_073_741_824;
 /// Exact 32-byte complex rectangular interval record size (`4 * binary64`).
 const INTERVAL_BYTES: u64 = 32;
 
-/// Parameters for [`verify_commutator_kyp_gain`].
+/// Parameters for [`verify_commutator_kyp_gain`](super::super::verify_commutator_kyp_gain).
 ///
 /// Rational convention: `alpha = alpha_num / alpha_den`, `kappa^2 = kappa_sq_num / kappa_sq_den`,
 /// `c1 = c1_num / scale`, `c2 = c2_num / scale`, `omega = omega_num / scale`,
 /// `E_p = ep / scale`, `E_d = ed / scale`, `t_op_hi = t_op_hi_num / scale`.
 ///
-/// Independent integer input caps enforced by [`verify_commutator_kyp_gain`] (rejecting with
+/// Independent integer input caps enforced by [`verify_commutator_kyp_gain`](super::super::verify_commutator_kyp_gain) (rejecting with
 /// `Domain` if violated): `1 <= scale <= 1_000`; `1 <= alpha_num, alpha_den, kappa_sq_num,
 /// kappa_sq_den <= 100` (with `4 * alpha^2 * kappa^2 > 1`); `1 <= c1_num, c2_num, t_op_hi_num <=
 /// 10_000`; `0 <= omega_num <= 10_000`; `0 <= w1, w2 <= 10_000` (`w1 + w2 > 0`); `1 <=
@@ -90,7 +90,7 @@ pub struct CommutatorKypGainParams {
     pub t_op_lo_den: u64,
 }
 
-/// Audit record for [`verify_commutator_kyp_gain`].
+/// Audit record for [`verify_commutator_kyp_gain`](super::super::verify_commutator_kyp_gain).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommutatorKypGainAudit {
     /// Exact leading principal minors `det_1..det_6` of `D_mat * L(C, t_op_hi, +omega)`.
@@ -103,7 +103,7 @@ pub struct CommutatorKypGainAudit {
     pub operator_dual_certified: bool,
 }
 
-/// Parameters for [`verify_anticommuting_kyp_no_gain`] (counterexample; entry caps
+/// Parameters for [`verify_anticommuting_kyp_no_gain`](super::super::verify_anticommuting_kyp_no_gain) (counterexample; entry caps
 /// `|ep[i][j]|, |ed[i][j]| <= 10_000`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnticommutingNoGainParams {
@@ -113,7 +113,7 @@ pub struct AnticommutingNoGainParams {
     pub ed: [[i64; 2]; 2],
 }
 
-/// Audit record for [`verify_anticommuting_kyp_no_gain`].
+/// Audit record for [`verify_anticommuting_kyp_no_gain`](super::super::verify_anticommuting_kyp_no_gain).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnticommutingNoGainAudit {
     /// True iff `J E_p = -E_p J` and `J E_d = -E_d J`, guaranteeing `diag(J, J, -J)` intertwining
@@ -123,7 +123,7 @@ pub struct AnticommutingNoGainAudit {
     pub channels_noncommuting: bool,
 }
 
-/// One phase specification for [`verify_periodic_cycle_product_law`] (caps:
+/// One phase specification for [`verify_periodic_cycle_product_law`](super::super::verify_periodic_cycle_product_law) (caps:
 /// `1 <= r_num, r_den, rho_den <= MAX_CYCLE_RAT`, `|x_num|, |y_num| <= MAX_CYCLE_RAT`,
 /// `x_num^2 + y_num^2 < rho_den^2`): transition gain `r = r_num / r_den > 0` for `T_j = r_j p q^*`
 /// on the fixed reducing plane spanned by `p = (e_1 - e_2)/sqrt(2), q = (e_1 + e_2)/sqrt(2)`,
@@ -144,7 +144,7 @@ pub struct PeriodicPhaseSpec {
     pub rho_den: u64,
 }
 
-/// Parameters for [`verify_periodic_cycle_product_law`] (Prop. T3.3).
+/// Parameters for [`verify_periodic_cycle_product_law`](super::super::verify_periodic_cycle_product_law) (Prop. T3.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeriodicCycleParams {
     /// Active phase count `M` (`1 <= phase_count <= MAX_CYCLE_PHASES`).
@@ -153,7 +153,7 @@ pub struct PeriodicCycleParams {
     pub phases: [PeriodicPhaseSpec; MAX_CYCLE_PHASES],
 }
 
-/// Audit record for [`verify_periodic_cycle_product_law`].
+/// Audit record for [`verify_periodic_cycle_product_law`](super::super::verify_periodic_cycle_product_law).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeriodicCycleAudit {
     /// True iff `prod (1 - x_j^2 - y_j^2) / (1 - x_j)^2 > prod r_j^2`, which is necessary and
@@ -168,7 +168,7 @@ pub struct PeriodicCycleAudit {
     pub has_imaginary_penalty: bool,
 }
 
-/// Memory layout selector for [`audit_periodic_streaming_memory`].
+/// Memory layout selector for [`audit_periodic_streaming_memory`](super::super::audit_periodic_streaming_memory).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamingRepresentation {
     /// Single dense packed Hermitian `d x d` matrix (`d(d + 1)/2` intervals).
@@ -200,7 +200,7 @@ pub enum StreamingRepresentation {
     },
 }
 
-/// Parameters for [`audit_periodic_streaming_memory`].
+/// Parameters for [`audit_periodic_streaming_memory`](super::super::audit_periodic_streaming_memory).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamingMemoryParams {
     /// State-space dimension `d` (`1 <= dim <= MAX_STREAM_DIM`).
@@ -215,7 +215,7 @@ pub struct StreamingMemoryParams {
     pub representation: StreamingRepresentation,
 }
 
-/// Audit record for [`audit_periodic_streaming_memory`].
+/// Audit record for [`audit_periodic_streaming_memory`](super::super::audit_periodic_streaming_memory).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamingMemoryAudit {
     /// Exact count of modeled 32-byte complex-interval payload scalars for the selected layout

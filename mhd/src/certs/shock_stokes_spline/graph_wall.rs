@@ -2,12 +2,12 @@
 //! conducting-subshock entropy cuts, closed-domain 2T total-entropy replay,
 //! and exact 1D positive-mass conducting-wall closures.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed
 //! domain errors and sealed receipts borrowing their verified inputs.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use crate::outward_log::kernel::LogPrecision;
 pub use kernel::{

@@ -774,56 +774,64 @@ pub fn certify_midpoint_branch(
 
         let seam_margin = 4.0 / coord_den_f64;
         let seam_min = prev_endpoint_err_f64 + seam_margin;
-        let base_rho = if z1_up.m == 0.0 {
-            (2.0 * beta_f64).max(seam_min).max(16.0 / coord_den_f64)
-        } else {
-            let max_contractive_rho = 0.85 * (1.0 - z0_f64) / z1_f64;
-            let ideal_rho = (2.5 * beta_f64 / (1.0 - z0_f64))
-                .max(seam_min)
-                .max(16.0 / coord_den_f64);
-            let candidate = ideal_rho.min(max_contractive_rho);
-            if candidate <= prev_endpoint_err_f64 {
-                return Err(CertifyError::SlabRadiusSelectionFailed {
-                    slab: slab_idx,
-                    proposed_radius: candidate,
-                    previous_endpoint_error: prev_endpoint_err_f64,
-                });
-            }
-            candidate
-        };
-        if !base_rho.is_finite() || base_rho < 0.0 {
-            return Err(CertifyError::QuantizationOverflow);
-        }
-
         let beta_num = ceil_scaled_u128(beta_up, coord_den_u64)?;
         let endpoint_residual_num = ceil_scaled_u128(r_end_up, coord_den_u64)?;
-        let seam_center_gap_num = 0;
-        let radius_num = NonZeroU128::new(
-            ceil_scaled_u128(ScaledVal::from_f64(base_rho), coord_den_u64)?.max(1),
-        )
-        .ok_or(CertifyError::QuantizationOverflow)?;
-
-        let rho_exact_up = u128_to_scaled_up(radius_num.get()).div_abs_up(coord_den_down);
-        let z1_rho_up = z1_up.mul_abs_up(rho_exact_up);
-
         let z0_num = ceil_scaled_u64(z0_up, contraction_den_u64)?;
-        let z1_rho_num = ceil_scaled_u64(z1_rho_up, contraction_den_u64)?;
 
-        let evidence = QuadraticSlabEvidence {
-            subject: subject_id,
-            scale,
-            start_tick,
-            end_tick,
-            prev_center: prev_center_id,
-            end_center: center_id,
-            beta_num,
-            z0_num,
-            z1_rho_num,
-            radius_num,
-            endpoint_residual_num,
-            seam_center_gap_num,
+        // Verify the slab with a radius chosen for a residual of `beta`.
+        let mut push = |beta: f64| -> Result<SlabReceipt, CertifyError> {
+            let base_rho = if z1_up.m == 0.0 {
+                (2.0 * beta).max(seam_min).max(16.0 / coord_den_f64)
+            } else {
+                let max_contractive_rho = 0.85 * (1.0 - z0_f64) / z1_f64;
+                let ideal_rho = (2.5 * beta / (1.0 - z0_f64))
+                    .max(seam_min)
+                    .max(16.0 / coord_den_f64);
+                let candidate = ideal_rho.min(max_contractive_rho);
+                if candidate <= prev_endpoint_err_f64 {
+                    return Err(CertifyError::SlabRadiusSelectionFailed {
+                        slab: slab_idx,
+                        proposed_radius: candidate,
+                        previous_endpoint_error: prev_endpoint_err_f64,
+                    });
+                }
+                candidate
+            };
+            if !base_rho.is_finite() || base_rho < 0.0 {
+                return Err(CertifyError::QuantizationOverflow);
+            }
+            let radius_num = NonZeroU128::new(
+                ceil_scaled_u128(ScaledVal::from_f64(base_rho), coord_den_u64)?.max(1),
+            )
+            .ok_or(CertifyError::QuantizationOverflow)?;
+            let rho_exact_up = u128_to_scaled_up(radius_num.get()).div_abs_up(coord_den_down);
+            let z1_rho_num = ceil_scaled_u64(z1_up.mul_abs_up(rho_exact_up), contraction_den_u64)?;
+            Ok(verifier.push_quadratic_slab(QuadraticSlabEvidence {
+                subject: subject_id,
+                scale,
+                start_tick,
+                end_tick,
+                prev_center: prev_center_id,
+                end_center: center_id,
+                beta_num,
+                z0_num,
+                z1_rho_num,
+                radius_num,
+                endpoint_residual_num,
+                seam_center_gap_num: 0,
+            })?)
         };
-        let receipt = verifier.push_quadratic_slab(evidence)?;
+        // The verifier counts a residual below one unit as a whole unit, which can need a larger
+        // radius. A larger radius costs contraction, so it is only the second choice.
+        let unit = 1.0 / coord_den_f64;
+        let receipt = match push(beta_f64) {
+            Err(refused @ CertifyError::Branch(BranchError::InclusionMarginFailed))
+                if beta_f64 < unit =>
+            {
+                push(unit).map_err(|_| refused)?
+            }
+            first => first?,
+        };
         let receipt_err_up =
             u128_to_scaled_up(receipt.midpoint_coord_error).div_abs_up(coord_den_down);
         prev_endpoint_err_f64 = scaled_to_f64_up(receipt_err_up)?;

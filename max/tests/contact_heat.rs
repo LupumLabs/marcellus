@@ -2,7 +2,7 @@
 
 use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};
 
-use max::{
+use max::cert::circuit::{
     CapacitorContactEvent, Contact, ContactCapacitor, ContactClosingLaw, ContactEventError,
     ContactHeatWitness,
 };

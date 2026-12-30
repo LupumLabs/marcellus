@@ -7,7 +7,8 @@ use mhd::signed_current_replay::{
     midpoint::{MidpointError, MidpointWitness},
 };
 use mhd::{
-    Axis3, Grid3, GridLimits, PeriodicMhd3, SolveOptions, StepBudget, StepLimits, Stokes3Limits,
+    PeriodicMhd3, StepBudget, StepLimits,
+    interop::{Axis3, Grid3, GridLimits, SolveOptions, Stokes3Limits},
 };
 
 const CURRENT_EXPONENT: i16 = -58;
@@ -61,8 +62,8 @@ fn accepted_receipt_keeps_signed_currents_stored_conductances_and_the_original_d
     )
     .unwrap();
     let model = PeriodicMhd3::new(grid, 2.0, 0.125, &[3.0; 192], [0.0, 0.125, 0.0]).unwrap();
-    let limits = StepLimits {
-        fluid: Stokes3Limits {
+    let limits = StepLimits::new(
+        Stokes3Limits {
             workspace_values: 100_000,
             momentum: 1e-12,
             divergence: 1e-12,
@@ -70,13 +71,14 @@ fn accepted_receipt_keeps_signed_currents_stored_conductances_and_the_original_d
             pressure_imaginary: 1e-12,
             work_balance: 1e-9,
         },
-        electric: SolveOptions {
+        SolveOptions {
             tolerance_amperes: 1e-12,
             max_iterations: 200,
         },
-        coupling_iterations: NonZeroU32::new(40).unwrap(),
-        energy_joules: 1e-9,
-    };
+        NonZeroU32::new(40).unwrap(),
+        1e-9,
+    )
+    .unwrap();
     let initial = model
         .grid()
         .faces()
@@ -99,7 +101,7 @@ fn accepted_receipt_keeps_signed_currents_stored_conductances_and_the_original_d
         .advance(1.0, limits, &mut StepBudget::new(1_000_000))
         .unwrap();
 
-    assert_eq!(receipt.endpoint_time - receipt.source_time, 1.0);
+    assert_eq!(receipt.endpoint_time() - receipt.source_time(), 1.0);
     assert_eq!(receipt.duration(), 1.25);
     let replay = receipt
         .midpoint_replay(

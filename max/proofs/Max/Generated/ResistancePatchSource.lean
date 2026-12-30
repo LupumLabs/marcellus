@@ -793,7 +793,7 @@ inductive error.Error where
 | Continuity : Std.Usize → Std.U64 → error.Error
 
 /-- [max::circuit::{max::circuit::Circuit}::prepare_resistance_patch]:
-    Source: 'src/circuit.rs', lines 467:4-488:5
+    Source: 'src/circuit.rs', lines 467:4-491:5
     Visibility: public -/
 def circuit.Circuit.prepare_resistance_patch
   (allocation : core.result.Result (alloc.vec.Vec Std.I128) error.Error)

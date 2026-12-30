@@ -1,0 +1,149 @@
+= `helena-model::causal` — the streaming-equivalent causal convolutions
+
+:icons: font
+
+The load-bearing primitives for a streaming causal VAE: causal 1D convolutions
+whose block-wise streaming forward is a *bit-exact slice* of their full-sequence
+forward. That single invariant is what lets one set of weights train on whole clips
+and run real-time, block-by-block inference on an audio stream with no quality gap
+between the two. The module owns three roles behind that one invariant: the stride-1
+dilated residual convolution (`CausalConv1d`, the receptive-field workhorse), its
+strided *downsampling* variant (the encoder rate-reducer, the same type with
+`stride > 1`), and the *upsampling* `CausalConvUp1d` (the decoder rate-expander). It
+owns the convolutions and their per-stream memory, nothing else: no multiband split,
+no activation-time normalization, no backbone wiring.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the primitive has the shape it
+has*. The module rustdoc (`mod.rs`) is the API-level "what"; the slice history and
+epic context are `todos.adoc` `SYNTH~1`; the function class it reimplements (from
+paper, never from CC-BY-NC weights or code) is
+link:../../../../docs/lit-review/rave-streaming-continuous-latent-control-surface.md[the streaming RAVE-lineage brief],
+whose §3 names "comfortable causal / cached convolutions in Burn" as the first risk
+to retire before committing to the recipe. This slice retires it.
+====
+
+== The invariant: stream == slice of full
+
+A causal convolution's output at time `t` depends only on inputs at positions
+`<= t`. Make the kernel `Valid` (no library padding) and prepend exactly
+`left_context = (kernel_size - 1) * dilation` samples of history, and the output
+length equals the input length with strict causality. The two forward paths differ
+only in where that history comes from:
+
+* `forward` (training) prepends `left_context` *zeros*: the start-of-signal
+  boundary.
+* `forward_streaming` (inference) prepends the previous block's tail, carried in a
+  `CausalConv1dCache`, and refreshes the cache with this block's tail.
+
+Because both paths feed the same `Valid` convolution the same prefixed buffer,
+each output is the same dot product over the same inputs either way. So
+concatenating the streamed blocks over *any* decomposition of a signal reproduces
+the full-sequence forward to floating-point identity, not approximation. A fresh
+cache holds zeros, so the first streamed block is exactly the full forward's
+start-of-signal boundary; there is no warm-up transient to special-case.
+
+This is the property the module exists to guarantee, so it is pinned by a
+property test (`streaming_equals_full`) over random channel counts, kernels,
+dilations, and block splits, not just by examples. A pointwise kernel
+(`left_context == 0`) has no memory: the history prefix collapses to nothing and
+both paths reduce to the bare convolution, which the test battery covers as its
+degenerate case rather than a separate branch. The strided and upsampling variants
+below preserve this exact invariant, each with its own property test, by *reusing*
+this streaming core rather than re-deriving it.
+
+== Weights are shared and immutable; the cache is per-stream and mutable
+
+The split between `CausalConv1d` (a Burn `Module`) and `CausalConv1dCache` (a plain
+struct) is deliberate and load-bearing. Learnable weights are immutable during
+inference and shared across every concurrent stream; the rolling history is mutable
+state private to one stream. Folding the cache into the `Module` would serialize
+per-stream state into checkpoints and force one model to one stream. Keeping them
+apart means one model drives many independent streams, each owning its cache, and
+the cache never reaches a checkpoint.
+
+`forward` and `forward_streaming` return `Result`. Before convolution, the input
+and all parameters must agree on device, autodiff mode, checkpointing strategy
+and dtype. Streaming also checks the cache placement and shape
+`[batch, channels, left_context]`. A mismatch leaves the history unchanged.
+`reset` zeroes the history and preserves its placement.
+
+== The stack combinator: derived caches, branded to their minter
+
+`CausalStack` is the sequential container the encoder and decoder are built from,
+the refoundation's replacement for the old hand-zipped `Vec<Stage>` /
+`Vec<StageCache>` plumbing that relied on parallel-vector count asserts. It owns an
+ordered `Vec<StackLayer>` (a closed enum over the three primitives, kept an enum so
+the streaming path stays monomorphized), and it *derives* its `CausalStackCache`
+structurally: one slot per layer, all minted together by `empty_cache`, so a
+count mismatch between layers and caches is unrepresentable rather than caught by an
+assert.
+
+A single convolution cannot distinguish two compatible caches by origin.
+Each `CausalStack` stamps its cache with an instance ID from a monotonic
+`AtomicU64`. Clones preserve the ID. A newly constructed stack gets a new ID
+even when the topology matches. Before advancing any slot, `forward_streaming`
+checks the ID, slot count, batch, block alignment and placement of the entire
+stack. A cache from a different instance returns `Error::Validation`.
+
+== Weight normalization is a parameterization, not stream state
+
+`CausalConv1dConfig::weight_normalization` can opt into per-output-channel weight
+normalization (`w = exp(log_g) · v / ||v||`) for training stability. This is a
+reparameterization of the learned kernel, not a normalization over activations or
+time windows, so it does not observe block boundaries and preserves the
+streaming-equals-full invariant. The default `none` keeps the raw Burn `Conv1d`
+parameterization and its existing checkpoint layout; the normalized path adds one
+learned gain per output channel only when the config asks for it. `CausalConvUp1d`
+passes the same policy to its inner stride-1 causal conv, so upsampling inherits the
+same guarantee.
+
+== Downsampling is a stride; upsampling is a structure
+
+The encoder reduces the temporal rate and the decoder raises it, so the backbone
+needs both resampling directions. They are *not* symmetric in how they reach the
+streaming invariant, and the asymmetry is the design.
+
+*Downsampling is a parameter on the same convolution.* A strided `CausalConv1d`
+keeps every `stride`-th window. The full `forward` accepts any non-empty input
+and emits `time.div_ceil(stride)` outputs. Streaming requires a whole number of
+stride periods per block, so every block starts on the same global stride
+grid. A partial period returns `Error::Validation` before history changes.
+
+*Upsampling is a distinct type, because its shuffle is structural.*
+`CausalConvUp1d` is a sub-pixel (polyphase) convolution: a stride-1 `CausalConv1d`
+fans the input out to `channels_out * stride` channels, then a phase shuffle
+interleaves those channels into `stride` consecutive output samples per input frame
+(`out[.., c, t·stride + p] = inner[.., c·stride + p, t]`, a `reshape`/`swap_dims`/
+`reshape`). Two reasons this beats a `ConvTranspose1d`. First, the upsampling is a
+*stateless* reshape over the already-proven stride-1 primitive, so block-wise
+streaming is a bit-exact slice of the full forward *for free* (the cache is just the
+inner conv's), where a true transposed conv would need bespoke stride-phase cache
+bookkeeping. Second, sub-pixel upsampling avoids the checkerboard artifacts
+transposed convs are prone to. The input block length here is unconstrained: the
+input is at the low (latent) rate and each frame expands to exactly `stride`
+outputs, so a block never splits a period. (If a later slice wants the smoother
+output of an overlap-add upsampler, a linear-interp-then-stride-1-conv variant is
+the alternative, the same autodiff-safe lever the `noiseband` amplitude upsampler
+already uses.)
+
+== Boundaries
+
+* Owns the three causal convolutions (stride-1 residual, strided down, sub-pixel up)
+  and their streaming memory. Owns no multiband split (PQMF, `SYNTH-3`), no
+  activation-time normalization or objective (`helena-train`), and no backbone
+  topology.
+* Predicts nothing and conditions on nothing: these are layers, not a model. The
+  causal VAE backbone composes stride-1 residual stacks, strided downsamplers (the
+  encoder, `SYNTH-4c`), and `CausalConvUp1d` upsamplers (the decoder, `SYNTH-4d`)
+  under FiLM conditioning; the decoder's output stage is the `noiseband` filtered-
+  noise synth (`SYNTH-4b`), and the differentiable reconstruction objective the
+  whole backbone trains against is `helena-train::mrstft` (`SYNTH-2`).
+
+== References
+
+* link:../../../../docs/lit-review/rave-streaming-continuous-latent-control-surface.md[Streaming RAVE-lineage brief] — §3 names causal/cached convolutions in Burn as the first primitive to de-risk; `SYNTH-1` answered it for stride-1 and `SYNTH-4a` extends it to the encoder/decoder resampling convs.
+* `todos.adoc` `SYNTH~1` (`SYNTH-1`/`SYNTH-4a` here; `SYNTH-2` MR-STFT loss and `SYNTH-4b` NoiseBand synth landed; the causal encoder `SYNTH-4c` and decoder+VAE wiring `SYNTH-4d` consume these convs next).
+* Companion primitives: link:../noiseband/mod.adoc[`helena-model::noiseband`] is the decoder output stage these upsamplers feed; link:../../../helena-train/src/diffusion/mod.adoc[`helena-train`] hosts the differentiable MR-STFT reconstruction loss (`SYNTH-2`) the backbone trains against.
+* The `streaming-intent` direction (real-time latent-controlled synthesis; diffusion and tokens ruled out) is why *causal* convolutions, trained as causal, are the primitives rather than an export-time streamabilization of a non-causal model.

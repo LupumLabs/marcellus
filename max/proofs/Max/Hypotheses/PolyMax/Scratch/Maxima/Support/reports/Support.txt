@@ -1,0 +1,213 @@
+REPORT  (GK) for one-sided configurations, hence T1          19 Dec 2026
+scratch: /Volumes/helio-clytie/scratch/max/tmp/max.XqJaaw2x
+labels: Paper / Sketch / Float (program + command) / Conjecture / Lean (lake env lean, file) / Refuted
+
+0. OUTCOME
+(GK) is proved for one-sided configurations, in a stronger pointwise form, and T1 follows without
+the word "nondegenerate".  The proof uses only the sweep representation P = int (lam.y)^(-1/2) dnu,
+nu >= 0, and one explicit algebraic identity (Theorem A).  The algebra, Loewner's positivity and the
+pairing with the Hessian are checked in Lean (lean/Full.lean: GKCore.source_certificate,
+GKCore.A1_pairing, GKCore.A2_pairing, GKCore.gk_abstract; no sorry; axioms propext, Classical.choice,
+Quot.sound).  The analytic frame (sweep, differentiation under the integral, the derivative
+formulas of 3.2, the strict forms) is Paper, every step written below.  All statements were tested end to end in Float on one-sided planar configurations,
+m = 1, 2, 4, 8, generic and near-degenerate, with zero violations; the two-sided control fails.
+
+1. NOTATION
+H+ = {x = (x1,x2), x2 > 0};  a = (-1,0), b = (1,0);  r_a, r_b the distances to a, b;
+u = (u_a,u_b) = (1/r_a, 1/r_b), a real-analytic diffeomorphism of H+ onto an open set U of (0,inf)^2
+(grad u_a, grad u_b are parallel only on the line ab; r_a, r_b determine x in H+).
+mu: a finite positive Borel measure on the closed lower half-space L = {(x1,x2,z) in R^3 : x2 <= 0};
+P(x) = int |x - p|^-1 dmu(p) for x in H+ (the plane is z = 0).  Planar one-sided configuration:
+mu = sum q_k delta_{p_k}, q_k > 0, p_k in the open lower half-plane.
+F = grad_u P,  Hess_u P (derivatives in the chart u);  K = {Hess_u P < 0 (negative definite)},
+K0 = {Hess_u P <= 0 (negative semidefinite)}.
+D(x1 -> x2) = P(x1) + <F(x1), u(x2) - u(x1)> - P(x2).   (GK) is D(x1 -> x2) >= 0 on K x K.
+Indices a, b, c.  E(x) = (u_a, u_b, 1).  rho_i = E_i(x2)/E_i(x1), so rho_c = 1;  t_i = 1/rho_i.
+Edge weights at x (u-derivatives of P at x):
+  W_ab = u_a u_b P_ab / 3,  W_ac = -u_a (u_a P_aa + u_b P_ab)/3,  W_bc = -u_b (u_a P_ab + u_b P_bb)/3,
+  Q_x(d) = W_ab (d_a-d_b)^2 + W_ac (d_a-d_c)^2 + W_bc (d_b-d_c)^2,  d in R^3.
+Kernels, for x, y > 0, with S5(x,y) = x^4 + x^3 y + x^2 y^2 + x y^3 + y^4 = (x^5-y^5)/(x-y):
+  A1(x,y) = (x-y)^2 (x+y)(2x^2+xy+2y^2) / (2 S5) = x + y - (5/2) xy (x^4-y^4)/(x^5-y^5),
+  A2(x,y) = (x-y)^2 (x^2+3xy+y^2) / (2 S5)       = 1/2 - (5/2) x^2 y^2 (x-y)/(x^5-y^5).
+Wall: Sigma = {(c, 0, z)} in R^3, the plane through the line ab orthogonal to the plane of H+.
+y(x) = (r_a^2, r_b^2, 1).  For om = (c,0,z) in Sigma put lam(om) = ((1-c)/2, (1+c)/2, c^2 + z^2 - 1).
+
+2. STATEMENTS
+THEOREM 1 (pointwise certificate) [Paper; algebra in Lean; Float].  For mu as above and ALL x1, x2 in H+,
+   D(x1 -> x2) >= sum_{i<j} A1(rho_i,rho_j) W_ij(x1) + sum_{i<j} A2(rho_i,rho_j) W_ij(x2).
+If x1 != x2 and mu charges the open half-space {x2 < 0}, the inequality is strict.
+THEOREM 2 (GK, strong form) [Paper; for finitely many wall sources, given the formulas of 3.2: Lean GKCore.gk_abstract].  If Hess_u P(x1) <= 0 and Hess_u P(x2) <= 0 then D(x1 -> x2) >= 0.
+If moreover x1 != x2 and (x1 in K, or mu charges the open half-space) then D(x1 -> x2) > 0.
+COROLLARY 3 (T1, strong form) [Paper].  Let mu charge the open half-space (every planar one-sided
+configuration does).  For x1 != x2 in K0:  <F(x1) - F(x2), u(x1) - u(x2)> < 0.  So F is injective on K0,
+and for all real alpha, beta the function f = P - alpha/r_a - beta/r_b has at most one local maximum
+in H+, degenerate or not.  (For mu carried by the wall the same holds with K0 replaced by K in one
+of the two points.)
+THEOREM A (master inequality) [Lean: GKCore.source_certificate; the sum of squares form Paper + Float].  n >= 1 atoms,
+t_i > 0, c_i real of any sign, l1 = sum c_i > 0, l2 = sum c_i t_i^2 > 0, tau = (l2/l1)^(1/2), rho_i = 1/t_i.
+   Psi := l1^(-3/2) sum c_i rho_i - l2^(-1/2) - l1^(-5/2) sum_{i<j} c_i c_j A1(rho_i,rho_j)
+          - l2^(-5/2) sum_{i<j} c_i c_j t_i^2 t_j^2 A2(rho_i,rho_j)
+        = (5/4) l1^(-5/2) tau^-5 sum_{k=0..3} tau^k sum_{i,j} v^k_i v^k_j L_k(t_i,t_j)   >= 0,
+   v^k_i = c_i (t_i - tau) t_i^(3-k),   L_k(t,s) = (t^(k+1) - s^(k+1))/(t^5 - s^5)  (= (k+1) t^(k-4)/5 if t = s).
+Psi = 0 iff for every value th taken by the t_i: th = tau or sum_{i: t_i = th} c_i = 0.
+LEMMA A (round one, max.ppAZeYjO) [Paper].  K open in the chart, P of class C^2 on K, Hess_u P
+invertible on K, (GK) on K x K.  Then F is injective on K.
+
+3. PROOFS
+3.1 Sweep [Paper, classical].  For p with p2 < 0 and x with x2 >= 0 in R^3:
+   1/|x-p| = int_Sigma Pois(p,om)/|x-om| dA(om),  Pois(p,om) = |p2| / (2 pi |p-om|^3) > 0, total mass 1,
+because om -> 1/|x-om| is bounded harmonic in {x2 < 0} and continuous up to Sigma, and Pois is the
+Poisson kernel of that half-space with pole p.  Sources on Sigma need no sweep.  So
+   P(x) = int_Sigma |x-om|^-1 dnu(om),  nu = sweep of mu restricted to {x2<0} + mu restricted to Sigma,
+nu >= 0 finite.  Stewart: for x in the plane and om = (c,0,z): |x-om|^2 = lam(om).y(x)
+(expand: (1-c)/2 r_a^2 + (1+c)/2 r_b^2 = |x|^2 + 1 - 2 c x1).  On H+, |x-om| >= x2 > 0.
+On a compact set of H+, |x-om|^2 >= const (1+|om|^2), so the u-derivatives of om -> |x-om|^-1 up
+to order 3 are bounded in om; one may differentiate under the integral.
+3.2 One wall source.  phi(u) = (lam_a u_a^-2 + lam_b u_b^-2 + lam_c)^(-1/2) = l^(-1/2), l = |x-om|^2.
+With c_i = lam_i y_i(x) (so c_c = lam_c, l = c_a+c_b+c_c):
+   phi_a = lam_a u_a^-3 l^(-3/2),  u_a u_b phi_ab = 3 c_a c_b l^(-5/2),  u_a^2 phi_aa = 3 c_a (c_a - l) l^(-5/2),
+hence W_ij = c_i c_j l^(-5/2) for the three edges (for ac: u_a(u_a phi_aa + u_b phi_ab) = -3 c_a c_c l^(-5/2)).
+For two points put c_i = lam_i y_i(x1), l1 = |x1-om|^2, l2 = |x2-om|^2 = sum c_i t_i^2 (t_i^2 = y_i(x2)/y_i(x1)).
+Then D_om(x1 -> x2) = l1^(-3/2) sum c_i rho_i - l2^(-1/2)  (use phi - u.grad phi = lam_c l^(-3/2)),
+W_ij(x1) = l1^(-5/2) c_i c_j,  W_ij(x2) = l2^(-5/2) c_i c_j t_i^2 t_j^2.  So
+   D_om - sum A1 W(x1) - sum A2 W(x2) = Psi  of Theorem A with n = 3, and l1, l2 > 0.  The c_i have
+no sign: lam_c < 0 inside the unit circle of Sigma, lam_a or lam_b < 0 for |c| > 1.
+3.3 Proof of Theorem A.
+(i) A1(x,x) = A2(x,x) = 0 and both are symmetric, so sum_{i<j} = (1/2) sum_{i,j}.  With t = 1/x, s = 1/y:
+   xy(x^4-y^4)/(x^5-y^5) = (t^4-s^4)/(t^5-s^5) = L_3(t,s),   x^2y^2 (x-y)/(x^5-y^5) = t^2 s^2 L_0(t,s),
+and L_3(t,t) = 4/(5t), L_0(t,t) = 1/(5t^4).  Put  AA = sum_{i,j} c_i c_j L_3(t_i,t_j),
+GG = sum_{i,j} c_i c_j t_i^4 t_j^4 L_0(t_i,t_j).  Then
+   sum_{i<j} c_i c_j A1 = l1 sum c_i rho_i - (5/4) AA,     sum_{i<j} c_i c_j t_i^2 t_j^2 A2 = l2^2/4 - (5/4) GG,
+   Psi = (5/4) [ l1^(-5/2) AA - l2^(-1/2) + l2^(-5/2) GG ] = (5/4) l1^(-5/2) tau^-5 [ tau^5 AA - tau^4 l1^2 + GG ].
+(ii) Core identity (polynomial, no relation between t, s, u is used; Lean core_identity):
+   u^5 h3(t,s) - u^4 S5(t,s) + t^4 s^4 = (t-u)(s-u) S33(t,s,u),
+   h3 = t^3+t^2 s+t s^2+s^3,  S33 = t^3 s^3 + u t^2 s^2 (t+s) + u^2 ts (t^2+ts+s^2) + u^3 h3.
+Dividing by S5(t_i,t_j) and summing with c_i c_j:
+   tau^5 AA - tau^4 l1^2 + GG = sum_{i,j} c_i (t_i-tau) c_j (t_j-tau) S33(t_i,t_j,tau)/S5(t_i,t_j),
+and S33/S5 = sum_k tau^k (ts)^(3-k) L_k(t,s).  (This holds for every tau >= 0.)
+(iii) Loewner.  L_k(t,s) is the divided difference of f(x) = x^((k+1)/5) at x = t^5, s^5, and for 0 < th < 1
+   (x^th - y^th)/(x - y) = (sin(pi th)/pi) int_0^inf r^th / ((r+x)(r+y)) dr   (also for x = y: th x^(th-1)),
+so sum_{i,j} v_i v_j L_k(t_i,t_j) = (sin(pi th)/pi) int_0^inf r^th ( sum_i v_i/(r+t_i^5) )^2 dr >= 0, and it
+vanishes iff sum_{i: t_i = th'} v_i = 0 for every value th' (partial fractions).  This gives Psi >= 0 and
+the equality case.  QED.
+3.4 The Hessian as a form on the triangle.  From 3.2 by linearity, for every x in H+ and v in R^2,
+   -(1/3) Hess_u P(x)[v,v] = Q_x(d),  d = (v_a/u_a, v_b/u_b, 0)
+(compare coefficients: d_a d_b: -2 W_ab; d_a^2: W_ab + W_ac = -u_a^2 P_aa/3).  Q_x(d + s(1,1,1)) = Q_x(d).
+So Hess_u P(x) <= 0 iff Q_x >= 0 on R^3, and Hess_u P(x) < 0 iff Q_x(d) > 0 for all non-constant d.
+Pairing.  A1(x,y) = k1(x,x) + k1(y,y) - 2 k1(x,y) with k1(x,y) = (5/4) L_3(1/x,1/y), k1(x,x) = x;
+A2(x,y) = k2(x,x) + k2(y,y) - 2 k2(x,y) with k2(x,y) = (5/4) x^2 y^2 (x-y)/(x^5-y^5), k2(x,x) = 1/4.
+k1, k2 are positive semidefinite kernels (Loewner as in (iii), for x^(4/5) at 1/x^5 and x^(1/5) at x^5).
+So for the three numbers rho_a, rho_b, rho_c there are points phi_a, phi_b, phi_c of R^3 with
+A1(rho_i,rho_j) = |phi_i - phi_j|^2 (Gram vectors), and  sum_{i<j} A1(rho_i,rho_j) W_ij(x) = sum_m Q_x(phi^m),
+phi^m the m-th coordinates.  Same for A2.  Hence the right side of Theorem 1 is >= 0 when both
+Hessians are <= 0, and its first term is > 0 when x1 in K unless phi_a = phi_b = phi_c, i.e. (A1(x,y) > 0
+for x != y) rho_a = rho_b = rho_c = 1, i.e. x2 = x1.
+3.5 Proof of Theorem 1, Theorem 2, Corollary 3.  Integrate 3.2 + Theorem A (n = 3) against nu >= 0:
+Theorem 1.  Strictness: let x1 != x2; then (t_a,t_b,1) takes at least two values, at most one of them
+equals tau(om), so Psi_om = 0 forces a group sum of the c_i(om) to vanish: om lies on one of the lines
+c = 1, c = -1, (1-c) y_a + (1+c) y_b = 0 or on one of the circles lam_c = 0, lam_a y_a + lam_c = 0,
+lam_b y_b + lam_c = 0 of Sigma (y = y(x1)).  This set is null for the area of Sigma and the sweep of a
+positive mass in {x2 < 0} has a positive density on Sigma.  Theorem 2 is Theorem 1 + 3.4.
+Corollary 3: D(x1 -> x2) + D(x2 -> x1) = <F(x1) - F(x2), u(x2) - u(x1)>, and both terms are > 0.
+Maxima: at a critical point of f, grad_u(P - alpha u_a - beta u_b) = 0, i.e. F(x) = (alpha,beta); a local
+maximum of f is a local maximum of P - alpha u_a - beta u_b on U, so Hess_u P <= 0 there (x in K0).
+Two distinct local maxima would be two points of K0 with the same F.  QED.
+3.6 Lemma A in full.  Let F(u1) = F(u2) = g, u1, u2 in K.  (GK) both ways gives
+P(u2) - g.u2 = P(u1) - g.u1.  Put G(u) = P(u) + <F(u), u2 - u> - P(u2) on K.  By (GK) G >= 0 on K,
+and G(u1) = 0, so u1 is a minimum of G on the open set K and grad G(u1) = 0.  But
+grad G(u) = Hess_u P(u)(u2 - u).  As Hess_u P(u1) is invertible, u2 = u1.  QED.
+Hypotheses on K: P is real analytic on H+ and u is an analytic chart, so P is C^2 in the chart;
+K is open (strict inequalities on continuous functions: trace < 0, det > 0); the Hessian is negative
+definite, hence invertible, on K by definition.  With Theorem 2 the lemma applies; Corollary 3
+does not need it (the strict form gives injectivity directly, on K0).
+
+4. FLOAT EVIDENCE (Lean 4 Float programs, pinned toolchain; build: ./build.sh NAME BIN parts...)
+F1 [Float] Theorem A, identity and sum of squares, signed weights, n = 2..8.
+   ./build.sh MI mi LPLib.lean SciLib.lean MIMain.lean ; log mi_runs.log
+   ./mi 2 40000 1 0 ; ./mi 3 40000 2 0 ; ./mi 4 40000 3 0 ; ./mi 6 40000 4 0 ; ./mi 8 40000 7 0
+   max |Psi - quadratic form| / (sum of absolute terms) <= 6.4e-15; min Psi/(abs. scale) >= -1.5e-16; negatives 0.
+   ./mi 3 400 5 20000 ; ./mi 5 400 6 20000  (integral form of 3.3(iii) by quadrature): difference <= 1.8e-14.
+F2 [Float] Theorem 1, Theorem 2, Corollary 3 end to end (x-jets -> u-Hessian by the chain rule, no use
+   of the sweep).  ./build.sh GK2 gk2 LPLib.lean SciLib.lean Jets.lean GK2Main.lean ; log gk2_runs.log
+   ./gk2 M 60 SEED 3000 MODE for M = 1, 2, 4, 8 and MODE = 0 generic planar one-sided, 1 positives at depth
+   1e-6..1e-2 under the line, 2 clustered positions with charges 1e-4..1e2, 3 sources in the lower
+   half-space off the plane, 4 wall sources, 5 positives right below a or b, 6 deep sources.
+   28 runs, 360000 ordered pairs each: min (D - c1 - c2)/(sum of absolute terms) between -5.9e-17 and
+   8.4e-11, none below -1e-9.  Pairs in K x K (up to 224806 per run, 1.7 million in all): GK failures 0,
+   monotonicity failures 0 (min cosine 3.7e-5).  Mode 1 has few points of K (0 to 16 pairs).
+   Control ./gk2 2 60 77 3000 7 (positives on both sides): 137607 of 360000 pairs violate Theorem 1
+   (min -0.9998), so the test has power and the certificate is special to one side.
+F3 [Float] earlier runs of the same inequality with another driver: ./pci 1 300 1 2000 0, ./pci 3 300 2 2000 0,
+   ./pci 6 200 3 2000 0 (1.6 million pairs, 0 violations); ./pci 2 300 5 2000 1 control, 252721 violations.
+F4 [Float] the certificate exists for every tested pair against all positive wall measures (an LP on a
+   grid of wall sources with dipoles at the vertices): ./cert1 40 1, optimum >= 0 in 40 of 40, both dual
+   forms of rank one.  ./mu0 300 1 80 3.0: Psi >= 0 for n = 3 on a grid of real weights, 300 triples.
+
+5. LEAN (checked: cd /Users/alp/max/proofs && lake env lean <file>; no error, no warning, no sorry)
+lean/Core.lean (algebra, 158 lines)   lean/Full.lean (everything below, 697 lines; parts: Core.lean,
+LoewnerPart.lean, DefectPart.lean, SourcePart.lean, PairingPart.lean, CapPart.lean)
+   GKCore.core_identity   u^5 h3 - u^4 S5 + t^4 s^4 = (t-u)(s-u) S33                              [Lean]
+   GKCore.A1_eq, A2_eq, kernelA_inv, kernelG_inv   the closed forms of 3.3(i), 3.4               [Lean]
+   GKCore.master_identity   tau^5 AA - tau^4 (sum c)^2 + GG = sum c_i(t_i-tau) c_j(t_j-tau) S33/S5 [Lean]
+   GKCore.gram_mul_sub, gram_self, gram_psd   for 0 < p < 1 the divided difference of x^p, with the
+        derivative p x^(p-1) on the diagonal, is a Gram kernel, hence positive semidefinite on any
+        finite family of positive nodes (from Real.rpow_eq_const_mul_integral and
+        Real.integrableOn_rpowIntegrand_01_Ioi; the diagonal by two one-sided slopes)             [Lean]
+   GKCore.loewnerPSD   the four kernels 1/S5, (t+s)/S5, h2/S5, h3/S5 are PSD on positive nodes     [Lean]
+   GKCore.master   any Fintype of atoms, t_i > 0, c_i real, tau >= 0: 0 <= tau^5 AA - tau^4 (sum c)^2 + GG [Lean]
+   GKCore.defect_nonneg   the same in the ratios rho with A1, A2, under tau^2 sum c = sum c rho^-2  [Lean]
+   GKCore.source_certificate   THEOREM A AS STATED, any Fintype of atoms, rho_i > 0, c_i real,
+        l1 = sum c_i > 0, l2 = sum c_i rho_i^-2 > 0:
+        (1/2) sum_{i,j} c_i c_j A1(rho_i,rho_j) / sqrt(l1)^5
+          + (1/2) sum_{i,j} c_i c_j rho_i^-2 rho_j^-2 A2(rho_i,rho_j) / sqrt(l2)^5
+          <= (sum c_i rho_i) / sqrt(l1)^3 - 1 / sqrt(l2)                                          [Lean]
+   GKCore.A1_pairing, A2_pairing   3.4: for any Fintype, rho_i > 0 and weights W with
+        sum_{i,j} W_ij (d_i - d_j)^2 >= 0 for all d:  sum_{i,j} W_ij A1(rho_i,rho_j) >= 0, same for A2
+        (the kernels are integrals of squares of differences, GKCore.gram_pairing)                [Lean]
+   GKCore.gk_abstract   (GK) FOR FINITELY MANY SOURCES, ABSTRACT FORM: sources k with q_k >= 0, real
+        c^k_i, l1^k = sum_i c^k_i > 0, l2^k = sum_i c^k_i rho_i^-2 > 0, rho_i > 0.  If the two forms
+        with weights sum_k q_k c^k_i c^k_j / sqrt(l1^k)^5 and sum_k q_k c^k_i c^k_j rho_i^-2 rho_j^-2 / sqrt(l2^k)^5
+        are nonnegative, then sum_k q_k ((sum_i c^k_i rho_i)/sqrt(l1^k)^3 - 1/sqrt(l2^k)) >= 0.
+        With iota = {a,b,c}, c^k_i = lam^k_i y_i(x1): this is Theorem 2 for atoms on the wall, given
+        the formulas of 3.2 for D and the two Hessians.                                           [Lean]
+   #print axioms for core_identity, master_nonneg, master, defect_nonneg, source_certificate,
+   A1_pairing, A2_pairing, gk_abstract: propext, Classical.choice, Quot.sound.
+Not in Lean (Lean-ready, with the declarations they would use):
+   L2 3.2 for one wall source: the first and second u-derivatives of (lam_a u_a^-2 + lam_b u_b^-2 + lam_c)^(-1/2)
+      (HasDerivAt.rpow_const or Real.sqrt, HasFDerivAt in two variables), then D_om, W_ij by ring;
+      with it gk_abstract is (GK) for finitely many atoms on Sigma (these are the symmetric
+      off-plane charges of Max/Hypotheses/PolyMax/Offplane).
+   L4 the strict forms: A1(x,y) > 0 for x != y (positivity on the closed form), positive
+      definiteness of the Loewner matrices on distinct nodes (partial fractions), then
+      Corollary 3 by linear arithmetic from two instances of Theorem 2.
+   L5 the sweep 3.1 (Poisson integral of the half-space of R^3 applied to 1/|x-om|) is in neither
+      Mathlib nor PolyMax (grep sweep, balayage: only scratch reports).  It is the one analytic
+      input left for planar sources; it can be carried as the hypothesis
+      "P = int (lam.y)^(-1/2) dnu, nu >= 0" exactly as the task states it, with differentiation
+      under the integral (hasFDerivAt_integral_of_dominated_of_fderiv_le); gk_abstract then needs
+      its integral version (same proof, integral_mono instead of Finset.sum_le_sum).
+
+6. TRIED AND DISCARDED
+R1 [Refuted] a Peano kernel on the segment of E with a positive semidefinite 3x3 matrix M(t) built
+   from the two-atom kernels: the identity Psi = int l_t^(-9/2) W^T M(t) W dt holds (error 0 on 200
+   triples) but M(t) is not positive semidefinite: min 2x2 minor ratio -4.41, min det ratio -0.51.
+   ./build.sh Peano peano LPLib.lean PeanoMain.lean ; ./peano 200 1 2000
+R2 [Refuted] a certificate made of the three fourth derivatives d_i^2 d_j^2 alone: the defect does
+   not vanish on E_c^5 E_a^-2 E_b^-2 (value 15.72 P at rho = (1,1,2), by hand), cross terms are needed.
+R3 [Discarded] rank-one certificates along the segment of u (d = rho, 1/rho) or along the ridge
+   directions (d = y2/y1, y1/y2): three tangential conditions at the vertices, two unknowns.
+R4 [Discarded] a maximum principle for D(., x2) on K (D is a supersolution, wrong direction) and the
+   AM-GM bound AA^4 4GG >= l1^10 (drops l2, false for signed weights).
+R5 [Float] two-sided configurations: Theorem 1 fails (controls in F2, F3); (GK) itself did not fail on
+   the 9482 two-sided pairs of K x K sampled, which is no evidence for a proof by this route.
+Proved before the general identity: n = 2 by N(tau) = (tau-1)^2 (r tau - 1)^2 R(tau), R with positive
+coefficients, and by a Peano kernel; both are superseded by Theorem A.
+
+7. REMARKS
+- Theorem A holds for any number of atoms, so the two-point inequality holds for every positive
+  mixture of (sum_i lam_i E_i^-2)^(-1/2) in any number of variables E_i, with the same A1, A2.
+- Theorem 1 does not need x1, x2 in K; K enters only through the sign of the right side.
+- Sources may lie anywhere in the closed half-space x2 <= 0 of R^3, not only in the plane.
+- Files: REPORT.txt, build.sh, LPLib.lean, SciLib.lean, Jets.lean, MIMain.lean, GK2Main.lean, PCIMain.lean,
+  Cert1Main.lean, Mu0Main.lean, PeanoMain.lean, mi_runs.log, gk2_runs.log, lean/Core.lean, lean/Full.lean
+  (and its parts), lean/Full.check.log (output of the last lake env lean).

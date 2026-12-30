@@ -1,0 +1,405 @@
+VERIFIER REPORT: independent recheck of the 'climb' crest records (max.qJM8pI2z)   19 Dec 2026
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.260RWj9J        Repository not touched.
+
+PROGRAM (own code, nothing reused from max.qJM8pI2z except the CFG lines in recs.txt = their records.txt)
+  V.lean -> ./v   (Lean 4 Float, toolchain v4.31.0: lean -c V.c V.lean && leanc -O2 V.c -o v)
+  Usage: ./v recs.txt NBOX NSHELL SEED MODE LINE    MODE = plain | no4 | rot | force4
+  - Own decimal parser (Float.ofScientific), splitmix64 RNG.
+  - 3-D Newton on grad V = 0 (Cramer 3x3 solve, step capped at 0.3 * distance to nearest site,
+    150 iterations, accepted after 3 consecutive iterates with |grad| <= 1e-14 * sum|q|/r^2).
+  - Starts: (A) NBOX box starts at 0.75L, 2L, 6L, half of them with log-flattened z (|z| = L e^{-20U});
+    (B) NSHELL starts per site on shells of log-uniform radius 1e-9 L .. 2 L (half flattened in z);
+    (C) NSHELL/4 starts per site pair along the segment with log-scale offsets;
+    (D) re-seeding: 60 starts around every found equilibrium (radius dmin * e^{-9U}), iterated
+        until no new point appears.  (This stage is new relative to their code.)
+  - Dedup 1e-7 * distance to nearest site.  Jacobi eigenvalues.  Classification:
+    light if W/sum|w| < -1e-9, W0 if |W/sum|w|| <= 1e-9, heavy otherwise.  Crest = index 2 and
+    (light or W0).  u-dedup with relative tolerance 1e-7 (mirror pairs count once).
+  - Nondegeneracy: ratio = min|eig|/max|eig| for every equilibrium; Kantorovich number
+    h = |H^-1 g| * Lip / min|eig| with Lip = sum 24|q_i|/(d_i/2)^4 (bound on the third
+    derivative of V on the ball of radius d/2); h << 1/2 means a unique nondegenerate zero
+    within 2|H^-1 g| (~1e-16) of the printed point, so eigenvalue signs and the sign of W are
+    those printed.  maxKantorovich is the largest h over the census.
+  - Degree check: idx1 - idx2 = sign(Q) - (m - 2).
+  - Coplanar identity (per side z > 0): n21 - n12 = 2 - [Q<0] + M - S.
+  - 4-D census off R^3 (non-coplanar only): Newton in (x, s = t^2 > 0) on grad_x V4 = 0, W4 = 0,
+    6000 starts, 4-D Hessian index; Morse: c - h + sum (-1)^idx4 = -1 - [Q>0].
+    Validation of the 4-D solver: mode force4 on the coplanar m=2 config finds the expected circle
+    of 4-D equilibria (z^2 + t^2 = 0.0669928^2) of the off-plane W=0 crest pair (out/force4 not kept;
+    command: ./v recs.txt 300 300 5 force4 1).  So "0 off-R^3 points" is a real negative.
+  - rot mode: random rotation, translation (0.31,-0.27,0.13), scale 1.7 of the sites, charges x3
+    (all classifications are invariant), to test Float robustness.
+
+COMMANDS
+  for i in 0..12: ./v recs.txt 2000 2000 11 plain $i > out/s1_$i.txt     (seed 11)
+                  ./v recs.txt 5000 4000 23 plain $i > out/s2_$i.txt     (seed 23)
+                  ./v recs.txt 2000 2000 31 rot   $i > out/rot_$i.txt    (rigid motion + scaling)
+  for i in 9..12: ./v recs.txt 10000 8000 47 no4 $i > out/s3_$i.txt      (dense, m = 5)
+
+VERDICT SUMMARY  [Float]
+  All 13 configurations of records.txt reproduce exactly, with every seed and in rotated form:
+  same number of equilibria, same index split, same light/W0/heavy split, same crest u-count,
+  degree check true, coplanar identity true (coplanar ones), Morse relation true with zero 4-D
+  off-R^3 equilibria (non-coplanar ones), no index 0 or 3, minRatio equal to theirs to 9 digits,
+  maxKantorovich <= 1e-5 everywhere.  Crest positions agree with theirs to about 12 digits.
+  No mistake found: no site mistaken for an equilibrium (min distance to a site >= 4e-5 for all
+  equilibria; Kantorovich certifies each), no duplicates (min separation 7e-6 >> 1e-16 radius),
+  no degenerate crest (smallest ratio 0.00998, m5c9b/m5g9b), W sign of the weakest strict crest
+  (W/sum|w| = -1.7e-7, absolute W = -6.2e-8) far above the Float error (~1e-17).
+  Counts: m=2: 3 (3 strict); m=3: 5 (cop 3 strict + 2 W0 pairs; GP 5 strict);
+          m=4: 7 (cop 4 + 3 pairs; GP 7 strict); m=5: 9 (cop 5 + 4 pairs; GP 9 strict).
+
+  Remarks on their claims (not errors in the records):
+  - C5 is labelled Paper.  The Poincare-Hopf part S_all = M + mins + m + 1 is a correct short
+    argument (sites and infinity are index +1 poles of grad f on the sphere, Q != 0), and my
+    censuses agree with it (e.g. m5c9b: S = 11, M = 5, mins = 0, m = 5).  But the crest formula
+    crests = M + (m-1) + [Q<0] + (n21 + mins - S_heavy) uses the coplanar identity C6, which is
+    Float only; so that formula is Paper-conditional-on-a-Float-identity, i.e. Float overall.
+  - "c(m) = 2m - 1" is a lower bound found by search (Float), not a determined maximum; C9 is
+    correctly labelled Conjecture.
+  - The census completeness is guarded by the degree check and, for non-coplanar, the Morse
+    relation; a missed light (index1, index2) pair would pass both, so missed points can only
+    make c(m) larger than reported.  My independent start design (incl. re-seeding) found no
+    extra point in any record.
+
+PER-RECORD DETAILS
+------------------------------------------------------------------------------------------------
+RECORD line 0:  m2 record k=11663
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=1.30933636120507e-4 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=2.06128790760482e-4 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=-5.54878242025544e-4 q=1.0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=2.17815815144555e-4 q=4.69042628055609e-3
+  [s1] n=4 m=2 Q=3.27254541770918e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=9 idx0=0 idx1=5 idx2=4 idx3=0 | light(1,2)=(5,3) W0(1,2)=(0,0) heavy(1,2)=(0,1) | crestU=3 strictU=3 | degree 1 vs 1: true | minRatio=1.08650273607957e-1 maxKantorovich=9.40073322158266e-10 minSeparation=4.05998826194183e-2
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 3-5+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=4 m=2 Q=3.27254541770918e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=9 idx0=0 idx1=5 idx2=4 idx3=0 | light(1,2)=(5,3) W0(1,2)=(0,0) heavy(1,2)=(0,1) | crestU=3 strictU=3 | degree 1 vs 1: true | minRatio=1.08650273607953e-1 maxKantorovich=9.55477958326468e-10 minSeparation=4.05998826194266e-2
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 3-5+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=4 m=2 Q=9.81763625312754e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=9 idx0=0 idx1=5 idx2=4 idx3=0 | light(1,2)=(5,3) W0(1,2)=(0,0) heavy(1,2)=(0,1) | crestU=3 strictU=3 | degree 1 vs 1: true | minRatio=1.08650273607949e-1 maxKantorovich=7.16372934488548e-10 minSeparation=6.90198004529562e-2
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44432380696057e0, 2.69274615841739e-2, 2.60990766178721e-3) W=-3.09886612153322e-2 Wrel=-1.25257870165747e-1 eig=(-2.45817917696013e-2, -6.40697068451838e-3, 3.09887624541196e-2) ratio=2.06751421390390e-1 V=7.23684139889852e-2 u=(6.28662011456968e-1, 5.79194020824236e-1) |g|rel=6.87729667252240e-17 kant=4.05541849133365e-11 dmin=8.84126380609595e-1 hits=1518
+  CREST idx=2 light x=(-1.24099709919870e0, -6.23308806563052e-1, 5.51374876582322e-2) W=-1.59480942663166e-3 Wrel=-4.55688947924944e-3 eig=(-2.08786968746534e-2, -3.66653511788919e-3, 2.45452319925427e-2) ratio=1.49378711067109e-1 V=7.22231266059626e-2 u=(5.24373121899763e-1, 6.61495048096378e-1) |g|rel=1.50539476550335e-16 kant=6.95158656315260e-10 dmin=4.36959219834112e-1 hits=1024
+  CREST idx=2 light x=(-1.34971510416213e0, -6.16265809843907e-1, 5.58171414175315e-3) W=-1.41246560157459e-2 Wrel=-5.09393289004804e-2 eig=(-9.78579658816169e-3, -4.35178986174653e-3, 1.41375864499083e-2) ratio=3.07817029247928e-1 V=7.22349295595732e-2 u=(5.08685462421757e-1, 6.18647222441208e-1) |g|rel=8.86844423931528e-17 kant=1.63030835374216e-10 dmin=5.41532812753274e-1 hits=404
+  all equilibria (seed 23): see out/s2_0.txt
+------------------------------------------------------------------------------------------------
+RECORD line 1:  m2 record flat
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=0 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=0 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=0 q=1.0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=0 q=4.69042628055609e-3
+  [s1] n=4 m=2 Q=3.27254541770918e-1 planar=true seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=9 idx0=0 idx1=5 idx2=4 idx3=0 | light(1,2)=(5,2) W0(1,2)=(0,2) heavy(1,2)=(0,0) | crestU=3 strictU=2 | degree 1 vs 1: true | minRatio=1.08720679591127e-1 maxKantorovich=3.57513822222529e-10 minSeparation=7.37355726553327e-2
+  [s1] coplanar identity per side: n12=1 n21=0 M=2 S=5: -1 vs -1: true
+  [s2] n=4 m=2 Q=3.27254541770918e-1 planar=true seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=9 idx0=0 idx1=5 idx2=4 idx3=0 | light(1,2)=(5,2) W0(1,2)=(0,2) heavy(1,2)=(0,0) | crestU=3 strictU=2 | degree 1 vs 1: true | minRatio=1.08720679591130e-1 maxKantorovich=8.83350252193208e-10 minSeparation=7.37355726553265e-2
+  [s2] coplanar identity per side: n12=1 n21=0 M=2 S=5: -1 vs -1: true
+  [rot] n=4 m=2 Q=9.81763625312754e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=9 idx0=0 idx1=5 idx2=4 idx3=0 | light(1,2)=(5,2) W0(1,2)=(0,2) heavy(1,2)=(0,0) | crestU=3 strictU=2 | degree 1 vs 1: true | minRatio=1.08720679591122e-1 maxKantorovich=5.06533943748146e-10 minSeparation=1.25350473514046e-1
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44432125477942e0, 2.69197009580217e-2, 4.13383046975821e-44) W=-3.09887442048252e-2 Wrel=-1.25257202857336e-1 eig=(-2.45820438150992e-2, -6.40670038972599e-3, 3.09887442048252e-2) ratio=2.06742820792603e-1 V=7.23685327877933e-2 u=(6.28661867748951e-1, 5.79195971527576e-1) |g|rel=8.38997865383489e-17 kant=4.94792026006963e-11 dmin=8.84115913912468e-1 hits=1516
+  CREST idx=2 light x=(-1.34954241065118e0, -6.16338391167525e-1, -1.92445502864800e-55) W=-1.41117516959482e-2 Wrel=-5.08753793449383e-2 eig=(-9.75190555976256e-3, -4.35984613618552e-3, 1.41117516959482e-2) ratio=3.08951449127136e-1 V=7.22351632775069e-2 u=(5.08700299677066e-1, 6.18711013216932e-1) |g|rel=1.59441737884242e-16 kant=2.92270386724651e-10 dmin=5.41337603271746e-1 hits=268
+  CREST idx=2 W0 x=(-1.23180094863120e0, -6.22434545905154e-1, 6.69928101306211e-2) W=2.08166817117217e-17 Wrel=5.82496183039868e-17 eig=(-2.27722153234134e-2, -6.79814919837732e-3, 2.95703645217907e-2) ratio=2.29897375575729e-1 V=7.22285957654447e-2 u=(5.25932242322197e-1, 6.65324468022485e-1) |g|rel=3.66596281851567e-17 kant=5.18854377724956e-11 dmin=4.29514059071106e-1 hits=1012
+  CREST idx=2 W0 x=(-1.23180094863120e0, -6.22434545905153e-1, -6.69928101306300e-2) W=-7.63278329429795e-17 Wrel=-2.13581933781284e-16 eig=(-2.27722153234134e-2, -6.79814919837884e-3, 2.95703645217923e-2) ratio=2.29897375575767e-1 V=7.22285957654448e-2 u=(5.25932242322198e-1, 6.65324468022485e-1) |g|rel=2.54191184844241e-16 kant=3.59764175373909e-10 dmin=4.29514059071106e-1 hits=913
+  all equilibria (seed 23): see out/s2_1.txt
+------------------------------------------------------------------------------------------------
+RECORD line 2:  m3 cop 5
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=0 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=0 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=0 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=0 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=0 q=2.26032940698105e-6
+  [s1] n=5 m=3 Q=3.27256802100325e-1 planar=true seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,3) W0(1,2)=(0,4) heavy(1,2)=(0,0) | crestU=5 strictU=3 | degree 0 vs 0: true | minRatio=5.68162424518216e-2 maxKantorovich=1.42808188334651e-8 minSeparation=6.09877799423884e-3
+  [s1] coplanar identity per side: n12=2 n21=0 M=3 S=7: -2 vs -2: true
+  [s2] n=5 m=3 Q=3.27256802100325e-1 planar=true seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,3) W0(1,2)=(0,4) heavy(1,2)=(0,0) | crestU=5 strictU=3 | degree 0 vs 0: true | minRatio=5.68162424519906e-2 maxKantorovich=1.77897076020360e-8 minSeparation=6.09877799411641e-3
+  [s2] coplanar identity per side: n12=2 n21=0 M=3 S=7: -2 vs -2: true
+  [rot] n=5 m=3 Q=9.81770406300975e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,3) W0(1,2)=(0,4) heavy(1,2)=(0,0) | crestU=5 strictU=3 | degree 0 vs 0: true | minRatio=5.68162424518509e-2 maxKantorovich=1.21971254398110e-8 minSeparation=1.03679225900305e-2
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447743845947e0, 2.56340384978986e-2, -2.97775923669024e-45) W=-3.09404298653347e-2 Wrel=-1.25072210043362e-1 eig=(-2.46214699452430e-2, -6.31895992009182e-3, 3.09404298653347e-2) ratio=2.04229868414708e-1 V=7.23728490041072e-2 u=(6.28323119621531e-1, 5.79236174526475e-1) |g|rel=1.95816199669040e-16 kant=1.18711685186229e-10 dmin=5.23033826114173e-1 hits=2026
+  CREST idx=2 light x=(-1.36004873982469e0, -6.02422838546915e-1, 4.92643991364194e-47) W=-1.43864552973997e-2 Wrel=-5.25848526307880e-2 eig=(-1.16978792765164e-2, -2.68857602088342e-3, 1.43864552973997e-2) ratio=1.86882450562326e-1 V=7.22473188812774e-2 u=(5.09832221379438e-1, 6.15647483292140e-1) |g|rel=3.83113517853268e-17 kant=1.79876529536403e-10 dmin=1.76764501010827e-1 hits=524
+  CREST idx=2 W0 x=(-1.23263012103686e0, -6.22040141747435e-1, 6.47293536326331e-2) W=4.56178064073276e-17 Wrel=1.27795002204060e-16 eig=(-2.27134694786408e-2, -6.33213586585519e-3, 2.90456053444959e-2) ratio=2.18006675734686e-1 V=7.22360324966252e-2 u=(5.25910396125618e-1, 6.65041169387059e-1) |g|rel=9.83653193046083e-17 kant=1.60075656827934e-10 dmin=3.03244461398223e-1 hits=1068
+  CREST idx=2 W0 x=(-1.23263012103686e0, -6.22040141747433e-1, -6.47293536326398e-2) W=-1.82145964977565e-17 Wrel=-5.10268814504624e-17 eig=(-2.27134694786409e-2, -6.33213586585627e-3, 2.90456053444971e-2) ratio=2.18006675734715e-1 V=7.22360324966252e-2 u=(5.25910396125618e-1, 6.65041169387060e-1) |g|rel=1.64975164401743e-16 kant=2.68473766857984e-10 dmin=3.03244461398224e-1 hits=982
+  CREST idx=2 W0 x=(-1.45352525988833e0, -4.86693839742423e-1, -1.59658047645586e-2) W=6.93889390390723e-18 Wrel=2.70657971118204e-17 eig=(-1.77837769012088e-2, -8.28929451727046e-3, 2.60730714184792e-2) ratio=3.17925509589002e-1 V=7.22436546895435e-2 u=(5.16774366568804e-1, 5.87261258189489e-1) |g|rel=3.58232832640138e-17 kant=4.49928171852409e-11 dmin=4.97481684434129e-2 hits=1083
+  CREST idx=2 light x=(-1.43262021680908e0, -4.90207162022860e-1, -4.68011791795984e-46) W=-1.11116732178844e-2 Wrel=-4.37360896727032e-2 eig=(-1.04395400436218e-2, -6.72133174262689e-4, 1.11116732178844e-2) ratio=6.04889255725124e-2 V=7.22431183820559e-2 u=(5.19910803702744e-1, 5.94449133819429e-1) |g|rel=1.79760892700807e-16 kant=1.77897076020360e-8 dmin=6.75128857713551e-2 hits=281
+  CREST idx=2 W0 x=(-1.45352525988833e0, -4.86693839742424e-1, 1.59658047645562e-2) W=-3.46944695195361e-18 Wrel=-1.35328985559102e-17 eig=(-1.77837769012088e-2, -8.28929451726861e-3, 2.60730714184772e-2) ratio=3.17925509588956e-1 V=7.22436546895435e-2 u=(5.16774366568805e-1, 5.87261258189489e-1) |g|rel=2.41123783181159e-16 kant=3.02843215562728e-10 dmin=4.97481684434129e-2 hits=1042
+  all equilibria (seed 23): see out/s2_2.txt
+------------------------------------------------------------------------------------------------
+RECORD line 3:  m3 general position (heights 1e-5) 5 strict crests
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=-2.74936520689620e-5 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=-3.40807747847820e-5 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=2.65726660776016e-6 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=-2.57187783280631e-5 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=1.16458559109096e-5 q=2.26032940698105e-6
+  [s1] n=5 m=3 Q=3.27256802100325e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,5) W0(1,2)=(0,0) heavy(1,2)=(0,2) | crestU=5 strictU=5 | degree 0 vs 0: true | minRatio=5.67913565425028e-2 maxKantorovich=3.63367482184826e-8 minSeparation=6.16641459469364e-3
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 5-7+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=5 m=3 Q=3.27256802100325e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,5) W0(1,2)=(0,0) heavy(1,2)=(0,2) | crestU=5 strictU=5 | degree 0 vs 0: true | minRatio=5.67913565425252e-2 maxKantorovich=6.26608268194952e-9 minSeparation=6.16641459490817e-3
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 5-7+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=5 m=3 Q=9.81770406300975e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,5) W0(1,2)=(0,0) heavy(1,2)=(0,2) | crestU=5 strictU=5 | degree 0 vs 0: true | minRatio=5.67913565426181e-2 maxKantorovich=7.54064199635172e-9 minSeparation=1.04829048111999e-2
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744406738e0, 2.56340612517600e-2, -1.48962643738353e-4) W=-3.09404297976453e-2 Wrel=-1.25072212086285e-1 eig=(-2.46214692902797e-2, -6.31896080671577e-3, 3.09404300969955e-2) ratio=2.04229895541412e-1 V=7.23728487320031e-2 u=(6.28323121063528e-1, 5.79236169789947e-1) |g|rel=5.31918534568016e-17 kant=3.22470385663601e-11 dmin=5.23033872803260e-1 hits=2019
+  CREST idx=2 light x=(-1.36004920188143e0, -6.02422478624827e-1, -3.01591459232781e-4) W=-1.43864860771021e-2 Wrel=-5.25850087397094e-2 eig=(-1.16979629065662e-2, -2.68855396238102e-3, 1.43865168689473e-2) ratio=1.86880117464997e-1 V=7.22473182972181e-2 u=(5.09832214326990e-1, 6.15647324193122e-1) |g|rel=1.89825199640631e-16 kant=8.91265618929107e-10 dmin=1.76764192859021e-1 hits=531
+  CREST idx=2 light x=(-1.23304896077380e0, -6.22077435327616e-1, -6.42116543697832e-2) W=-7.39457103016689e-5 Wrel=-2.07350484755269e-4 eig=(-2.26256859664366e-2, -6.18698758489440e-3, 2.88126735513309e-2) ratio=2.14731464397847e-1 V=7.22357264176522e-2 u=(5.25840150444259e-1, 6.64866801989352e-1) |g|rel=4.80210309319905e-17 kant=8.16632552043891e-11 dmin=3.02783206267478e-1 hits=1020
+  CREST idx=2 light x=(-1.45318769711826e0, -4.86676577921443e-1, -1.57194287085204e-2) W=-2.71465337003115e-4 Wrel=-1.05939689997444e-3 eig=(-1.75217238290295e-2, -7.87024191722313e-3, 2.53919657462527e-2) ratio=3.09950084049109e-1 V=7.22435871331414e-2 u=(5.16839824298595e-1, 5.87378671948433e-1) |g|rel=1.04768564377425e-16 kant=1.44016756364030e-10 dmin=4.99919809405749e-2 hits=1140
+  CREST idx=2 light x=(-1.43259535154226e0, -4.90220311367911e-1, -3.82118804374988e-4) W=-1.11197013122829e-2 Wrel=-4.37673625818745e-2 eig=(-1.04451491284068e-2, -6.76424189543392e-4, 1.11215733179502e-2) ratio=6.08209081759721e-2 V=7.22431176359632e-2 u=(5.19912712213461e-1, 5.94457456577789e-1) |g|rel=6.41643360009849e-17 kant=6.26608268194952e-9 dmin=6.75380262116681e-2 hits=316
+  all equilibria (seed 23): see out/s2_3.txt
+------------------------------------------------------------------------------------------------
+RECORD line 4:  m3 general position (heights 1e-4) 5 strict crests
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=-7.37746905926956e-5 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=-1.54055501283288e-4 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=-2.64692033822873e-4 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=-1.39867849906208e-4 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=-6.17742877714241e-5 q=2.26032940698105e-6
+  [s1] n=5 m=3 Q=3.27256802100325e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,5) W0(1,2)=(0,0) heavy(1,2)=(0,2) | crestU=5 strictU=5 | degree 0 vs 0: true | minRatio=5.66931755998402e-2 maxKantorovich=1.48013332762572e-8 minSeparation=6.44952210337385e-3
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 5-7+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=5 m=3 Q=3.27256802100325e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,5) W0(1,2)=(0,0) heavy(1,2)=(0,2) | crestU=5 strictU=5 | degree 0 vs 0: true | minRatio=5.66931755999127e-2 maxKantorovich=1.62584357397518e-8 minSeparation=6.44952210346580e-3
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 5-7+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=5 m=3 Q=9.81770406300975e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=14 idx0=0 idx1=7 idx2=7 idx3=0 | light(1,2)=(7,5) W0(1,2)=(0,0) heavy(1,2)=(0,2) | crestU=5 strictU=5 | degree 0 vs 0: true | minRatio=5.66931755999639e-2 maxKantorovich=1.40799469105639e-8 minSeparation=1.09641875758711e-2
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447752666269e0, 2.56340756108258e-2, 2.95301990960703e-4) W=-3.09404235004578e-2 Wrel=-1.25072215340408e-1 eig=(-2.46214651988898e-2, -6.31896087867088e-3, 3.09404260775608e-2) ratio=2.04229924398282e-1 V=7.23728453706969e-2 u=(6.28323082359512e-1, 5.79236123347518e-1) |g|rel=1.00611947885146e-16 kant=6.09949749149269e-11 dmin=5.23033975542546e-1 hits=2028
+  CREST idx=2 light x=(-1.23388522770642e0, -6.22155462350338e-1, 6.29662330907961e-2) W=-2.21422818364324e-4 Wrel=-6.22072227895858e-4 eig=(-2.24504949371142e-2, -5.89633156921008e-3, 2.83468265063244e-2) ratio=2.08006761105853e-1 V=7.22351376253577e-2 u=(5.25699480396772e-1, 6.64517524689284e-1) |g|rel=2.46505215790780e-17 kant=4.59360100253716e-11 dmin=3.01827278160107e-1 hits=1117
+  CREST idx=2 light x=(-1.36005279414501e0, -6.02419802881538e-1, 6.97259083969030e-4) W=-1.43867201879559e-2 Wrel=-5.25862077454645e-2 eig=(-1.16986107753553e-2, -2.68836931104053e-3, 1.43869800863959e-2) ratio=1.86861265873482e-1 V=7.22473131037002e-2 u=(5.09832138939999e-1, 6.15646068471942e-1) |g|rel=1.25855034582333e-16 kant=5.90985512061607e-10 dmin=1.76761066380289e-1 hits=555
+  CREST idx=2 light x=(-1.43249371175732e0, -4.90274233978770e-1, 8.50530321604276e-4) W=-1.11525051469347e-2 Wrel=-4.38951506759686e-2 eig=(-1.04684955555959e-2, -6.93880230280744e-4, 1.11623757858767e-2) ratio=6.21624144887400e-2 V=7.22431121927768e-2 u=(5.19920462961180e-1, 5.94491432009229e-1) |g|rel=1.75591239924135e-16 kant=1.62584357397518e-8 dmin=6.76411258579586e-2 hits=274
+  CREST idx=2 light x=(-1.45271687508996e0, -4.86653639462482e-1, 1.53367261228641e-2) W=-6.43556881992080e-4 Wrel=-2.51315681305803e-3 eig=(-1.71635062194040e-2, -7.29615803064011e-3, 2.44596642500441e-2) ratio=2.98293466175725e-1 V=7.22434977995751e-2 u=(5.16930684855350e-1, 5.87541841608261e-1) |g|rel=4.73016697031407e-17 kant=7.42579888939926e-11 dmin=5.03339285017700e-2 hits=1269
+  all equilibria (seed 23): see out/s2_4.txt
+------------------------------------------------------------------------------------------------
+RECORD line 5:  m4 cop candidate 7
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=0 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=0 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=0 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=0 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=0 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=0 q=1.02618796317019e-10
+  [s1] n=6 m=4 Q=3.27256802202944e-1 planar=true seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,4) W0(1,2)=(0,6) heavy(1,2)=(0,0) | crestU=7 strictU=4 | degree -1 vs -1: true | minRatio=2.32530696859365e-2 maxKantorovich=6.81867046207973e-7 minSeparation=4.13854106883064e-4
+  [s1] coplanar identity per side: n12=3 n21=0 M=4 S=9: -3 vs -3: true
+  [s2] n=6 m=4 Q=3.27256802202944e-1 planar=true seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,4) W0(1,2)=(0,6) heavy(1,2)=(0,0) | crestU=7 strictU=4 | degree -1 vs -1: true | minRatio=2.32530696845374e-2 maxKantorovich=2.75102275153344e-7 minSeparation=4.13854106857541e-4
+  [s2] coplanar identity per side: n12=3 n21=0 M=4 S=9: -3 vs -3: true
+  [rot] n=6 m=4 Q=9.81770406608832e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,4) W0(1,2)=(0,6) heavy(1,2)=(0,0) | crestU=7 strictU=4 | degree -1 vs -1: true | minRatio=2.32530696912438e-2 maxKantorovich=4.28147617181711e-7 minSeparation=7.03551981804649e-4
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744315243e0, 2.56339818669591e-2, -1.89175292683850e-44) W=-3.09404279016482e-2 Wrel=-1.25072202132642e-1 eig=(-2.46214717590651e-2, -6.31895614258311e-3, 3.09404279016482e-2) ratio=2.04229759286765e-1 V=7.23728491973306e-2 u=(6.28323105414179e-1, 5.79236177007384e-1) |g|rel=4.46248348875039e-17 kant=2.70534089211998e-11 dmin=5.23033769305040e-1 hits=2473
+  CREST idx=2 light x=(-1.36005018882759e0, -6.02420387308302e-1, -3.67505147637677e-51) W=-1.43864701626821e-2 Wrel=-5.25849909040459e-2 eig=(-1.16982093033300e-2, -2.68826085935210e-3, 1.43864701626821e-2) ratio=1.86860350659561e-1 V=7.22473197680653e-2 u=(5.09832483165856e-1, 6.15647091646863e-1) |g|rel=1.38262756264019e-16 kant=6.49312215018786e-10 dmin=1.15718238747267e-1 hits=558
+  CREST idx=2 W0 x=(-1.23263019441470e0, -6.22040104454242e-1, 6.47291708915229e-2) W=3.71918750269828e-17 Wrel=1.04190372364702e-16 eig=(-2.27134616917083e-2, -6.33209655617037e-3, 2.90455582478788e-2) ratio=2.18005675846592e-1 V=7.22360329384766e-2 u=(5.25910394527737e-1, 6.65041144118986e-1) |g|rel=9.23385215450425e-17 kant=1.50269732302402e-10 dmin=2.32247270571613e-1 hits=1243
+  CREST idx=2 W0 x=(-1.45352143745680e0, -4.86695886395180e-1, -1.59604099706559e-2) W=-3.88008852478250e-17 Wrel=-1.51345564936098e-16 eig=(-1.77830534005973e-2, -8.28152387491448e-3, 2.60645772755117e-2) ratio=3.17730987438463e-1 V=7.22436572940924e-2 u=(5.16774674977942e-1, 5.87262527945325e-1) |g|rel=2.22201915984533e-16 kant=2.79602428350188e-10 dmin=3.93967618361643e-2 hits=1204
+  CREST idx=2 W0 x=(-1.23263019441470e0, -6.22040104454240e-1, -6.47291708915234e-2) W=2.93115255088983e-18 Wrel=8.21141379705619e-18 eig=(-2.27134616917083e-2, -6.33209655617048e-3, 2.90455582478788e-2) ratio=2.18005675846596e-1 V=7.22360329384766e-2 u=(5.25910394527738e-1, 6.65041144118987e-1) |g|rel=1.01951313567653e-16 kant=1.65913384158050e-10 dmin=2.32247270571613e-1 hits=1149
+  CREST idx=2 light x=(-1.43224746523318e0, -4.90448755738245e-1, 2.06139651030571e-46) W=-1.12042033425396e-2 Wrel=-4.40911176071373e-2 eig=(-1.05402836360960e-2, -6.63919706443507e-4, 1.12042033425396e-2) ratio=5.92563064187498e-2 V=7.22431241730625e-2 u=(5.19930667908253e-1, 5.94572699326979e-1) |g|rel=2.19014909653870e-16 kant=2.21336730851878e-8 dmin=1.75143309331894e-2 hits=492
+  CREST idx=2 W0 x=(-1.45352143745680e0, -4.86695886395180e-1, 1.59604099706646e-2) W=8.88073811131139e-17 Wrel=3.46399397313056e-16 eig=(-1.77830534005976e-2, -8.28152387492136e-3, 2.60645772755189e-2) ratio=3.17730987438640e-1 V=7.22436572940923e-2 u=(5.16774674977941e-1, 5.87262527945324e-1) |g|rel=1.74742759558599e-17 kant=2.19883342106362e-11 dmin=3.93967618361703e-2 hits=1144
+  CREST idx=2 W0 x=(-1.42123512945295e0, -5.03642082658193e-1, -6.31062444285172e-4) W=5.36029554076833e-16 Wrel=1.99163369497848e-15 eig=(-1.33536982521684e-2, -5.98729352283885e-3, 1.93409917750074e-2) ratio=3.09564969185070e-1 V=7.22430836280513e-2 u=(5.19289898879478e-1, 5.98030622176581e-1) |g|rel=9.76340578490367e-17 kant=3.39499062908354e-9 dmin=1.96012163310310e-3 hits=809
+  CREST idx=2 W0 x=(-1.42123512945295e0, -5.03642082658192e-1, 6.31062444287458e-4) W=1.37043154602168e-15 Wrel=5.09187902599677e-15 eig=(-1.33536982521772e-2, -5.98729352286753e-3, 1.93409917750448e-2) ratio=3.09564969185953e-1 V=7.22430836280512e-2 u=(5.19289898879478e-1, 5.98030622176581e-1) |g|rel=7.94931506766525e-17 kant=2.76418401085285e-9 dmin=1.96012163310308e-3 hits=871
+  CREST idx=2 light x=(-1.42095573902556e0, -5.02400216519163e-1, 5.12417104689456e-46) W=-9.97078430074479e-3 Wrel=-3.84374918806802e-2 eig=(-9.69032901487910e-3, -2.80455285865704e-4, 9.97078430074479e-3) ratio=2.81277056454581e-2 V=7.22430831724315e-2 u=(5.19589476317746e-1, 5.98173550112902e-1) |g|rel=1.66328884044688e-17 kant=5.29975112338186e-8 dmin=3.02384128294171e-3 hits=175
+  all equilibria (seed 23): see out/s2_5.txt
+------------------------------------------------------------------------------------------------
+RECORD line 6:  m4 general position (heights 1e-6) 7 strict crests
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=-8.43914054304122e-7 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=8.41605822557253e-7 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=-1.00052321236882e-7 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=7.58210341252790e-7 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=-2.58969761492425e-6 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=3.82472625214700e-6 q=1.02618796317019e-10
+  [s1] n=6 m=4 Q=3.27256802202944e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.32499102253310e-2 maxKantorovich=4.42426676872964e-7 minSeparation=4.13785955250617e-4
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 7-9+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=6 m=4 Q=3.27256802202944e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.32499102292842e-2 maxKantorovich=3.46436630603684e-7 minSeparation=4.13785955400735e-4
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 7-9+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=6 m=4 Q=9.81770406608832e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.32499102271398e-2 maxKantorovich=2.29447888434431e-7 minSeparation=7.03436124055161e-4
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744314970e0, 2.56339818900527e-2, 2.05935798026151e-6) W=-3.09404279021561e-2 Wrel=-1.25072202134600e-1 eig=(-2.46214717586910e-2, -6.31895614356084e-3, 3.09404279022519e-2) ratio=2.04229759314380e-1 V=7.23728491973120e-2 u=(6.28323105419192e-1, 5.79236177006495e-1) |g|rel=3.35393098595366e-16 kant=2.03329080448507e-10 dmin=5.23033769348954e-1 hits=2473
+  CREST idx=2 light x=(-1.36005018896515e0, -6.02420387189926e-1, 5.55549008719809e-6) W=-1.43864701727014e-2 Wrel=-5.25849909536331e-2 eig=(-1.16982093286123e-2, -2.68826085466282e-3, 1.43864701832752e-2) ratio=1.86860350066135e-1 V=7.22473197678844e-2 u=(5.09832483164802e-1, 6.15647091600080e-1) |g|rel=7.89801912256840e-17 kant=3.70908294037448e-10 dmin=1.15718238586316e-1 hits=558
+  CREST idx=2 light x=(-1.23263748802661e0, -6.22040680633660e-1, 6.47204677077531e-2) W=-1.28798630991170e-6 Wrel=-3.60826094472297e-6 eig=(-2.27119333762803e-2, -6.32957218739446e-3, 2.90415055636748e-2) ratio=2.17949175311059e-1 V=7.22360275431211e-2 u=(5.25909172758549e-1, 6.65038112618011e-1) |g|rel=1.20370911320160e-16 kant=1.96037237799336e-10 dmin=2.32238106810297e-1 hits=1243
+  CREST idx=2 light x=(-1.43224744618343e0, -4.90448766327480e-1, 8.26337222925887e-6) W=-1.12042092873270e-2 Wrel=-4.40911407195655e-2 eig=(-1.05402883333426e-2, -6.63922331552146e-4, 1.12042106648947e-2) ratio=5.92565019892355e-2 V=7.22431241726968e-2 u=(5.19930669267448e-1, 5.94572705692732e-1) |g|rel=9.65448539631088e-17 kant=9.75675347242219e-9 dmin=1.75143120959014e-2 hits=495
+  CREST idx=2 light x=(-1.45351217775188e0, -4.86695416183505e-1, 1.59513955716279e-2) W=-7.48513693864588e-6 Wrel=-2.91966975081959e-5 eig=(-1.77758182296460e-2, -8.26996004288969e-3, 2.60457782725357e-2) ratio=3.17516334369246e-1 V=7.22436553888167e-2 u=(5.16776471366827e-1, 5.87265755206019e-1) |g|rel=2.53779668212548e-17 kant=3.20112672037961e-11 dmin=3.93844889960208e-2 hits=1142
+  CREST idx=2 light x=(-1.42123299120331e0, -5.03639037339941e-1, 6.32174939420320e-4) W=-5.48826400728307e-5 Wrel=-2.03958737198622e-4 eig=(-1.33015684135774e-2, -5.90110015309014e-3, 1.92026685666675e-2) ratio=3.07306254472017e-1 V=7.22430836061293e-2 u=(5.19290894896222e-1, 5.98031490014928e-1) |g|rel=2.04180123783862e-17 kant=7.27101979090229e-10 dmin=1.96274161400938e-3 hits=875
+  CREST idx=2 light x=(-1.42095574891965e0, -5.02400171823542e-1, 7.25986414159250e-6) W=-9.97091317790044e-3 Wrel=-3.84380078967762e-2 eig=(-9.69052414586047e-3, -2.80416174323470e-4, 9.97094032018401e-3) ratio=2.81233429665433e-2 V=7.22430831721681e-2 u=(5.19589483497195e-1, 5.98173548142381e-1) |g|rel=1.00744279946502e-16 kant=3.21079106948624e-7 dmin=3.02387660899803e-3 hits=169
+  all equilibria (seed 23): see out/s2_6.txt
+------------------------------------------------------------------------------------------------
+RECORD line 7:  m4 general position (heights 1e-7) 7 strict crests
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=-7.37746905926956e-8 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=-1.54055501283288e-7 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=-2.64692033822873e-7 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=-1.39867849906208e-7 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=-6.17742877714241e-8 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=-7.42636909029022e-7 q=1.02618796317019e-10
+  [s1] n=6 m=4 Q=3.27256802202944e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.32517381607694e-2 maxKantorovich=4.77917195444021e-7 minSeparation=4.13825755339611e-4
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 7-9+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=6 m=4 Q=3.27256802202944e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.32517381549485e-2 maxKantorovich=6.45915789016018e-7 minSeparation=4.13825755234824e-4
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 7-9+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=6 m=4 Q=9.81770406608832e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.32517381715059e-2 maxKantorovich=1.09520405213905e-6 minSeparation=7.03503784129032e-4
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744315251e0, 2.56339818669972e-2, 2.95302027485828e-7) W=-3.09404279016419e-2 Wrel=-1.25072202132648e-1 eig=(-2.46214717590603e-2, -6.31895614258417e-3, 3.09404279016445e-2) ratio=2.04229759286823e-1 V=7.23728491973270e-2 u=(6.28323105414142e-1, 5.79236177007333e-1) |g|rel=7.05361061943808e-17 kant=4.27618865009743e-11 dmin=5.23033769305190e-1 hits=2473
+  CREST idx=2 light x=(-1.36005018883164e0, -6.02420387305269e-1, 6.97279125775333e-7) W=-1.43864701629467e-2 Wrel=-5.25849909053992e-2 eig=(-1.16982093040607e-2, -2.68826085914589e-3, 1.43864701632066e-2) ratio=1.86860350638415e-1 V=7.22473197680596e-2 u=(5.09832483165774e-1, 6.15647091645451e-1) |g|rel=5.39539698677122e-19 kant=2.53379670963084e-12 dmin=1.15718238751488e-1 hits=558
+  CREST idx=2 light x=(-1.23263141414987e0, -6.22040217621868e-1, 6.47274681886603e-2) W=-2.16221813203920e-7 Wrel=-6.05731593894700e-7 eig=(-2.27132050221384e-2, -6.33167262310965e-3, 2.90448776452480e-2) ratio=2.17996188534317e-1 V=7.22360320325675e-2 u=(5.25910189378441e-1, 6.65040634848988e-1) |g|rel=8.01144941986359e-17 kant=1.30393167937757e-10 dmin=2.32246062852271e-1 hits=1242
+  CREST idx=2 light x=(-1.43224746511423e0, -4.90448755803544e-1, 8.47743664967293e-7) W=-1.12042033801644e-2 Wrel=-4.40911177535314e-2 eig=(-1.05402836654802e-2, -6.63919724548238e-4, 1.12042033900285e-2) ratio=5.92563077834801e-2 V=7.22431241730564e-2 u=(5.19930667916881e-1, 5.94572699366685e-1) |g|rel=1.78639991411877e-16 kant=1.80533779650694e-8 dmin=1.75143308849440e-2 hits=492
+  CREST idx=2 light x=(-1.45352067225314e0, -4.86695844724448e-1, 1.59598193480031e-2) W=-6.20319647537902e-7 Wrel=-2.41960289487043e-6 eig=(-1.77824540375786e-2, -8.28056631716840e-3, 2.60630203547469e-2) ratio=3.17713227571502e-1 V=7.22436571360818e-2 u=(5.16774823628709e-1, 5.87262793501381e-1) |g|rel=1.25273551425449e-16 kant=1.57666579315718e-10 dmin=3.93962402554170e-2 hits=1144
+  CREST idx=2 light x=(-1.42123394191714e0, -5.03640349131204e-1, 6.28811828767936e-4) W=-3.10895225014013e-5 Wrel=-1.15527093158659e-4 eig=(-1.33241275559308e-2, -5.93847794816419e-3, 1.92626055040950e-2) ratio=3.08290482660912e-1 V=7.22430836157231e-2 u=(5.19290460800087e-1, 5.98031105938591e-1) |g|rel=2.02422244917495e-16 kant=7.13398320810507e-9 dmin=1.96160454206181e-3 hits=876
+  CREST idx=2 light x=(-1.42095574316314e0, -5.02400199506541e-1, 1.22493642830607e-6) W=-9.97083217818025e-3 Wrel=-3.84376836043422e-2 eig=(-9.69040254314697e-3, -2.80438260829678e-4, 9.97084080397667e-3) ratio=2.81258387675622e-2 V=7.22430831724209e-2 u=(5.19589478985024e-1, 5.98173549232013e-1) |g|rel=9.72401750092510e-17 kant=3.09870208539488e-7 dmin=3.02385443686182e-3 hits=173
+  all equilibria (seed 23): see out/s2_7.txt
+------------------------------------------------------------------------------------------------
+RECORD line 8:  m4 general position (heights 1e-5) 7 strict crests
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=3.55823516843926e-7 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=-2.55254135770321e-5 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=-2.49624229795732e-5 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=-2.45479496284816e-5 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=3.58774420648636e-6 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=-3.80878713653920e-5 q=1.02618796317019e-10
+  [s1] n=6 m=4 Q=3.27256802202944e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.24500973701916e-2 maxKantorovich=4.06140429498950e-7 minSeparation=3.96914961779878e-4
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 7-9+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=6 m=4 Q=3.27256802202944e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.24500973736595e-2 maxKantorovich=4.83821687837107e-7 minSeparation=3.96914961778995e-4
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 7-9+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=6 m=4 Q=9.81770406608832e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=19 idx0=0 idx1=9 idx2=10 idx3=0 | light(1,2)=(9,7) W0(1,2)=(0,0) heavy(1,2)=(0,3) | crestU=7 strictU=7 | degree -1 vs -1: true | minRatio=2.24500973869873e-2 maxKantorovich=1.13327371293925e-6 minSeparation=6.74755435495483e-4
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744286580e0, 2.56339807720840e-2, 1.39583272433207e-6) W=-3.09404278980570e-2 Wrel=-1.25072202086339e-1 eig=(-2.46214717747393e-2, -6.31895612541041e-3, 3.09404279001497e-2) ratio=2.04229758741632e-1 V=7.23728491977022e-2 u=(6.28323105262060e-1, 5.79236177108668e-1) |g|rel=1.49190760394585e-16 kant=9.04455710045414e-11 dmin=5.23033768251371e-1 hits=2474
+  CREST idx=2 light x=(-1.36005019101578e0, -6.02420385885653e-1, 1.09973293749285e-6) W=-1.43864703213532e-2 Wrel=-5.25849917086118e-2 eig=(-1.16982097781291e-2, -2.68826074681052e-3, 1.43864705249396e-2) ratio=1.86860338131600e-1 V=7.22473197689654e-2 u=(5.09832483098817e-1, 6.15647090832956e-1) |g|rel=4.66357506381843e-17 kant=2.19011725175664e-10 dmin=1.15718243004047e-1 hits=559
+  CREST idx=2 light x=(-1.23266472028517e0, -6.22044430368396e-1, 6.46612918843242e-2) W=-6.16540985756742e-6 Wrel=-1.72733215461745e-5 eig=(-2.27061389327263e-2, -6.32000121307828e-3, 2.90261401458045e-2) ratio=2.17734813562243e-1 V=7.22360071381762e-2 u=(5.25904542400265e-1, 6.65026607257287e-1) |g|rel=2.07412826033676e-16 kant=3.38765444633840e-10 dmin=2.32212923510818e-1 hits=1244
+  CREST idx=2 light x=(-1.45351325677929e0, -4.86695534420848e-1, -1.59510056111203e-2) W=-6.52430853372204e-6 Wrel=-2.54488099628251e-5 eig=(-1.77767324392446e-2, -8.27139989876855e-3, 2.60481323380131e-2) ratio=3.17542915992398e-1 V=7.22436556347097e-2 u=(5.16776253673900e-1, 5.87265461893988e-1) |g|rel=6.22183801261410e-17 kant=7.84574042743955e-11 dmin=3.93712649935022e-2 hits=1202
+  CREST idx=2 light x=(-1.43224745361157e0, -4.90448761945682e-1, -5.34961090769059e-6) W=-1.12042071104261e-2 Wrel=-4.40911322914398e-2 eig=(-1.05402864376683e-2, -6.63921997343909e-4, 1.12042084350122e-2) ratio=5.92564839537623e-2 V=7.22431241742708e-2 u=(5.19930668789113e-1, 5.94572703179273e-1) |g|rel=1.58343244925976e-16 kant=1.60020725050702e-8 dmin=1.75143499056292e-2 hits=488
+  CREST idx=2 light x=(-1.42120416264271e0, -5.03595746467149e-1, 5.51855667744741e-4) W=-8.00334602071583e-4 Wrel=-2.98233633250964e-3 eig=(-1.25967822907841e-2, -4.72555354326769e-3, 1.73223358340518e-2) ratio=2.72801173498687e-1 V=7.22430833488969e-2 u=(5.19304780770292e-1, 5.98043276354453e-1) |g|rel=5.99260672942494e-17 kant=3.09521813794446e-9 dmin=1.99978894396745e-3 hits=963
+  CREST idx=2 light x=(-1.42095823328187e0, -5.02390127353351e-1, 9.33067326180318e-6) W=-9.99894699803344e-3 Wrel=-3.85502838503768e-2 eig=(-9.73370058177944e-3, -2.70137822432396e-4, 1.00038384042118e-2) ratio=2.70034172401929e-2 V=7.22430831706806e-2 u=(5.19591050870367e-1, 5.98173013266267e-1) |g|rel=8.03550293466917e-17 kant=2.73562748322414e-7 dmin=3.03162140829494e-3 hits=202
+  all equilibria (seed 23): see out/s2_8.txt
+------------------------------------------------------------------------------------------------
+RECORD line 9:  m5 cop candidate 9
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=0 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=0 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=0 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=0 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=0 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=0 q=1.02618796317019e-10
+  site 6: x=-1.42100000000000e0 y=-5.02000000000000e-1 z=0 q=1.03953801167022e-15
+  [s1] n=7 m=5 Q=3.27256802202945e-1 planar=true seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=2.03684093732537e-2 maxKantorovich=1.73055482942278e-6 minSeparation=1.11316821718252e-5
+  [s1] coplanar identity per side: n12=4 n21=0 M=5 S=11: -4 vs -4: true
+  [s2] n=7 m=5 Q=3.27256802202945e-1 planar=true seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=2.03684093718209e-2 maxKantorovich=2.02629957357426e-6 minSeparation=1.11316821795251e-5
+  [s2] coplanar identity per side: n12=4 n21=0 M=5 S=11: -4 vs -4: true
+  [rot] n=7 m=5 Q=9.81770406608835e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=2.03684094075594e-2 maxKantorovich=1.40262084074467e-6 minSeparation=1.89238596684551e-5
+  [s3] n=7 m=5 Q=3.27256802202945e-1 planar=true seed=47 nbox=10000 nshell=8000
+  [s3] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=2.03684093743192e-2 maxKantorovich=2.57011702004474e-6 minSeparation=1.11316821833853e-5
+  [s3] coplanar identity per side: n12=4 n21=0 M=5 S=11: -4 vs -4: true
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744315248e0, 2.56339818663802e-2, 2.97775923669024e-45) W=-3.09404279016279e-2 Wrel=-1.25072202132561e-1 eig=(-2.46214717590834e-2, -6.31895614254444e-3, 3.09404279016279e-2) ratio=2.04229759285649e-1 V=7.23728491973327e-2 u=(6.28323105414033e-1, 5.79236177007408e-1) |g|rel=2.55566796154476e-16 kant=1.54935095234809e-10 dmin=5.23033769304459e-1 hits=2967
+  CREST idx=2 light x=(-1.36005018884171e0, -6.02420387284107e-1, 7.85124633589583e-51) W=-1.43864701628344e-2 Wrel=-5.25849909054148e-2 eig=(-1.16982093065659e-2, -2.68826085626838e-3, 1.43864701628344e-2) ratio=1.86860350443234e-1 V=7.22473197680742e-2 u=(5.09832483168470e-1, 6.15647091643066e-1) |g|rel=5.96975088484712e-17 kant=2.80352589789107e-10 dmin=1.15718238719278e-1 hits=713
+  CREST idx=2 W0 x=(-1.23263019441544e0, -6.22040104453854e-1, 6.47291708896869e-2) W=5.67331351606033e-17 Wrel=1.58933812116699e-16 eig=(-2.27134616916271e-2, -6.33209655577674e-3, 2.90455582474038e-2) ratio=2.18005675836605e-1 V=7.22360329384810e-2 u=(5.25910394527724e-1, 6.65041144118733e-1) |g|rel=1.88958559803147e-16 kant=3.07507113241916e-10 dmin=2.32247270570303e-1 hits=1370
+  CREST idx=2 W0 x=(-1.45352143741758e0, -4.86695886413423e-1, -1.59604099134687e-2) W=8.06145232216649e-17 Wrel=3.14442582440490e-16 eig=(-1.77830533959946e-2, -8.28152379235511e-3, 2.60645771883498e-2) ratio=3.17730985333487e-1 V=7.22436572941189e-2 u=(5.16774674981647e-1, 5.87262527958438e-1) |g|rel=3.10361149640160e-16 kant=3.90535484145652e-10 dmin=3.93267653002717e-2 hits=1307
+  CREST idx=2 W0 x=(-1.23263019441544e0, -6.22040104453854e-1, -6.47291708896909e-2) W=-2.08552680982033e-17 Wrel=-5.84245388903688e-17 eig=(-2.27134616916270e-2, -6.33209655577739e-3, 2.90455582474044e-2) ratio=2.18005675836623e-1 V=7.22360329384810e-2 u=(5.25910394527724e-1, 6.65041144118734e-1) |g|rel=1.87325106363862e-16 kant=3.04848866098921e-10 dmin=2.32247270570304e-1 hits=1291
+  CREST idx=2 light x=(-1.43224746031561e0, -4.90448758903832e-1, -2.14134391421840e-50) W=-1.12042045363539e-2 Wrel=-4.40911221789717e-2 eig=(-1.05402850776488e-2, -6.63919458705136e-4, 1.12042045363539e-2) ratio=5.92562779937602e-2 V=7.22431241731270e-2 u=(5.19930668174466e-1, 5.94572700958052e-1) |g|rel=5.33920048087850e-17 kant=5.39580624566216e-9 dmin=1.61225473921799e-2 hits=769
+  CREST idx=2 W0 x=(-1.45352143741758e0, -4.86695886413423e-1, 1.59604099134626e-2) W=-4.72669061271965e-17 Wrel=-1.84367871106053e-16 eig=(-1.77830533959944e-2, -8.28152379235040e-3, 2.60645771883448e-2) ratio=3.17730985333367e-1 V=7.22436572941187e-2 u=(5.16774674981648e-1, 5.87262527958439e-1) |g|rel=2.70053549631061e-16 kant=3.39815385633215e-10 dmin=3.93267653002678e-2 hits=1261
+  CREST idx=2 W0 x=(-1.42123512650071e0, -5.03642054639763e-1, -6.31023840668124e-4) W=1.59721244155040e-16 Wrel=5.93449008209564e-16 eig=(-1.33536711295362e-2, -5.98633745736592e-3, 1.93400085869021e-2) ratio=3.09531271946803e-1 V=7.22430836286369e-2 u=(5.19289905033708e-1, 5.98030624215503e-1) |g|rel=2.42185550353995e-17 kant=8.42408791067499e-10 dmin=1.77477294288380e-3 hits=899
+  CREST idx=2 W0 x=(-1.42123512650071e0, -5.03642054639763e-1, 6.31023840665305e-4) W=-5.26881889414063e-16 Wrel=-1.95764524857347e-15 eig=(-1.33536711295292e-2, -5.98633745732870e-3, 1.93400085868579e-2) ratio=3.09531271945588e-1 V=7.22430836286369e-2 u=(5.19289905033708e-1, 5.98030624215503e-1) |g|rel=2.11958423991643e-16 kant=7.37267931355096e-9 dmin=1.77477294288270e-3 hits=954
+  CREST idx=2 light x=(-1.42096317199865e0, -5.02373372093347e-1, 1.65357324156923e-44) W=-1.00204131959275e-2 Wrel=-3.86363616710070e-2 eig=(-9.81631331787806e-3, -2.04099878049447e-4, 1.00204131959275e-2) ratio=2.03684093718209e-2 V=7.22430831750984e-2 u=(5.19593521954840e-1, 5.98171838386054e-1) |g|rel=3.31831159658972e-16 kant=2.02629957357426e-6 dmin=3.75183983897969e-4 hits=371
+  CREST idx=2 W0 x=(-1.42104102046050e0, -5.02017373279909e-1, 1.03455179104303e-5) W=-2.14932238673526e-15 Wrel=-7.97914251425045e-15 eig=(-1.07453155272802e-2, -2.69090334391358e-3, 1.34362188711938e-2) ratio=2.00272366036152e-1 V=7.22430831774348e-2 u=(5.19650915668596e-1, 5.98156503720677e-1) |g|rel=6.49694937132142e-17 kant=3.72811368677188e-7 dmin=4.57333442422386e-5 hits=650
+  CREST idx=2 W0 x=(-1.42104102046051e0, -5.02017373279909e-1, -1.03455178981676e-5) W=-6.04620520316956e-14 Wrel=-2.24459268112790e-13 eig=(-1.07453155271982e-2, -2.69090333855460e-3, 1.34362188657529e-2) ratio=2.00272365718405e-1 V=7.22430831774349e-2 u=(5.19650915668596e-1, 5.98156503720676e-1) |g|rel=1.79898587090377e-16 kant=1.03230354601397e-6 dmin=4.57333442423256e-5 hits=677
+  CREST idx=2 light x=(-1.42106262905232e0, -5.02027553797573e-1, -1.56132490581217e-44) W=-7.57104678371365e-3 Wrel=-2.89207577745841e-2 eig=(-4.55927209372557e-3, -3.01177468998805e-3, 7.57104678371365e-3) ratio=3.97801621892865e-1 V=7.22430831777458e-2 u=(5.19644968903637e-1, 5.98148455190636e-1) |g|rel=1.99224622301644e-16 kant=1.85447419228692e-7 dmin=6.84222913649793e-5 hits=293
+  all equilibria (seed 23): see out/s2_9.txt
+------------------------------------------------------------------------------------------------
+RECORD line 10:  m5 cop (sibling ridge) 9
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=0 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=0 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=0 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=0 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=0 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=0 q=1.02618796317019e-10
+  site 6: x=-1.43900000000000e0 y=-4.90000000000000e-1 z=0 q=1.38879438649640e-11
+  [s1] n=7 m=5 Q=3.27256802216832e-1 planar=true seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=9.98192181251308e-3 maxKantorovich=6.76676785833035e-6 minSeparation=7.37759483638579e-5
+  [s1] coplanar identity per side: n12=4 n21=0 M=5 S=11: -4 vs -4: true
+  [s2] n=7 m=5 Q=3.27256802216832e-1 planar=true seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=9.98192181652526e-3 maxKantorovich=7.67994975320872e-6 minSeparation=7.37759483439697e-5
+  [s2] coplanar identity per side: n12=4 n21=0 M=5 S=11: -4 vs -4: true
+  [rot] n=7 m=5 Q=9.81770406650495e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=9.98192181241459e-3 maxKantorovich=7.52616571602588e-6 minSeparation=1.25419112119921e-4
+  [s3] n=7 m=5 Q=3.27256802216832e-1 planar=true seed=47 nbox=10000 nshell=8000
+  [s3] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,5) W0(1,2)=(0,8) heavy(1,2)=(0,0) | crestU=9 strictU=5 | degree -2 vs -2: true | minRatio=9.98192179551355e-3 maxKantorovich=9.80211572358676e-6 minSeparation=7.37759483643035e-5
+  [s3] coplanar identity per side: n12=4 n21=0 M=5 S=11: -4 vs -4: true
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744389497e0, 2.56339737072915e-2, -1.26992673329437e-45) W=-3.09404276113003e-2 Wrel=-1.25072200974644e-1 eig=(-2.46214720212722e-2, -6.31895559002811e-3, 3.09404276113003e-2) ratio=2.04229743344602e-1 V=7.23728492242629e-2 u=(6.28323103345539e-1, 5.79236177343086e-1) |g|rel=4.99649233353560e-17 kant=3.02907953330036e-11 dmin=5.15663065608537e-1 hits=3074
+  CREST idx=2 light x=(-1.36005032989071e0, -6.02420153896639e-1, 1.25285845785572e-51) W=-1.43864726382820e-2 Wrel=-5.25850084416386e-2 eig=(-1.16982399020715e-2, -2.68823273621050e-3, 1.43864726382820e-2) ratio=1.86858363672635e-1 V=7.22473198691618e-2 u=(5.09832507592074e-1, 6.15647053199235e-1) |g|rel=2.49097880597691e-17 kant=1.16984249670770e-10 dmin=1.15717966115914e-1 hits=640
+  CREST idx=2 W0 x=(-1.23263020230787e0, -6.22040100017481e-1, 6.47291507258879e-2) W=-1.39158873539179e-16 Wrel=-3.89843614955457e-16 eig=(-2.27134608537898e-2, -6.33209234306080e-3, 2.90455531968505e-2) ratio=2.18005568706036e-1 V=7.22360329932823e-2 u=(5.25910394456527e-1, 6.65041141445927e-1) |g|rel=3.55111670226315e-16 kant=5.77901883412417e-10 dmin=2.32247256262475e-1 hits=1361
+  CREST idx=2 W0 x=(-1.45351919201342e0, -4.86696211574520e-1, -1.59577434918802e-2) W=1.75025806022945e-16 Wrel=6.82697897911771e-16 eig=(-1.77830960669566e-2, -8.27562731218071e-3, 2.60587233791373e-2) ratio=3.17576083516286e-1 V=7.22436579303460e-2 u=(5.16775026331348e-1, 5.87263298352145e-1) |g|rel=2.51007423759566e-16 kant=3.16316684225116e-10 dmin=2.18259371399127e-2 hits=1406
+  CREST idx=2 W0 x=(-1.23263020230787e0, -6.22040100017483e-1, -6.47291507258719e-2) W=1.00857052307699e-16 Wrel=2.82543806696706e-16 eig=(-2.27134608537899e-2, -6.33209234305818e-3, 2.90455531968482e-2) ratio=2.18005568705963e-1 V=7.22360329932824e-2 u=(5.25910394456526e-1, 6.65041141445926e-1) |g|rel=2.95051748191939e-16 kant=4.80161524614833e-10 dmin=2.32247256262470e-1 hits=1289
+  CREST idx=2 light x=(-1.43265094218400e0, -4.90222274799916e-1, 3.46120720688230e-42) W=-1.10288058638686e-2 Wrel=-4.33982971233706e-2 eig=(-1.04679706726045e-2, -5.60835191264030e-4, 1.10288058638686e-2) ratio=5.08518508881707e-2 V=7.22431262875685e-2 u=(5.19902182329510e-1, 5.94437842115366e-1) |g|rel=2.51453787721600e-16 kant=3.70783881373579e-8 dmin=6.35294744489552e-3 hits=784
+  CREST idx=2 W0 x=(-1.45351919201342e0, -4.86696211574520e-1, 1.59577434918777e-2) W=-7.40366088206566e-17 Wrel=-2.88783913406187e-16 eig=(-1.77830960669564e-2, -8.27562731217852e-3, 2.60587233791350e-2) ratio=3.17576083516231e-1 V=7.22436579303461e-2 u=(5.16775026331348e-1, 5.87263298352145e-1) |g|rel=1.96378002088376e-16 kant=2.47473311924358e-10 dmin=2.18259371399101e-2 hits=1347
+  CREST idx=2 light x=(-1.43876354493193e0, -4.88366195912176e-1, 8.43371480753891e-42) W=-5.66418723609455e-3 Wrel=-2.20434080687437e-2 eig=(-4.51921577084615e-3, -1.14497146524841e-3, 5.66418723609455e-3) ratio=2.02142234626741e-1 V=7.22431241653109e-2 u=(5.19155186877700e-1, 5.92352050186308e-1) |g|rel=3.46988267065722e-17 kant=9.87028779188095e-9 dmin=1.65082609520450e-3 hits=388
+  CREST idx=2 W0 x=(-1.42123658673863e0, -5.03640523938014e-1, -6.30845498545828e-4) W=-1.42662773514903e-15 Wrel=-5.30068795319859e-15 eig=(-1.33585171575407e-2, -5.97894783964375e-3, 1.93374649971844e-2) ratio=3.09189846782621e-1 V=7.22430842478709e-2 u=(5.19289948733220e-1, 5.98030158219047e-1) |g|rel=1.38426045863723e-16 kant=4.82623926729596e-9 dmin=1.96019240768770e-3 hits=836
+  CREST idx=2 W0 x=(-1.42123658673863e0, -5.03640523938013e-1, 6.30845498551241e-4) W=1.89113234485205e-16 Wrel=7.02657195797074e-16 eig=(-1.33585171575627e-2, -5.97894783971034e-3, 1.93374649972732e-2) ratio=3.09189846784645e-1 V=7.22430842478709e-2 u=(5.19289948733220e-1, 5.98030158219045e-1) |g|rel=3.62854829488006e-16 kant=1.26509734164347e-8 dmin=1.96019240768766e-3 hits=873
+  CREST idx=2 light x=(-1.42099072202901e0, -5.02289601468599e-1, -6.35219952059352e-46) W=-1.02389204775409e-2 Wrel=-3.95129686686758e-2 eig=(-1.01285104077986e-2, -1.10410069742241e-4, 1.02389204775409e-2) ratio=1.07833701789584e-2 V=7.22430838078709e-2 u=(5.19605360262122e-1, 5.98164945069857e-1) |g|rel=1.70770707364213e-17 kant=3.21977198553337e-7 dmin=3.10228628477828e-3 hits=190
+  CREST idx=2 W0 x=(-1.43876437319434e0, -4.88858381377902e-1, -7.32180439975397e-5) W=-5.29090660172926e-16 Wrel=-2.01496488032779e-15 eig=(-6.79351852915127e-3, -2.85095082098255e-4, 7.07861361124955e-3) ratio=4.02755536260905e-2 V=7.22431239769675e-2 u=(5.19057476447684e-1, 5.92336518325336e-1) |g|rel=1.18273984587481e-16 kant=1.93740664418603e-6 dmin=1.16797857507480e-3 hits=691
+  CREST idx=2 W0 x=(-1.43876437319436e0, -4.88858381377901e-1, 7.32180440490996e-5) W=8.08381139805192e-16 Wrel=3.07860207945173e-15 eig=(-6.79351852915163e-3, -2.85095082483251e-4, 7.07861361163487e-3) ratio=4.02755536782866e-2 V=7.22431239769673e-2 u=(5.19057476447681e-1, 5.92336518325328e-1) |g|rel=1.18532371137529e-17 kant=1.94163918272832e-7 dmin=1.16797857507518e-3 hits=655
+  all equilibria (seed 23): see out/s2_10.txt
+------------------------------------------------------------------------------------------------
+RECORD line 11:  m5 general position (heights 1e-8) 9 strict crests
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=-2.74936520689620e-8 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=-3.40807747847820e-8 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=2.65726660776016e-9 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=-2.57187783280631e-8 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=1.16458559109096e-8 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=-1.04389768970932e-8 q=1.02618796317019e-10
+  site 6: x=-1.42100000000000e0 y=-5.02000000000000e-1 z=9.79406630304692e-9 q=1.03953801167022e-15
+  [s1] n=7 m=5 Q=3.27256802202945e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=2.03682913404504e-2 maxKantorovich=1.32963485527423e-6 minSeparation=7.06728897069241e-6
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 9-11+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=7 m=5 Q=3.27256802202945e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=2.03682913528234e-2 maxKantorovich=1.31429689403144e-6 minSeparation=7.06728894874661e-6
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 9-11+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=7 m=5 Q=9.81770406608835e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=2.03682913592075e-2 maxKantorovich=6.84313927680379e-7 minSeparation=1.20143912529982e-5
+  [s3] n=7 m=5 Q=3.27256802202945e-1 planar=false seed=47 nbox=10000 nshell=8000
+  [s3] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=2.03682913460052e-2 maxKantorovich=3.21776325491074e-6 minSeparation=7.06728892961007e-6
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744315248e0, 2.56339818663997e-2, -1.48962653491536e-7) W=-3.09404279016281e-2 Wrel=-1.25072202132563e-1 eig=(-2.46214717590831e-2, -6.31895614254522e-3, 3.09404279016284e-2) ratio=2.04229759285671e-1 V=7.23728491973324e-2 u=(6.28323105414035e-1, 5.79236177007405e-1) |g|rel=5.24635579606161e-17 kant=3.18055650080208e-11 dmin=5.23033769304503e-1 hits=2967
+  CREST idx=2 light x=(-1.36005018884217e0, -6.02420387283746e-1, -3.01591703101647e-7) W=-1.43864701628653e-2 Wrel=-5.25849909055708e-2 eig=(-1.16982093066498e-2, -2.68826085624624e-3, 1.43864701628961e-2) ratio=1.86860350440895e-1 V=7.22473197680735e-2 u=(5.09832483168464e-1, 6.15647091642908e-1) |g|rel=1.52242595812268e-16 kant=7.14964608006373e-10 dmin=1.15718238719092e-1 hits=713
+  CREST idx=2 light x=(-1.45352110728275e0, -4.86695868967059e-1, -1.59601700957337e-2) W=-2.67447352434515e-7 Wrel=-1.04319760156465e-6 eig=(-1.77827949319074e-2, -8.28111079288636e-3, 2.60639057247937e-2) ratio=3.17723325134989e-1 V=7.22436572259923e-2 u=(5.16774739108409e-1, 5.87262642789003e-1) |g|rel=3.90811572829293e-17 kant=4.91810886424612e-11 dmin=3.93264057305561e-2 hits=1306
+  CREST idx=2 light x=(-1.23263060936053e0, -6.22040141503636e-1, -6.47286598412080e-2) W=-7.33721776383239e-8 Wrel=-2.05547090612321e-7 eig=(-2.27133746032476e-2, -6.33195271407030e-3, 2.90453273173178e-2) ratio=2.18002456811529e-1 V=7.22360326310651e-2 u=(5.25910324917294e-1, 6.65040971337364e-1) |g|rel=1.84632247525242e-16 kant=3.00479510518795e-10 dmin=2.32246804667865e-1 hits=1291
+  CREST idx=2 light x=(-1.43224746029215e0, -4.90448758916818e-1, -3.79244163300532e-7) W=-1.12042045437085e-2 Wrel=-4.40911222075733e-2 eig=(-1.05402850834414e-2, -6.63919462043881e-4, 1.12042045454853e-2) ratio=5.92562782434567e-2 V=7.22431241731263e-2 u=(5.19930668176149e-1, 5.94572700965888e-1) |g|rel=2.82597765838510e-16 kant=2.85593841116454e-8 dmin=1.61225473712034e-2 hits=769
+  CREST idx=2 light x=(-1.42123487666507e0, -5.03641691732374e-1, -6.30717519466233e-4) W=-6.52200451883127e-6 Wrel=-2.42332750246992e-5 eig=(-1.33474679980931e-2, -5.97609718457833e-3, 1.93235651826714e-2) ratio=3.09264730813620e-1 V=7.22430836260418e-2 u=(5.19290022880537e-1, 5.98030725913622e-1) |g|rel=3.61362303522054e-17 kant=1.26048458168278e-9 dmin=1.77429866030936e-3 hits=898
+  CREST idx=2 light x=(-1.42096317223390e0, -5.02373371187389e-1, -4.21271712860826e-7) W=-1.00204155371280e-2 Wrel=-3.86363710511850e-2 eig=(-9.81631721145993e-3, -2.04098751816498e-4, 1.00204159632765e-2) ratio=2.03682913528234e-2 V=7.22430831750976e-2 u=(5.19593522094180e-1, 5.98171838333825e-1) |g|rel=2.15229804175498e-16 kant=1.31429689403144e-6 dmin=3.75183306859106e-4 hits=369
+  CREST idx=2 light x=(-1.42104194983472e0, -5.02017778316395e-1, -8.95782151167051e-6) W=-4.83593616467534e-4 Wrel=-1.79852442429353e-3 eig=(-1.02574302358646e-2, -1.70814020888417e-3, 1.19655704447488e-2) ratio=1.42754598852728e-1 V=7.22430831773929e-2 u=(5.19650666488500e-1, 5.98156158696689e-1) |g|rel=8.73453395141562e-17 kant=1.17061455799762e-6 dmin=4.64357114298140e-5 hits=658
+  CREST idx=2 light x=(-1.42106263358505e0, -5.02027556270031e-1, -5.62784924005434e-7) W=-7.57210786871039e-3 Wrel=-2.89249285192612e-2 eig=(-4.56247739767176e-3, -3.01084586707991e-3, 7.57332326475170e-3) ratio=3.97559401840563e-1 V=7.22430831777446e-2 u=(5.19644967588575e-1, 5.98148453490612e-1) |g|rel=7.08180720564970e-17 kant=6.59329717068946e-8 dmin=6.84298315167024e-5 hits=314
+  all equilibria (seed 23): see out/s2_11.txt
+------------------------------------------------------------------------------------------------
+RECORD line 12:  m5 general position (sibling ridge, heights 1e-7) 9 strict crests
+  site 0: x=-1.33739555536858e-1 y=9.28384720546903e-1 z=3.55823516843926e-9 q=-1.39743796686395e-1
+  site 1: x=2.42855264685701e-1 y=-3.39612533617100e-1 z=-2.55254135770321e-7 q=-5.37692087823243e-1
+  site 2: x=6.99838061265984e-1 y=-8.99964514160021e-4 z=-2.49624229795732e-7 q=1.00000000000000e0
+  site 3: x=-8.08953770414827e-1 y=-5.87872222415643e-1 z=-2.45479496284816e-7 q=4.69042628055609e-3
+  site 4: x=-1.50000000000000e0 y=-4.94444444444444e-1 z=3.58774420648636e-8 q=2.26032940698105e-6
+  site 5: x=-1.42250000000000e0 y=-5.05000000000000e-1 z=-3.80878713653920e-7 q=1.02618796317019e-10
+  site 6: x=-1.43900000000000e0 y=-4.90000000000000e-1 z=-1.49734708778473e-7 q=1.38879438649640e-11
+  [s1] n=7 m=5 Q=3.27256802216832e-1 planar=false seed=11 nbox=2000 nshell=2000
+  [s1] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=9.98169037908395e-3 maxKantorovich=5.25066598428826e-6 minSeparation=6.76915901995212e-5
+  [s1] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 9-11+0 = -2 vs -1-[Q>0] = -2: true
+  [s2] n=7 m=5 Q=3.27256802216832e-1 planar=false seed=23 nbox=5000 nshell=4000
+  [s2] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=9.98169039344217e-3 maxKantorovich=6.69236181102068e-6 minSeparation=6.76915901942423e-5
+  [s2] 4D off-R3 equilibria=0 sum(-1)^idx4=0 | Morse c-h+sum = 9-11+0 = -2 vs -1-[Q>0] = -2: true
+  [rot] n=7 m=5 Q=9.81770406650495e-1 planar=false seed=31 nbox=2000 nshell=2000
+  [rot] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=9.98169042372450e-3 maxKantorovich=5.19351902601392e-6 minSeparation=1.15075703360265e-4
+  [s3] n=7 m=5 Q=3.27256802216832e-1 planar=false seed=47 nbox=10000 nshell=8000
+  [s3] equilibria=24 idx0=0 idx1=11 idx2=13 idx3=0 | light(1,2)=(11,9) W0(1,2)=(0,0) heavy(1,2)=(0,4) | crestU=9 strictU=9 | degree -2 vs -2: true | minRatio=9.98169038430405e-3 maxKantorovich=6.97019266590510e-6 minSeparation=6.76915901808180e-5
+  crests (seed 23 census):
+  CREST idx=2 light x=(-1.44447744389494e0, 2.56339737071801e-2, 1.39583267204505e-8) W=-3.09404276112999e-2 Wrel=-1.25072200974639e-1 eig=(-2.46214720212738e-2, -6.31895559002630e-3, 3.09404276113001e-2) ratio=2.04229743344545e-1 V=7.23728492242629e-2 u=(6.28323103345522e-1, 5.79236177343096e-1) |g|rel=5.16260486209687e-17 kant=3.12978379279101e-11 dmin=5.15663065608451e-1 hits=3074
+  CREST idx=2 light x=(-1.36005032989093e0, -6.02420153896498e-1, 1.09972772902068e-8) W=-1.43864726382980e-2 Wrel=-5.25850084417200e-2 eig=(-1.16982399021193e-2, -2.68823273619913e-3, 1.43864726383183e-2) ratio=1.86858363671372e-1 V=7.22473198691618e-2 u=(5.09832507592067e-1, 6.15647053199152e-1) |g|rel=4.56781473518505e-17 kant=2.14519038922582e-10 dmin=1.15717966116339e-1 hits=640
+  CREST idx=2 light x=(-1.23263054729815e0, -6.22040143268316e-1, 6.47284723842025e-2) W=-6.16148085555421e-8 Wrel=-1.72609608693571e-7 eig=(-2.27133876737986e-2, -6.33197147795040e-3, 2.90453591517491e-2) ratio=2.18002863895353e-1 V=7.22360327351279e-2 u=(5.25910335979064e-1, 6.65040996185611e-1) |g|rel=9.60202812060085e-17 kant=1.56267210678850e-10 dmin=2.32246913112532e-1 hits=1361
+  CREST idx=2 light x=(-1.45351911017944e0, -4.86696208066368e-1, -1.59576493970770e-2) W=-6.52155930779907e-8 Wrel=-2.54377079343903e-7 eig=(-1.77830328823397e-2, -8.27552593012765e-3, 2.60585588124672e-2) ratio=3.17574198545791e-1 V=7.22436579137391e-2 u=(5.16775042121115e-1, 5.87263327701759e-1) |g|rel=5.06463959850308e-17 kant=6.38253666981228e-11 dmin=2.18257049603892e-2 hits=1406
+  CREST idx=2 light x=(-1.43265094218227e0, -4.90222274800816e-1, -5.41585836572942e-8) W=-1.10288058644900e-2 Wrel=-4.33982971258046e-2 eig=(-1.04679706729724e-2, -5.60835191680853e-4, 1.10288058646532e-2) ratio=5.08518509223470e-2 V=7.22431262875687e-2 u=(5.19902182329646e-1, 5.94437842115942e-1) |g|rel=1.17000892961865e-16 kant=1.72524922139247e-8 dmin=6.35294744737217e-3 hits=784
+  CREST idx=2 light x=(-1.43876354493515e0, -4.88366195903071e-1, -4.30842193385322e-8) W=-5.66418730252621e-3 Wrel=-2.20434083330346e-2 eig=(-4.51921596543845e-3, -1.14497141193129e-3, 5.66418737736971e-3) ratio=2.02142220171922e-1 V=7.22431241653110e-2 u=(5.19155186878917e-1, 5.92352050185460e-1) |g|rel=3.44160736324628e-17 kant=9.78985766425359e-9 dmin=1.65082610719894e-3 hits=387
+  CREST idx=2 light x=(-1.42123630323473e0, -5.03640105491377e-1, 6.30103147582434e-4) W=-7.48448367033226e-6 Wrel=-2.78096314591845e-5 eig=(-1.33513983141259e-2, -5.96718913196347e-3, 1.93185874460893e-2) ratio=3.08883304673056e-1 V=7.22430842448958e-2 u=(5.19290083823849e-1, 5.98030273868141e-1) |g|rel=1.11579856021837e-16 kant=3.90283506707058e-9 dmin=1.96054908037194e-3 hits=875
+  CREST idx=2 light x=(-1.42099072267762e0, -5.02289599358410e-1, 8.19459137817367e-8) W=-1.02389255784441e-2 Wrel=-3.95129891485027e-2 eig=(-1.01285186070386e-2, -1.10407370322811e-4, 1.02389259773614e-2) ratio=1.07831007438597e-2 V=7.22430838078707e-2 u=(5.19605360568522e-1, 5.98164944912346e-1) |g|rel=1.88013304717843e-17 kant=3.54503743754125e-7 dmin=3.10228784738033e-3 hits=194
+  CREST idx=2 light x=(-1.43876430668799e0, -4.88857882629000e-1, 7.09986192038355e-5) W=-8.41119532019041e-6 Wrel=-3.20338326039424e-5 eig=(-6.78540197619484e-3, -2.61872137828184e-4, 7.04727411402310e-3) ratio=3.71593517707924e-2 V=7.22431239769244e-2 u=(5.19057587456676e-1, 5.92336557068007e-1) |g|rel=3.68782895530690e-17 kant=7.15105840446670e-7 dmin=1.16835162289951e-3 hits=661
+  all equilibria (seed 23): see out/s2_12.txt

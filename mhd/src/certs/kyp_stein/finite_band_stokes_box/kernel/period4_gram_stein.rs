@@ -24,7 +24,7 @@ pub const MAX_STEIN4_RESIDUAL_SCALE: i64 = 10_000;
 /// Row-major `4 x 4` integer matrix.
 pub type Mat4 = [[i64; 4]; 4];
 
-/// Parameters for [`verify_period4_gram_anchored_stein`].
+/// Parameters for [`verify_period4_gram_anchored_stein`](super::super::verify_period4_gram_anchored_stein).
 ///
 /// Certifies a 4-phase cyclic discrete-time propagator `T_j = (1/2) A_j` with
 /// `A_0 = a0`, `A_1 = a0^T`, `A_2 = a0_inv^T`, `A_3 = a0_inv` (nonnormality is not required for
@@ -72,7 +72,7 @@ pub struct Period4GramSteinParams {
     pub b3_rest: [Mat4; 3],
 }
 
-/// Exact audit returned by [`verify_period4_gram_anchored_stein`].
+/// Exact audit returned by [`verify_period4_gram_anchored_stein`](super::super::verify_period4_gram_anchored_stein).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Period4GramSteinAudit {
     /// Exact row-0 Gershgorin margin `R_{00} - |R_{01}| - |R_{02}| - |R_{03}|` of `R = U^T U`.

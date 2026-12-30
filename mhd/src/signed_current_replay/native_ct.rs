@@ -16,6 +16,8 @@
 
 use std::{error::Error, fmt};
 
+use crate::cert::common::{PeriodicShape, PeriodicShapeError};
+
 mod kernel;
 
 pub mod battery;
@@ -51,29 +53,34 @@ impl Shape {
     /// Extents of one or two are valid. Each stencil uses the wrapped
     /// partners of the declared extent, including partners at the same site.
     pub fn new(extents: [usize; 3], site_limit: u32) -> Result<Self, NativeCtError> {
-        if let Some(axis) = extents.iter().position(|&extent| extent == 0) {
-            return Err(NativeCtError::EmptyAxis { axis });
-        }
-        let [nx, ny, nz] = extents;
-        let plane = nx.checked_mul(ny).ok_or(NativeCtError::SiteCountOverflow)?;
-        let sites = plane
-            .checked_mul(nz)
-            .ok_or(NativeCtError::SiteCountOverflow)?;
-        if !u32::try_from(sites).is_ok_and(|count| count <= site_limit) {
-            return Err(NativeCtError::SiteLimit {
-                count: sites,
-                limit: site_limit,
-            });
-        }
+        let shape = PeriodicShape::new(extents, site_limit).map_err(|err| match err {
+            PeriodicShapeError::EmptyAxis { axis } => NativeCtError::EmptyAxis { axis },
+            PeriodicShapeError::SiteCountOverflow => NativeCtError::SiteCountOverflow,
+            PeriodicShapeError::SiteLimit { count, limit } => {
+                NativeCtError::SiteLimit { count, limit }
+            }
+        })?;
+        let [nx, ny, nz] = shape.extents();
         Ok(Self {
             layout: kernel::Layout {
                 nx,
                 ny,
                 nz,
-                plane,
-                sites,
+                plane: shape.plane(),
+                sites: shape.site_count(),
             },
         })
+    }
+
+    /// Convert to the shared Tier-1 [`PeriodicShape`].
+    pub const fn as_periodic_shape(self) -> PeriodicShape {
+        PeriodicShape::from_checked_parts(
+            self.layout.nx,
+            self.layout.ny,
+            self.layout.nz,
+            self.layout.plane,
+            self.layout.sites,
+        )
     }
 
     /// Number of rows in each dense field on this grid.
@@ -89,6 +96,12 @@ impl Shape {
             .map_err(|_| NativeCtError::Allocation { sites })?;
         field.resize(sites, [0; 3]);
         Ok(field)
+    }
+}
+
+impl From<Shape> for PeriodicShape {
+    fn from(shape: Shape) -> Self {
+        shape.as_periodic_shape()
     }
 }
 

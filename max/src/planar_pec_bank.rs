@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{RationalValue, ellipsoid_curl::Rational};
+use crate::ellipsoid_curl::{Rational, RationalValue};
 
 mod kernel;
 mod reference;

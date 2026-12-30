@@ -13,13 +13,13 @@ use crate::exact_limbs::{
     u512_mul_u64, u512_mul_u128,
 };
 
-/// Inclusive interval cap (`64`) for [`verify_sbp_42_factorization_contract`].
+/// Inclusive interval cap (`64`) for [`verify_sbp_42_factorization_contract`](super::super::verify_sbp_42_factorization_contract).
 pub const MAX_SBP_FACTOR_INTERVALS: usize = 64;
 
-/// Inclusive cell count cap (`64`) for [`verify_stretched_hybrid_transfer_contract`].
+/// Inclusive cell count cap (`64`) for [`verify_stretched_hybrid_transfer_contract`](super::super::verify_stretched_hybrid_transfer_contract).
 pub const MAX_STRETCHED_CELLS: usize = 64;
 
-/// Inclusive cell width cap (`2^24`) for [`verify_stretched_hybrid_transfer_contract`] so all
+/// Inclusive cell width cap (`2^24`) for [`verify_stretched_hybrid_transfer_contract`](super::super::verify_stretched_hybrid_transfer_contract) so all
 /// squared-width and cross-multiplied sums stay well below `u128::MAX`.
 pub const MAX_STRETCHED_WIDTH: u64 = 1_u64 << 24;
 
@@ -27,7 +27,7 @@ pub const MAX_STRETCHED_WIDTH: u64 = 1_u64 << 24;
 /// SBP 4/2 factorization matrix `A`.
 const FACTOR_COL_COMMON_DEN: i128 = 214_914;
 
-/// Summary returned by [`verify_sbp_42_factorization_contract`].
+/// Summary returned by [`verify_sbp_42_factorization_contract`](super::super::verify_sbp_42_factorization_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sbp42FactorSummary {
     /// Verified 1D interval count `n` (`n + 1` nodes).
@@ -60,7 +60,7 @@ pub enum StiffnessDiffOrder {
     WideMinusNarrow,
 }
 
-/// Parameters for [`verify_pressure_stabilization_and_mac_contract`].
+/// Parameters for [`verify_pressure_stabilization_and_mac_contract`](super::super::verify_pressure_stabilization_and_mac_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PressureStabilizationParams {
     /// Continuity equation penalty sign (must be [`ContinuitySign::PlusPenalty`]).
@@ -94,7 +94,7 @@ pub struct PressureStabilizationParams {
     pub mac_beta_lower_den: u64,
 }
 
-/// Audit summary returned by [`verify_stretched_hybrid_transfer_contract`].
+/// Transfer audit from [`StretchedTransferReceipt::audit`](super::super::StretchedTransferReceipt::audit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StretchedTransferAudit {
     /// Number of primal 1D cells `n` (`n + 1` magnetic nodes).

@@ -18,7 +18,7 @@ pub const FACE_COUNT_5X5X5: usize = 300;
 /// Exact cell count of the `5 x 5 x 5` conducting-box Yee grid (`5 * 5 * 5`).
 pub const CELL_COUNT_5X5X5: usize = 125;
 
-/// Parameters for [`verify_finite_sample_obstruction`] (& gluing extension):
+/// Parameters for [`verify_finite_sample_obstruction`](super::super::verify_finite_sample_obstruction) (& gluing extension):
 /// sample coordinate `t = t_num / t_den in [0, 1]` and first-interval length
 /// `ell = ell_num / ell_den in (0, 1]` (independent caps `0 <= t_num <= t_den <= MAX_SPLINE_PARAM`,
 /// `1 <= ell_num <= ell_den <= MAX_SPLINE_PARAM`).
@@ -44,7 +44,7 @@ pub struct FiniteSampleObstructionParams {
     pub ell_den: u64,
 }
 
-/// Audit record for [`verify_finite_sample_obstruction`].
+/// Audit record for [`verify_finite_sample_obstruction`](super::super::verify_finite_sample_obstruction).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FiniteSampleObstructionAudit {
     /// Exact numerator of `||phi(t)||_1 = 1 + t (1 - t) <= 5 / 4` cleared by `t_den^2`, valid
@@ -68,7 +68,7 @@ pub struct FiniteSampleObstructionAudit {
     pub b5_to_taylor_ratio_den: u64,
 }
 
-/// Parameters for [`verify_cubic_perturbation_and_repair`] (`(S11)-(S12)`, `(S17)-(S20)`):
+/// Parameters for [`verify_cubic_perturbation_and_repair`](super::super::verify_cubic_perturbation_and_repair) (`(S11)-(S12)`, `(S17)-(S20)`):
 /// second-jet mismatch magnitude `|b| = b_num / b_den > 0`, repair width
 /// `delta = delta_num / delta_den in (0, 1/2]`, and baseline `W^{4,inf}` norm
 /// `M_0 = m0_num / m0_den >= 0` (independent caps `1 <= b_num, b_den <= 1_000`, `1 <= delta_num`,
@@ -89,7 +89,7 @@ pub struct CubicRepairParams {
     pub m0_den: u64,
 }
 
-/// Audit record for [`verify_cubic_perturbation_and_repair`].
+/// Audit record for [`verify_cubic_perturbation_and_repair`](super::super::verify_cubic_perturbation_and_repair).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CubicRepairAudit {
     /// Numerator of exact cubic `lambda^3` coefficient `(9 / 8) v(1/4) v(3/4)^2 = 243 / 134217728 != 0`
@@ -109,7 +109,7 @@ pub struct CubicRepairAudit {
     pub m4_bound_den: u128,
 }
 
-/// Parameters for [`verify_w4inf_compactness_bounds`] (`(S22)-(S24)`):
+/// Parameters for [`verify_w4inf_compactness_bounds`](super::super::verify_w4inf_compactness_bounds) (`(S22)-(S24)`):
 /// fourth-derivative budget `M = m_num / m_den > 0` for profiles `w in W^{4,inf}[0, 1]` obeying
 /// `w(0) = w(1) = 0`, midpoint symmetry `w(1 - t) = w(t)`, `int_0^1 w(t) dt = 1`, and
 /// `||w^{(4)}||_inf <= M`, plus unit reference-cell sample-net `ell_inf` covering radius
@@ -128,7 +128,7 @@ pub struct CompactnessParams {
     pub delta_den: u64,
 }
 
-/// Audit record for [`verify_w4inf_compactness_bounds`]:
+/// Audit record for [`verify_w4inf_compactness_bounds`](super::super::verify_w4inf_compactness_bounds):
 /// exact `(S22)` derivative ceilings and `(S23)-(S24)` reference-cell spatial Lipschitz remainder
 /// `L_M * delta` assuming unit face-flux normalization `|f_e| <= 1` (a field bounded by `F`
 /// requires scaling the remainder by `F`).
@@ -149,7 +149,7 @@ pub struct CompactnessAudit {
     pub rem_den: u128,
 }
 
-/// Parameters for [`verify_conducting_box_circulation_duality`] (`(S13)-(S14)`):
+/// Parameters for [`verify_conducting_box_circulation_duality`](super::super::verify_conducting_box_circulation_duality) (`(S13)-(S14)`):
 /// fixed-size zero-heap `5 x 5 x 5` conducting-box primal flow `f` (`300` interior faces, entries
 /// in `{-1, 0, +1}`), signed edge cost vector `a = cost_num / cost_den`, and dual cell potentials
 /// `pi = potential_num / cost_den` (`125` cells, `cost_den > 0`).
@@ -181,7 +181,7 @@ pub struct CirculationDualParams<'a> {
     pub potential_num: &'a [i64; CELL_COUNT_5X5X5],
 }
 
-/// Audit record for [`verify_conducting_box_circulation_duality`].
+/// Audit record for [`verify_conducting_box_circulation_duality`](super::super::verify_conducting_box_circulation_duality).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CirculationDualAudit {
     /// Exact common-denominator numerator of `a^T f == sum_e |a_e - (D^T pi)_e|`.

@@ -32,13 +32,13 @@ pub struct SonicObstructionParams {
     pub j_num: u64,
     /// Positive denominator of `J`.
     pub j_den: u64,
-    /// Positive shock-strength half-width `d = d_num / d_den`.
+    /// Positive velocity jump `d = u_- - u_+ = d_num / d_den` across the shock, not half of it.
     pub d_num: u64,
     /// Positive denominator of `d`.
     pub d_den: u64,
 }
 
-/// Exact three-regime classification returned by [`verify_2t_sonic_obstruction_all_lambda`].
+/// Exact three-regime classification returned by [`verify_2t_sonic_obstruction_all_lambda`](super::super::verify_2t_sonic_obstruction_all_lambda).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SonicObstructionVerdict {
     /// Regime 1 (`a * alpha > 3/22`): interior minimum on `(J/2, 5J/8)` strictly exceeds
@@ -133,8 +133,9 @@ const fn u512_mul_u64_pair(acc: U512, x: u64, y: u64) -> Option<U512> {
 /// - Regime 1 (`22 * a_num * alpha_num > 3 * a_den * alpha_den`):
 ///   interior minimum exclusion `4 * (28 a alpha - 3) * d^2 > 3 * a * alpha^2 * J^2`.
 /// - Regime 2 (`22 * a_num * alpha_num <= 3 * a_den * alpha_den`):
-///   left-boundary minimum exclusion `48 * a * d^2 > (3 - 16 a alpha) * J^2`,
-///   and Regime 3 small-`a` collapse check `a * (27 + 16 alpha) <= 3`.
+///   left-boundary minimum exclusion `48 * a * d^2 > (3 - 16 a alpha) * J^2`.
+/// - Regime 3 (`a * (27 + 16 alpha) <= 3`): small-`a` collapse, reported for either range of
+///   `a alpha` when the exclusion test fails.
 pub const fn verify_2t_sonic_obstruction_all_lambda(
     params: SonicObstructionParams,
 ) -> Result<SonicObstructionVerdict, CertReject> {
@@ -161,6 +162,18 @@ pub const fn verify_2t_sonic_obstruction_all_lambda(
     let lhs_reg = u256_mul_u128_exact(aa_num, 22);
     let rhs_reg = u256_mul_u128_exact(aa_den, 3);
     let in_regime1 = u512_lt(u512_from_u256(rhs_reg), u512_from_u256(lhs_reg));
+
+    // Regime 3 small-a collapse: a * (27 + 16 * alpha) <= 3
+    // <=> a_num * (27 * alpha_den + 16 * alpha_num) <= 3 * a_den * alpha_den.
+    let p27 = u512_from_u128((params.alpha_den as u128) * 27);
+    let p16 = u512_from_u128((params.alpha_num as u128) * 16);
+    let Some(bracket) = u512_add(p27, p16) else {
+        return Err(CertReject::Overflow);
+    };
+    let Some(c_lhs) = u512_mul_u64(bracket, params.a_num) else {
+        return Err(CertReject::Overflow);
+    };
+    let collapsed = u512_le(c_lhs, u512_from_u256(rhs_reg));
 
     if in_regime1 {
         // Regime 1: 4 * (28 * a_num * alpha_num - 3 * a_den * alpha_den) * d_num^2 * alpha_den * j_den^2
@@ -199,22 +212,12 @@ pub const fn verify_2t_sonic_obstruction_all_lambda(
 
         if u512_lt(rhs, lhs) {
             Ok(SonicObstructionVerdict::ExcludedAllLambdaInteriorMin)
+        } else if collapsed {
+            Ok(SonicObstructionVerdict::CollapsedSmallAForAllShocks)
         } else {
             Ok(SonicObstructionVerdict::SonicMarginOpen)
         }
     } else {
-        // Check Regime 3 small-a collapse: a * (27 + 16 * alpha) <= 3
-        // <=> a_num * (27 * alpha_den + 16 * alpha_num) <= 3 * a_den * alpha_den.
-        let p27 = u512_from_u128((params.alpha_den as u128) * 27);
-        let p16 = u512_from_u128((params.alpha_num as u128) * 16);
-        let Some(bracket) = u512_add(p27, p16) else {
-            return Err(CertReject::Overflow);
-        };
-        let Some(c_lhs) = u512_mul_u64(bracket, params.a_num) else {
-            return Err(CertReject::Overflow);
-        };
-        let c_rhs = u512_from_u256(u256_mul_u128_exact(aa_den, 3));
-
         // Regime 2 boundary check: 48 * a * d^2 > (3 - 16 * a * alpha) * J^2
         // Clear denominator a_den * alpha_den * d_den^2 * j_den^2:
         // LHS = 48 * a_num * alpha_den * d_num^2 * j_den^2
@@ -245,7 +248,7 @@ pub const fn verify_2t_sonic_obstruction_all_lambda(
 
         if u512_lt(rhs, lhs) {
             Ok(SonicObstructionVerdict::ExcludedAllLambdaBoundaryMin)
-        } else if u512_le(c_lhs, c_rhs) {
+        } else if collapsed {
             Ok(SonicObstructionVerdict::CollapsedSmallAForAllShocks)
         } else {
             Ok(SonicObstructionVerdict::SonicMarginOpen)

@@ -1,0 +1,168 @@
+= SYNTH-12 nonlinear carrier-Haar tower frozen-teacher result
+:revdate: 2026-07-25
+:status: Rejected deterministic carrier capacity
+
+== Decision
+
+Reject the nonlinear carrier-Haar tower. The matched arm completed successfully
+and materially increased higher-band code correlation, but every training
+normalized-L1 ceiling failed. Held-out waveform identity also regressed beyond
+the fixed pointwise ceiling.
+
+The tower establishes that nonlinear band-local carrier coordinates expose more
+higher-band structure. They still do not predict sufficient teacher-code
+magnitude on the authenticated training complement. Per the predeclared
+contract, this ends deterministic capacity work on carrier-derived input. It
+does not authorize width, depth, dilation, kernel, objective, horizon,
+optimizer, or normalization sweeps.
+
+== Pinned evidence
+
+Training and both evaluations ran from Git revision
+`c6a6aa2a371e8224506b4c096995a4c2a5f9960f`. Training used 384 authenticated
+windows, 1,152 steps, and bounded WGPU materialization in groups of 16.
+Materialization completed in `5.996873` seconds. The held-out CPU evaluation
+used the fixed 18-window denominator, and the training-complement CPU evaluation
+used the exact recipe-bound 384-window order.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Adapter recipe
+|`sha256:8b6a97393f5886b85480c9439fb3694458cca517a543a4cbb6a204f4779d054f`
+
+|Adapter weights
+|`sha256:ba9f77c6a99f4addd40cd55c8a46bb97e32149d08612be9b510d8e680fe80483`
+
+|Adapter sidecar
+|`sha256:de408b7b52ad8ec61b5f20a45203346a10a82a3f4ea551c6e1b73a665ea3c5c5`
+
+|Training report
+|`sha256:4d55b9f74c69135411f23c5fbab68879d95d97190382ac7b547ab2696b4431f8`
+
+|Held-out evaluation report
+|`sha256:e58d46f8bf766793a6f84f437cb75d197d9ae3771b088d5d71f713d49550e9b3`
+
+|Training-complement evaluation report
+|`sha256:eeae155f8eed2f99092805f0de606f39e6983bc4ddd6f90023e03719bc6f189c`
+|===
+
+All reported losses and metrics are finite. The final sampled training loss was
+`0.484254`; step 1,152 was final and best, with epoch mean loss `0.420443` over
+384 samples.
+
+== Training contract
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Band |Normalized L1 |Required maximum |Correlation |Required minimum |Result
+
+|Low
+|`0.876102`
+|`0.873404`
+|`0.407318`
+|`0.382171`
+|Fail
+
+|Low-mid
+|`0.972962`
+|`0.950000`
+|`0.292954`
+|`0.261232`
+|Fail
+
+|High-mid
+|`0.983633`
+|`0.950000`
+|`0.254360`
+|`0.213617`
+|Fail
+
+|High
+|`0.973415`
+|`0.950000`
+|`0.294117`
+|`0.281394`
+|Fail
+|===
+
+Every correlation floor passes. Relative to the linear-history arm,
+higher-band normalized L1 improves by `0.018639`, `0.008169`, and `0.016319`,
+while correlation improves by `0.115676`, `0.045791`, and `0.016539`.
+Prediction magnitude remains only `11.489%`, `6.801%`, and `11.696%` of teacher
+magnitude. The nonlinear tower learns aligned structure without satisfying the
+training-side magnitude contract.
+
+== Held-out controls
+
+[cols="2,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation
+
+|Identity
+|`0.882158`
+|`0.360596`
+
+|Zero
+|`0.999999`
+|`-0.000536`
+
+|Temporal mean
+|`1.003162`
+|`0.000232`
+
+|Same-source cross-block mismatch
+|`1.075000`
+|`-0.058026`
+|===
+
+Identity remains time-local and beats every ownership control. Its normalized
+error is `0.004656` above the pointwise arm, so it fails the no-regression
+ceiling of `0.877502`. Low-band ablation raises error to `0.999980`; higher-band
+ablations remain negligible at this denominator. Improved higher-band codes do
+not produce a qualifying waveform contribution.
+
+== Held-out teacher-code contract
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Band |Normalized L1 |Required |Correlation |Required |Result
+
+|Low-mid
+|`0.988465`
+|Below `0.992000`
+|`0.134145`
+|At least `0.125821`
+|Pass
+
+|High-mid
+|`0.990649`
+|Below `0.995229`
+|`0.136688`
+|At least `0.114989`
+|Pass
+
+|High
+|`0.989052`
+|Below `0.993248`
+|`0.129708`
+|At least `0.136116`
+|Fail
+|===
+
+All three held-out higher-band normalized errors improve over the pointwise arm,
+and low-mid and high-mid pass both code-space requirements. High correlation
+regresses. These improvements do not override the failed training L1 and
+waveform identity contracts.
+
+== Boundary
+
+Preserve this run as the final negative deterministic-capacity result for
+carrier-derived input. The pointwise arm exposed aligned variation, the linear
+history arm rejected receptive-field mismatch, and the nonlinear tower improved
+correlation without recovering sufficient magnitude. The next slice is a broad
+research decision between qualifying a different detail target and introducing
+a stochastic or retrieval detail mechanism. It must retain the accepted
+carrier, immutable split, denominators, and provenance gates, and it must not
+reuse target residual detail at generation time.

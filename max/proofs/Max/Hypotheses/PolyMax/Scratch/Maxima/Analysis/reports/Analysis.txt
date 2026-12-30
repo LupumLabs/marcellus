@@ -1,0 +1,797 @@
+REPORT  --  PolyMax, attack on M <= m, angle "analysis, induction and inversion"
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.ivxhYXmf      (19 Dec 2026)
+Labels: Paper = complete written proof, every step.  Sketch.  Float = evidence from a Lean 4 Float
+program
+(program and command given).  Conjecture.  Refuted = counterexample given.
+
+====================================================================================================
+0. STATUS
+====================================================================================================
+M <= m is NOT proved here, and no counterexample was found.  What this report contains:
+
+ (a) Paper: a set of exact identities and convexity statements that organise the problem around the
+ line ab:
+     the moment identity and the side theorem (P1), the s-chart concavity of P^-2 (P2), the
+     hyperbolic form of
+     the potential and its representation by sources in the wall (P3), a conformal criterion for
+     maxima (P4),
+     a concave base case (P5), the logical chain "support => monotone => at most one maximum" (P6),
+     a Laguerre
+     rule on geodesics (P7), a P-matrix statement (P8), a radial inequality (P9), slot symmetry
+     (P10).
+ (b) A new conjecture, the FAR-SIDE THEOREM T1: if every positive charge lies in one closed
+ half-plane of the
+     line ab, then M <= 1.  It contains the proved case m = 1 (Triangle.wide / three_crest_any) and
+     is supported
+     by every Float test below (m up to 5).  Its numerically exact form is the one the Lean proof of
+     m = 1 uses:
+     the lobe K is the diffeomorphic preimage of the disc |Xi| < 1/3, its frontier is one loop, the
+     kernel of DF
+     turns by pi along it, there are three cusps, and the three polynomials of Moment.Anti are
+     positive at
+     every fold point (22 076 fold points, m = 2, 3, 5).  So T1 should be provable by generalising
+     the files
+     Offplane/Three/Disc, Lobe and Moment/Anti from one charge to a far-side sum and applying
+     Rim.injOn as is.
+ (c) A stronger Float fact: on K every tangent of the family span(1/r_a, 1/r_b, 1) supports P on all
+ of K
+     ((GK) below), also for sources off the plane in the far half-space, where K is convex in
+     neither the
+     u-chart nor, for three sources, the s-chart.
+ (d) Refuted lemmas, with the counterexamples (section 5).
+ (e) The gap: T1 itself; a "pole lemma" (each positive charge on the near side adds at most one
+ maximum on
+     that side); and the coupling of the two sides.  See section 6.
+
+====================================================================================================
+1. NOTATION
+====================================================================================================
+After a similarity, a = (-1,0), b = (1,0); x = (xi, y); H+ = {y > 0}, H- = {y < 0}.  Site p_j =
+(xi_j, eta_j)
+with charge c_j: c_a = -alpha, c_b = -beta, c_k = q_k > 0 for k = 1..m; eta_a = eta_b = 0.  r_j = |x
+- p_j|.
+  f = sum_j c_j / r_j = P - N,   P = sum_k q_k / r_k,   N = alpha/r_a + beta/r_b,
+  W = sum_j c_j / r_j^3 = Laplacian of f in the plane,    m(x) = sum_k q_k eta_k / r_k^3   (the
+  moment).
+"Far-side configuration" (for H+): eta_k <= 0 for every k, not all zero.
+Charts on H+:  u = (1/r_a, 1/r_b);  s = (r_a^2, r_b^2), with xi = (s_a - s_b)/4, sigma := xi^2 + y^2
+=
+(s_a + s_b)/2 - 1, y = sqrt(sigma - xi^2).  x -> s is a diffeomorphism of H+ onto the open convex
+set
+D_s = {sigma(s) > xi(s)^2} (inside of a parabola); straight lines of the s-chart are the
+half-circles of H+
+centred on the line ab, i.e. the geodesics of the hyperbolic metric (d xi^2 + d y^2)/y^2 of H+.
+Charge map: F(x) = (alpha(x), beta(x)), the unique pair with grad f(x) = 0; in the u-chart f = P(u)
+- <gamma, u>,
+gamma = (alpha, beta), so F = grad_u P and DF = Hess_u P.
+K = {x in H+ : F(x) > 0 and Hess f(x) is negative definite for the charges F(x)} = {F > 0, Hess_u P
+< 0}.
+The maxima of f in H+ for the charges (alpha, beta) are the points of K with F = (alpha, beta); the
+tangent at
+x in K is T_x = alpha(x)/r_a + beta(x)/r_b + h(x), h(x) = P(x) - alpha(x)/r_a - beta(x)/r_b (the
+level).
+Family FF = span(1/r_a, 1/r_b, 1).  M_+ , M_- = number of maxima in H+, H-;  m_+ , m_- = number of
+positive
+charges in H+, H-.
+
+====================================================================================================
+2. PAPER RESULTS (complete proofs)
+====================================================================================================
+
+P1. MOMENT IDENTITY AND SIDE THEOREM.                                              [Paper,
+Lean-ready]
+ Statement. For every x off the sites,  y W(x) + f_y(x) = m(x),  i.e.  div(y grad f) = m.
+ Hence at a critical point x of f:  y W = m(x).  Consequently:
+  (i)  a local maximum x with y > 0 has m(x) < 0 when it is nondegenerate (W < 0), and m(x) <= 0
+  always;
+       so some positive charge lies strictly on the other side of the line ab;
+  (ii) if no positive charge lies in H-, f has no local maximum in H+, degenerate or not;
+  (iii) in a far-side configuration every critical point in H+ has W < 0 (is light).
+ Proof. f_y = - sum_j c_j (y - eta_j)/r_j^3 and W = sum_j c_j/r_j^3 (in the plane, Laplacian of 1/r
+ is 1/r^3).
+ So y W + f_y = sum_j c_j eta_j / r_j^3 = m(x), because eta_a = eta_b = 0.  At a critical point f_y
+ = 0.  At a
+ local maximum the Hessian is negative semidefinite, so W <= 0, hence m(x) = y W <= 0 for y > 0,
+ with < when
+ W < 0.  For (ii): if eta_k >= 0 for all k and some eta_k > 0, then m > 0 on H+, so W > 0 at every
+ critical point
+ of H+, which excludes a local maximum; if all eta_k = 0 the sites are collinear, excluded.  (iii)
+ is y W = m < 0.
+ Lean: at an equilibrium this is the inner product of Offplane.centre (W x = sum w_j p_j,
+ Offplane/Three.lean:48) with the unit normal of the line ab in the plane; (ii) is the planar case
+ of
+ Count.apart (Offplane/Twin/Count/Scale.lean:220).  New content: the pointwise sign of m at each
+ maximum.
+ Float check of the identity at a maximum of gadD_m2: m = -0.0148 < 0 (hand computation, earlier in
+ the
+ session).
+
+P2. THE s-CHART: P^-2 IS CONCAVE FOR FAR-SIDE POSITIVES.                           [Paper,
+Lean-ready]
+ Lemma (power mean). For real p < 1, p != 0, and weights w_k > 0, Phi(t) = (sum_k w_k t_k^p)^(1/p)
+ is concave
+ and increasing in each variable on (0, inf)^n.
+ Proof. With g = sum w_k t_k^p:  Phi_i = g^(1/p - 1) w_i t_i^(p-1) > 0 and
+   Phi_ij = (1-p) g^(1/p-2) [ w_i w_j t_i^(p-1) t_j^(p-1) - delta_ij g w_i t_i^(p-2) ],
+ so v^T Phi'' v = (1-p) g^(1/p-2) [ (sum w_i t_i^(p-1) v_i)^2 - (sum w_i t_i^p)(sum w_i t_i^(p-2)
+ v_i^2) ] <= 0
+ by Cauchy-Schwarz with a_i = sqrt(w_i) t_i^(p/2), b_i = sqrt(w_i) t_i^(p/2-1) v_i.
+ Statement. (i) For a site p = (p_x, eta):  r_p^2 = A_p(s) - 2 eta y(s), with A_p = sigma - 2 p_x xi
+ + p_x^2 +
+ eta^2 affine in s, and y(s) = sqrt(sigma - xi^2) concave on D_s.
+ (ii) In a far-side configuration G := P^-2 is concave in s on H+.  Hence 1/P is concave and P is
+ convex in s.
+ (iii) In any configuration  Hess_s P = (3/4) sum_k q_k r_k^-5 (grad_s r_k^2)(grad_s r_k^2)^T + m(x)
+ Hess_s y,
+ so Hess_s P >= 0 at every point of H+ with m(x) <= 0 (in particular at every maximum).
+ Proof. (i) r_p^2 = (xi - p_x)^2 + (y - eta)^2 = sigma - 2 p_x xi + p_x^2 + eta^2 - 2 eta y; sigma
+ and xi are
+ affine in s; sigma - xi^2 is a concave quadratic, positive on D_s, and the square root of a
+ positive concave
+ function is concave.  (ii) for eta_k <= 0, t_k := r_k^2 = A_k + 2|eta_k| y is concave and positive,
+ and
+ G = Phi(t_1..t_m) with p = -1/2, w_k = q_k; a concave coordinatewise increasing function of concave
+ functions
+ is concave.  1/P = sqrt(G), P = G^(-1/2).  (iii) Hess_s (l^(-1/2)) = (3/4) l^(-5/2) grad l grad l^T
+ - (1/2) l^(-3/2) Hess l with l = r_k^2 and Hess_s l = -2 eta_k Hess_s y; sum over k.  Hess_s y <=
+ 0.
+ Remark. With the homogeneous coordinates S = (r_a^2, r_b^2, |ab|^2)/y, y^2 = Heron(S)/16 is a
+ quadratic form of
+ signature (1,2): D_s is the Klein model, {Heron > 0} the Lorentz cone, and r_p^2/y = <kappa_p, S> -
+ 2 eta |S|
+ with |S| the Lorentz norm (concave).  The three affine charts S_c = 1, S_a = 1, S_b = 1 give the
+ three
+ "chart convexities" (the chart of infinity, of a, of b); they are one statement.
+ Float: x2 (X2Main.lean), `./x2 3 40 1 3000 2`: 43 232 points with m < 0: Hess_s P >= 0 fails 0
+ times (fails at
+ 72 626 of 76 768 points with m > 0); `./x2 3 40 2 3000 0`: 120 000 far-side points, 0 failures.
+
+P3. HYPERBOLIC FORM AND SOURCES IN THE WALL.                                       [Paper]
+ Let d be the hyperbolic distance of H+, cosh d(x, x') = 1 + |x - x'|^2 / (2 y y'), and p* = (p_x,
+ |eta|) the
+ mirror image in the line ab of a site p below it.  For x in H+:
+   p in H+ (near side):  |x - p|^2 = 4 y eta sinh^2(d(x,p)/2);
+   p in H- (far side):   |x - p|^2 = |x - p*|^2 + 4 y |eta| = 4 y |eta| cosh^2(d(x,p*)/2);
+   p on the line ab:     |x - p|^2 = y / Poisson_p(x),  Poisson_p(x) = y / ((xi - p_x)^2 + y^2).
+ Hence
+   sqrt(y) f(x) =   sum_{far}  q_k/(2 sqrt|eta_k|) sech(d(x, p_k*)/2)
+                  + sum_{near} q_k/(2 sqrt eta_k)   csch(d(x, p_k)/2)
+                  - alpha Poisson_a(x)^(1/2) - beta Poisson_b(x)^(1/2),
+ and f(x) = h reads sqrt(y) f - h Poisson_inf^(1/2) = 0 with Poisson_inf = y: the level is a third
+ negative
+ source at the ideal point infinity.  The three negative sources sit at the vertices of the ideal
+ triangle
+ (a, b, inf); far-side charges are bounded bumps sech(d/2) centred at the mirror points, near-side
+ charges are
+ poles csch(d/2).  The moment identity becomes (Lap_H + 1/4)(sqrt(y) f) = y^(3/2) m, with
+ (Lap_H + 1/4) sech(d/2) = -(1/4) sech^3(d/2) and (Lap_H + 1/4) csch(d/2) = +(1/4) csch^3(d/2).
+ Proof: the three formulas are (xi-p_x)^2 + (y -+ eta)^2 expanded; the last line is P1 rewritten
+ (Lap_H = y^2 Lap, and y^(-5/2)(Lap_H g + g/4) = f_xixi + f_yy + f_y/y = m/y for g = sqrt(y) f).
+ Wall representation. Let Pi_0 be the plane through the line ab orthogonal to PI, with coordinates
+ (tau, zeta).
+ For p = (p_x, -eta), eta > 0, and x in H+:
+   1/|x - p| = (eta / 2 pi) Int Int  ((tau - p_x)^2 + zeta^2 + eta^2)^(-3/2) ((xi - tau)^2 + y^2 +
+   zeta^2)^(-1/2)
+                                     d tau d zeta.
+ Proof: w -> 1/|x - w| is harmonic, bounded and tends to 0 at infinity in the closed half-space on
+ the side of
+ Pi_0 that contains p (x is on the other side); it is the Poisson integral of its values on Pi_0,
+ and the
+ Poisson kernel of a half-space of R^3 at the point p at distance eta from the boundary is
+ (1/2 pi) eta / |w - p|^3.
+ Consequence: every far-side P is a positive superposition of WALL SOURCES
+   phi_{tau,zeta}(x) = ((xi - tau)^2 + y^2 + zeta^2)^(-1/2) = (A_tau(s) + zeta^2)^(-1/2),
+ A_tau(s) = sigma - 2 tau xi + tau^2 affine in s: the functions L^(-1/2), L affine and positive on
+ D_s.  In
+ hyperbolic terms phi_{tau,zeta} = (2 y zeta cosh d(x, z'))^(-1/2), z' = (tau, zeta) in H+, and
+   sech(d(x,z)/2) = (1/2 pi) Int_{H+} (cosh d(z,z'))^(-3/2) (cosh d(x,z'))^(-1/2) dA_H(z').
+ By Stewart's theorem, in the u-chart
+   phi_{tau,zeta} = ( lambda_a u_a^-2 + lambda_b u_b^-2 + kappa )^(-1/2),
+   lambda_a = (1 - tau)/2, lambda_b = (1 + tau)/2, kappa = zeta^2 + tau^2 - 1.          (*)
+ The three coefficients are >= 0 exactly when z' = (tau, zeta) lies in the closed ideal triangle
+ Delta = {|tau| <= 1, tau^2 + zeta^2 >= 1} with vertices a, b, infinity.
+
+P4. CONFORMAL CRITERION FOR A MAXIMUM.                                             [Paper,
+Lean-ready]
+ Complex notation x = xi + i y, sites p_j in C (a, b real).  Put
+   theta_j = (conj p_j - x)/(conj p_j - conj x),   v_j = c_j / r_j.
+ theta_j is the image of the mirror point conj p_j under the Moebius map w -> (w - x)/(w - conj x),
+ which takes
+ H+ to the unit disc and x to 0: |theta_a| = |theta_b| = 1, |theta_k| < 1 for far-side sites, > 1
+ for near-side
+ sites, and infinity goes to 1.
+ Identities (every x in H+ off the sites):
+   1 - theta_j = 2 i y (p_j - x)/r_j^2,           1 - |theta_j|^2 = -4 y eta_j / r_j^2,
+   sum_j v_j (1 - theta_j)      = 2 i y (f_xi + i f_y),
+   sum_j v_j (1 - theta_j)^2    = -4 y^2 sum_j w_j e^{2 i phi_j},    w_j = c_j/r_j^3, e^{i phi_j} =
+   (x - p_j)/r_j,
+   sum_j v_j (1 - |theta_j|^2)  = -4 y m(x).
+ Statement. x in H+ is a critical point with f(x) = h iff  sum v_j = h and sum v_j theta_j = h; it
+ is then a
+ nondegenerate local maximum iff
+        3 | sum_j v_j theta_j^2 - h |  <  sum_j v_j (1 - |theta_j|^2).
+ In words: for the signed measure nu = sum_j v_j delta_{theta_j} - h delta_1 (the level is an atom
+ at 1, the
+ image of infinity), nu(1) = 0, nu(theta) = 0 and 3 |nu(theta^2)| < - nu(|theta|^2).  Equivalently,
+ with the
+ probability rho_- on the unit circle (masses (alpha/r_a, beta/r_b, h)/(N + h) at theta_a, theta_b,
+ 1) and the
+ probability rho_+ (masses (q_k/r_k)/P at theta_k), where h > 0 at a crest by Twin.plane_pos: equal
+ barycentres, and the symmetric matrix Cov(rho_-) - Cov(rho_+) is positive definite with largest
+ eigenvalue
+ less than twice the smallest.
+ Proof. 1 - theta_j = (x - conj x)/(conj p_j - conj x) = 2 i y / conj(p_j - x) = 2 i y (p_j - x) /
+ r_j^2.
+ |conj p_j - x|^2 - |conj p_j - conj x|^2 = (eta_j + y)^2 - (eta_j - y)^2 = 4 y eta_j gives the
+ second.
+ The gradient of f as a complex number is sum c_j (p_j - x)/r_j^3, which gives the third; squaring
+ gives the
+ fourth; the fifth is the second summed, with P1.  Hess f = sum_j w_j (3 e_j e_j^T - I) has trace W
+ and
+ eigenvalues (W +- 3 |sum w_j e^{2 i phi_j}|)/2, so it is negative definite iff 3 |sum w_j e^{2 i
+ phi_j}| < -W.
+ At a critical point y W = m, so -W = sum v_j (1 - |theta_j|^2)/(4 y^2), and
+ sum v_j (1 - theta_j)^2 = sum v_j theta_j^2 - 2 sum v_j theta_j + sum v_j = sum v_j theta_j^2 - h.
+ Lean: Offplane.crest_iff (Offplane/Hessian.lean:137) is the Hessian criterion; the rest is algebra.
+ Use: it identifies the "law" of Offplane/Three/Lobe (weights lambda_i r_i^2 / Pi at the points
+ 1/P_i) with
+ v_j / h for any number of charges, with Pi = h / W; see section 4 (RIM-far).
+
+P5. A CONCAVE BASE CASE: SOURCES IN THE WALL OVER THE IDEAL TRIANGLE.              [Paper,
+Lean-ready]
+ Statement. Let mu be a finite positive measure on Delta = {|tau| <= 1, tau^2 + zeta^2 >= 1} and
+ P(x) = Int phi_{tau,zeta}(x) d mu on H+ (the restriction to PI of the potential of charges mu in
+ the plane
+ Pi_0).  Then for all alpha, beta > 0, f = P - alpha/r_a - beta/r_b has at most one strict local
+ maximum in H+.
+ Moreover (single source) for (tau, zeta) in the interior of Delta every point of H+ is a
+ nondegenerate maximum
+ for its own charges F(x) > 0 (K = H+), and for (tau, zeta) outside Delta or on its boundary K is
+ empty.
+ Proof. By (*), phi(u) = Psi(u_a, u_b, 1) with Psi(E) = (lambda_a E_a^-2 + lambda_b E_b^-2 + kappa
+ E_c^-2)^(-1/2),
+ the power mean of order p = -2 of the coordinates with nonnegative weights (drop the zero weights);
+ by the
+ Lemma of P2 it is concave on the positive octant, so phi is concave on the whole open quadrant Q of
+ the
+ u-plane, and so is the extension P~ = Int phi d mu.  The u-chart maps H+ homeomorphically onto an
+ open subset
+ Omega of Q.  f = P~(u) - <gamma, u> is concave on the convex set Q.  A local maximum of a concave
+ function on a
+ convex set is a global maximum and the set of global maxima is convex.  If x_1 != x_2 were strict
+ local maxima
+ in H+, the segment [u_1, u_2] would consist of global maxima; its points near u_1 lie in Omega and
+ have the
+ value f(x_1), against strictness.
+ Single source: Hess_E Psi = 3 phi_0^(-5/2) [ g g^T - <g, E> diag(g_i / E_i) ], g_i = kappa_i
+ E_i^-3,
+ phi_0 = sum kappa_i E_i^-2 = <g, E> > 0, with kernel R E.  If all kappa_i > 0, Cauchy-Schwarz gives
+ v^T H v < 0 unless v is parallel to E, so Hess_u phi < 0 on the chart plane E_c = 1, and
+ F = (dPsi/dE_a, dPsi/dE_b) = phi_0^(-3/2) (kappa_a E_a^-3, kappa_b E_b^-3) > 0: K = H+.  If kappa_a
+ < 0 then
+ e_a^T H e_a = 3 phi_0^(-5/2) g_a (g_a - phi_0/E_a) = -3 phi_0^(-5/2) g_a (g_b E_b + g_c E_c)/E_a >
+ 0 (as g_a < 0
+ and phi_0 > 0 force g_b E_b + g_c E_c > 0): Hess_u phi is not negative definite; the same for
+ kappa_b; if
+ kappa_c < 0 the vector e_c is congruent modulo the kernel to -(u_a, u_b, 0), so Hess_u phi (u, u) >
+ 0.  If some
+ kappa_i = 0 the form is degenerate.  So K is empty.
+ Remark. This is not a planar configuration (a planar far-side charge is a mixture over the whole
+ wall), but
+ it is the concave core of the family and the only case where the whole of H+ is one sheet.
+ Float: wall (WallMain.lean) `./wall 2 40 5 200 10000 2`: 400 000 pairs of K, monotonicity fails 0
+ times;
+ `./wall 1 30 1 240 10000 0`: single sources, K = whole grid in the 5 cases inside Delta, empty in
+ the 25 others.
+
+P6. SUPPORT => MONOTONE => AT MOST ONE MAXIMUM.                                    [Paper,
+Lean-ready]
+ For a set K as in section 1 consider
+   (GK)   P(x_2) <= T_{x_1}(x_2)                               for all x_1, x_2 in K,
+   (Mon)  < F(x_1) - F(x_2), u(x_1) - u(x_2) >  <  0            for all x_1 != x_2 in K,
+   (Inj)  F is injective on K  (at most one maximum in H+ for each (alpha, beta)).
+ Then: K convex in the u-chart => (GK); (GK) => (Mon) with <=, and (Mon) (strict) => (Inj).  If (GK)
+ holds and
+ F(x_1) = F(x_2) then the two maxima have the same level.  (GK) says exactly that the surface
+ {(alpha, beta, h)(x) : x in K} in R^3 is part of the graph of the convex function
+ gamma -> sup_{x in K} (P(x) - <gamma, u(x)>).
+ Proof. If K is u-convex, P is concave on the convex set K (Hess_u P < 0), so its tangent planes
+ dominate it.
+ (GK) at (x_1, x_2) and (x_2, x_1): P(u_2) - P(u_1) <= <F(u_1), u_2 - u_1>, P(u_1) - P(u_2) <=
+ <F(u_2), u_1 - u_2>;
+ adding, <F(u_1) - F(u_2), u_1 - u_2> <= 0.  (Mon) => (Inj) is clear.  If F(x_1) = F(x_2) = gamma,
+ (GK) twice
+ gives f_gamma(x_2) <= f_gamma(x_1) <= f_gamma(x_2).  The last sentence is (GK) rewritten:
+ h(x_1) >= h(x_2) - <u(x_2), gamma_1 - gamma_2>.
+
+P7. LAGUERRE RULE ON GEODESICS.                                                    [Paper,
+Lean-ready]
+ Lemma. Let s > 0, a_1 < ... < a_n real, c_j real not all zero.  phi(t) = sum_j c_j (t + a_j)^(-s)
+ has on
+ {t > -a_1}, counted with multiplicity, at most as many zeros as the sequence c_1..c_n has sign
+ changes.
+ Proof. Induction on the number k of sign changes, for all s at once.  k = 0: all terms have one
+ sign.  k >= 1:
+ choose lambda strictly between a_i and a_{i+1} where c_i and the next nonzero coefficient have
+ opposite
+ signs.  psi = (t + lambda)^s phi has the zeros of phi (t + lambda > 0 on the domain), and
+   psi' = s (t + lambda)^(s-1) sum_j c_j (a_j - lambda) (t + a_j)^(-s-1),
+ since d/dt[(t + lambda)^s (t + a)^(-s)] = s (a - lambda)(t + lambda)^(s-1)(t + a)^(-s-1).  The
+ coefficients
+ c_j (a_j - lambda) are -c_j for j <= i and positive multiples of c_j for j > i: k - 1 sign changes.
+ By
+ induction psi' has at most k - 1 zeros, and by Rolle psi has at most k.
+ Statement. Let x_1 != x_2 be points of space off the sites, d_ij = |x_i - p_j|, and let X(t), 0 < t
+ < 1, be the
+ arc with |X(t) - p|^2 = (1 - t)|x_1 - p|^2 + t |x_2 - p|^2 for every p in PI (the half-circle
+ through x_1, x_2
+ orthogonal to PI and centred in PI; for x_1, x_2 in H+ and sites on the line ab, also the geodesic
+ of H+).
+ Then for every h the number of zeros of V - h on the open arc, with multiplicity, is at most the
+ number of
+ sign changes of the charges c_j listed by increasing ratio rho_j = d_1j/d_2j, with -h inserted at
+ ratio 1
+ (sites of equal ratio are merged into one term with coefficient the sum of their c_j/d_2j).  For
+ the derivative, d/dt V(X(t)) = -(1/2) sum_j c_j (d_2j^2 - d_1j^2)
+ ((1-t) d_1j^2 + t d_2j^2)^(-3/2) has at most as many zeros on the open arc as the sequence c_j
+ sign(1 - rho_j),
+ in the same order and without the level, has sign changes.
+ Proof. With t = tau/(1 + tau): (1-t) d_1j^2 + t d_2j^2 = (d_1j^2 + tau d_2j^2)/(1 + tau), so
+ V(X) - h = (1 + tau)^(1/2) [ sum_j (c_j/d_2j)(tau + rho_j^2)^(-1/2) - h (tau + 1)^(-1/2) ], tau in
+ (0, inf);
+ apply the Lemma with s = 1/2 (and s = 3/2 for the derivative).
+ Float: x1 (X1Main.lean) `./x1 5 20000 1` and `./x1 8 20000 2`: zeros on the whole maximal interval
+ never exceed
+ the sign changes (0 violations in 40 000 random trials).
+ Lean: PolyMax/Balance/Variation/Descartes.lean has the variation-of-signs machinery for power sums;
+ PolyMax/Axial/Level.lean uses it for sites on a line.
+ Limits. With two negative charges the bound on a chord through two maxima is 4 to 6 whatever m is
+ (the two
+ negative sites cut the order of the ratios in at most three blocks), and on the geodesic of H+
+ through two maxima of a far-side
+ configuration it is 5 (pattern + - + | - + -), while two maxima need only 3 zeros of the
+ derivative.  The
+ one-dimensional analogue of T1 is false: q/(t+P) + q/(P-t) - alpha/(t+1) - alpha/(1-t) on (-1,1), P
+ > 1,
+ q > alpha P^3, has two maxima at t = +-sqrt(w), (P^2 - w)/(1 - w) = sqrt(qP/alpha).  So T1 is not a
+ statement
+ about single geodesics.
+
+P8. BIPOLAR RECTANGLES.                                                            [Paper,
+Lean-ready]
+ Statement. In the coordinates lambda_i = log s_i (i = a, b),
+   D_lambda F = 2 diag(s_i^(3/2)) M diag(s_j),    M = (3/2) diag(|P_i|/s_i) - Hess_s P,   P_i =
+   dP/ds_i,
+ and M is symmetric positive definite exactly on K (given fact F5).  So on K the Jacobian is a
+ P-matrix, and by
+ the theorem of Gale and Nikaido F is injective on every rectangle {r_a in [.,.], r_b in [.,.]}
+ contained in
+ K: two maxima of one f never lie in such a rectangle.
+ Proof. F_i = dP/du_i = -2 s_i^(3/2) P_i (u_i = s_i^(-1/2)), so dF_i/dlambda_j = s_j dF_i/ds_j =
+ -3 delta_ij s_i^(3/2) P_i - 2 s_i^(3/2) s_j P_ij = 2 s_i^(3/2) [ (3/2) delta_ij |P_i|/s_i - P_ij ]
+ s_j on F > 0
+ (there P_i < 0).  Principal minors of D_1 M D_2 with D_1, D_2 positive diagonal are positive
+ multiples of
+ those of M.
+
+P9. RADIAL INEQUALITY.                                                             [Paper]
+ Statement. With E = u_a d/du_a + u_b d/du_b:  (E - 1)(E - 3) P = u^T Hess_u P u - 3 u.grad_u P + 3
+ P >= 0 at
+ every point of H+ with m(x) <= 0; for far-side P it equals 3 Int kappa^2 phi^5 d mu >= 0 in the
+ notation (*).
+ Equivalently t -> t^(3/2) P is convex in t = r_a^2 along each circle of Apollonius r_b/r_a = const.
+ Proof. For the 1-homogeneous Psi of P5, u^T Hess_u phi u = d_c^2 Psi and u.grad_u phi = Psi - d_c
+ Psi at
+ E_c = 1 (Euler), so the expression is E_c^-3 d_c (E_c^3 d_c Psi) = 3 kappa^2 phi_0^(-5/2) E_c^-6.
+ In general
+ it is a positive multiple of the second derivative in S_c of P^(S) = sum q_k L_k(S)^(-1/2)
+ (homogeneous
+ s-chart, P2 Remark), which is
+ (3/4) sum q_k L_k^(-5/2) (d_c L_k)^2 + y^(3/2) m(x) d_c^2 |S| with L_k = r_k^2/y and d_c^2 |S| <= 0
+ (the Lorentz
+ norm is concave).  Compare Count.scaled
+ (Offplane/Twin/Count/Scale.lean:73).   Float: x2, same runs as P2: 0 failures on {m < 0}.
+
+P10. SLOT SYMMETRY.                                                                [Paper]
+ Inversion x -> x' = c + R^2 (x - c)/|x - c|^2 with c on the line ab (not a site) maps H+ to itself
+ or to H-,
+ and  f(x) - h = (|x' - c|/R) [ sum_j c_j'/|x' - p_j'| - h R/|x' - c| ],   c_j' = c_j R/|p_j - c|.
+ So a maximum of f at level h is an isolated zero from below of the potential of the inverted sites
+ with one
+ more negative charge hR at c: the three negative data (alpha at a, beta at b, h at infinity) are
+ permuted by
+ the Moebius maps of the line, K and (GK) are invariant, and T1 for all far-side configurations is
+ equivalent
+ to "(alpha, h) determines the maximum" and to "(beta, h) determines the maximum".
+ Proof: |x' - p'| = R^2 |x - p|/(|x - c||p - c|) and |x - c||x' - c| = R^2.  For c = b the same
+ computation
+ gives the sites p_j' (j != b) with charges c_j', the negative charge hR at b and the level beta/R:
+ the roles
+ of beta and h are exchanged, and the far-side property is kept.
+
+====================================================================================================
+3. SKETCHES
+====================================================================================================
+S1. Two Morse relations (Q > 0, all equilibria nondegenerate).  Let n12 (n21) be the number of
+mirror pairs of
+ equilibria off the plane with two (one) negative directions.  Then
+   (A)  S   = M  + (n12 - n21) + 2,          (B)  S_h = mu + (n21 - n12) + m - 1,
+ and (A) + (B) is the planar count S + S_h = M + mu + m + 1.  Derivation: (A) is the Euler count of
+ V_*(xi, sigma) = min of V over the circle about the axis ab through the point, on the closed Klein
+ disc: its
+ critical points are the light equilibria of the plane and the pairs off the plane, its maxima are
+ the crests
+ (M + n12), its saddles S + n21, it has no minimum, and the boundary contributes 2 (the point at
+ infinity is a
+ boundary minimum in all directions and contributes 0).  (B) is the difference with the planar
+ count.  Checked
+ on m = 1, Q > 0 (M = 1, S = 3, S_h = 0, consistent with three_mixed_card) and on the scouts' beds
+ (M = m, S = 2m + 1, n12 = m - 1, n21 = 0).  Not written to the standard of a proof (boundary
+ analysis).
+ No bound on M follows: these are Euler characteristics.
+S2. For any configuration V_* = P_* - N with P_* convex in (xi, sigma) (minimum over the fibre of
+functions
+ L^(-1/2) with L affine in (xi, y, sigma)); P2 (iii) is its planar part.  Crests are the local
+ maxima of V_*.
+S3. m = 1 from the same-sign triangle: Kelvin inversion at the positive site turns (-,-,+) at level
+h into three
+ negative "charges" and a level; with dh/dalpha = -1/r_a < 0 along a branch of maxima this would
+ reduce
+ Triangle.wide to three_same_any, if the set of (alpha, beta) with a maximum were known to be
+ connected.  Not
+ completed; the Lean proof by Rim.injOn is the one that exists.
+
+====================================================================================================
+4. CONJECTURES AND FLOAT EVIDENCE
+====================================================================================================
+All programs: a = (-1,0), b = (1,0); positive charges random, charges log-uniform.  "far-side" = all
+positives
+have y < 0.  Commands are run from the directory of this report.
+
+T1  (FAR-SIDE THEOREM).                                                            [Conjecture +
+Float]
+ If every positive charge lies in one closed half-plane of the line ab (not all on the line), then M
+ <= 1.
+ (By P1 (ii) there is no maximum on the side of the positives; the claim is M_+ <= 1 on the other
+ side.)
+ For m = 1 this is the theorem in Lean (Offplane.three_crest_any, Triangle.wide).
+ Float:
+  - t1 (T1Main.lean), multiplicity of F on K by rasterising F-images of grid triangles of K:
+      ./t1 2 1500 2 200 240 0 -> histogram of the multiplicity [121, 1379, 0, ...]
+      ./t1 2 1500 3 200 240 1 -> [801, 699, 0, ...]      (mode 1: positives within 10^-2..10 of the
+      line)
+      ./t1 3 1500 4 200 240 0 -> [78, 1422, 0, ...]      ./t1 3 1500 5 200 240 1 -> [713, 787, 0,
+      ...]
+      m = 5 (files t1_m5_mode0.txt, t1_m5_mode1.txt, 1000 configurations each): [19, 981, 0, ...],
+      [416, 584, 0, ...]
+    Never 2 in 8000 configurations.
+  - t1b (T1bMain.lean), planted maxima and full planar censuses (Lib.lean census):
+      ./t1b 2 1500 20 4000 0 2500 -> 2827 censuses, maxima in H+ per configuration [531, 969, 0,
+      ...]
+      ./t1b 2 1500 21 4000 1 2500 -> 1433 censuses [862, 638, 0, ...]
+      ./t1b 3 1500 30 4000 0 2500 -> 2712 censuses [514, 986, 0, ...];  m = 3, y-mode 1 (seed 31):
+      1316 [903, 597, 0, ...]
+      m = 4 (seeds 40, 41): 2731 censuses [506, 994, 0, ...], 1219 censuses [907, 593, 0, ...]
+    Never 2 maxima in H+ in 12 238 censuses.
+
+T1+ (CONVEXITY OF THE LOBE).                                                       [Conjecture +
+Float]
+ For a planar far-side configuration, K is convex in the u-chart and in the s-chart (hyperbolically
+ convex).
+ With P6 this implies T1.
+ Float: e4 (E4Main.lean), pairs of grid points of K, 7 interior points of the u-segment and of the
+ s-segment:
+      ./e4 1 30 11 500 20000 0 -> 600 000 pairs, u-nonconvex 0, s-nonconvex 0;   ./e4 1 30 12 500
+      20000 1 -> 400 000, 0, 0
+      ./e4 2 30 13 400 20000 0 -> 600 000, 0, 0;     ./e4 2 25 24 360 20000 1 -> 380 000, 0, 0
+      ./e4 3 25 23 360 20000 0 -> 500 000, 0, 0;     ./e4 3 25 25 360 20000 1 -> 420 000, 0, 0
+      ./e4 5 20 26 360 20000 0 -> 400 000, 0, 0
+ Caution: T1+ is special to planar charges.  For sources off the plane in the far half-space K is
+ not u-convex
+ and, for three wall sources, not s-convex (section 5, R3), while (GK) still holds.
+
+GK  (TANGENTS SUPPORT P ON K).                                                     [Conjecture +
+Float]
+ Let the positive charges lie anywhere in the closed half-space of R^3 bounded by the plane Pi_0
+ (through ab,
+ orthogonal to PI) that does not contain H+ (planar far-side charges are the special case).  Then
+ for all
+ x_1, x_2 in K:  P(x_2) <= T_{x_1}(x_2).  By P6 this gives (Mon) and T1, and says that the levels
+ h(alpha, beta) of the maxima form one convex function.
+ Float: wall2 (Wall2Main.lean), random pairs of grid points of K:
+      ./wall2 1 30 1 160 10000 3 -> planar far-side, m = 1: 290 000 pairs, (GK) fails 0
+      ./wall2 3 60 7 160 10000 3 -> planar far-side, m = 3: 600 000 pairs, fails 0
+      ./wall2 2 60 3 160 10000 0 -> two wall sources: 270 000 pairs, fails 0
+      ./wall2 3 60 4 160 10000 0 -> three wall sources: 280 000 pairs, fails 0
+      ./wall2 2 60 6 160 10000 1 -> two far sources off the plane: 590 000 pairs, fails 0
+    and wall (WallMain.lean): (Mon) fails 0 times in ./wall 2 60 3 200 10000 0 (230 000 pairs),
+    ./wall 3 60 4 200 10000 0 (370 000), ./wall 2 60 6 200 10000 1 (600 000), ./wall 1 30 2 240
+    10000 3 (300 000).
+ Control: with planar positives on both sides (GK) fails: ./wall2 2 60 8 160 10000 4 -> 82 failing
+ pairs in 2
+ of 32 configurations.  The global version (x_2 any point of H+) is false (section 5, R4).
+
+RIM-far (THE LEAN PROOF OF m = 1 SHOULD GENERALISE VERBATIM).                      [Conjecture +
+Float]
+ For a planar far-side configuration with K nonempty, put Xi(x) = sum_j w_j e^{2 i phi_j} / W for
+ the charges
+ F(x) (K = {|Xi| < 1/3} in the far region {F > 0, h > 0}).  Then
+  (i)   Xi is a local homeomorphism on the closure of K and maps K one-to-one onto the open disc of
+  radius 1/3
+        (the statements Disc.local_far, Disc.injOn_far, Disc.image_lobe for one charge);
+  (ii)  the frontier of K is one regular loop; along it the kernel of DF, read in the u-chart, takes
+  each
+        direction exactly once (the hypothesis `turns` of Rim.injOn), and there are exactly three
+        cusps
+        (the hypothesis `cusps`);
+  (iii) at every point of the frontier the law v_j/h on the frame c_j = sqrt(-Pi) e^{i psi/2}/(x -
+  p_j),
+        Pi = h/W, Xi = e^{i psi}/3, which has E c = 0, E c^2 = -1/3, E |c|^2 = -1, two negative
+        weights and m
+        positive ones, satisfies Delta > 0, T > 0, G_- > 0 (the polynomials of Moment.Anti.det_pos,
+        turn_pos,
+        cusp_pos, which drive Lobe.turns, Lobe.cusps and Lobe.sharp).
+ Geometric form of the far-side hypothesis in the frame: the positive atoms lie inside the circle
+ through
+ 0, c_a, c_b (the image of the line ab).  So (iii) is a finite-dimensional statement:
+   "weights of sum 1 on points of C, two negative weights at c_a, c_b, positive weights at points
+   inside the
+    circle through 0, c_a, c_b, with E c = 0, E c^2 = -1/3, E |c|^2 = -1  =>  Delta, T, G_- > 0",
+ which for three atoms is Moment.Anti (there the inside-the-circle condition is automatic).
+ Float:
+  - xi2 (Xi2Main.lean): sign of det D Xi on {|Xi| <= 0.34}, components of K, degree = Int_K |det D
+  Xi| / (pi/9):
+      ./xi2 1 8 1 200 0 -> 6 configurations, one sign, K connected, degree in [0.99995, 1.00036]
+      ./xi2 2 30 2 200 0 -> 26 configurations, one sign, K connected, degree in [0.9985, 1.0012]
+      ./xi2 3 30 3 200 0 -> 28 configurations, one sign, K connected, degree in [0.9990, 1.0006]
+      ./xi2 5 24 4 200 0 -> 20 configurations, one sign, K connected, degree in [0.9988, 1.0013]
+  - bd (BdMain.lean): frontier points by bisection on grid edges, sorted by the angle of the kernel
+  in the
+    u-chart; "big jumps" in that order (0 iff one loop with turning pi), cusps = sign changes of
+    d(det)/d(kernel):
+      ./bd 1 40 1 240 0 -> 33 configurations: big jumps 0 in all, cusps 3 in all
+      ./bd 2 40 2 240 0 -> 33 configurations: 0 and 3 in all;   ./bd 3 40 3 240 0 -> 36: 0 and 3 in
+      all
+      ./bd 5 24 6 200 0 -> 20: 0 and 3 in all
+  - bd2 (Bd2Part.lean, Bd2Main.lean): the three polynomials at the frontier points (normalisation of
+  the law
+    checked to rounding):
+      ./bd2 1 6 1 120 0  -> 1186 points: all > 0 (minima 0.32, 0.16, 2.69), as Moment.Anti proves
+      ./bd2 2 30 2 120 0 -> 7786 points: Delta, T, G_- > 0 at all (minima 0.133, 0.096, 1.59)
+      ./bd2 3 30 3 120 0 -> 8326 points: all > 0 (minima 0.370, 0.183, 2.93)
+      ./bd2 5 24 4 120 0 -> 5964 points: all > 0 (minima 0.554, 0.269, 3.34)
+ Not tested: that the formulas of Lobe/Second, Lobe/Turn, Lobe/Cusp for the derivatives along the
+ loop are the
+ same moment polynomials for m + 2 sites (they are sums over sites, so they should be), and the
+ hypothesis
+ `sharp` directly.
+ Controls with positives on both sides (the far-side hypothesis is needed for (iii), not obviously
+ for (ii)):
+  - ./bd2 2 80 11 120 2 -> 21 configurations, 5916 fold points: Delta <= 0 at 3 points and G_- <= 0
+  at 8, all
+    in one configuration with a small lobe (54 fold points; minima -2.64 and -51.2); T > 0
+    everywhere.
+    ./bd2 3 80 12 120 2 (3318 points) and ./bd2 4 80 13 120 2 (2806 points): all three positive.
+  - ./bd 2 30 5 200 2, ./bd 3 30 7 200 2: the 12 two-sided configurations that could be used had one
+  lobe, one
+    loop, three cusps.
+  - bdfile (BdFileMain.lean), lobe by lobe, on the scouts' bed gadB_m2 (one large far charge, one
+  small near
+    charge; a = (-1,0), b = (1,0)) and on the same bed with the small charge multiplied by 10, 100,
+    1000:
+    K has three lobes in H+ (the lobe of the large charge and two thin lobes beside the small
+    charge), and
+    each lobe that the grid resolves is one loop with turning pi and three cusps; Delta > 0 and T >
+    0 on all
+    of them, G_- <= 0 at some points of the thin lobes (14 of 128 and 17 of 134 for gadB_m2).
+    Commands:
+      ./bdfile .../max.Img9lYq6/gadB_m2.txt 0 -0.16 0.04 0.60 0.84 500      (the two thin lobes)
+      ./bdfile gadB_scaled_K.txt 0 -1.2 1.2 0.05 2.45 600, K = 1, 2, 3       (small charge times
+      10^K)
+    With the small charge times 10^5 only one lobe is left in the box.
+    So in this bed each lobe has the frontier of the lobe of a triangle.  Whether F is injective on
+    every
+    component of K for every configuration is open; the failure of Delta > 0 above shows that the
+    proof by the three polynomials does not cover all two-sided lobes.
+
+H1  (SIDES).                                                                       [Conjecture]
+ M_+ <= m_+ + 1 and M_- <= m_- + 1, together with M_+ + M_- <= m.  T1 is the case m_+ = 0.  The
+ scouts' beds
+ saturate the first inequality (gadD_m2, gadD_m3: one large charge on one side, all small charges
+ and all
+ maxima on the other, M_+ = m_+ + 1 = m).  Float: side (SideMain.lean) ./side 2 300 1 3000 2500: the
+ table of
+ (M_+, M_-, m_+) is (0,1,1): 146, (0,1,2): 164, (1,0,0): 137, (1,0,1): 119; random configurations
+ never have
+ maxima on both sides, so this run says nothing about the coupling.
+
+====================================================================================================
+5. REFUTED OR DISCARDED
+====================================================================================================
+R1. "Along every straight line of the u-chart the set {d^2 P/dt^2 < 0} is an interval" (would give
+T1 by a
+    one-dimensional argument).  Refuted for m = 1: e5 (E5Main.lean, E5Lib.lean) ./e5 1 10 1 1000 0
+    -> 75 of
+    10 000 lines have two intervals (337 when restricted to F > 0).
+R2. "u -> v^T Hess_u P(u) v is convex on K for each v" (a linear condition, stable under sums, that
+would give
+    convexity of K for sums from one charge).  Refuted for m = 1: e6 (E6Main.lean) ./e6 1 8 1 2000 0
+    0 -> the
+    second difference is negative at 54 of 5681 samples of K (428 of 14 163 on {F > 0}).
+R3. "K is convex for every far-side mixture of wall sources".  False in the u-chart already for one
+source
+    inside Delta (K = H+, whose u-image is not convex: ./wall 1 30 1 240 10000 0 -> 4418 nonconvex
+    pairs) and
+    in the s-chart for three wall sources (./wall 3 60 4 200 10000 0 -> 863 pairs); for two far
+    sources off
+    the plane ./wall 2 60 6 200 10000 1 -> 449 u-nonconvex pairs.  (GK) and (Mon) hold in all these
+    runs.
+R4. "The tangent T_x at x in K dominates P on all of H+" (every maximum is a global maximum on H+).
+False:
+    wall2, e.g. ./wall2 1 30 1 160 10000 3 -> 127 275 of 290 000 random points violate it (f is
+    larger near the
+    line ab, where f_y = m < 0).
+R5. (GK) / (Mon) for positives on both sides: false (control of GK above), as it must be (M = 2
+beds).
+R6. "M_+ <= m_-" (each maximum is paid by a far-side charge): refuted by the scouts' gadD_m2 (M_+ =
+2, m_- = 1).
+R7. Single geodesics: the Laguerre bound for the derivative on the geodesic of H+ through two maxima
+of a
+    far-side configuration is 5, not 2, and the one-dimensional analogue has two maxima (P7).  An
+    elimination
+    by the operator d/dxi o (L_a^(-1/2) L_b^(5/2)) o d/dxi o L_a^(3/2) o d/dxi, which kills 1,
+    L_a^(-1/2),
+    L_b^(-1/2) on a Klein line, has no fixed sign on a far-side source: discarded.
+R8. "f = convex - convex in the s-chart, hence few maxima": no bound follows (a polyhedral P gives
+arbitrarily
+    many maxima against a strictly convex N).  The extra structure needed is (GK).
+R9. e7 (E7Main.lean) ./e7 20 1 240, a search for two maxima of max(q_1/r_1, q_2/r_2) - N with
+far-side sites:
+    no pair with matching direction of F was found at this resolution; inconclusive, not used.
+R10. A proof of T1 by the maximum principle alone: the moment identity makes f a strict
+supersolution of
+    div(y grad .) on H+ (no minimum, every critical point light), which is the Euler count S_+ = M_+
+    + const
+    and nothing more; superlevel components may be islands.  The three-dimensional picture (V >=
+    f(x) on the
+    whole circle about ab through x, so each maximum closes that circle in {V > h}) also gives only
+    homology.
+
+====================================================================================================
+6. ROUTE TO M <= m, AND THE GAP
+====================================================================================================
+Step 1 (base, far side).  Prove T1.  Two ways:
+  1a. Lean route: generalise Offplane/Three/Disc (Xi as a chart of the lobe), Offplane/Three/Lobe
+  (frame, law,
+      turns, cusps, sharp) and Moment.Anti from three atoms to a law with two negative atoms and
+      positive atoms
+      inside the circle through 0 and the two negative atoms; then Rim.injOn applies unchanged.
+      RIM-far says
+      every hypothesis holds numerically with a margin.  The new mathematics is (iii): three
+      polynomial
+      inequalities for such laws, and the compactness/degree statements (i) for sums
+      (Disc.far_compact,
+      Disc.zero_unique: a far-side sum has at most one point of H+ where its Hessian at the charges
+      F(x) is a
+      negative multiple of the identity).
+  1b. Paper route: prove (GK).  It is the statement that the dual surface (alpha, beta, h)(K) is
+  globally
+      convex; it holds beyond planar charges, so a proof should use only: P = Int L^(-1/2) d mu with
+      L affine
+      and positive on the Klein disc, and the three null functions L_a, L_b, 1.  P5 is the case
+      where mu sits
+      on the octant spanned by the three null forms.  I have no proof.
+Step 2 (pole lemma).  Show that a positive charge in H+ adds at most one maximum in H+ (M_+ <= m_+ +
+1).  In
+  the hyperbolic form (P3) the near-side charges are poles csch(d/2) and the far-side charges
+  together are one
+  "background" with at most one maximum (step 1).  The scouts' local analysis (a small charge on the
+  descending
+  axis of a light saddle creates one maximum; two for one is impossible locally) is the
+  infinitesimal version.
+  Nothing global is proved.  In the conformal criterion (P4) a near-side charge is an atom outside
+  the unit
+  disc; the condition nu(|theta|^2) < 0 already says the far side must dominate at each maximum.
+  What the bed gadB_m2 shows (bdfile, section 4): K is a union of lobes, and each lobe has the
+  frontier of the
+  lobe of a triangle (one loop, turning pi, three cusps).  I did not check in which lobes the two
+  maxima of
+  that bed lie.  A statement in two parts would give M_+ <= (number of lobes whose F-image contains
+  (alpha, beta)): (LOBES-1) F is injective on every component of K; (LOBES-2) at most m_+ + 1 of the
+  images
+  F(lobe) contain a given point.  The scouts found up to 2m - 1 lobes, so (LOBES-2) is a genuine
+  overlap
+  statement; in the local model of a small charge near the fold of a lobe the two new thin lobes
+  have images
+  displaced in opposite directions, hence disjoint (sketch from earlier in the session, not
+  rewritten).
+  (LOBES-1) is open in general: Delta > 0 fails on one two-sided lobe (control of RIM-far).
+Step 3 (coupling of the sides).  M_+ <= m_+ + 1 and M_- <= m_- + 1 give only M <= m + 2.  One needs:
+if
+  M_+ = m_+ + 1 then M_- <= m_- - 1, and its mirror.  No idea beyond the relations (A), (B).  This
+  is where a
+  counterexample to M <= m would have to live: maxima on both sides of ab.  The scouts' searches and
+  ./side
+  found none.
+The gap is therefore: T1 (step 1) is a precise, well-supported conjecture with a concrete Lean path;
+steps 2
+and 3 are open and I have no reduction of them to checkable statements.
+
+====================================================================================================
+7. LEAN-READY STATEMENTS AND THE DECLARATIONS THEY WOULD USE
+====================================================================================================
+L1 (P1).  For coplanar sites with two of them on a line l of the plane and u the unit normal of l in
+the plane:
+   at every equilibrium x,  W <u, x - a> = sum_j w_j <u, p_j - a>.  Corollary: at a crest off l, the
+   sum over
+   the other sites of q_j <u, p_j - a>/r_j^3 has the sign opposite to <u, x - a>.
+   Uses Offplane.centre (Offplane/Three.lean:48); compare Count.apart, Count.apart_side
+   (Offplane/Twin/Count/Scale.lean:220, 253).
+L2 (P4).  The conformal criterion: with theta_j as in P4, crest at level h <=> sum v_j = h = sum v_j
+theta_j and
+   3 |sum v_j theta_j^2 - h| < sum v_j (1 - |theta_j|^2).  Uses Offplane.crest_iff
+   (Offplane/Hessian.lean:137)
+   and Offplane.fold; pure algebra over C.
+L3 (P2).  Concavity of the power mean (Lemma) and of P^-2 in s for far-side positives.  Mathlib:
+ConcaveOn,
+   Real.rpow; no PolyMax dependency.
+L4 (P5).  At most one strict local maximum for wall sources over the ideal triangle.  Uses L3 and
+Stewart's
+   identity (xi - tau)^2 + y^2 = ((1 - tau) r_a^2 + (1 + tau) r_b^2)/2 - (1 - tau^2).
+L5 (P6).  (GK) => (Mon) => InjOn F K: three lines.
+L6 (P7).  Laguerre rule for sum c_j (t + a_j)^(-s) and its corollary on arcs.  Compare
+   PolyMax/Balance/Variation/Descartes.lean and PolyMax/Axial/Level.lean (sign changes of power
+   sums).
+L7 (P8).  D_lambda F = 2 diag(s^(3/2)) M diag(s) with M > 0 on K; needs a statement of Gale-Nikaido
+for 2 x 2
+   (elementary: two applications of the mean value theorem).
+L8 (target, not proved).  T1 through Rim.injOn (Offplane/Three/Rim.lean:448): supply `Rim K F mu x
+kappa` and
+   the hypotheses turns, cusps, sharp for the lobe of a far-side sum; the files to generalise are
+   Offplane/Three/Disc/{Far,Lobe,Local,Loop,Onto,Zero}.lean,
+   Offplane/Three/Lobe/{Turn,Cusp,Second,Tangent,
+   Kernel,Rim}.lean and Offplane/Three/Moment/{Anti,Law,Fold}.lean.
+
+====================================================================================================
+8. PROGRAMS
+====================================================================================================
+Build: ./build.sh NAME BIN part1.lean ...  (concatenates the parts, then the pinned lean -c and
+leanc -O2).
+Lib.lean, RastLib.lean, build.sh are copies from the falsify scout (max.WlR6PDap).
+  t1    : ./build.sh T1 t1 Lib.lean RastLib.lean T1Main.lean            usage t1 M NCFG SEED N P
+  MODE
+  t1b   : ./build.sh T1b t1b Lib.lean RastLib.lean T1bMain.lean         usage t1b M NCFG SEED NPLANT
+  YMODE STARTS
+  e4    : ./build.sh E4 e4 Lib.lean RastLib.lean E4Main.lean            usage e4 M NCFG SEED N NPAIR
+  MODE
+  e5    : ./build.sh E5 e5 Lib.lean RastLib.lean E5Lib.lean E5Main.lean usage e5 M NCFG SEED NLINES
+  MODE
+  e6    : ./build.sh E6 e6 Lib.lean RastLib.lean E5Lib.lean E6Main.lean
+  e7    : ./build.sh E7 e7 Lib.lean RastLib.lean E7Main.lean
+  e8    : ./build.sh E8 e8 Lib.lean RastLib.lean E8Main.lean            (range of F and position of
+  K, one charge)
+  side  : ./build.sh Side side Lib.lean RastLib.lean SideMain.lean      usage side M NCFG SEED
+  NPLANT STARTS
+  x1    : ./build.sh X1 x1 Lib.lean X1Main.lean                         usage x1 NSITES NTRIALS SEED
+  x2    : ./build.sh X2 x2 Lib.lean RastLib.lean E5Lib.lean X2Main.lean usage x2 M NCFG SEED NPTS
+  MODE
+  wall  : ./build.sh Wall wall Lib.lean WallMain.lean                   usage wall M NCFG SEED N
+  NPAIR MODE
+  wall2 : ./build.sh Wall2 wall2 Lib.lean Wall2Main.lean                usage wall2 M NCFG SEED N
+  NPAIR MODE
+  bd    : ./build.sh Bd bd Lib.lean BdMain.lean                         usage bd M NCFG SEED N MODE
+  bd2   : ./build.sh Bd2 bd2 Lib.lean BdHead.lean Bd2Part.lean Bd2Main.lean
+  xi2   : ./build.sh Xi2 xi2 Lib.lean BdHead.lean XiHead.lean Xi2Main.lean
+  bdfile: ./build.sh BdFile bdfile Lib.lean BdHead.lean Bd2Part.lean XiHead.lean BdFileMain.lean
+          usage bdfile FILE IDX X0 X1 Y0 Y1 N   (gadB_scaled_K.txt: gadB_m2 with the small charge
+          times 10^K)
+Output files kept: t1_m*_mode*.txt, t1b_m*_y*.txt, e4_m*_mode*.txt, wall2_runs.txt, xi2_runs.txt,
+bd_m*.txt,
+bd2_two_sided.txt.
+Modes: 0 = positives in y < 0; 1 = near the line (t1, e4) or far sources off the plane (wall,
+wall2);
+2 = positives on both sides (e4, bd, x2) or wall sources over the ideal triangle (wall); 3 = planar
+far-side
+(wall, wall2); 4 = planar, both sides (wall2).
+All numerical statements are evidence only.  Grid resolutions are moderate (the machine load was 30
+to 110).

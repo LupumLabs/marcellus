@@ -1,0 +1,21 @@
+[package]
+name = "navier-wavetable"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+license = "AGPL-3.0-only"
+description = "A bounded Navier free-surface wavetable listening experiment"
+
+# This experiment has its own lockfile and does not join Helena's runtime graph.
+[workspace]
+resolver = "3"
+
+[dependencies]
+helena-io = { path = "../../crates/helena-io" }
+hound = "3.5"
+navier = { path = "../../../navier", default-features = false, features = ["simulation"] }
+thiserror = "2.0"
+
+[dev-dependencies]
+tempfile = "3"

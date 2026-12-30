@@ -1,0 +1,57 @@
+Independent review of the S2 compression
+
+Pass for ManyJets, ManyData, ManyCount, Many and the external test
+max.RIE4pzhm/ManyBridge.lean. The general result is an equivalence of
+open bounds. It remains necessary to solve the bounded witnesses at each
+depth. Depth in Many counts positive source labels on the chosen open side.
+It is distinct from the depth of a family of charge intervals in Sides.
+
+I checked support, counts and possible loss of near labels separately.
+Each generator includes the original signed charge. Positive reweighting
+of a subset preserves every surviving sign, with five coordinates per
+observation and no potential values. At a single actual maximum the
+strict negative matrix slot requires both negative labels, by testing
+perpendicular to the remaining possible negative displacement. The two
+marks need no extra dimensions. Their strengths may change. The algebraic
+compressor alone makes no assertion of maximality at singular observations.
+ManyData starts with actual nonsite maxima, retains nonsingularity upon
+deleting labels and recovers those same physical maxima via the full jets.
+Its output includes the embedding of labels and both marked positions.
+
+An attempted stronger claim that all near labels must survive would have
+a gap for general depth. The actual claim uses an injection of retained
+near labels, hence the new count d is at most the old r. At least r+2
+distinct physical maxima survive. This is a strict violation even at
+smaller d. One compression bounds the new total by 5(r+2), which by
+itself need not bound it by 5(d+2). The proof of descend iterates in
+the case where the total is too large, strictly decreasing the total
+label count. Finiteness is needed only for the number of labels. Selecting
+r+2 points from an infinite peak set also works. The exact-depth result
+at_iff uses all lower depths, as required. At depth one, excluding zero
+near sources up to fifteen labels suffices to keep depth one.
+
+I checked the external bridge with warnings as errors. S2 matches Bound
+by expanding the sign and frame records. For depth zero, empty_near uses
+the closed far side, so axial positive labels and the absence of any
+extra labels are covered. At depth one, the unique positive label in
+the strict side is distinct from both marked labels, and every other
+positive label is on the closed far side. Conversely RidgeFar.sources
+gives the singleton. The bridge keeps orientation and plane level and
+requires injectivity throughout. Thus OneNear ↔ Thirteen means at most
+fifteen total labels, thirteen positive, of which one is near.
+
+As an independent check in external scratch max.G6sBij8e/Prescribed.lean,
+I proved that depth = 1 is equivalent to existence of a unique label with
+RidgeFar.Single for a given System. I also proved that any three prescribed
+distinct one-near maxima admit a reweighted subset of at most fifteen
+labels retaining both negative positions, the same positive pole position,
+all three nondegenerate local maxima and the original jets in specified
+axes. If the pole were deleted, empty_near would already rule out two
+of these points. The two set equalities with Reduction.Statement hold
+by reflexivity. Cross-inquiry imports remain in external review scratch.
+
+All four modules passed lake env lean -DwarningAsError=true. I used
+#print axioms on the 20 public theorems, checked all 32 theorem or axiom
+declarations recursively, and checked the four external bridge proofs
+and both independent physical tests. Only propext, Classical.choice and
+Quot.sound appeared.

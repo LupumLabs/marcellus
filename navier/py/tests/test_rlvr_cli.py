@@ -21,7 +21,7 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
 
 def test_readme_six_domain_section_runs_as_printed(tmp_path: Path):
     readme = (Path(__file__).parents[1] / "README.md").read_text("utf-8")
-    section = readme.split("## Six Domains in Two Minutes")[1].split("\n## ")[0]
+    section = readme.split("## Install & Run All Six Domains in Two Minutes")[1].split("\n## ")[0]
     script, printed = (
         section.split(f"```{tag}\n")[1].split("```")[0] for tag in ("python", "text")
     )

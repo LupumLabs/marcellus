@@ -2,7 +2,7 @@ use crate::error::{finite, zeros};
 use crate::sum::ExactSum;
 use crate::{CurrentState, Error, FaceState, Field, Power, Stage};
 
-/// Positive Cartesian normal, directed from a face's tail to its head.
+/// Cartesian component, positive from tail to head on a circuit face.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Axis {
     /// Positive x normal.
@@ -456,7 +456,7 @@ fn vectors(values: &[[f64; 3]], expected: usize, field: Field) -> Result<(), Err
     Ok(())
 }
 
-#[cfg(feature = "cert-circuit")]
+#[cfg(feature = "cert")]
 impl Circuit {
     /// Bind the represented conductance words, load, and unit responses to this circuit.
     ///
@@ -466,9 +466,12 @@ impl Circuit {
     #[allow(clippy::question_mark)] // Keep the allocation ordering in the extraction.
     pub fn prepare_resistance_patch<'a>(
         &'a self,
-        load: crate::ResistanceReplayLoad<'a>,
-        units: crate::ResistanceUnitResponses<'a>,
-    ) -> Result<crate::PreparedResistancePatch<'a>, crate::ResistancePatchError> {
+        load: crate::cert::circuit::ResistanceReplayLoad<'a>,
+        units: crate::cert::circuit::ResistanceUnitResponses<'a>,
+    ) -> Result<
+        crate::cert::circuit::PreparedResistancePatch<'a>,
+        crate::cert::circuit::ResistancePatchError,
+    > {
         let cells = self.volumes.len();
         match crate::resistance_patch::preflight(
             self.faces.len(),
@@ -482,9 +485,23 @@ impl Circuit {
         }
         let mut rows = match zeros(cells, 0_i128) {
             Ok(rows) => rows,
-            Err(_) => return Err(crate::ResistancePatchError::Allocation),
+            Err(_) => return Err(crate::cert::circuit::ResistancePatchError::Allocation),
         };
         crate::resistance_patch::admit_original(self, load, units, &mut rows)
+    }
+}
+
+impl Axis {
+    /// Cartesian order of components in a vector.
+    pub const ALL: [Self; 3] = [Self::X, Self::Y, Self::Z];
+
+    /// Position of this component in a three-element vector.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::X => 0,
+            Self::Y => 1,
+            Self::Z => 2,
+        }
     }
 }
 

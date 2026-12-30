@@ -8,7 +8,7 @@ use super::{FiniteBandKypStokesBoxReject, in_range_u64};
 /// Inclusive rational numerator/denominator cap (`10_000`) for finite-band KYP verification.
 pub const MAX_KYP_BAND_PARAM: u64 = 10_000;
 
-/// Parameters for [`verify_finite_band_kyp_barrier_and_dual`].
+/// Parameters for [`verify_finite_band_kyp_barrier_and_dual`](super::super::verify_finite_band_kyp_barrier_and_dual).
 ///
 /// Audits two complementary exact rational finite-band gyroscopic KYP certificates on the
 /// canonical `6 x 6` block `gyroKypBlock6(1, 1, c1, c2, g, omega, 2, 1/2, 0, -1, t)`:
@@ -43,7 +43,7 @@ pub struct FiniteBandKypParams {
     pub t_den: u64,
 }
 
-/// Exact audit returned by [`verify_finite_band_kyp_barrier_and_dual`].
+/// Exact audit returned by [`verify_finite_band_kyp_barrier_and_dual`](super::super::verify_finite_band_kyp_barrier_and_dual).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FiniteBandKypAudit {
     /// `true` iff `64 * W^2 * rho * (7 - 5 * rho) > 147` strictly (strictly above the dual barrier).

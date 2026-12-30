@@ -3,12 +3,12 @@
 //! and square-root-free guide-field slab-corridor verification, sealed signed-interval
 //! quotient verification, and cancellation-free close-input Biermann entropy weights.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain
 //! errors and sealed value types.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     AffineCorridorFrame, AffineCorridorStepParams, BIERMANN_Q64_BITS, CellBoundarySide,

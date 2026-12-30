@@ -170,6 +170,7 @@ impl HallCtWorkspace {
         Ok(true)
     }
 
+    #[cfg(any(test, feature = "cert"))]
     pub(crate) fn swap_midpoint(&mut self, valid: &mut bool, buf: &mut Vec<[ScaledPairErr; 3]>) {
         debug_assert_eq!(buf.len(), self.midpoint.len());
         std::mem::swap(&mut self.midpoint, buf);
@@ -177,6 +178,7 @@ impl HallCtWorkspace {
     }
 
     /// Split-borrow operator scratch buffers for certification without touching `midpoint`.
+    #[cfg(any(test, feature = "cert"))]
     pub(crate) fn certify_scratch_mut(&mut self) -> CertifyWorkspaceScratch<'_> {
         CertifyWorkspaceScratch {
             center_scaled: &mut self.residual,
@@ -191,6 +193,7 @@ impl HallCtWorkspace {
 }
 
 /// Disjoint mutable scratch slice views borrowed from [`HallCtWorkspace`] during certification.
+#[cfg(any(test, feature = "cert"))]
 pub(crate) struct CertifyWorkspaceScratch<'a> {
     pub(crate) center_scaled: &'a mut [[ScaledPairErr; 3]],
     pub(crate) current: &'a mut [[ScaledPairErr; 3]],

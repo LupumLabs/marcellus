@@ -1,0 +1,198 @@
+INVARIANTS FOR M <= m (planar maxima of f = V|PI), fifteenth session, 19 December 2026
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.Nkf0KpTI   (Lean 4 Float programs only; repository untouched)
+
+ANSWER IN ONE PARAGRAPH
+  The separatrix map of F6 is NOT injective: in every test bed all M maxima send their vertical unstable
+  manifold to the same positive site (the dominant charge p2), and over all 447 maxima tested the end point
+  is the largest positive charge in 427 cases.  Nearest positive site, argmax q/r^2 and argmax q/r^3 are not
+  injective either.  What survives everywhere (161 configurations with M >= 2):
+  (a) planar peak graph: the clusters of maxima joined by max-max saddles satisfy Hall's condition towards
+      the positive sites (every set of clusters with k maxima touches >= k positive sites through saddles);
+      the naive version (each maximum matched to a site sharing a saddle with it) fails (m5c9b.txt);
+  (b) charge map: every component of K = {Hess_u P < 0} that carries a maximum is a disc whose frontier is
+      one fold loop with kernel turning k*pi, k umbilics of Hess_u P inside (k = 1 or 2), 3k cusps (k = 1
+      always), and at most k sheets; the largest number of points of K over any (alpha, beta) (summed over
+      all lobes found) is m in every test bed and never exceeds m.
+  But the number of lobes meeting F^-1(open quadrant) is NOT <= m (gadD_m2.txt: 3 lobes for m = 2;
+  gadget beds have up to m + 3), so total turning <= m pi and "#umbilics in K <= m" are false.  The bound
+  must come from how the lobe IMAGES overlap, not from counting lobes.  Best handle: the lobe picture
+  (Paper identity turning = pi * #umbilics, Rims per lobe) plus an overlap/ray statement; see section 4.
+
+PROGRAMS (concatenate, compile with the pinned toolchain:
+  L=$HOME/.elan/toolchains/leanprover--lean4---v4.31.0/bin; $L/lean -c X.c X.lean && $L/leanc -O2 X.c -o x)
+  Lib.lean   planar jets of f (grad, Hessian, W), 2x2 eigen, damped 2-D Newton (step <= 0.3 dist to the
+             nearest site; |grad f|/sum|q|/r^2 < 1e-14 twice; accept < 1e-11), multistart (per site 20 log radii
+             e^-18..e^1.5 times the distance to the nearest other site x 12 angles, 30x30 box over 6 diam,
+             19 points on each segment between sites), dedup 1e-7 * dist to sites, classification (max, light
+             saddle W<0, heavy saddle W>0, min, degenerate if |eig| < 1e-10 sum|q|/r^3); normalised RK4
+             ascending flow in R^3 or in the plane, step 0.02 * dist to the nearest site (planar: also
+             <= 0.05 dist to the nearest known maximum + 0.5 stop radius); stops when one positive charge
+             dominates (q_k/r^2 > 20 |rest of the field|), within 0.01 dmin of a known maximum (planar), or
+             at |x| > 1e5 diam.  fmtE: full-precision output.
+  Ana.lean   per configuration: census, Poincare-Hopf check M - S - S_h + mu + m + 3 = 2, 3-D separatrix
+             end point from x* +- eps L e_z (eps = 1e-3, 1e-5, 1e-7, L = dist to nearest site), nearest
+             positive site, argmax q/r^2, argmax q/r^3, both planar ascending separatrices of every saddle
+             (start s +- 1e-6 L e+), peak graph (vertices positive sites and maxima, edges saddles), Hall
+             matchings (Kuhn): direct (all saddles), direct (light saddles only), cluster (union-find on
+             max-max saddles, cluster adjacency).
+  Main1b.lean  drivers: `x1 file DENSE FILES` | `x1 pert SEED N DELTA MMIN FILES` (positions += DELTA*d_k*N(0,1),
+             charges *= exp(DELTA N(0,1)), keep M >= MMIN) | `x1n two SEED TRIES m 2 SEP` (two prescribed
+             maxima: random sites (a,b) = (-1,0),(1,0), positives 1.2*N(0,1)^2, x0 ~ 1.2 N(0,1)^2,
+             x1 = x0 + SEP*N(0,1)^2 (SEP = 0: independent); charges = projection of a random sign-correct
+             vector onto the null space of the 4 x (m+2) equilibrium system; kept if the signs are right and
+             both points are planar maxima).  X1.lean = Lib + Ana + Main1b.
+  Kmap.lean  charge map F(x) = (alpha, beta) (2x2 solve; undefined within sin 1e-7 of the line ab), K-test
+             (top eigenvalue of the planar Hessian with charges F(x), scaled), grids, flood fill, marching
+             squares loops, per loop: kernel turning (turning of the image line of DF = dominant left singular
+             vector, DF by central differences), cusps (sign changes of v1 . tangent, v1 the continued dominant
+             right singular vector), crossing counts for 180 directions n (Lambda(n) = cusps + #{image line
+             perpendicular to n}), sheets by triangle rasterisation of log F, umbilics of B = Hess_u P =
+             J^-T H J^-1 (J = -[v_a; v_b]) as grid cells where z = (B11 - B22) + 2i B12 winds, windAt
+             (winding number of a polygon), scanComps (one-pass labelling of all K components in a window).
+  Main2/3/4/5/6.lean  drivers x2 (file: component of each maximum, window doubling until closed; win: all
+             components in a window), x4 (union: winding at target, max multiplicity of the union),
+             x5 (umbilic census), x6/x6b/x6c (union2: lobes of the maxima + all lobes in windows around every
+             site (0.5, 0.1, 0.02 x dist to nearest site) and a global window; pairwise overlap of the
+             images; max multiplicity over sampled (alpha, beta), checked by a direct planar census; ray arcs).
+  Outputs: beds1.txt (parts 1, 3 on the 24 beds), pert_1e-5/1e-4/1e-3.txt (90 perturbed configurations with
+  M >= 2), two_*.txt and rnd_part13.txt (47 random configurations with M = 2, saved as rnd/r*.txt),
+  kbeds.txt, k2max.txt (N = 401 / 801 components), union_beds.txt, union_rnd.txt, union2_beds.txt,
+  union2_rnd.txt, overlap_beds.txt, rays.txt, w1.txt (fine window near p5 of m5c9b).
+  Commands: e.g. ./x1 file 1 <beds>;  ./x1 pert 3 5 1e-4 2 <beds>;  ./x1n two 5 400000 3 2 0.3;
+  ./x4 union 401 60 <files>;  ./x6b union2 301 80 <files>;  ./x2 win gadD_m2.txt -2.138 0.886 0.2 401.
+
+TEST SET
+  Beds (24): max.qJM8pI2z/m3c5, m4c7, m5c9b; max.Img9lYq6/gadA_m2..m6, gadB_m2..m5, gadC_m2..m7, gadD_m2..m7.
+  All have M = m, S = 2m + 1, S_h = mu = 0, Poincare-Hopf true, no degenerate point (dense = 1 census).
+  Perturbed (90 with M >= 2, from 8 beds, DELTA = 1e-5, 1e-4, 1e-3).  The beds are fragile: DELTA = 1e-2 or
+  1e-1 left no configuration with M >= 2 (pert_1e-2.txt, pert_1e-1.txt), DELTA = 1e-4 already drops maxima.
+  Random (47, M = 2, m = 3, 4, 5; S_h = 1..4, site-site saddles present): rnd/r1..r47.txt.  Rate: 2 prescribed
+  maxima are accepted ~1 in 1e4 tries (independent points) to ~1 in 2e4 (SEP = 0.3).  Plain random
+  configurations (a, b fixed, Gaussian positives, random alpha, beta) gave M = 0 in 300 of 300.
+
+====================================================================================================
+1. SEPARATRIX MAP AND POINTWISE ASSIGNMENTS
+====================================================================================================
+C1 [Refuted] "x* -> k(x*) (end of the vertical unstable manifold) is injective" (F6).
+   Counterexample gadD_m2.txt (m = 2): X0 = (-1.594700, 0.380558), X1 = (-1.754818, 0.911330); for
+   eps = 1e-3, 1e-5, 1e-7 (times L) both flows end at p2 (charge 1, at (0.6998, -0.0009)); the mirror start
+   -eps gives the same end (it must: the field is exactly odd in z, and the Float trajectory is the mirror
+   image).  Same in all 24 beds (every maximum -> p2), 90 of 90 perturbed, 45 of 47 random (injective only
+   in r2, r12).  Over all 447 maxima the end point is the LARGEST positive charge in 427 (awk over
+   beds1/pert/rnd_part13).  Mechanism: the unstable manifold leaves the plane vertically; above the plane
+   the small charges are invisible and the flow runs to the dominant charge.
+C2 [Refuted] nearest positive site, argmax_k q_k/r_k^2, argmax_k q_k/r_k^3 injective.
+   gadD_m2.txt: nearest positive site of X0 and X1 is p3; argmax q/r^2 and q/r^3 is p2 for both.
+   Failure counts (beds 24 / pert 90 / random 47): nearest 24/53/46, q/r^2 24/90/44, q/r^3 19/76/44
+   (q/r^3 is injective on gadB_m2..m5 and gadC_m2 only).
+C3 [Refuted] direct saddle matching: "the maxima can be matched injectively to positive sites, each maximum
+   to a site that shares a saddle with it (the other end of an ascending separatrix of one of its saddles)".
+   m5c9b.txt: X2 = (-1.432651, -0.490222) has two saddles, both lead to maxima (X3 via saddle 7, X4 via
+   saddle 8): no site at all; matching size 4 < 5.  Restricted to light saddles it also fails in rnd/r28,
+   r34, r45 and in 6 perturbed cases.
+C4 [Float] Cluster Hall condition.  Let the clusters be the components of the graph on maxima whose edges
+   are max-max saddles; a cluster is adjacent to a positive site if some saddle joins one of its maxima to
+   the site.  Then the maxima can be matched injectively to positive sites with each maximum matched to a
+   site adjacent to its cluster (equivalently Hall: any union of clusters with k maxima touches >= k sites).
+   True in all 24 + 90 + 47 = 161 configurations.  In the gadget beds the clusters are tight: [k : k]
+   (k maxima, k sites), e.g. gadD_m7: one cluster of 7 maxima forming a tree (6 max-max saddles), 6 small
+   sites are leaves each hanging on its own maximum (one saddle each), p2 joined to X0, X3, X6.
+
+====================================================================================================
+2. CHARGE MAP F, THE REGION K, LOBES
+====================================================================================================
+C5 [Paper] Turning = pi * (number of umbilics, with degree).  Let B be a smooth field of real symmetric
+   2x2 matrices on a closed disc D whose eigenvalues are distinct on the boundary, theta the angle of the
+   eigenvector of the larger eigenvalue, z = (B11 - B22) + 2i B12.  Then z = (l1 - l2) e^{2 i theta}
+   (write B = R(theta) diag(l1, l2) R(theta)^T: B11 - B22 = (l1 - l2) cos 2 theta, 2 B12 = (l1 - l2)
+   sin 2 theta), so the top eigenline turns along the boundary by pi * deg(z, boundary) = pi * sum of the
+   local degrees of the zeros of z in D, and the zeros of z are the umbilics B = l I.  Apply it to
+   B = Hess_u P on a component of K (pulled back to the plane; orientation as in the u-domain): on the fold
+   the top eigenvalue is 0 and the other negative, so the top eigenline is the kernel line.  Hence the
+   kernel turning along a frontier loop of a component equals pi times the umbilic degree count of
+   Hess_u P inside (provided no umbilic lies on the frontier, and the component is a disc).
+C6 [Float] Lobe structure.  Every component of K carrying a maximum (all beds at N = 401, 801; all random
+   at N = 401) is a disc: one frontier loop, no contact with the line ab (nearUndef = 0), F > 0 throughout.
+   Its kernel turning is k pi with k in {1, 2}; the umbilic cells inside number k (when resolved; sign of
+   the winding = side of the line ab); the number of points over the actual (alpha, beta) (winding of the
+   frontier image about the target) is <= k, and in the beds = k.  Cusps: k = 1: always 3 (all components,
+   incl. lobes without maxima); k = 2: 6 in the beds (m4c7: lobe of X2, X3; m5c9b: lobe of X2, X4), and
+   4 or 8 in four random cases (r10, r31, r37, r42; r31: turning 2 pi, 4 cusps, 1 point over the target).
+   Lambda_min (Rims.card_le count, minimised over 180 directions) = 4k in every bed component.
+   Single-sheet lobes (k = 1, 3 cusps, turning pi) are exactly the Rim.injOn situation.
+C7 [Refuted] "the number of components of K meeting F^-1(open positive quadrant) is <= m" (and hence
+   "total kernel turning over all lobes <= m pi", "number of umbilics of Hess_u P in K <= m", and the
+   fourteenth-session observation "number of lobes <= m").
+   gadD_m2.txt (m = 2): besides the lobes of X0 and X1 there is a third lobe around (-2.136, 0.883)
+   (beyond the small site p3 = (-1.9266, 0.9104)): `./x2 win gadD_m2.txt -2.138 0.886 0.2 401`: 3200 nodes at
+   h = 1e-3, F > 0 at every node, not touching the window, one loop, turning pi, 3 cusps, one umbilic,
+   no maximum for the given charges; its image log alpha in [-1.788, -1.779], log beta in [-0.616, -0.612]
+   is disjoint from the images of the other two lobes (overlap_beds.txt).  So for SOME (alpha, beta) > 0 it
+   carries a maximum, but never together with both others.  Lobe counts found (union2_beds.txt):
+   m3c5 5 (m = 3), m4c7 4 (m = 4, turning sum 5), m5c9b 6 (m = 5), gadA m = 2..6: 3, 4, 5, 7, 9; gadB/gadC
+   similar, gadD_m3 5.  These are lower bounds (only windows around sites and maxima were scanned).
+C8 [Float] Union multiplicity <= m.  Over all lobes found, the largest total number of points over one
+   value (alpha, beta) (sum of |winding| of the frontier images, sampled on 80 x 80 grids over every image
+   bounding box) is exactly m in every bed (m = 2..7) and 2 = M in every random configuration (m = 3..5);
+   the direct planar census at the best sampled value gives the same number (one exception: m5c9b,
+   census 4 at a value next to a fold).  Pairwise image overlaps (overlap_beds.txt): the extra lobes meet
+   at most the image of the big lobe (X0) or none; e.g. m4c7: extra lobe near p5 overlaps the lobes of X0,
+   X1 but not the 2-sheet lobe of X2, X3.
+C9 [Float] Rays.  For a direction (alpha : beta) the preimage of the ray in K is a union of arcs along
+   which t increases (F is a local diffeomorphism on K), each arc ending on two fold points, so M <= number
+   of arcs = (crossings of the ray with the fold images)/2 [Sketch].  Float (rays.txt, `x6c union2 301 30`):
+   arcs on the actual ray = M in gadD_m2, m3c5, gadD_m3, m4c7, gadB_m3; but the MAXIMUM over rays of the
+   number of arcs is 3 for gadD_m2 (m = 2) and 5 for m3c5 (m = 3).  [Refuted] "every ray has <= m arcs":
+   the arcs of different lobes sit at different t, so a ray count cannot replace the overlap count.
+
+====================================================================================================
+3. BASINS AND THE PEAK GRAPH
+====================================================================================================
+C10 [Float] Peak graph (vertices: positive sites and maxima; edges: saddles, joined by their two ascending
+   separatrices).  It is connected, with E = V + F - 2, F = mu + 3 (Q > 0) faces = minima, a, b, infinity
+   (this is F3; checked in all 161 configurations, PH = true).  Beds: all saddles light, S_h = mu = 0,
+   no site-site edge, E = V + 1; the maxima form trees (gadD_m: a tree with M - 1 max-max saddles), every
+   small gadget site is a leaf on one maximum.  Random: heavy saddles (S_h = 1..4) and site-site saddles
+   (1..3) are common; the two maxima are joined by a max-max saddle in 46 of 47 (bias of the generator,
+   prescribed points close).
+   The maximum is joined to the site k3d (C1) by a saddle in only some cases ("k3d in neighbours" true for
+   the maxima adjacent to p2 only).
+
+====================================================================================================
+4. VERDICTS AND THE BEST HANDLE
+====================================================================================================
+   separatrix map x* -> k(x*) injective ............ Refuted (C1; ends at the largest charge 427/447)
+   nearest site, q/r^2, q/r^3 injective ............ Refuted (C2)
+   direct saddle matching ........................... Refuted (C3, m5c9b); light-only also refuted
+   cluster Hall matching ............................ holds in 161/161 (C4)
+   one sheet per component .......................... Refuted (m4c7, m5c9b: 2 sheets); sheets <= turning/pi
+                                                      holds in all (C6)
+   #components of K carrying a sheet <= m ........... holds for components carrying the ACTUAL maxima;
+                                                      Refuted for components meeting F^-1(quadrant) (C7)
+   total turning <= m pi ............................ Refuted (C7, gadD_m2: 3 pi > 2 pi)
+   union multiplicity over all (alpha, beta) <= m ... holds in all (C8)
+   arcs of F^-1(ray) in K <= m ...................... Refuted (C9: gadD_m2 3 arcs, m3c5 5 arcs)
+   Best handle.  The lobe picture is the cleanest local structure: each lobe is a disc, its kernel turning
+   is pi times its umbilic count (C5, Paper), and in every case its number of sheets is at most that count;
+   for k = 1 this is Rim.injOn, for general k it should follow from Rims.card_le (Lambda = 4k gives the
+   bound only up to ~2k, so a sharper per-lobe argument is needed).  But M <= m is a GLOBAL statement on
+   how lobe images overlap (C7, C8): there are more lobes than m, with images arranged so that at most m
+   contain a common value; a ray/arc count does not do it (C9).  The next measurable candidate is an
+   assignment lobe -> positive site under which lobes with the same site have disjoint images (the
+   nearest site of the lobe is NOT such an assignment: gadB_m3, lobes of X1, X2 and the extra lobe all
+   nearest p4, X1/X2 images overlap).  The planar cluster Hall condition (C4) is the only injective-type
+   rule that held everywhere, but it is a combinatorial shadow and has no proof mechanism yet.
+
+FAILED / LIMITS
+  - Resolution: gadget lobes live at scales down to 1e-6 of the diameter; per-maximum windows are doubled
+    from the distance to the nearest site until the component closes.  At N = 401 the test "maximum inside
+    the component" (nearest node) misfires for maxima close to the fold (gadget maxima are born in folds),
+    so one component was listed twice in rnd/r30 (winding 4 at target for M = 2: a double count, not a
+    real 4).  overTarget counts in kbeds.txt equal to 6 are a grid-vertex artefact (window centred exactly
+    on the maximum; fixed later by offsetting the grid).
+  - Lobe counts in C7 are lower bounds; the global window is coarse (h ~ diam/100).
+  - The umbilic census over a whole half-plane (x5) is not reliable near small sites and cannot yet test a
+    global index identity; cells straddling the line ab were excluded after they produced a line of
+    spurious +-1 pairs.
+  - Random generation of M >= 2 is expensive (1e-4 acceptance); M = 3 random configurations were not
+    produced.

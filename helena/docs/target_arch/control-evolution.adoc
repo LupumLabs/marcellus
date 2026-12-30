@@ -1,0 +1,261 @@
+= Clocked control evolution and observable response
+:revdate: 2026-12-02
+:status: Architecture direction with an initial implementation boundary
+
+Helena should treat a control performance as an owned evolution on an exact
+clock. A matrix of latent coordinates remains a useful payload, but it does
+not specify when a command takes effect, which history is needed to continue,
+or whether the resulting sound responds as intended.
+
+The objective covers both expressive trajectories and predictable response.
+The first implementation connects bounded, scheduled control trajectories to
+the existing causal decoder. It preserves the codec's numerical operations
+and consuming failure protocol. Learned acoustic control remains subject to
+evidence from the actual decoder and its continuing state.
+
+== Invariants
+
+* Absolute position, duration, and clock identity are distinct. A nonempty
+  frame extent has a representable exclusive endpoint on one `TimeBase`.
+* A trajectory fixes coordinate width, interpolation, ordered knots, extent,
+  and allocation limits before execution. A knot applies at its exact frame.
+  Future knots are scheduled commands, not access to future sensor readings.
+* Chunking is a delivery choice. A frame is evaluated from its absolute
+  position and local segment offset, never the sizes of previous calls.
+* Continuation retains every state component affecting future output. A latent
+  or descriptor cannot replace a decoder cache, interpolation tail, noise
+  position, or control cursor.
+* A prepared prefix belongs to one exclusively borrowed cursor. Dropping it
+  preserves progress; this does not roll back external computation.
+* Accepted decoder input and emitted PCM are distinct. A successful block can
+  emit no PCM while interpolation awaits its successor. Finish and abandonment
+  have different meanings.
+* Preflight refusal returns unchanged ownership. Execution failure retires the
+  continuing owner, preserving the existing `PushOutcome` contract.
+* State/work bounds and measured execution latency are separate. Algorithmic
+  latency does not establish an audio callback deadline.
+
+== What transfers from Navier
+
+The inspected Navier baseline is `f8123f4`; concurrent fixed-probe and guarded-run
+work is not a prerequisite. The relevant source contacts are
+`hybrid/interval.rs`, `hybrid/preparation.rs`, `hybrid/program.rs`,
+`hybrid/reference_episode.rs`, and the `CheckedHistory` proofs.
+
+[cols="2,3,3",options="header"]
+|===
+|Mechanism |Helena application |Limit
+|Continuation at the actual returned owner
+|Keep control progress with the actual returned decoder session.
+|Equal observations do not establish interchangeable histories.
+|Immutable request and checked horizon
+|Admit an extent and exact next prefix before rendering.
+|Frame positions remain integers; an ODE solver is not required.
+|Source-bound preparation and consuming commit
+|Advance only for the input accepted by that call.
+|Navier discards independent candidates; in-place GPU caches do not inherit rollback.
+|Bounded programs and retained successful prefixes
+|Bound knots, per-call materialization, and rendering horizon.
+|Previously delivered PCM cannot be recalled on later failure.
+|Separate observation and acceptance
+|Measure response through continuing history, then apply explicit policy.
+|An empirical descriptor is not a certified acoustic invariant.
+|Source lowering and axiom guards
+|Prove the production integer kernel used to mint prepared advancement.
+|Wrapper ownership, interpolation, and neural computation require separate evidence.
+|===
+
+Navier's exact real flow composition does not establish floating-point
+partition invariance. Helena preserves its sampled contract by executing the
+same canonical operations in the same order. An eventual ODE controller must
+specify its step schedule and numerical error separately; changing solver step
+size is not ordinary audio chunking.
+
+== Responsibilities and types
+
+`helena::time` owns `FramePosition`, `FrameSpan`, `FrameCursor`, and
+`PreparedFrameStep`. Counts remain `Frames`. A span is copyable geometry; a
+cursor is exclusively owned. Its prepared step can install only the admitted
+endpoint. These values are not deserialized as trusted execution capabilities.
+
+`helena-infer::control` owns the checked trajectory and codec consumer. The
+first vocabulary is concrete: held values and linear interpolation between
+scheduled knots, followed by a held final value. Sparse scheduling avoids
+storing an entire performance as a dense matrix. Rendering materializes a
+bounded prefix. Projection uses `LatentControlSurface` with its existing order.
+
+The consumer binds an immutable trajectory, surface, and compatible VAE.
+Admission checks clock, widths, block alignment, cached execution support,
+and resource/algorithmic-latency limits before opening. The first consumer
+excludes prefix-recompute and frame-conditioned configurations. Their existing
+APIs remain available; matching dimensions do not confer this capability.
+
+The runtime shares immutable weights through the existing `Arc` and owns its
+mutable session and cursor. It introduces no task, lock, general graph
+interpreter, or plugin trait. Cancellation is abandonment between synchronous
+calls. Asynchronous cancellation and durable resume are later boundaries.
+
+== Proofs used by construction
+
+The production leaf `time/advance.rs` checks whether a positive count fits
+before an exclusive endpoint. Span construction and cursor preparation call
+that same function. Its result constructs the prepared step; commit accepts no
+replacement endpoint.
+
+The proof lane lowers that Rust file with pinned Charon/Aeneas, compares fresh
+declarations with retained generated files, and checks theorems over those
+declarations with exact axiom guards. Its boundary is total admission, exact
+integer advancement, strict progress, and endpoint containment, including empty
+and overflowing requests.
+
+This gives stronger source contact than the handwritten VAE lifecycle model,
+but has narrower scope. Rust borrowing enforces exclusive prepared ownership.
+Property tests compare admission with independent wider integer arithmetic and
+exercise cancellation, refusal, and contiguous partitioning. Neither proof
+lane establishes GPU correctness or learned acoustic behavior.
+
+== Observations of dynamics
+
+Existing sweeps decode repeated controls at separate positions and characterize
+static response. Continuing-session experiments should measure:
+
+* baselines, positive/negative steps, ramps, reversals, and loops at declared
+  positions;
+* onset delay, settling behavior, signed gain, cross-axis influence, and
+  discontinuity on aligned PCM windows;
+* different initial histories and source strata, including a nonresponsive
+  decoder as a negative control;
+* responsiveness independently of continuity, since unchanged output is smooth.
+
+An observation must retain its interval, descriptor definition, alignment and
+warm-up policy, and model/control identity. Insufficient duration or unresolved
+response is an explicit result, not a passing threshold. Policy stays outside
+the measurement kernel.
+
+The initial observer uses `ObservationWindow` values on the PCM clock and a
+checked `ControlObservationSpec`. One preceding baseline and later ordered,
+nonoverlapping windows keep capture linear and bound retained PCM to one window.
+`measure_control_response` admits coverage, duration, and storage before opening
+one fresh `ControlRuntime`, then consumes its whole trajectory and finish tail.
+It measures each complete window once and retains signed descriptor differences.
+An exactly unchanged vector leaves acoustic responsiveness unresolved.
+
+`ControlObservationReport` retains the actual borrowed codec, surface,
+trajectory, descriptor, and window specification, plus the runtime admission
+limits. This is process-local source association, not durable identity or a
+snapshot of mutable descriptor internals. Descriptor allocation and work remain
+a trusted extension boundary; the harness bounds callback count and input size.
+Onset, settling, causal attribution, and perceptual qualification require
+separate experiments over these observations.
+
+These experiments may justify acoustic coordinates, local response maps, or
+bounded feedback. PCA variance alone does not justify named pitch, energy, or
+timbre controls. A response map must specify its history, operating region,
+and timescale. Smoothing cannot make an inactive direction controllable.
+
+== One guarded continuation
+
+`ControlRuntime::new_guarded` admits a release trajectory, a trigger-relative
+edit trajectory, and a `ControlCueSpec` before opening one cached decoder. The
+release fixes the clock and horizon. Both trajectories provide whole blocks
+through the same control surface, and each full trajectory fits the horizon
+limit. The edit starts at its frame zero on the push after selection and covers
+the remaining horizon even at the earliest possible cue.
+
+The cue tiles one half-open PCM region into equal windows and measures the
+signed mean of one channel. It sums samples sequentially in `f64` across
+emissions, then divides by the window's frame count. It selects the first
+complete window whose mean is at or above the finite threshold. A complete
+miss continues the release. The monitor uses constant space.
+The decoder owner sets the choice from its own output. The cue receipt is
+read-only and can accompany a recorded performance.
+
+With block size `b` in latent frames, upsample `u` in amplitude frames per
+latent frame, and synthesis hop `h` in PCM frames, after `k > 0` successful
+pushes the next unaccepted input is at `k*b` and finalized PCM ends at
+`(k*b*u - 1)*h`. Both start at zero. The receipt records the completed window,
+the finalized PCM endpoint of that emission, and the next input position.
+The first edited block supplies the held hop's interpolation successor, so
+its effect can start in that hop while previously returned PCM stays fixed.
+The last monitored window must complete by the penultimate push. Finish
+drains the held hop and consumes the owner without observing the tail.
+
+Selection stays with the returned owner across preflight refusal. With a fixed
+edit and surface, a projection refusal repeats at the same cut. The returned
+owner can still finish the accepted prefix. Errors after execution starts
+retire the owner under link:vae-session-protocol.adoc[the VAE session protocol].
+A caller can also finish while the monitor is still listening.
+This policy establishes adaptive routing and clocks. Checkpoint-specific
+acoustic meaning and realtime deadlines require empirical qualification.
+
+== Late choices from issued receipts
+
+To offer a menu, certify one preparation before the performer chooses the
+target. From every admitted initial state, every normal preparation path must
+reach a reveal with the required receipts and reserved resources. At each
+reachable reveal, each named target needs one public-information policy for
+all compatible histories and normal outcomes. A terminal fault in the reported
+envelope can retire the owner before reveal. The same policy must preserve the
+acknowledged prefix and report retirement at that cut. Admission owns the
+expected model, menu, fault envelope and resource limits. A smaller offer
+needs its own certificate before the first push.
+
+Keep one receipt registry per owner epoch. Bind each live projection to its
+registry, occurrence and recipe. The observed window must fit the finalized
+PCM at issue. Its end, the issued PCM frontier and the current input cut serve
+different purposes. Authorize an edit at the live input cut. A refused attempt
+can update public information and spend an attempt. Its exact pending bytes,
+extent and cut still govern the retry. Once the pending block is accepted,
+newly available evidence can inform the next selection.
+
+link:../../proofs/ReceiptReadiness.lean[ReceiptReadiness.lean] checks a supplied
+policy for one accepted preparation, one late-selected block, and bounded
+retries. It checks a nonempty normal successor set for each allowed state and
+attempt, then audits terminal-fault reports on that same policy. Completion
+requires both finalized output and the target predicate. Before selection, the
+checker resolves the reported receipt against the canonical record for the
+admitted slot and recipe. The transport theorem
+requires coverage of the public events and their related successor states for
+the chosen actions. The model permits retained public history. A compressed
+controller needs its own bound and must preserve legal actions and successor
+coverage under its actual update function.
+
+The finite fixtures distinguish information from permission. A diagnostic
+delivered while retrying the selected block identifies the hidden mode, yet
+every permitted blind policy loses. Move that diagnostic to the preparation
+phase and both targets can succeed in four attempts. The preparation retry
+still uses its original ticket. Other fixtures reject empty normal support,
+foreign registry handles and accepted traces with an unfinished target.
+
+Use the source-backed integer pattern for frontier arithmetic and extent
+checks. The consuming Rust owner supplies the canonical registry, pending
+ticket and effect outcome. It must populate the admitted slot from the fixed
+recipe on finalized PCM. An offline search can propose a policy. Use the
+finite checker to validate it and as a reference for compression. Before
+offering a menu on a real voice, connect its finalized observations and
+acoustic target predicates to all admitted successors. Paired continuations
+can qualify individual transitions and expose missing distinctions between
+histories. A wall-clock promise needs a separate bound for gathering
+evidence, dispatch and execution.
+
+== Implementation sequence
+
+. Establish clocked extents, prepared advancement, and the source-backed integer
+  proof. Build bounded hold/linear trajectories on that vocabulary.
+. Bind trajectories to checked cached VAE execution. Compare complete output,
+  including finish, with projection plus offline decoding; exercise refusal
+  and terminal failure.
+. Add continuing-session response measurements and typed observation windows.
+  Promote semantic coordinates only after held-out evidence supports them.
+. Let a completed signed PCM window select one bounded relative edit on the
+  same cached decoder.
+. Add stateful modulation or richer composition when a consumer requires it.
+  Preserve sampling order and distinguish sequential processing, temporal
+  concatenation, and aligned PCM mixing.
+
+The learned temporal prior remains gated by codec qualification and the history
+evidence in link:temporal-prior.adoc[its own design]. Continuous-valued latents
+do not themselves call for a neural ODE or a new latent representation.
+
+Implementation and verification results live in
+link:../control-evolution-progress.adoc[the progress log].

@@ -16,10 +16,10 @@
 use super::StokesFortinSplineReject;
 use crate::exact_limbs::{u256_le, u256_lt, u256_mul_u128_exact};
 
-/// Maximum rational numerator/denominator accepted by [`verify_stokes_fortin_sharpened`].
+/// Maximum rational numerator/denominator accepted by [`verify_stokes_fortin_sharpened`](super::super::verify_stokes_fortin_sharpened).
 pub const MAX_FORTIN_PARAM: u64 = 1_000_000_000;
 
-/// Parameters for [`verify_stokes_fortin_sharpened`].
+/// Parameters for [`verify_stokes_fortin_sharpened`](super::super::verify_stokes_fortin_sharpened).
 ///
 /// Rational convention:
 /// - bubble stiffness factor `gamma = gamma_num / gamma_den > 0` for `M_b - gamma * W > 0`;
@@ -69,7 +69,7 @@ pub struct StokesFortinParams {
     pub h_den: u64,
 }
 
-/// Audit record for [`verify_stokes_fortin_sharpened`].
+/// Audit record for [`verify_stokes_fortin_sharpened`](super::super::verify_stokes_fortin_sharpened).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StokesFortinAudit {
     /// Scaled `det_1 = 35 d - 210 n > 0` of `210 * gamma_den * (M_b - gamma * W)`.

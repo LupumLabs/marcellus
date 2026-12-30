@@ -167,7 +167,7 @@ impl<'a> FrozenWorkReceipt<'a> {
 }
 
 impl<'a> FrozenWorkSource<'a> {
-    #[cfg(feature = "cert-whitney")]
+    /// Original source width and signed cross Gram used by the patch checks.
     pub(crate) const fn signed_gram(&self) -> (usize, FrozenWorkGram<'a>) {
         (self.source.numerators.len(), self.gram)
     }

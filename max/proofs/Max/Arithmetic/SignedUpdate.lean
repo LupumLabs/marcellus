@@ -508,7 +508,7 @@ theorem add_value_bits_execution (words : Slice U64) (negative : Bool) (bits : U
   refine ⟨status, out, sign, ?_, result, signEq⟩
   simpa only [add_value_bits, packRun, shifted, sign_shift, lift, bind_tc_ok] using ran
 
-private theorem finite_word_bound (bits : U64) (finite : FiniteWord bits) :
+theorem finite_word_bound (bits : U64) (finite : FiniteWord bits) :
     (valueUnits bits).natAbs < 2 ^ 2098 := by
   let exponent := (bits.val / 2 ^ 52) % 2 ^ 11
   let fraction := bits.val % 2 ^ 52

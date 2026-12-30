@@ -1,0 +1,293 @@
+= Target Architecture: Conditional Generator (the prior)
+:toc: macro
+:toclevels: 3
+:icons: font
+
+The decision-grade target architecture for helena's *conditional generator*
+(PRD §11.4, §13.3): the learned prior `f: Z_data -> Z_audio` that maps
+[`ConditioningLatents`] to an [`AudioLatent`] for a *frozen* codec to decode.
+
+This is not the autonomous continuation prior. The latter extends a committed
+audio-latent prefix under a causal bounded-state contract and is specified in
+link:temporal-prior.adoc[`temporal-prior.adoc`]. Neither note silently supplies
+the other's conditioning or lifecycle semantics.
+
+This note synthesizes the two returned research briefs into one pinned
+direction, grounded against the types that exist today. It is the design layer
+DOCS-5 is meant to hold. The per-module generator notes now live beside the
+objective core, backbone, denoiser seam, sampler, and trainer; this file remains
+the authoritative cross-crate note for the generator.
+
+[cols="1,3",options="header"]
+|===
+|Source |Role here
+
+|link:../lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[Part 1 — objective & gradient flow]
+|*Returned.* Fixes the *objective* and what gradient may flow where.
+
+|link:../lit-review/frozen-codec-conditional-priors-audio.md[Part 2 — backbone & inference cost]
+|*Returned.* Fixes the *function class* (latent-field mixer for the continuous
+path, token mixer for RVQ) and the *inference profile*.
+
+|link:../lit-review/objective-design-scarce-data-latent-diffusion-prior.md[Part 1.5 — scarce-data objective interior]
+|*Returned.* Refines the *interior* of the continuous objective (per-SNR weighting,
+timestep density, scheduled CFG, x0-vs-v); see <<objective-interior>>.
+
+|link:../PRD.adoc[PRD §11.4, §13.3, §15, §22] |Requirements and the still-open product decisions.
+|link:../../todos.adoc[`todos.adoc` GEN~1] |The live slice backlog this note feeds.
+|link:../../crates/helena/src/diffusion/mod.adoc[`helena::diffusion`] / link:../../crates/helena-model/src/unet/mod.adoc[`helena-model::unet`] / link:../../crates/helena-model/src/denoiser/mod.adoc[`Denoiser`] / link:../../crates/helena-model/src/sampler/mod.adoc[`sampler`] / link:../../crates/helena-train/src/diffusion/mod.adoc[`trainer`]
+|Per-module `DOCS-4` grounding for the generator objective, backbone, and consumers.
+|===
+
+toc::[]
+
+== The decision in one paragraph
+
+The two briefs converge on a single recommendation for helena's regime (scarce
+paired data, a frozen codec, a single-GPU faster-than-real-time target): a
+*non-causal continuous-latent prior trained with a diffusion objective
+(v-prediction) and classifier-free guidance, on a conv-dominant 1D U-Net
+backbone, sampled in a small fixed number of steps*. Backbone and objective are
+*separate* decisions and both must change together: the existing baseline is
+wrong at the objective level (L2 regression of a one-to-many map), and a better
+latent-field mixer alone would only buy a smoother conditional *mean*.
+Everything below hangs off one product decision that remains open (PRD §22 Q4): whether the
+default codec emits *continuous* latents or *RVQ* tokens. That choice selects
+[`AudioLatentKind`], which selects the objective and the backbone per the table
+in <<paths>>.
+
+== What the baseline gets wrong (and why a note, not a patch)
+
+The shipped baseline (`GEN-2`/`GEN-3`/`GEN-5`) is a per-frame coordinate MLP
+trained with mean-squared error and a scalar conditioning strength. Both briefs
+independently name its three failures as *objective-level anti-patterns*, not
+tuning problems:
+
+. *L2 to codec latents estimates the conditional mean of a one-to-many map.*
+  The optimum under L2 is the conditional mean (L1: the median), so plausible
+  but incompatible realizations average into an over-smoothed, "muffled" decode.
+  This is `crates/helena-train/src/training.rs` `diff.mul(diff).mean()`.
+. *"Mean + i.i.d. per-frame noise" is not a sampler.* It jitters around the same
+  average with no learned temporal or cross-dimension covariance.
+. *Scalar-multiplying the conditioning vector is not guidance.* It changes
+  feature magnitude, not the conditional-vs-unconditional density. This is the
+  `GenerationParams::guidance_scale` realization in the MLP generator.
+
+These are *replaced*, not extended, by the target objective. They are sanctioned
+as a baseline (PRD Milestone 2, §16.4) and stay as the §16.4 reconstruction /
+regression floor; the target prior is a parallel path, not an edit of the MLP.
+
+[#paths]
+== The gate: codec backend selects the path
+
+One product decision (PRD §22 Q4) fixes the target space and cascades into
+everything else. Today helena's only production codec is the continuous
+`PcmCodec` (`AUDIO-6`); a *neural* codec (`AUDIO-3`) is the gated piece and may
+be continuous or RVQ.
+
+[cols="1,2,2",options="header"]
+|===
+|If the codec is… |Objective (Part 1) |Backbone (Part 2)
+
+|*Continuous* ([`AudioLatentKind::Continuous`], `AudioLatent::Continuous`)
+|Standardized latent *diffusion*, v-prediction / preconditioned score, with
+*classifier-free guidance* trained via condition dropout. Decoder kept out of
+the main gradient path; at most a late, small decoded-audio spectral aux loss.
+|Conv-dominant *1D U-Net*: strided down/up-sampling, residual *dilated*
+convolutions per scale, `z_global` injected by FiLM / adaptive norm,
+*cross-attention only at the coarsest one or two scales*.
+
+|*RVQ* ([`AudioLatentKind::Rvq`], `AudioLatent::Tokens` with >1 codebook)
+|*Coarse-to-fine token likelihood* (cross-entropy / NLL) with an ordering that
+respects the residual hierarchy; condition dropout so guidance is output-space
+logit mixing.
+|*Masked-parallel* bidirectional model (SoundStorm-style) over *frame-summed*
+RVQ embeddings, with per-codebook heads; not a flattened all-token transformer,
+not a frame-independent MLP.
+|===
+
+*Recommended default: the continuous path.* Part 2 makes the case explicitly for
+this regime: convolution has the higher floor under scarce data, the conv path
+scales ~linearly in sequence length, the forecast is less uncertain than the
+(speech/music-evidenced) RVQ path, and it is the more export-friendly backbone
+for Burn/WGPU/Metal. It is also the path that matches what already exists:
+`PcmCodec` is continuous, [`LatentNormalization`] (`GEN-8`) standardizes
+continuous targets, and the `MlpGenerator` target contract is
+`AudioLatent::Continuous`.
+
+== Continuous path, in helena's types
+
+The target prior is a *new* [`ConditionalGenerator`] implementation living beside
+`MlpGenerator` in `helena-model` (backbone, generic over `B: Backend`) and
+`helena-train` (objective + sampler wiring), not a modification of the MLP.
+
+=== Latent canvas before convolution
+
+The frozen codec first maps waveform to a continuous latent sequence. Any block
+or patch formation for the prior operates only over those latent frames and
+retains their `[frames, latent_dim]` axes; diffusion itself needs no additional
+tokenization. Its stochastic state is one standardized latent canvas. Latent
+coordinates are convolution channels and latent frames are the temporal axis,
+so the U-Net's strided and dilated convolutions shape correlated noise in the
+same representation the decoder consumes.
+
+Waveform construction remains a decoder responsibility. In the selected causal
+VAE, the decoder turns the sampled latent field into per-band envelopes and the
+fixed NoiseBand stage filters seeded excitation into signal. The analytic
+`PcmCodec` baseline instead decodes its latent exactly and does not imply that
+synthesis topology. Multi-resolution FFTs belong to reconstruction supervision
+and evaluation. They may motivate receptive fields or filter resolution, but
+they are not generative tokens; an FFT-based convolution is only a permissible
+implementation of an otherwise identical bounded filtering contract. This
+keeps normalization, conjugate symmetry, padding, and overlap behavior out of
+the public latent API.
+
+Objective and training:
+
+* *Normalize first.* Fit [`LatentNormalization`] once over the dataset's
+  continuous targets (`GEN-8` already ships `fit`/`standardize`/`unstandardize`),
+  persist the stats *with the codec artifact* (NFR-010), standardize the target
+  before the loss, `unstandardize` after sampling and before
+  [`AudioCodec::decode`]. This is the un-gated prerequisite already landed; the
+  pipeline diagram in `DOCS.adoc` already shows the inverse step.
+* *Objective* is `Objective::DiffusionDenoising` (already named in the
+  `helena-train::loss` catalogue); the v-prediction target parameterization and
+  noise schedule are total, deterministic, backend-agnostic math, the natural
+  next core primitive in the `LatentNormalization` mould (host-side, proptested,
+  no Burn dependency), so training and sampling share one kernel.
+* *Guidance* is classifier-free: train with condition dropout, mix conditional
+  and unconditional score estimates at sampling time. `GenerationParams`
+  already carries `guidance_scale`; its *meaning* changes from input-vector
+  scaling to score extrapolation. This retires the `GEN-5` anti-pattern.
+
+Backbone and conditioning, mapped to [`ConditioningLatents`]:
+
+* The model generates on a normalized continuous-latent canvas of length `T`
+  frames and width `latent_dim` (the codec's
+  `latent_frame_rate()` times `duration_seconds`); temporal structure comes from
+  convolutions over latent time, never from broadcasting one vector to every
+  frame or flattening waveform/FFT patches into tokens.
+* `z_global` -> FiLM / adaptive-norm conditioning at every block (clip-level
+  identity / class / style).
+* `z_temporal` / `z_event` (when present) -> *cross-attention at coarse scales*,
+  so the model attends to a conditioning sequence without inventing a fixed-rate
+  alignment. Monotonic/duration alignment is the wrong bias for abstract,
+  textural control and is deliberately not assumed.
+* `z_noise` -> the stochastic seed channel, now meaningful because the objective
+  is distributional.
+
+Sampler and inference profile:
+
+* *Sequential step count is `N` (the number of denoiser evaluations), independent
+  of `T`*. Target *4–16 steps* for a first implementation; 1–2 steps are a later
+  distillation / rectified-flow optimization, not the scarce-data default.
+* The *frozen decoder is the cheap part* (Part 2: ~0.1 s to decode 30 s of audio
+  in the SoundStorm breakdown). If the faster-than-real-time NFR is missed it
+  will be the prior's step schedule or attention footprint, not the codec, so
+  the conv-dominant backbone with attention only at coarse scales is the lever.
+* Long clips: use overlap-conditioned continuation or inpainting as a *memory*
+  device, never independent windows (independent windows reintroduce the very
+  incoherence being removed).
+
+[#objective-interior]
+== Objective interior: the scarce-data refinement (Part 1.5)
+
+Part 1 fixed the objective *family*; the
+link:../lit-review/objective-design-scarce-data-latent-diffusion-prior.md[scarce-data
+objective brief] fixes its *interior* for helena's regime (low hundreds–thousands
+of pairs, 4–16 steps, a modest backbone). The landed continuous path
+(`GEN-7`: cosine + continuous-`t` + v + unweighted MSE + uniform-`t` draw +
+constant CFG) is precisely that brief's *Arm A baseline*. Three additive levers,
+each opt-in and defaulting to current behavior, are the pinned refinement, ordered
+cheapest-first:
+
+. *Per-SNR loss weighting* (`GEN-9`). The unweighted v-MSE puts effective
+  clean-target weight `1/(1−γ)` on the loss, which diverges as `γ → 1` and
+  over-spends the optimizer on easy high-SNR cleanup, worst exactly at a few-step
+  budget. Replace it with a v-corrected Min-SNR-γ weight
+  `w_v(γ) = min(γ/(1−γ), γ_msnr)·(1−γ)` (a total host-side function of the stored
+  signal variance `γ`, the [`NoiseLevel`]/[`CosineSchedule`] mould; `γ_msnr = 5`
+  first try).
+. *Mid-SNR timestep density* (`GEN-10`) — a logit-normal draw concentrating
+  training mass on the mid-`γ` band the few-step sampler actually traverses
+  coarsely, replacing uniform-in-`t`.
+. *Scheduled CFG* (`GEN-11`) — limited-interval or monotone guidance, retiring
+  constant CFG; sharper for our tiny data, where constant strong guidance collapses
+  seed diversity.
+
+The x0-prediction head (`GEN-12`, the brief's primary recommendation and Arm C) is
+*gated on the bakeoff*, taken only if per-SNR weighting does not close the gap.
+
+*Amendment for our stack:* the brief leads with an EDM-style continuous-`σ`
+reparameterization, but concedes σ "is not the main lever." helena already has
+*continuous-`t`* VP cosine (the schedule the brief calls "not misguided") and
+`LatentNormalization` already meets the unit-variance precondition the brief's math
+assumes, so rewriting the settled `γ` core to `σ` buys a second-order benefit;
+EDM-`σ` is deferred until few-step respacing is the *measured* bottleneck. The open
+question this leaves is whether the training timestep density and the sampler's step
+grid should become one shared respacing object so they are provably co-designed.
+
+== RVQ path (only if the gated codec decision goes discrete)
+
+If `AUDIO-3` lands an RVQ codec, the prior is a masked-parallel token model
+(`GEN-6`): cross-entropy over codec tokens, coarse-to-fine, on frame-summed RVQ
+embeddings with per-codebook heads, condition dropout for output-space logit
+guidance. `AudioLatent::Tokens`/`TokenGrid` and
+`Objective::{TokenCrossEntropy, MaskedTokenModeling}` already exist for this.
+Watch credit assignment: equal-weight per-codebook CE is an anti-pattern unless
+the factorization is already coarse-to-fine. This path is *blocked* today: no RVQ
+codec exists, so it cannot be developed against a real target contract, unlike the
+continuous path.
+
+== Flow matching: the documented alternative
+
+`Objective::FlowMatching` is on the shortlist, not the default. Part 1's verdict:
+diffusion has the stronger small-data footing *now*; flow matching (rectified
+flow) is the lever to *reduce sampling cost* later and should be reconsidered when
+step count becomes the bottleneck. Treat it as a second-phase swap of the same
+distributional-objective slot, not a competing first build.
+
+== What stays a product decision (do not take in code)
+
+* *PRD §22 Q4 — default codec backend (continuous vs RVQ).* Selects the path
+  above. The continuous path can nonetheless begin against the existing
+  `PcmCodec` continuous contract; the RVQ path cannot begin until a codec exists.
+* *PRD §22 Q5 — first clip duration* (1–5 s / 10–30 s). Sets the receptive-field
+  and attention budget; a dilation-doubling conv stack already covers tens of
+  seconds at 50–86 Hz, so this trades against memory, not feasibility.
+* *PRD §22 Q1/Q2 — flagship modality and output domain.* The briefs flag that the
+  abstract/textural/environmental target is *thinner* in the literature than
+  speech/music, so transfer is plausible but unproven; this is what the resolving
+  experiment below is for.
+
+== Cheapest resolving experiment (Part 1 & Part 2 agree)
+
+Before any large backbone sweep, run a controlled *objective bakeoff* on the same
+frozen codec, the same normalized targets, and a fixed small backbone and budget:
+*latent L2 baseline* vs *latent diffusion* vs *latent diffusion + a small
+decoded-audio MR-STFT auxiliary through the frozen decoder*. Compare decoded
+realism, condition faithfulness, and diversity across seeds. If the waveform aux
+does not clearly win, drop it. This belongs to the `EVAL` epic (it is also the
+§16.4 baseline comparison) and is the decisive, cheap check because it varies only
+the objective. The L2 arm is exactly today's baseline, so the comparison is
+free to stand up.
+
+== Slice decomposition (feeds `todos.adoc` GEN~1)
+
+The continuous path, smallest coherent slices first, each additive and grounded:
+
+. *v-prediction parameterization + noise schedule* — a total, deterministic,
+  backend-agnostic core primitive in `helena` (the `LatentNormalization` mould:
+  host-side, proptested round trips, no Burn). Shared by training and sampling.
+. *Diffusion `TrainStep`* in `helena-train`: standardize target via
+  [`LatentNormalization`], sample a noise level, regress the v-target, with
+  condition dropout. Reuses the `Trainer` loop and checkpoint cadence unchanged.
+. *Conv-dominant 1D U-Net backbone* in `helena-model` (generic over `B: Backend`),
+  FiLM `z_global`, coarse-scale cross-attention seam for `z_temporal`.
+. *Few-step sampler + CFG* as a [`ConditionalGenerator`], reusing `unstandardize`
+  before `AudioCodec::decode`; `guidance_scale` re-pointed to score mixing.
+. *Objective bakeoff harness* (the experiment above) under `EVAL`.
+
+Slices 1 and 2 are un-gated by the *backbone* choice and can proceed once the
+diffusion-vs-flow and continuous-vs-RVQ direction is confirmed; slice 3 is the
+first to commit the backbone. None edits the sanctioned MLP baseline.

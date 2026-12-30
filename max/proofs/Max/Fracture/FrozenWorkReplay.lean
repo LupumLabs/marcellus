@@ -114,7 +114,7 @@ theorem first_mismatch_spec (columns : Usize) (gram : Slice I32) (gramDenominato
       omega
     obtain ⟨expected, dotRun, expectedVal⟩ :=
       WorkCurlArithmetic.dot_spec gram start 1#usize source (sourceShape ▸ width) addresses
-    have dotCaptured : work_curl.kernel.dot gram start 1#usize source = ok expected := dotRun
+    have dotCaptured : strided.dot gram start 1#usize source = ok expected := dotRun
     have expectedPairing : expected.val = rowPairing columns gram source i.val := by
       simpa only [rowPairing, entry32, entry64, startVal, sourceShape,
         show (1#usize : Usize).val = 1 by rfl, Nat.mul_one] using expectedVal
@@ -166,7 +166,7 @@ theorem evaluate_spec (tests : Slice I32) (testDenominator : U32) (moments : Sli
     simpa only [show (0#usize : Usize).val = 0 by rfl, show (1#usize : Usize).val = 1 by rfl,
       Nat.zero_add, Nat.mul_one, testShape] using hi
   obtain ⟨n, dotRun, value⟩ := WorkCurlArithmetic.dot_spec tests 0#usize 1#usize moments height addresses
-  have dotCaptured : work_curl.kernel.dot tests 0#usize 1#usize moments = ok n := dotRun
+  have dotCaptured : strided.dot tests 0#usize 1#usize moments = ok n := dotRun
   obtain ⟨d, scaleRun, scaleVal⟩ := scale_spec testDenominator momentDenominator
   refine ⟨n, d, ?_, ?_, scaleVal⟩
   · simp only [frozen_work.kernel.evaluate, dotCaptured, bind_tc_ok, lift, scaleRun]

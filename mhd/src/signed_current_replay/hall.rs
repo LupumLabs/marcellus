@@ -10,6 +10,8 @@
 
 use std::{error::Error, fmt};
 
+use crate::cert::common::{PeriodicShape, PeriodicShapeError};
+
 mod kernel;
 
 #[cfg(test)]
@@ -33,27 +35,32 @@ impl Shape {
     /// Extents of one or two are valid. The two centered neighbors then
     /// coincide and their difference is zero.
     pub fn new(extents: [usize; 3], site_limit: u32) -> Result<Self, HallError> {
-        if let Some(axis) = extents.iter().position(|&extent| extent == 0) {
-            return Err(HallError::EmptyAxis { axis });
-        }
-        let [nx, ny, nz] = extents;
-        let plane = nx.checked_mul(ny).ok_or(HallError::SiteCountOverflow)?;
-        let site_count = plane.checked_mul(nz).ok_or(HallError::SiteCountOverflow)?;
-        if !u32::try_from(site_count).is_ok_and(|count| count <= site_limit) {
-            return Err(HallError::SiteLimit {
-                count: site_count,
-                limit: site_limit,
-            });
-        }
+        let shape = PeriodicShape::new(extents, site_limit).map_err(|err| match err {
+            PeriodicShapeError::EmptyAxis { axis } => HallError::EmptyAxis { axis },
+            PeriodicShapeError::SiteCountOverflow => HallError::SiteCountOverflow,
+            PeriodicShapeError::SiteLimit { count, limit } => HallError::SiteLimit { count, limit },
+        })?;
+        let [nx, ny, nz] = shape.extents();
         Ok(Self {
             layout: kernel::Layout {
                 nx,
                 ny,
                 nz,
-                plane,
-                sites: site_count,
+                plane: shape.plane(),
+                sites: shape.site_count(),
             },
         })
+    }
+
+    /// Convert to the shared Tier-1 [`PeriodicShape`].
+    pub const fn as_periodic_shape(self) -> PeriodicShape {
+        PeriodicShape::from_checked_parts(
+            self.layout.nx,
+            self.layout.ny,
+            self.layout.nz,
+            self.layout.plane,
+            self.layout.sites,
+        )
     }
 
     /// Number of vector rows in every dense field on this grid.
@@ -69,6 +76,12 @@ impl Shape {
             .map_err(|_| HallError::Allocation { sites })?;
         field.resize(sites, [0; 3]);
         Ok(field)
+    }
+}
+
+impl From<Shape> for PeriodicShape {
+    fn from(shape: Shape) -> Self {
+        shape.as_periodic_shape()
     }
 }
 

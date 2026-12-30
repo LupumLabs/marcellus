@@ -1,34 +1,41 @@
 //! Outward-rounded `ScaledVal`, exact `BigInt` readout, and IEEE-754 integer-matching helpers
 //! for Hall-CT certification bridges.
 
+#[cfg(any(test, feature = "cert"))]
 use std::num::NonZeroU8;
 
+#[cfg(any(test, feature = "cert"))]
 use num_bigint::{BigInt, Sign};
 
+#[cfg(any(test, feature = "cert"))]
 use crate::signed_current_replay::native_ct::helicity::branch::{
     BranchError, ReadoutInterval, ReadoutSign,
 };
 
 use super::super::{
     HallCtModel, HallCtStage,
-    arith::{ScaledPairErr, ScaledVal, exact_sum_pair, split_pow2},
-    operator::hodge_exact_scaled,
+    arith::{ScaledPairErr, ScaledVal, exact_sum_pair},
     try_vec_filled,
 };
+#[cfg(any(test, feature = "cert"))]
+use super::super::{arith::split_pow2, operator::hodge_exact_scaled};
 use super::CertifyError;
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn div_floor_bigint(n: &BigInt, d: &BigInt) -> BigInt {
     let q = n / d;
     let r = n % d;
     if r.sign() == Sign::Minus { q - 1 } else { q }
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn div_ceil_bigint(n: &BigInt, d: &BigInt) -> BigInt {
     let q = n / d;
     let r = n % d;
     if r.sign() == Sign::Plus { q + 1 } else { q }
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn exact_bigint_direct_readout(
     work_center: i128,
     slope_bound: u128,
@@ -96,6 +103,7 @@ pub(super) fn validate_field(
     Ok(())
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn decompose_positive_f64_exact(value: f64) -> Option<(u64, i32)> {
     if !(value.is_finite() && value > 0.0) {
         return None;
@@ -107,6 +115,7 @@ pub(super) fn decompose_positive_f64_exact(value: f64) -> Option<(u64, i32)> {
 }
 
 /// True iff finite positive binary64 `value` equals the exact mathematical rational `num / den`.
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn exact_f64_equals_ratio(value: f64, num: u64, den: u64) -> bool {
     if num == 0 || den == 0 {
         return false;
@@ -141,6 +150,7 @@ pub(super) fn exact_f64_equals_ratio(value: f64, num: u64, den: u64) -> bool {
     }
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn exact_f64_to_i16(v: f64) -> Result<i16, CertifyError> {
     if !v.is_finite()
         || v.fract() != 0.0
@@ -151,6 +161,7 @@ pub(super) fn exact_f64_to_i16(v: f64) -> Result<i16, CertifyError> {
     Ok(v as i16)
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn exact_spacing_u8(spacing: [f64; 3]) -> Result<[NonZeroU8; 3], CertifyError> {
     let mut out = [NonZeroU8::new(1).expect("nz"); 3];
     for (dst, &s) in out.iter_mut().zip(spacing.iter()) {
@@ -174,6 +185,7 @@ pub(super) fn volume_lower_bound(model: &HallCtModel) -> ScaledVal {
 }
 
 /// Outward-rounded bilinear infinity-norm bound `C_E >= 4 ||k||_inf max_i(h_j^2 + h_k^2) / V^2`.
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn hall_emf_bilinear_bound_up(model: &HallCtModel) -> ScaledVal {
     if model.hall_coeff_sup() == 0.0 {
         return ScaledVal::ZERO;
@@ -204,6 +216,7 @@ pub(super) fn u64_to_scaled_up(n: u64) -> ScaledVal {
 }
 
 /// Inward-rounded positive [`ScaledVal`] lower bound `<= n` for any nonzero `u64`.
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn u64_to_scaled_down(n: u64) -> ScaledVal {
     debug_assert!(n > 0);
     let p = u64_to_scaled_pair(n);
@@ -225,6 +238,7 @@ pub(super) fn u128_to_scaled_up(n: u128) -> ScaledVal {
 }
 
 /// Outward-rounded infinity norm `max_{site, axis} |c - b0 + (tick / (2 * total_den)) * curl_emf / V^2|`.
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn residual_norm_up(
     b0: &[[f64; 3]],
     center: &[[ScaledPairErr; 3]],
@@ -260,6 +274,7 @@ pub(super) fn residual_norm_up(
 }
 
 /// Outward-rounded Euclidean `l2` mismatch `||b_1 - (2 m_cert - b_0)||_2`.
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn endpoint_reconstruction_l2_mismatch_up(
     b0: &[[f64; 3]],
     midpoint: &[[f64; 3]],
@@ -281,6 +296,7 @@ pub(super) fn endpoint_reconstruction_l2_mismatch_up(
     sqrt_scaled_val_up(sum_sq)
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn max_abs_scaled_val(field: &[[f64; 3]]) -> ScaledVal {
     let mut best = 0.0_f64;
     for &v in field.iter().flatten() {
@@ -289,6 +305,7 @@ pub(super) fn max_abs_scaled_val(field: &[[f64; 3]]) -> ScaledVal {
     ScaledVal::from_f64(best)
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn max_diff_abs_up(a: &[[f64; 3]], b: &[[f64; 3]]) -> ScaledVal {
     let mut best = ScaledVal::ZERO;
     for (&ra, &rb) in a.iter().zip(b.iter()) {
@@ -347,6 +364,7 @@ pub(super) fn one_minus_down(x: f64) -> Result<f64, CertifyError> {
 
 /// Exact integer ceiling `ceil(|val| * den)` in `u128` via exact `u128` significand multiplication
 /// and checked power-of-two shifting (without intermediate float rounding of `den` or `val * den`).
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn ceil_scaled_u128(val: ScaledVal, den: u64) -> Result<u128, CertifyError> {
     if !val.m.is_finite() || den == 0 {
         return Err(CertifyError::QuantizationOverflow);
@@ -388,11 +406,13 @@ pub(super) fn ceil_scaled_u128(val: ScaledVal, den: u64) -> Result<u128, Certify
 }
 
 /// Exact integer ceiling `ceil(|val| * den)` in `u64` via IEEE-754 significand arithmetic.
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn ceil_scaled_u64(val: ScaledVal, den: u64) -> Result<u64, CertifyError> {
     let v = ceil_scaled_u128(val, den)?;
     u64::try_from(v).map_err(|_| CertifyError::QuantizationOverflow)
 }
 
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn isqrt_ceil_u64(n: u64) -> u64 {
     let root = n.isqrt();
     if root * root == n { root } else { root + 1 }

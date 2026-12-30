@@ -42,9 +42,9 @@ impl OrientedHeatEdge {
     }
 }
 
-/// Input contract for [`verify_nonlocal_subshock_cut`].
+/// Input contract for [`verify_nonlocal_subshock_cut`](super::super::verify_nonlocal_subshock_cut).
 ///
-/// Callers must satisfy all premises documented on [`verify_nonlocal_subshock_cut`]: independently
+/// Callers must satisfy all premises documented on [`verify_nonlocal_subshock_cut`](super::super::verify_nonlocal_subshock_cut): independently
 /// establish `|T_e(i) - T_*| <= eps` for **every** in-layer endpoint
 /// `i in [layer_start, layer_end]` of a nonzero edge leaving or entering the layer (not merely the
 /// boundary nodes `layer_start` and `layer_end`), supply every nonzero crossing/bypassing edge,
@@ -86,7 +86,7 @@ pub struct NonlocalCutParams {
     pub precision: LogPrecision,
 }
 
-/// Three-valued outward-interval verdict for [`verify_nonlocal_subshock_cut`].
+/// Three-valued outward-interval verdict for [`verify_nonlocal_subshock_cut`](super::super::verify_nonlocal_subshock_cut).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NonlocalCutVerdict {
     /// Strictly certified `[q] / T_* - S_e^Q - |R_I| >= m R_e ln(r_sub)`.
@@ -97,7 +97,7 @@ pub enum NonlocalCutVerdict {
     Inconclusive,
 }
 
-/// Verified diagnostics returned by [`verify_nonlocal_subshock_cut`].
+/// Cut diagnostics from [`NonlocalCutReceipt::summary`](super::super::NonlocalCutReceipt::summary).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NonlocalCutSummary {
     /// Three-valued verdict (`Certified`, `Refuted`, or `Inconclusive`).
@@ -114,7 +114,7 @@ pub struct NonlocalCutSummary {
 
 /// Evaluate the exact nonlocal conducting-subshock cut inequality with approximate-trace
 /// remainder `|R_I| <= [eps / (T_* (T_* - eps))] * sum_{cross} |H_{uv}|`, reusing
-/// [`crate::outward_log::kernel::log_ratio`] in exact division-free `I256` arithmetic.
+/// [`crate::outward_log::log_ratio`] in exact division-free `I256` arithmetic.
 ///
 /// Requires strict compression `r_sub_num > r_sub_den` (with `r_sub_num, r_sub_den < ARG_CAP`).
 /// Callers must independently establish `|T_e(i) - T_*| <= eps` for **every** in-layer endpoint

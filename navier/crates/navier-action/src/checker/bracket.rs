@@ -3,7 +3,7 @@
 
 use core::convert::Infallible;
 
-use navier_core::{BudgetExceeded, CanonicalId, Checked, Verdict, WorkBudget, WorkMeter};
+use hce::{BudgetExceeded, CanonicalId, Checked, Verdict, WorkBudget, WorkMeter};
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
 use thiserror::Error;

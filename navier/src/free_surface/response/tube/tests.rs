@@ -405,6 +405,19 @@ proptest! {
     }
 }
 
+/// `-inf` lies below every rational, so it bounds none from above.
+#[test]
+fn the_upper_word_below_the_binary64_range_is_the_least_finite_one() {
+    let least = exact::word(f64::MIN.to_bits()).unwrap();
+    assert_eq!(exact::upper_f64(&least), f64::MIN);
+    assert_eq!(exact::upper_f64(&(&least - exact::integer(1))), f64::MIN);
+    for power in [1024, 1100, 1160, 1161, 4096] {
+        let beyond = Q::from_integer(num_bigint::BigInt::from(-1) << power);
+        assert_eq!(exact::upper_f64(&beyond), f64::MIN, "-2^{power}");
+        assert_eq!(exact::upper_f64(&-beyond), f64::INFINITY, "2^{power}");
+    }
+}
+
 mod envelope {
     use super::super::envelope::{advance, advance_cauchy, block_energies, energy};
     use super::*;

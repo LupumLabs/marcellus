@@ -1,8 +1,9 @@
 //! Consume both registered actions with currents from the public steady solve.
 
+use max::heat::HeatCertificate;
+use max::mesh::{BoxIndex, BoxTransfer};
 use max::{
-    Axis, BoxIndex, BoxTransfer, Circuit, Face, HeatCertificate, Limits, Node, PotentialInputs,
-    PotentialSolution, SolveError, SolveOptions,
+    Axis, Circuit, Face, Limits, Node, PotentialInputs, PotentialSolution, SolveError, SolveOptions,
 };
 
 const VOLTAGE_COUNTS_PER_VOLT: i32 = 8;

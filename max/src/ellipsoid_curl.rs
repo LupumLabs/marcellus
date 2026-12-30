@@ -1,8 +1,8 @@
 use std::{fmt, num::NonZeroU64};
 
-use crate::{FrozenWorkReceipt, FrozenWorkSource, SquaredCurlBudget};
+use crate::replay::curl::{FrozenWorkReceipt, FrozenWorkSource, SquaredCurlBudget};
 
-#[cfg_attr(not(feature = "cert-whitney"), allow(dead_code))]
+// Whitney remeshing uses the same rational arithmetic.
 mod kernel;
 pub(crate) use kernel::Rational;
 

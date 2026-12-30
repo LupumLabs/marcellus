@@ -1,0 +1,156 @@
+= SYNTH-12 cap-64 stochastic continuation listening protocol
+:revdate: 2026-07-30
+:status: Predeclared; package preparation pending Helen
+
+== Scope
+
+This single-listener decision uses a target-independent subset of the
+authenticated evaluation grid: block 1 from each of sources 0, 1, and 2. It
+retains all eight declared stochastic seeds in every selected cell. No metric,
+waveform, seed, or target value participates in cell selection.
+
+Each cell contributes ten quality trials:
+
+* the accepted macro-context reconstruction as a positive calibration;
+* the frozen direct-physical autoregressive baseline;
+* all eight cap-64 autoregressive stochastic samples.
+
+The 30 candidates are globally permuted and anonymously named in the first
+phase. Each trial pairs one candidate with its original reference. Playback
+starts at the 160-token context boundary by default, so ratings concern the
+fixed 32-token, 0.683-second continuation while the full 4.096-second clip
+remains available.
+
+Three separate ensemble trials contain the eight stochastic suffixes for one
+cell in secret seed order. They are withheld until the complete quality response
+is validated, content-addressed, and pinned through Helen. Only then may the
+ensemble package be published. Quality-trial identities and seed identities
+remain only in the private key.
+
+== Ratings
+
+Plausibility and carrier adherence use five-point scales:
+
+[cols="1,2,2",options="header"]
+|===
+|Rating |Plausibility |Carrier adherence
+
+|1 |Structurally implausible |Conflicts with the prefix
+|2 |Distracting artifact or mismatch |Clear discontinuity or drift
+|3 |Plausible continuation |Compatible continuation
+|4 |Convincing continuation |Strongly preserves the carrier
+|5 |Natural continuation |Seamless carrier continuation
+|===
+
+Failure severity is separate:
+
+[cols="1,4",options="header"]
+|===
+|Rating |Meaning
+
+|0 |No failure
+|1 |Minor defect
+|2 |Noticeable but usable defect
+|3 |Major failure
+|4 |Catastrophic failure
+|===
+
+Ensemble diversity uses:
+
+[cols="1,4",options="header"]
+|===
+|Rating |Meaning
+
+|1 |Effectively collapsed
+|2 |Limited variation
+|3 |Useful compatible variation
+|4 |Broad compatible variation
+|5 |Broad variation without obvious repetition
+|===
+
+Notes are optional and bounded to 500 characters.
+
+== Decision contract
+
+The first structurally complete quality response is committed before its
+calibration is evaluated and cannot be replaced. It is invalid unless the
+positive calibration passes in all three cells: plausibility and adherence are
+each at least four, and severity is at most one. Invalid calibration is a
+terminal review outcome: it produces no integration result and cannot unlock
+the ensemble phase.
+
+The stochastic arm passes the integration decision only when every condition
+holds:
+
+* at least 18 of 24 stochastic samples score at least three for plausibility;
+* at least 18 of 24 score at least three for carrier adherence;
+* no stochastic sample has catastrophic severity;
+* at most two stochastic samples have severity three or higher;
+* every cell has median stochastic plausibility and adherence at least three
+  and median severity at most one;
+* median stochastic plausibility exceeds the direct baseline in at least two
+  of three cells;
+* median stochastic adherence is not worse than the direct baseline in at
+  least two of three cells;
+* every stochastic ensemble has diversity at least three.
+
+Passing promotes the existing checkpoint to the next user-facing integration
+design. It does not establish population-level perceptual quality, authorize
+seed selection, change topology or support, or admit rollout training. Failure
+returns to architecture diagnosis with the complete per-cell and per-seed
+ratings; it does not authorize tuning against the review subset.
+
+== Artifact boundary
+
+Preparation authenticates the exact evaluation report at
+`sha256:9e86ae2fc2fd9944afe05e5a18e4f0e76abdd4495e6b48aa4763db27d9b90c73`.
+It validates the topology, checkpoint, seeds, selected coordinates, WAV
+digests, stereo 48 kHz layout, and 196,608-frame extent before publication.
+Every selected WAV's open descriptor must be on another device from custody.
+The preparation contract binds that custody device, and every later phase
+revalidates the package or publication destination against it.
+
+The initial public package contains only anonymous quality audio and its
+browser. Ensemble audio is prepared into private custody and is not reachable
+from the participant package. The later ensemble package contains only fixed
+suffixes and its phase-specific browser. Each browser embeds the applicable
+rating anchors and explains its playback extent. Neither public package
+contains source paths, control names, seeds, or audio digests. Every copied WAV
+is rebuilt from validated PCM to discard source metadata, then receives a random
+lossless RIFF `JUNK` chunk. Bit-identical candidates remain separate trials
+because collapse is review evidence. The private key binds both content-addressed
+package manifests and the identity mapping. Packages and key publish through
+separate same-filesystem staging directories. Existing outputs, symlinks,
+special files, oversized files, over-budget directory trees, dirty source state,
+partial responses, duplicate identities, and artifact drift fail closed.
+Authenticated JSON is parsed from the verified byte snapshot and is never
+reopened for phase or scoring decisions.
+
+The participant package must be a direct child of a pre-existing custody
+directory on a different volume from the source evidence. The private key must
+remain outside that custody root. A valid blind review hands only the public
+package to a listener who cannot inspect the source run or key.
+
+The launcher copies the scorer, protocol, and applicable tracked contracts into
+a private owner-only read-only snapshot, verifies those exact bytes, and
+executes only the snapshot under isolated Python with an empty environment.
+Revision and cleanliness checks use the system Git at an absolute path with
+ambient Git state removed and the intended repository bound explicitly. Every
+snapshot input must match a regular blob at `HEAD`. Buffered listener data
+remains owner-readable only.
+Mutating phases share a kernel-lifetime advisory lock inherited by subprocesses;
+abrupt process termination cannot leave a stale ownership claim.
+If the clean source identity changes before a mutating command returns, the
+artifact published by that invocation receives a durable failure marker that
+all later phases reject.
+
+Preparation emits a proposed contract binding the preparation ID, clean source
+revision, both package manifests, private key, scorer, and protocol. Pin that
+exact contract through Helen before collecting quality ratings. Committing the
+complete quality response emits a second contract binding its digest and
+calibration validity to the preparation and deferred ensemble package. Pin a
+calibration-valid contract through Helen before publishing ensemble audio. The
+first structurally complete ensemble response is likewise committed and emits a
+third contract. Pin that exact contract through Helen before final scoring.
+Scoring reads only the two committed responses and is disabled until all three
+tracked contracts match every artifact.

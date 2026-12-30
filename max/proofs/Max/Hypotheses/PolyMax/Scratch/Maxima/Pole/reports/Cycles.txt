@@ -1,0 +1,20 @@
+Three candidate levels, 20 December 2026
+
+The five directed simple cycles on three vertices consist of three pairs and
+two orientations of the triangle. A level comparison bounds the edge from i
+to j by c_i - c_j, so Chain.two_cycle and Chain.three_cycle give necessity.
+For sufficiency set c_0 = 0 and take the maximum weight of a simple path to 0
+for c_1 and c_2. The only indirect paths have one intervening vertex. The two
+triangle tests ensure that closing these paths at zero does not increase the
+level. The pair tests settle the remaining comparisons.
+
+Subtracting the level required along each edge leaves the available slack.
+The maximal common slack is the minimum of the five negative cycle means.
+It is attained, including the case of negative slack. Thus strict comparisons
+are feasible precisely when all five cycles are strictly negative.
+
+These are theorems in Cycles.lean. Compatible and Strict compare distinct
+labels only. The full comparison including all three diagonal entries needs a
+separate diagonal assumption. The theorem full_iff uses Ψ i i ≤ 0, which is
+automatic for a directed source defect. No relation between the abstract real
+levels and a common physical potential is assumed in the converse.

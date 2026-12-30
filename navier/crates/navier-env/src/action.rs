@@ -5,13 +5,19 @@
 //! Policies submit untrusted [`DualArcCertificate`] lower bounds and
 //! [`PrimalPathWitness`] upper bounds over one or more turns. The environment
 //! replays every certificate through `navier-action`'s trusted exact checkers
-//! under [`navier_core::Owner`], monotonically retains the tightest certified
+//! under [`hce::Owner`], monotonically retains the tightest certified
 //! `[lower, upper]` bracket bound to `model.canonical_id()`, and exposes cached
 //! exact rational gaps and structured refusal diagnostics.
+//!
+//! Needs the `certificates` feature.
 
 use std::io;
 use std::sync::Arc;
 
+use hce::{
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkCharge, WorkUsage,
+};
 use navier_action::benchmarks::{
     anisotropic_corner_model, forced_jump_model, one_cell_radial_model, two_cell_stopping_model,
 };
@@ -28,17 +34,13 @@ use navier_action::{
     DualArcRefusal, ModelError, Point2, PrimalPathWitness, PrimalRefusal, RatTerm, SlabModel,
     verify_dual_arc, verify_primal_path,
 };
-use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
-    WorkCharge, WorkUsage,
-};
 use num_bigint::BigUint;
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 use thiserror::Error;
 
 use crate::episode::{Episode, Turn, episode_accessors, outcome};
-use crate::grader::{GraderError, normalized_work_ratio, unit_ratio_to_f64_rne};
+use crate::grader::{GraderError, nearest_f64, normalized_work_ratio};
 use crate::protocol::{
     Difficulty, Environment, EpisodeStatus, SplitMix64, StepOutcome, eval_batch_parallel,
 };
@@ -356,7 +358,7 @@ struct ActionState {
 /// Interactive, forkable, work-metered RLVR environment for `navier-action`.
 ///
 /// Shares the immutable [`ActionTask`] via [`Arc`] so [`Environment::fork`]
-/// clones only the compact best-bound state and [`navier_core::Owner`].
+/// clones only the compact best-bound state and [`hce::Owner`].
 ///
 /// Note on stack depth: replays rely on `navier_arith::unit_sign` (up to ~460 KiB
 /// stack in unoptimized builds). Callers on small-stack threads should run steps
@@ -415,7 +417,7 @@ fn exact_tightness_f64(gap: &BigRational, gap_scale: f64) -> f64 {
         let den = &mg_den + (g_num << ((-e) as usize));
         (mg_den, den)
     };
-    unit_ratio_to_f64_rne(&num, &den)
+    nearest_f64(&num.into(), &den)
 }
 
 fn pair_and_check_target(

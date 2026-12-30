@@ -43,10 +43,12 @@ def Box.w (c : Box) : Signed := ⟨c.v, pt 5000⟩
 def Box.g (c : Box) := (c.r.mul ((pt 70000).sub (c.r.scale 5))).scale 3
 
 /-- The corresponding diagonals sum to U and V. Nonnegativity bounds
-each diagonal by the smaller of its own ceiling and the shared one. -/
+each diagonal by the smaller of its own ceiling and the shared one. A shared
+ceiling below the floor of a diagonal leaves no value. -/
 def minor (x y z u v : Signed) : Bool :=
   decide (x.pos.hi < x.neg.lo) || decide (y.pos.hi < y.neg.lo) ||
     decide (u.pos.hi < u.neg.lo) || decide (v.pos.hi < v.neg.lo) ||
+    decide (u.plus.hi < x.plus.lo) || decide (v.plus.hi < y.plus.lo) ||
     decide (min x.plus.hi u.plus.hi * min y.plus.hi v.plus.hi < z.sq.lo)
 
 def coupled (cap : Nat) (c : Box) (r : Span) (x y z : Signed) : Bool :=

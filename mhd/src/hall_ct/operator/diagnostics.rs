@@ -36,21 +36,64 @@ pub(crate) fn magnetic_energy(
 
 /// Exact discrete Hodge magnetic energy of the true zero-mean fluctuation `b - mean(b)`:
 /// `1 / (2 V) * sum_{q,a} h_a^2 (b_{q,a} - mean_a)^2`.
-///
-/// Uses the exact variance identity `N * sum (b - mean)^2 = N * sum (b - g)^2 - (sum (b - g))^2`
-/// around the rounded guide flux `g` so neither huge guide offsets nor unrepresentable
-/// fractional means bias the result.
 pub(crate) fn magnetic_energy_fluctuation(
     model: &HallCtModel,
     flux: &[[f64; 3]],
     guide_hint: [f64; 3],
     on_scan: &mut impl FnMut() -> Result<(), HallCtError>,
 ) -> Result<f64, HallCtError> {
-    let sites = flux.len();
-    let n_u64 = u64::try_from(sites).map_err(|_| HallCtError::SiteCountOverflow)?;
-    debug_assert!(n_u64 < (1u64 << 53));
-    let n_sv = ScaledVal::from_f64(n_u64 as f64);
-    let n_exact = ScaledPairErr::from_f64(n_u64 as f64);
+    let val = resolve_div_den(fluctuation_denominator(model, flux)?, |offset| {
+        fluctuation_numerator(model, flux, guide_hint, offset, on_scan)
+    })?;
+    Ok(val.max(0.0))
+}
+
+#[cfg(any(test, feature = "rlvr"))]
+/// Exact order of the same energy relative to `bound` in J, and their distance in J.
+pub(crate) fn magnetic_energy_fluctuation_gap(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+    guide_hint: [f64; 3],
+    bound: f64,
+) -> Result<(std::cmp::Ordering, f64), HallCtError> {
+    let stage = HallCtStage::Energy;
+    let offset = (bound != 0.0).then(|| (ScaledVal::from_f64(-bound), ScaledVal::ZERO));
+    let gap = fluctuation_numerator(model, flux, guide_hint, offset, &mut || Ok(()))?;
+    let order = gap.hi.m.partial_cmp(&0.0);
+    let order = order.ok_or(HallCtError::NonFinite(stage))?;
+    let distance = gap.div_exact(fluctuation_denominator(model, flux)?);
+    Ok((order, distance.to_f64_checked(stage)?.abs()))
+}
+
+/// `N V` for `N` sites and the cell volume `V`.
+fn fluctuation_denominator(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+) -> Result<ScaledPairErr, HallCtError> {
+    let sites = ScaledPairErr::from_f64(site_count(flux)?);
+    Ok(model_volume_exact(model).mul_exact(sites))
+}
+
+fn site_count(flux: &[[f64; 3]]) -> Result<f64, HallCtError> {
+    let sites = u64::try_from(flux.len()).map_err(|_| HallCtError::SiteCountOverflow)?;
+    debug_assert!(sites < (1u64 << 53));
+    Ok(sites as f64)
+}
+
+/// `N V (E + offset)` for `N` sites, the cell volume `V` and the fluctuation energy `E`, rounded
+/// once. The leading word has the sign of the exact value.
+///
+/// Uses the exact variance identity `N * sum (b - mean)^2 = N * sum (b - g)^2 - (sum (b - g))^2`
+/// around the rounded guide flux `g` so neither huge guide offsets nor unrepresentable
+/// fractional means bias the result.
+fn fluctuation_numerator(
+    model: &HallCtModel,
+    flux: &[[f64; 3]],
+    guide_hint: [f64; 3],
+    offset: Option<(ScaledVal, ScaledVal)>,
+    on_scan: &mut impl FnMut() -> Result<(), HallCtError>,
+) -> Result<ScaledPairErr, HallCtError> {
+    let n_sv = ScaledVal::from_f64(site_count(flux)?);
     let w = hodge_exact(model).map(|p| scale_pair_pow2(p, -1, false));
     let w_neg = hodge_exact(model).map(|p| scale_pair_pow2(p, -1, true));
     let w_neg2 = hodge_exact(model).map(|p| scale_pair_pow2(p, 0, true));
@@ -68,61 +111,57 @@ pub(crate) fn magnetic_energy_fluctuation(
     }
     let res_terms: [([ScaledVal; 68], usize); 3] = array::from_fn(|a| res_sums[a].exact_terms());
 
-    let den = model_volume_exact(model).mul_exact(n_exact);
-    let val = resolve_div_den(den, |offset| {
-        on_scan()?;
-        let (mut has_any, mut peak_e) = (false, i32::MIN);
-        if let Some((m0, _)) = offset {
-            (has_any, peak_e) = (true, m0.e + hxy.0.e + n_hz.0.e + 3);
+    on_scan()?;
+    let (mut has_any, mut peak_e) = (false, i32::MIN);
+    if let Some((m0, _)) = offset {
+        (has_any, peak_e) = (true, m0.e + hxy.0.e + n_hz.0.e + 3);
+    }
+    for row in flux {
+        for a in 0..3 {
+            let d = exact_sum_pair(row[a], -guide_hint[a]);
+            if d.0.m != 0.0 {
+                (has_any, peak_e) = (true, peak_e.max(w[a].0.e + n_sv.e + 2 * d.0.e + 3));
+            }
+        }
+    }
+    for a in 0..3 {
+        let (terms, len) = &res_terms[a];
+        if let Some(top) = terms[..*len].last() {
+            (has_any, peak_e) = (true, peak_e.max(w[a].0.e + 2 * top.e + 3));
+        }
+    }
+    if !has_any {
+        return Ok(ScaledPairErr::ZERO);
+    }
+    run_banded_sum(peak_e, ScaledVal::ZERO, on_scan, |band| {
+        if let Some(m_neg) = offset {
+            band.add_trilinear(m_neg, hxy, n_hz);
         }
         for row in flux {
             for a in 0..3 {
                 let d = exact_sum_pair(row[a], -guide_hint[a]);
                 if d.0.m != 0.0 {
-                    (has_any, peak_e) = (true, peak_e.max(w[a].0.e + n_sv.e + 2 * d.0.e + 3));
+                    let nd0 = exact_mul_pair(n_sv, d.0);
+                    band.add_trilinear(w[a], nd0, d);
+                }
+                if d.1.m != 0.0 {
+                    let nd1 = exact_mul_pair(n_sv, d.1);
+                    band.add_trilinear(w[a], nd1, d);
                 }
             }
         }
         for a in 0..3 {
             let (terms, len) = &res_terms[a];
-            if let Some(top) = terms[..*len].last() {
-                (has_any, peak_e) = (true, peak_e.max(w[a].0.e + 2 * top.e + 3));
-            }
-        }
-        if !has_any {
-            return Ok(ScaledPairErr::ZERO);
-        }
-        run_banded_sum(peak_e, ScaledVal::ZERO, on_scan, |band| {
-            if let Some(m_neg) = offset {
-                band.add_trilinear(m_neg, hxy, n_hz);
-            }
-            for row in flux {
-                for a in 0..3 {
-                    let d = exact_sum_pair(row[a], -guide_hint[a]);
-                    if d.0.m != 0.0 {
-                        let nd0 = exact_mul_pair(n_sv, d.0);
-                        band.add_trilinear(w[a], nd0, d);
-                    }
-                    if d.1.m != 0.0 {
-                        let nd1 = exact_mul_pair(n_sv, d.1);
-                        band.add_trilinear(w[a], nd1, d);
-                    }
+            for (i, &ti) in terms[..*len].iter().enumerate() {
+                let vi = (ti, ScaledVal::ZERO);
+                band.add_trilinear(w_neg[a], vi, vi);
+                for &tj in &terms[(i + 1)..*len] {
+                    let vj = (tj, ScaledVal::ZERO);
+                    band.add_trilinear(w_neg2[a], vi, vj);
                 }
             }
-            for a in 0..3 {
-                let (terms, len) = &res_terms[a];
-                for (i, &ti) in terms[..*len].iter().enumerate() {
-                    let vi = (ti, ScaledVal::ZERO);
-                    band.add_trilinear(w_neg[a], vi, vi);
-                    for &tj in &terms[(i + 1)..*len] {
-                        let vj = (tj, ScaledVal::ZERO);
-                        band.add_trilinear(w_neg2[a], vi, vj);
-                    }
-                }
-            }
-        })
-    })?;
-    Ok(val.max(0.0))
+        }
+    })
 }
 
 /// Exact instantaneous Ohmic power `eta / V^3 * sum_{q,a} (h_a * j_raw[q,a])^2` rounded once
@@ -409,7 +448,7 @@ pub(crate) fn ohmic_dissipation_v(
     timestep: f64,
     on_scan: &mut impl FnMut() -> Result<(), HallCtError>,
 ) -> Result<ScaledPairErr, HallCtError> {
-    let (rs, sites) = (ResistiveScale::new(model, timestep), model.site_count());
+    let (mut rs, sites) = (ResistiveScale::new(model, timestep), model.site_count());
     let ss = ScaledPairErr::sum_slice;
     let mut terms = [(ScaledPairErr::ZERO, 1_u128, 0, 0, None); 3];
     let (mut len, mut free) = (0usize, ScaledPairErr::ZERO);

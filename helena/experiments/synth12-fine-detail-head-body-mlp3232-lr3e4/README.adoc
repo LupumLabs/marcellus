@@ -1,0 +1,27 @@
+= SYNTH-12 decoder-body fine-detail head arm
+
+This directory is the durable definition of the WGPU arm that tests whether
+projecting the direct-waveform residual from final decoder body features makes
+fine detail input-specific. It is identical to
+`synth12-fine-detail-head-mlp3232-lr3e4` except that
+`fine_detail_head = body_mlp([32, 32])` replaces `mlp([32, 32])`. The Adam
+rate remains the stable `0.0003`; body, objective, data, seed, 384-window
+denominator, and 1152-step horizon remain fixed.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-body-mlp3232-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-body-mlp3232-lr3e4`. `HELENA_RUN_ROOT` defaults to
+`${HELENA_RUNS:-./helena-runs}`. The launcher refuses to overwrite an existing run
+directory and records a failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same bounded active-rank and reconstruction diagnostics without
+representing the training run as complete.
+
+The completed 2026-07-12 run is summarized in
+link:RESULT.adoc[`RESULT.adoc`].

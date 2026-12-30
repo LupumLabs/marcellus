@@ -1,0 +1,52 @@
+[package]
+name = "helena-cli"
+description = "Command-line interface for helena."
+# Kept unpublished until further testing; only `helena` is released for now.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "helena"
+path = "src/main.rs"
+doc = false
+
+[features]
+meta-eval = ["helena/meta-eval"]
+
+[dependencies]
+clap = { workspace = true }
+helena = { workspace = true }
+helena-data = { workspace = true }
+# The `evaluate`/`vae-reconstruct` commands score decoded audio with the MR-STFT
+# metric, which carries the FFT dependency this crate isolates from the core.
+helena-eval = { workspace = true }
+# The shared spectral vocabulary: `SpectralLadder`/`FrameSpec` name the resolutions
+# the MR-STFT distance scores over (the loss/metric parity, refoundation axiom A8).
+helena-dsp = { workspace = true }
+# The rim's durability vocabulary: atomic writes and bounded reads. Replaces the
+# CLI's local write_atomic/align_mode copy.
+helena-io = { workspace = true }
+helena-infer = { workspace = true }
+# The `train-vae` command parses the self-supervised VAE architecture config;
+# helena-train still owns backend monomorphization and checkpointing.
+helena-model = { workspace = true }
+# The `train` command resolves a generator recipe and hands it to the
+# helena-train CPU runtime entry point, which owns backend monomorphization.
+helena-train = { workspace = true }
+hound = { workspace = true }
+libc = { workspace = true }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+# Direct ingest of FLAC/MP3/OGG/Vorbis/WAV; the `.wav` path stays on hound, and
+# `.opus`/`.webm` fail closed with a convert-to-FLAC hint (no pure-Rust Opus).
+symphonia = { workspace = true }
+toml = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

@@ -21,7 +21,7 @@ pub struct BasisShiftSummary {
     pub sym_b_lower_f44: i64,
 }
 
-/// Outcome of [`verify_quantized_basis_shift`].
+/// Kernel outcome used by [`verify_quantized_basis_shift`](super::super::verify_quantized_basis_shift).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BasisShiftOutcome {
     /// Scalar shift arithmetic certifies `Sym(B) >= (sym_b_lower_f44 / 2^44) * I` conditional on caller premises.

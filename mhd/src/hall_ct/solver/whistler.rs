@@ -1,136 +1,51 @@
 //! Right inverse of the constant-background midpoint Jacobian on the periodic grid.
 //! All arithmetic here proposes corrections. Only the native residual accepts them.
 
-use std::{
-    array,
-    f64::consts::PI,
-    fmt,
-    panic::{RefUnwindSafe, UnwindSafe},
-    sync::Arc,
-};
+use std::array;
 
-use rustfft::{Fft, FftPlanner, num_complex::Complex64};
+use num_complex::Complex64;
 
 use super::{HallCtBudget, HallCtError, HallCtModel, HallCtStage, check_finite, try_vec_filled};
+use crate::{
+    hall_ct::fourier::{Direction, Fourier3},
+    portable::{norm, sin_cos_turns},
+};
 
-// Only immutable RustFFT planner output can enter this wrapper. All mutable
-// inputs and scratch live in the workspace and are overwritten on reuse.
-#[derive(Clone)]
-struct Plan(Arc<dyn Fft<f64>>);
-
-impl RefUnwindSafe for Plan {}
-impl UnwindSafe for Plan {}
-
-#[derive(Clone)]
-struct Axis {
-    forward: Plan,
-    inverse: Plan,
-    phase: Vec<Complex64>,
-}
-
-impl Axis {
-    fn new(planner: &mut FftPlanner<f64>, n: usize) -> Result<Self, HallCtError> {
-        let mut phase = try_vec_filled(n, Complex64::ZERO)?;
-        for (j, p) in phase.iter_mut().enumerate() {
-            // Shift a lower face to the cell center. Represent the Nyquist zero exactly.
-            *p = if j == n - j {
-                Complex64::I
-            } else {
-                let mode = if j <= n / 2 {
-                    j as f64
-                } else {
-                    -((n - j) as f64)
-                };
-                Complex64::cis(PI * mode / n as f64)
-            };
-        }
-        Ok(Self {
-            forward: Plan(planner.plan_fft_forward(n)),
-            inverse: Plan(planner.plan_fft_inverse(n)),
-            phase,
-        })
-    }
-}
-
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Whistler {
-    axes: [Axis; 3],
+    /// Shift from a lower face to the cell center, for each axis and mode.
+    phases: [Vec<Complex64>; 3],
+    fourier: Fourier3,
     spectrum: Vec<[Complex64; 3]>,
-    line: Vec<Complex64>,
-    scratch: Vec<Complex64>,
 }
 
-impl fmt::Debug for Whistler {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Whistler")
-            .field("sites", &self.spectrum.len())
-            .finish_non_exhaustive()
+fn center_phases(n: usize) -> Result<Vec<Complex64>, HallCtError> {
+    let mut phases = try_vec_filled(n, Complex64::ZERO)?;
+    for (j, p) in phases.iter_mut().enumerate() {
+        // Represent the Nyquist zero exactly.
+        *p = if j == n - j {
+            Complex64::I
+        } else {
+            let mode = if j <= n / 2 {
+                j as f64
+            } else {
+                -((n - j) as f64)
+            };
+            let (sin, cos) = sin_cos_turns(mode / (2 * n) as f64);
+            Complex64::new(cos, sin)
+        };
     }
+    Ok(phases)
 }
 
 impl Whistler {
     pub(super) fn new(model: &HallCtModel) -> Result<Self, HallCtError> {
         let [nx, ny, nz] = model.extents();
-        let mut planner = FftPlanner::new();
-        let axes = [
-            Axis::new(&mut planner, nx)?,
-            Axis::new(&mut planner, ny)?,
-            Axis::new(&mut planner, nz)?,
-        ];
-        let scratch_len = axes
-            .iter()
-            .map(|a| {
-                a.forward
-                    .0
-                    .get_inplace_scratch_len()
-                    .max(a.inverse.0.get_inplace_scratch_len())
-            })
-            .max()
-            .unwrap_or(0);
         Ok(Self {
-            axes,
+            phases: [center_phases(nx)?, center_phases(ny)?, center_phases(nz)?],
+            fourier: Fourier3::new([nx, ny, nz])?,
             spectrum: try_vec_filled(model.site_count(), [Complex64::ZERO; 3])?,
-            line: try_vec_filled(nx.max(ny).max(nz), Complex64::ZERO)?,
-            scratch: try_vec_filled(scratch_len, Complex64::ZERO)?,
         })
-    }
-
-    fn transform(&mut self, inverse: bool, budget: &mut HallCtBudget) -> Result<(), HallCtError> {
-        let sites = self.spectrum.len();
-        let mut stride = 1;
-        for axis in &self.axes {
-            let n = axis.phase.len();
-            if n == 1 {
-                continue;
-            }
-            let fft = if inverse {
-                &axis.inverse
-            } else {
-                &axis.forward
-            };
-            let line = &mut self.line[..n];
-            for a in 0..3 {
-                // Bill one logical butterfly pass per radix-two level, rounded up.
-                budget.charge(
-                    (sites as u64)
-                        .checked_mul(u64::from((n - 1).ilog2() + 1))
-                        .ok_or(HallCtError::SiteCountOverflow)?,
-                )?;
-                for slab in self.spectrum.chunks_exact_mut(n * stride) {
-                    for offset in 0..stride {
-                        for (j, x) in line.iter_mut().enumerate() {
-                            *x = slab[offset + j * stride][a];
-                        }
-                        fft.0.process_with_scratch(line, &mut self.scratch);
-                        for (j, &x) in line.iter().enumerate() {
-                            slab[offset + j * stride][a] = x;
-                        }
-                    }
-                }
-            }
-            stride *= n;
-        }
-        Ok(())
     }
 
     pub(super) fn apply(
@@ -148,14 +63,24 @@ impl Whistler {
         for (x, row) in self.spectrum.iter_mut().zip(input) {
             *x = array::from_fn(|a| Complex64::from(row[a] * h[a]));
         }
-        self.transform(false, budget)?;
+        self.fourier.transform(
+            Direction::Forward,
+            &mut self.spectrum,
+            [true; 3],
+            Some(&mut *budget),
+        )?;
         budget.charge(sites)?;
         for (i, x) in self.spectrum.iter_mut().enumerate().skip(1) {
             let q = model.coordinates(i).expect("workspace index");
-            let phase = array::from_fn(|a| self.axes[a].phase[q[a]]);
+            let phase = array::from_fn(|a| self.phases[a][q[a]]);
             *x = inverse_mode(*x, phase, h, guide, dt / 2.0, model.resistivity());
         }
-        self.transform(true, budget)?;
+        self.fourier.transform(
+            Direction::Inverse,
+            &mut self.spectrum,
+            [true; 3],
+            Some(&mut *budget),
+        )?;
         budget.charge(sites)?;
         for (x, row) in self.spectrum.iter().zip(out) {
             for a in 0..3 {
@@ -179,12 +104,12 @@ fn inverse_mode(
     eta: f64,
 ) -> [Complex64; 3] {
     let k: [f64; 3] = array::from_fn(|a| 2.0 * phase[a].im / h[a]);
-    let length = k[0].hypot(k[1]).hypot(k[2]);
+    let length = norm(&k);
     let n = k.map(|v| v / length);
     let projection: f64 = (0..3).map(|a| guide[a] * phase[a].re * k[a]).sum();
     let alpha = 1.0 + half_dt * eta * length * length;
     let beta = half_dt * length * projection * phase[0].re * phase[1].re * phase[2].re;
-    let radius = alpha.hypot(beta);
+    let radius = norm(&[alpha, beta]);
     let scale = (alpha / radius) / radius;
     let spin = (beta / radius) / radius;
     let x: [Complex64; 3] = array::from_fn(|a| flux[a] * phase[a]);

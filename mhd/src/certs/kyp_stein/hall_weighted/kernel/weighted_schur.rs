@@ -21,14 +21,14 @@ use crate::exact_limbs::{
 /// Inclusive numerator/denominator cap (`1_000_000`) for weighted energy, normal-Gram, and transfer gates.
 pub const MAX_WEIGHTED_SCHUR_PARAM: u64 = 1_000_000;
 
-/// Inclusive numerator/denominator cap (`10_000`) for [`verify_weighted_skew_rescue_and_spread_barrier`].
+/// Inclusive numerator/denominator cap (`10_000`) for [`verify_weighted_skew_rescue_and_spread_barrier`](super::super::verify_weighted_skew_rescue_and_spread_barrier).
 pub const MAX_RESCUE_PARAM: u64 = 10_000;
 
 /// Inclusive power-step cap (`64`) for exact contraction powering `q_H^k <= tol`.
 pub const MAX_CONTRACTION_STEPS: u64 = 64;
 
 /// Inclusive numerator/denominator cap (`1_000_000_000`) for the contraction tolerance `tol`
-/// in [`verify_fourier_shift_contraction_and_spatial_budget`] (enforced when `steps > 0`).
+/// in [`verify_fourier_shift_contraction_and_spatial_budget`](super::super::verify_fourier_shift_contraction_and_spatial_budget) (enforced when `steps > 0`).
 pub const MAX_CONTRACTION_TOL_PARAM: u64 = 1_000_000_000;
 
 /// Inclusive 3D cubic grid cap (`256`) for spatial memory budgeting.
@@ -38,10 +38,10 @@ pub const MAX_SPATIAL_GRID_N: u64 = 256;
 pub const MAX_SPATIAL_LOW_DIM: u64 = 8_192;
 
 /// Strict workstation spatial reservation cap (`4 GiB = 4 * 2^30` bytes) enforced by
-/// [`verify_fourier_shift_contraction_and_spatial_budget`].
+/// [`verify_fourier_shift_contraction_and_spatial_budget`](super::super::verify_fourier_shift_contraction_and_spatial_budget).
 pub const MAX_SPATIAL_BUDGET_BYTES: u64 = 4_u64 << 30;
 
-/// Parameters for [`verify_perturbed_skew_energy_floor`]:
+/// Parameters for [`verify_perturbed_skew_energy_floor`](super::super::verify_perturbed_skew_energy_floor):
 /// verifies the all-angle universal energy certificate `a > sigma`, `alpha > sigma`,
 /// `4 * (a - sigma) * (alpha - sigma) > delta^2` and opposite-Schur diagonal-block inverse bounds
 /// `dh_upper >= 4 * a / (4 * a * alpha - delta^2)` and `dl_upper >= 4 * alpha / (4 * a * alpha - delta^2)`.
@@ -73,7 +73,7 @@ pub struct PerturbedSkewEnergyParams {
     pub dl_den: u64,
 }
 
-/// Parameters for [`verify_weighted_skew_rescue_and_spread_barrier`]:
+/// Parameters for [`verify_weighted_skew_rescue_and_spread_barrier`](super::super::verify_weighted_skew_rescue_and_spread_barrier):
 /// audits a two-mode strictly skew-signed coupling `B = diag(b1, b2)`, `C = -diag(c1, c2)`
 /// (`b1, c1, b2, c2 > 0`) under accretivity floors `(a, alpha)` and coordinate scaling
 /// `W_rho = diag(rho I_L, I_H)` (`rho > 0`, induced quadratic inner-product matrix
@@ -111,7 +111,7 @@ pub struct WeightedSkewRescueParams {
     pub rho_den: u64,
 }
 
-/// Audit summary returned by [`verify_weighted_skew_rescue_and_spread_barrier`].
+/// Audit summary returned by [`verify_weighted_skew_rescue_and_spread_barrier`](super::super::verify_weighted_skew_rescue_and_spread_barrier).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WeightedSkewRescueSummary {
     /// `true` iff Euclidean (`rho = 1`) defect satisfies `max(|b1 - c1|, |b2 - c2|)^2 < 4 a alpha`.
@@ -128,7 +128,7 @@ pub struct WeightedSkewRescueSummary {
     pub scalar_weight_rescue_exists: bool,
 }
 
-/// Parameters for [`verify_normal_gram_singular_floor`]:
+/// Parameters for [`verify_normal_gram_singular_floor`](super::super::verify_normal_gram_singular_floor):
 /// verifies `ell_L > sigma^2`, `ell_H > sigma^2`, and `(ell_L - sigma^2) * (ell_H - sigma^2) > e^2`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NormalGramFloorParams {
@@ -150,7 +150,7 @@ pub struct NormalGramFloorParams {
     pub sigma_den: u64,
 }
 
-/// Exact audit returned by [`audit_rotation_normal_gram_collapse`] on the 4D exact-skew
+/// Exact audit returned by [`audit_rotation_normal_gram_collapse`](super::super::audit_rotation_normal_gram_collapse) on the 4D exact-skew
 /// accretive rotation family `F = I_2`, `B = diag(b, 0)`, `C = -B^T`, `D = I_2 + tau J`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RotationGramCollapseAudit {
@@ -161,7 +161,7 @@ pub struct RotationGramCollapseAudit {
     pub normal_gram_collapses: bool,
 }
 
-/// Parameters for [`verify_high_block_residual_and_schur_transfer`]:
+/// Parameters for [`verify_high_block_residual_and_schur_transfer`](super::super::verify_high_block_residual_and_schur_transfer):
 /// verifies CT high-block accretivity `alpha <= 1 + s * lambda_h - t * gamma_h`, validated
 /// Schur transfer `eta_z + g_hat * (b * r_agg / alpha + e_asm) <= eps < 1`, and
 /// `g_schur_upper >= g_hat / (1 - eps)`.
@@ -234,7 +234,7 @@ pub enum SpatialCandidateKind {
     RitzRank32,
 }
 
-/// Parameters for [`verify_fourier_shift_contraction_and_spatial_budget`]:
+/// Parameters for [`verify_fourier_shift_contraction_and_spatial_budget`](super::super::verify_fourier_shift_contraction_and_spatial_budget):
 /// verifies the global block row/column Schur contraction test `r_e * c_e <= q_h^2 < 1`,
 /// optional exact step-count solution-error reduction `q_h^steps <= tol`, and the explicit
 /// spatial allocation reserve.
@@ -284,7 +284,7 @@ pub struct FourierShiftBudgetParams {
 }
 
 /// Exact allocation and contraction summary returned by
-/// [`verify_fourier_shift_contraction_and_spatial_budget`].
+/// [`verify_fourier_shift_contraction_and_spatial_budget`](super::super::verify_fourier_shift_contraction_and_spatial_budget).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FourierShiftBudgetSummary {
     /// Base streamed complex-interval payload `3456 * n^3 + 256 * L^2 + 64 * L` bytes.

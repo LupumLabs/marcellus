@@ -26,7 +26,7 @@ pub enum UnpinnedShockMaterial {
     WeakSpitzer,
 }
 
-/// Parameters for [`audit_unpinned_singular_shock_core`]:
+/// Parameters for [`audit_unpinned_singular_shock_core`](super::super::audit_unpinned_singular_shock_core):
 /// shock strength `s = s_num / s_den > 1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnpinnedShockCoreParams {
@@ -57,7 +57,7 @@ pub enum UnpinnedShockRegime {
 }
 
 /// Verified exact equilibrium and singular-core summary returned by
-/// [`audit_unpinned_singular_shock_core`].
+/// [`audit_unpinned_singular_shock_core`](super::super::audit_unpinned_singular_shock_core).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnpinnedShockCoreAudit {
     /// Consistent upstream equilibrium temperature numerator `T_- = I_- = t_minus_num / t_minus_den`
@@ -73,7 +73,7 @@ pub struct UnpinnedShockCoreAudit {
     pub regime: UnpinnedShockRegime,
 }
 
-/// Parameters for [`classify_conditional_transonic_sh3`] (Proposition SH3 and):
+/// Parameters for [`classify_conditional_transonic_sh3`](super::super::classify_conditional_transonic_sh3) (Proposition SH3 and):
 /// `19/15 < s <= 9/5`, `0 < a < 1`, `a * A <= 3/28`, `lambda > 0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConditionalTransonicParams {
@@ -94,7 +94,7 @@ pub struct ConditionalTransonicParams {
     pub material: UnpinnedShockMaterial,
 }
 
-/// Classification returned by [`classify_conditional_transonic_sh3`].
+/// Classification returned by [`classify_conditional_transonic_sh3`](super::super::classify_conditional_transonic_sh3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConditionalTransonicAudit {
     /// True iff `lambda > (1 - a) c (J/2)^7 / (7 C_+)` exceeds the Proposition SH3 cutoff

@@ -1,0 +1,26 @@
+= SYNTH-12 causal Haar macro-prior pilot
+
+This pilot freezes the same 96 coherent 4.096-second excerpts used by the
+accepted macro-attention arm. Every excerpt contributes the trailing 32
+teacher-forced next-token examples, giving 3,072 examples and one complete
+training epoch. Prefixes grow from 160 to 191 tokens; the target is always the
+immediately following complete 64-frame macro token.
+
+The matched evaluator rolls out exactly 32 tokens autoregressively. It scores
+the deterministic distribution mean separately from stochastic continuations
+with explicit seeds `1729`, `2718`, and `3141`. The same nine held-out excerpts,
+one from every source/block cell, supply the true-code four-channel identity and
+macro-context controls. Full excerpts are exported for listening.
+
+Run only through macOS Terminal so WGPU receives the required GPU capability:
+
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior/run.command
+----
+
+After the completed pilot is present, publish the same-checkpoint calibration
+diagnostic through its separate immutable operation:
+
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior/evaluate-diagnostics.command
+----

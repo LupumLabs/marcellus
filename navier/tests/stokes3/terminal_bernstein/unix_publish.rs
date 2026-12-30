@@ -174,7 +174,8 @@ fn create_missing_parents(
         // Establish that the name is protected before mkdirat or binding a
         // directory that appeared after resolution.
         require_protected(&directory)?;
-        match make_directory(&directory, &name, 0o777) {
+        // The next round refuses a directory that others may write to.
+        match make_directory(&directory, &name, 0o755) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),

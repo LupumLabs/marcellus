@@ -55,16 +55,16 @@ pub const MAX_CUT_NODES: usize = 4_096;
 pub const MAX_CUT_EDGES: usize = 4_096;
 
 /// Inclusive upper bound (`2^18`) on `t_star_*`, `eps_*`, `|source_num|`, `source_den`,
-/// `mass_flux_*`, and `|heat|` in [`verify_nonlocal_subshock_cut`] so exact `I256` comparisons
+/// `mass_flux_*`, and `|heat|` in [`verify_nonlocal_subshock_cut`](super::verify_nonlocal_subshock_cut) so exact `I256` comparisons
 /// never overflow even at `Bits128`. Compression arguments `r_sub_num` and `r_sub_den` are
-/// instead bounded strictly below [`crate::outward_log::kernel::ARG_CAP`].
+/// instead bounded strictly below [`crate::outward_log::ARG_CAP`].
 pub const CUT_PARAM_CAP: u64 = 1_u64 << 18;
 
 /// Maximum cell count in closed-domain 2T total-entropy verification.
 pub const MAX_ENTROPY_CELLS: usize = 4_096;
 
 /// Inclusive upper bound (`2^28`) on positive cell geometry/state fields (`volume`, `rho`, `t_i`,
-/// `t_e`) in [`verify_2t_closed_entropy_step`] so `3 * rho * t_i` fits below [`EOS_SIGNED_CAP`].
+/// `t_e`) in [`verify_2t_closed_entropy_step`](super::verify_2t_closed_entropy_step) so `3 * rho * t_i` fits below [`EOS_SIGNED_CAP`].
 pub const ENTROPY_STATE_CAP: u64 = 1_u64 << 28;
 
 /// Inclusive upper bound (`2^58`) on signed momentum components and energy quantities in EOS checks.

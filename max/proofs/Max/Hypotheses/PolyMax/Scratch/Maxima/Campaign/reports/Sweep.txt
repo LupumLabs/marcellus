@@ -1,0 +1,30 @@
+A4, coordinate sweep. Author report, 20 December 2026
+
+Lean proved. The four files in Offplane/Side/Sweep match all thirteen designed signatures.
+The only additional public statement, kernel_mass in Plane.lean, evaluates
+the unnormalized integral of the inverse cube as 2π/(δ c). All declarations belong to
+Max.Hypotheses.PolyMax.Offplane.Side.Sweep. Only the real implementations are imported.
+
+Line uses x ↦ c/(h x) on x > 0. Under y = (h x − c/x)/D, D² = A + (h+c)², the quartic
+density plus its transform integrates as 2/(cD) times the Cauchy density on the whole
+line. This also covers A = 0 and c = h. The positive sum has finite integral, hence so
+do both nonnegative summands. The substitution m = x² gives root_integral.
+Mix puts t = s m, uses the Jacobian s and Tonelli, then integrates the positive
+exponential in s. Gauss uses Gamma at 1/2 and 3/2 and completes a square in each
+coordinate. Plane rebuilds the two powers from the Gamma integrals, swaps nonnegative
+integrals and uses the plane Gaussian and Mix. The factor δ cancels the area scale.
+Gauss at t = 0 gives kernel_mass. Integrable.of_integral_ne_zero applies to the
+strictly positive real integrals since a nonintegrable function has totalized integral 0.
+
+Checks from proofs with the AGENTS.md environment and run max.ShEOd1cs under TMPDIR.
+For each X in Line, Mix, Gauss and Plane run
+  lake build Max.Hypotheses.PolyMax.Offplane.Side.Sweep.X
+  lake env lean -DwarningAsError=true Max/Hypotheses/PolyMax/Offplane/Side/Sweep/X.lean
+The public declarations were checked with #print axioms. A4Audit.lean also applied
+Lean.collectAxioms to every theorem or axiom declaration of each module, including
+private and generated declarations. Totals in the above order were 16, 12, 7 and 12.
+The only axioms encountered are propext, Classical.choice and Quot.sound.
+
+No coordinate statement remains open. The transfer to spatial sites, the two
+differentiations, the inequalities and the uniqueness theorem belong to other modules.
+Independent assessment and the gate are separate from the author's checks.

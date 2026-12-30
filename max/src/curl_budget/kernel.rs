@@ -1,7 +1,4 @@
-use crate::{
-    WorkCurlRows,
-    work_curl::kernel::{dot, first_primal_mismatch},
-};
+use crate::{strided::dot, work_curl::WorkCurlRows, work_curl::kernel::first_primal_mismatch};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Metric<'a> {

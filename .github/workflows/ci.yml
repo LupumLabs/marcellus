@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 env:
@@ -42,7 +42,7 @@ jobs:
         run: cargo test -p mhd --doc
 
       - name: MHD RLVR integration, corpus, and rollout checks
-        run: cargo test -p mhd --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
+        run: cargo test -p mhd --features rlvr --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
 
   chiaroscuro:
     name: Chiaroscuro (Format, Clippy, Docs, Tests, and Proof Audit)

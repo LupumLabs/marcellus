@@ -13,12 +13,12 @@
 //!   correlation floor `rho > (r^2 - 1)/(r^2 + 1)`, and exact 32-byte complex-interval verifier
 //!   memory budgets `(PS9)-(PS11)`.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     BipartiteCycleAudit, BipartiteCycleParams, MAX_KAPPA_SQ_MAX, MAX_KYP_PARAM, MAX_MEMORY_DIM,

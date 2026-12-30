@@ -17,6 +17,7 @@ use kernel::{
 use scalar::{Dyadic, decode, decode_scaled, lowest_exponent, residue, upper_exponent};
 
 /// Share the captured binary64 decoder without exposing replay arithmetic.
+#[cfg(any(test, feature = "cert"))]
 pub(super) fn dyadic_parts(bits: u64) -> Option<(i64, i32)> {
     decode(bits).map(|d| (d.coefficient, d.exponent))
 }

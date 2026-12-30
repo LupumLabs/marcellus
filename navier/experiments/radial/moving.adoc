@@ -1,0 +1,273 @@
+= Shrinking-sphere reference and moving-volume ledger
+
+This extends the link:README.adoc[fixed-sphere reference] to bounded
+equal-density moving-interface comparisons. By default the initial sphere
+radius is one, the liquid starts with zero solute, the interface stays
+saturated, and the outer Dirichlet concentration is zero. Solid and liquid mixture mass densities
+are taken equal and constant, so a stationary solid center and quiescent
+mass-average liquid velocity are compatible with total mass balance.
+Diffusivity is constant. This is an explicit idealized mixture model;
+unequal densities, concentration-dependent mixture volume, buoyancy,
+advection and chemistry require separate models. Finite intrinsic-transfer
+and diffusive-flux kinetics are explicit alternatives below.
+
+[source,sh]
+----
+python3 -B -m unittest discover -s experiments/radial -p 'test_*.py' -v
+python3 -B experiments/radial/run_moving.py /path/to/new-output-directory
+python3 -B experiments/radial/run_kinetics.py /path/to/another-new-directory
+----
+
+The runner first regenerates the fixed-sphere/native comparison under
+`fixed/`, then writes the moving studies to `report.json`. A fresh directory
+retains failed evidence. Each experiment spends a bounded number of
+cell-solves; root retries consume the same budget. Source identities are
+checked after the studies. No production rate or execution path changes.
+
+== Saturated-interface comparison
+
+Lengths use initial radius `a_0`, time uses `a_0²/D`, concentration uses
+`c_sat`, and amount uses `4 pi a_0³ c_sat`. Let `epsilon=c_sat/C_s`, where
+`C_s` is the solid molar density. The initial radius is `a(0)=1` and
+`0 < epsilon < 1`. In the fluid,
+
+----
+u_t = (r² u_r)_r/r²,      a(t) < r < B
+u(a(t),t) = 1,           u(B,t) = 0
+u(r,0) = 0.
+----
+
+With outward normal from solid to liquid and interface velocity `a'`,
+relative solute flux is `-u_r-u a'`. Equating it to solid loss at the
+interface gives
+
+----
+-u_r(a,t) - a' = -a'/epsilon
+(1/epsilon - 1) a' = u_r(a,t).
+----
+
+The concentration-jump factor is the species counterpart of the Stefan
+condition; see
+https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/convective-stefan-problem-shaping-under-natural-convection/E1353812B9E4C45445AC13DED5E029E5[the interfacial dissolution balance in Pegler and Davies Wykes, section 2].
+That paper's convective shaping model is not used as a radial solution.
+
+Solid amount is `a³/(3 epsilon)`. Liquid amount is
+`integral_a^B r² u dr`. The sum of solid, liquid and cumulative signed
+outer exchange is constant. In particular, diffusive flux alone is not
+the solid-loss rate unless the interface-volume contribution is neglected.
+
+The matched quasi-steady finite-annulus comparison has
+
+----
+q_diff = a B/(B-a)
+a' = -epsilon B/[(1-epsilon) a (B-a)]
+t = (1-epsilon)/epsilon [(1-a²)/2 - (1-a³)/(3B)].
+----
+
+The runner also records the infinite-bath corrected radius
+`sqrt(1-2 epsilon t/(1-epsilon))` and the dilute infinite-bath radius
+`sqrt(1-2 epsilon t)`. They isolate boundary geometry and the dilute
+volume approximation. These are declared equation comparisons, not new
+native execution correspondence claims. The full moving calculation also
+retains diffusion history, which is absent from all three quasi-steady laws.
+
+== Shared moving faces
+
+`Mesh` deforms the initial radial grid only between the interface and
+`min(2,B)`. Farther faces remain fixed. Extending `B` while retaining initial
+spacing therefore preserves the entire old inner mesh at every radius;
+outer-domain sensitivity does not silently change near-interface resolution.
+
+For an inward-moving face, its signed swept volume is
+`sigma=(r_next³-r_old³)/3 <= 0`. The integral of outward relative flux is
+
+----
+Phi = dt g (u_left_next-u_right_next) - sigma u_left_next.
+----
+
+The mesh-induced transport is outward relative to a retreating face, so
+the donor is on its left. Diffusion uses spherical face resistance
+`g=1/(1/r_left-1/r_right)`. Shell amounts obey
+
+----
+V_next u_next = V_old u_old + Phi_left-Phi_right
+V_next-V_old = sigma_right-sigma_left.
+----
+
+This geometric conservation identity preserves a constant concentration
+during pure mesh movement. It also makes the diagonal of the implicit
+matrix exceed the sum of its off-diagonal magnitudes by `V_old` in exact
+arithmetic. The shared Thomas solver now accepts distinct lower and upper
+diagonals; the fixed-sphere callers retain their symmetric coefficients.
+
+At the inner face, `L=(a_old³-a_next³)/3=-sigma_0`. The scalar interface
+solve enforces
+
+----
+L/epsilon = dt q_diff + L.
+----
+
+Each candidate radius requires a fluid solve. A bracketed Illinois iteration
+retains the interface residual, stops at an explicitly radius-word-aware
+tolerance, and refuses exhausted work. Solid loss, swept-volume release,
+diffusive release, fluid amount and escaped amount remain separate outputs.
+Both signed and absolute accumulated interface residuals, including the
+largest per-step residual, are recorded so cancellation stays visible.
+Global inventory is checked at every recorded observation, with no clipping
+or renormalization. Cubic differences use the factored shell-volume formula.
+
+The reference admits `epsilon` in `[1e-4,0.25]`, radius at least `0.5`,
+at most half a first-cell width of retreat per step, and the fixed
+reference's cell/step bounds. Each case has at most 20000000 cell-solves;
+each interface solve has at most 32 root iterations after its two bracket
+evaluations. A failed bracket requests a smaller step or shorter horizon.
+This is not a scheme for reaching zero radius or certifying extinction time.
+
+== Finite kinetic boundary
+
+`Stefan.surface` admits `Equilibrium`, `Impermeable`, `Intrinsic(kappa)` or
+`Diffusive(kappa)`. Finite `kappa = k*a_initial/D` lies in `[1e-6,1e6]`;
+zero kinetics and equilibrium are separate conditions. The two finite laws
+describe different physical quantities, even with equal numerical
+coefficients. Neither is selected as a production material law.
+
+At a candidate radius define `d = dt*g_inner`,
+`L = (a_old^3-a_next^3)/3`, `K = dt*a_next^2*kappa`, and first-cell
+concentration `u_0`. Backward endpoint area is a declared first-order
+temporal choice. The surface concentration is eliminated algebraically:
+
+[cols="1,2,2",options="header"]
+|===
+|Law |Discrete kinetic condition |Surface concentration
+|Intrinsic |`d(u_Gamma-u_0)+L u_Gamma = K(1-u_Gamma)`
+|`(K+d u_0)/(K+d+L)`
+|Diffusive |`d(u_Gamma-u_0) = K(1-u_Gamma)`
+|`(K+d u_0)/(K+d)`
+|===
+
+Both branches then solve `L/epsilon = d(u_Gamma-u_0)+L u_Gamma`
+with the existing bounded radius iteration. Each candidate factors one
+tridiagonal matrix. The shared relative transfer feeds both the
+liquid and solid accounting. The instantaneous radius-speed identity is
+approximated through the exact swept volume, rather than replacing the
+cubic volume loss with `a_next^2*(a_old-a_next)`.
+
+The eliminated first diagonal receives `d K/(K+d+L)` for intrinsic
+kinetics and `d(K-L)/(K+d)` for diffusive kinetics. The latter may be
+negative, but its gap after subtracting the off-diagonal magnitude is
+
+----
+V_old + L + d(K-L)/(K+d) = V_old + (d+L)K/(K+d) > 0.
+----
+
+For intrinsic kinetics the gap is `V_old+L+d K/(K+d+L) > 0`.
+These are exact-real row identities, not floating solver certificates.
+`MovingKinetics.lean` proves the trace ranges, unique boundary elimination,
+kinetic/stock identities, positive row gaps and closed-capacity obstruction
+using the existing Minerva-backed moving ledger.
+
+`Step` retains the surface trace and finite kinetic-law residual.
+`Observation` adds its cumulative absolute residual and field extrema.
+Relative release, diffusive release and swept-volume release stay distinct.
+Only the saturated branch has `swept_release = epsilon*solid_loss`.
+The kinetic residual checks the eliminated law; the separately retained
+interface residual checks the solid-volume balance.
+
+`Impermeable` retains the radius and sets inner transfer to zero while the
+field can diffuse. A stationary constant field satisfying both boundaries
+is returned exactly, avoiding a roundoff perturbation of an admitted
+equilibrium. This is an analytic fixed point, not concentration clipping.
+If the concentration solve reaches or overshoots one, the same factorization solves
+for concentration deficit using its nonnegative analytic right-hand side.
+Small concentrations retain the direct evaluation; larger concentrations
+use `1-deficit`. Every accepted field and surface trace satisfies `[0,1]`
+exactly as a floating comparison. There is no range relaxation on feedback.
+Both solves consume the shared work budget. Complementary trace and source
+identities are checked in Lean; floating solver accuracy remains diagnostic.
+The first-cell deficit is retained through surface-flux evaluation even
+when its displayed concentration rounds to one. `surface_deficit` records
+the corresponding trace deficit; the kinetic residual uses this value
+directly. Concentration and deficit are two rounded observations of the
+same trace, not separately evolving surface states. Subsequent field state
+remains binary64 concentration, without a trajectory error certificate.
+Recession below radius-word resolution can accept the old-radius endpoint
+under the same interface-residual tolerance, with that residual retained.
+Failed candidates do not mutate the caller's mesh or concentration;
+attempted solves still consume the shared work budget.
+
+== Outer policy and saturation capacity
+
+`ControlledBath(concentration)` fixes an outer concentration in `[0,1]`
+and retains signed exchange. `ClosedBath` sets the outer conductance and
+exchange to zero. These are different boundary conditions. Initial uniform
+concentration is explicit; `InitialField` also admits validated nonuniform
+cell averages bound to the initial-radius mesh. Both paths derive the
+initial amount from the actual cell volumes. The bounded
+evolution horizon extends to 64 for closed-bath relaxation; radius, retreat,
+step, cell and total-work limits remain unchanged.
+
+For normalized initial concentration `u_initial`, the capacity-derived
+equilibrium stock fraction in a closed bath is
+
+----
+max(0, [1-epsilon B^3+epsilon u_initial (B^3-1)]/(1-epsilon)).
+----
+
+This float diagnostic supplies neither a rigorous lower enclosure nor a
+finite-time arrival guarantee. The exact-real closed-capacity theorem
+instead takes the concentration/amount bound as a premise and excludes
+targets whose required liquid amount exceeds capacity. It does not assume
+a well-mixed trajectory. The saturated quasi-steady radius helper now
+refuses other kinetic or bath conventions rather than returning the wrong
+comparison formula.
+
+For a nonuniform `InitialField`, the capacity diagnostic replaces
+`u_initial (B^3-1)` with three times its actual liquid amount. The
+link:preparation.adoc[near-field preparation comparison] holds initial
+stock, boundary data and analytically matched liquid inventory fixed
+while varying its spatial distribution.
+
+The transport-only `inner` argument now uses an explicit surface condition
+or `Prescribed(value)`; the former scalar `outer` argument becomes `bath`.
+This is an intentional experimental API change applied to all callers.
+Existing `Stefan(outer, cells, epsilon)` calls retain their default physical
+model. No production Rust API or rate changes.
+
+The finite-kinetics runner separates space, time, matched-inner-mesh domain
+extension, dilute startup integrals, the positive-time saturated limit and
+closed-bath relaxation. Its provenance covers the Python sources and owned
+moving semantic models; it makes no native execution-correspondence claim.
+Numerical refinement differences and residuals remain diagnostics, not PDE
+or material error bounds.
+
+The link:quasisteady.adoc[finite-kinetics harmonic comparison] evaluates both
+laws with a stable surface deficit. It reports the changing harmonic
+inventory and its mismatch with instantaneous gradient exchange separately
+from radius-integration error and the initial profile difference.
+
+== Evidence and proof boundary
+
+The tests cover geometric conservation, the stationary-mesh limit, retained
+relative flux, signed open inventory, the small-solubility fixed-sphere
+limit, a domain extension with exactly the same inner mesh, and budget
+refusal. The runner varies space and time separately, extends the outer
+domain at matched inner resolution, and sweeps `epsilon=0.001,0.01,0.05,0.1`.
+It records stock fractions and finite-bin release rates, including the
+startup bin. Observed refinement differences are diagnostics, not certified
+errors against the Stefan PDE or a measured material experiment.
+
+`Navier.Semantics.MovingRadial` connects the solid, each shell and cumulative
+signed exterior exchange to Minerva's balanced-transfer net. It proves the
+exact-real discrete ledger and consumes `RelaxedSolution.total_const` for
+the continuous amount ledger, with no rate-sign assumption. Separate
+identities establish shell-volume geometry, constant-concentration geometric
+conservation, the diagonal gap and the interfacial concentration jump. A
+signed inflow regression decreases the escaped account while adding liquid
+amount. These results do not certify the Python root solver, floating-point
+factorization, PDE existence or numerical convergence.
+
+The next physical comparison is geometry and interaction: a finite sphere
+in a specified channel, then multiple spheres. A moving Robin boundary also
+needs a declared kinetic-flux convention. The present synthetic benchmark
+does not identify an axial average with the concentration at a spherical
+matching boundary, select a source width, or validate a closed periodic bath.

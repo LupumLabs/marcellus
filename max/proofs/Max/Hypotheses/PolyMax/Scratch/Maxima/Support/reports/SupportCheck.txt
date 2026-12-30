@@ -1,0 +1,121 @@
+VERIFIER REPORT on max.XqJaaw2x ((GK) for one-sided configurations, hence T1)      19 Dec 2026
+scratch: /Volumes/helio-clytie/scratch/max/tmp/max.JT447p3q      angle: support, adversarial
+labels: Paper / Float (program + command) / Lean (lake env lean, file) / Refuted
+
+0. OUTCOME
+No claim was refuted and no step of the written proof is missing.  All 14 claims: valid.
+What was done: Full.lean recompiled (exit 0, no error, no warning, no sorry, axioms propext,
+Classical.choice, Quot.sound); every Lean statement read against the claim it supports; every step
+of sections 3.1-3.6 redone by hand; section 3.2 (the one computation the report left on paper)
+checked in Lean by me (lean/Wall32.lean); all Float claims recomputed with an independent program
+(V.lean: automatic differentiation in the chart u, another generator, other closed forms of A1, A2).
+Limits of the result that the reader should keep in mind are in section 4.
+
+1. VERDICTS
+T1-pointwise-certificate   valid  [Paper, checked; Float]
+   3.1 sweep: 1/|x - om| is harmonic in om on {x2 < 0}, bounded by 1/x2(x), continuous up to Sigma;
+   a bounded harmonic function on a half-space is the Poisson integral of its boundary values
+   (uniqueness by odd reflection and Liouville); constant 1/(2 pi) is right for R^3.  Quadrature:
+   ./v sweep 300, ./v sweep 600: relative difference 1.1e-5 -> 2.7e-6 (midpoint rule, order h^2).
+   Stewart: redone by hand; Float 1.8e-14.  Differentiation under the integral: the u-derivatives
+   of om -> |x-om|^-1 involve lam_a, lam_b = O(|om|) against l >= const(1+|om|^2), bounded, nu finite.
+   3.2: redone by hand and in Lean (Wall32.lean, section 2).  Integration against nu >= 0 uses
+   l1, l2 > 0 (true: |x-om| >= x2 > 0) and rho_i > 0, the hypotheses of source_certificate.
+   Strictness: the zero set of Psi_om for x1 != x2 is contained in the lines c = 1, c = -1,
+   c = (y_a+y_b)/(y_a-y_b) and three circles (e.g. (c - y_a/4)^2 + z^2 = (1 - y_a/4)^2); null for
+   area; the Poisson density is positive.  Float: 36 one-sided runs, 5,184,000 ordered pairs,
+   min (D - c1 - c2)/(sum of absolute terms) = -3.4e-16, none below -1e-9 (section 3).
+GK-strong   valid  [Paper, checked; Lean for the pairing]
+   -Hess_u P[v,v]/3 = Q_x(v_a/u_a, v_b/u_b, 0) is an identity in the definition of W (no sweep
+   needed), checked by hand.  A1_pairing / A2_pairing take exactly the form 2 Q_x >= 0.  Strict
+   form with x1 in K: A1 > 0 off the diagonal, so the Gram points are not all equal unless
+   rho = (1,1,1), i.e. x1 = x2.  Float: 1,390,254 ordered pairs of K x K, rhs never negative,
+   D <= 0 twice, both rounding: D = -2.2e-19 and D = 0 against terms of size 1e-3 and 3e-5, at
+   points 900 and 115 from the origin with partners 0.05 and 0.006 away; the certificate there is
+   4.5e-21 > 0, below one unit of rounding.
+T1-strong   valid  [Paper, checked]
+   D(x1->x2) + D(x2->x1) = <F(x1)-F(x2), u(x2)-u(x1)> (two lines).  A local maximum of f is a local
+   maximum of P - alpha u_a - beta u_b in the chart, so F = (alpha,beta) and Hess_u P <= 0.  The
+   wall case with one point in K is also right.  Float: 0 monotonicity failures on all K x K pairs.
+TheoremA-source-certificate   valid  [Lean, recompiled]
+   The Lean statement is the claim (sums over i<j written as half the double sums; A1, A2 vanish
+   on the diagonal).  Float (own): ./v tha 60000 1, ./v tha 60000 2: n = 2..8, signed weights,
+   repeated nodes, l1 or l2 pushed to 1e-7 of the scale: min Psi/abs = -3.1e-16; identity with the
+   sum of Loewner forms to 1.1e-13 (3.3e-7 on the pushed cases, cancellation in tau).
+core-identity   valid  [Lean, recompiled]   core_identity, master_identity, master as stated.
+   S33/S5 = sum_k tau^k (ts)^(3-k) L_k checked by hand.
+loewner-psd   valid  [Lean, recompiled]   gram_mul_sub, gram_self, gram_psd, loewnerPSD; the Mathlib
+   statements used (rpowIntegrand_01 p t x = t^p (1/t - 1/(t+x)), rpow_eq_const_mul_integral,
+   integrableOn_rpowIntegrand_01_Ioi) have the hypotheses p in (0,1), x >= 0 that the file supplies.
+pairing   valid  [Lean, recompiled]   gram_pairing, A1_pairing, A2_pairing as stated.
+gk-abstract   valid  [Lean, recompiled]   statement as claimed.  It is (GK) for finitely many wall
+   atoms once the weights are identified with the Hessians; that identification is 3.2.
+sweep-and-derivatives   valid  [Paper, checked; (b) now Lean]   see T1 above and section 2.
+   Float: ./v src 40000 2 1 1 6 (direct AD, heights > 0.1, |x| < 6): W against c_i c_j l^(-5/2)
+   1.8e-10, D_om 2.3e-15; ./v src 40000 4 5 0 (heights down to 1e-5, 35708 sources with a negative
+   lam): 3.7e-12 and 1.8e-14.
+equality-case   valid  [Paper, checked]   each of the four forms vanishes iff the grouped vector
+   vanishes (distinct poles), and the group sum of v^k is (th - tau) th^(3-k) times the group sum
+   of c.  Float: all nodes equal 0; zero group and the other node at tau 0; control 1.4e-3.
+   Example of equality with x1 != x2: a source over b (c = 1) and r_b(x1) = r_b(x2); D_om = 0
+   there for a trivial reason, so the strict form does need the density.
+LemmaA   valid  [Paper, checked]   grad G(u) = Hess_u P(u)(u2 - u); K is open in the chart because
+   u is a diffeomorphism of H+.
+float-end-to-end   valid  [Float, reproduced and recomputed]   log totals recounted: 28 runs,
+   1,729,552 pairs of K x K, margins between -5.916e-17 and 8.418e-11, min cosine 3.67e-5; reruns
+   of ./gk2 2 60 42 3000 4, ./gk2 2 60 77 3000 7, ./mi 3 40000 2 0, ./mi 8 40000 7 0,
+   ./pci 3 300 2 2000 0, ./pci 2 300 5 2000 1 give the logged lines.  Own program: section 3.
+refuted-peano-matrix   valid  [Refuted, recomputed]   ./peano 200 1 2000 reproduces -4.407 and
+   -0.5097.  Own harness (P.lean, the definition of M(t) copied, midpoint rule): the integral
+   identity holds (1e-6 at 4000 nodes) and e.g. rho = (0.2308, 0.5705, 1.5644), t = 0.975:
+   M00 = 0.4619, M11 = 207.36, M01 = 9.833, v = (-21.29, 1, 0), v^T M v = -1.96.  The matrix is
+   defined only by the program, so this confirms the computation, not an independent derivation.
+refuted-two-sided   valid  [Refuted, recomputed]   ./v pci M 30 SEED 1200 5: m = 2, 4, 8 give
+   51481, 37066, 53035 violations of 144000 (min -1.0).  As in the report, (GK) itself did not
+   fail on the 2784 two-sided pairs of K x K sampled.
+
+2. LEAN (mine)   lean/Wall32.lean, checked: cd /Users/alp/max/proofs && lake env lean <file>,
+   exit 0, no error, no sorry (linter warnings on unused tactic alternatives only), output in
+   lean/Wall32.check.log; axioms propext, Classical.choice, Quot.sound.
+   V32.hasDerivAt_phi_a, hasDerivAt_phi_b   d/du_a (la u_a^-2 + lb u_b^-2 + lc)^(-1/2) = la u_a^-3 l^(-3/2)
+   V32.hasDerivAt_phi_ab, hasDerivAt_phi_aa   the two second derivatives of 3.2
+   V32.W_ab, V32.W_ac   u_a u_b phi_ab/3 = c_a c_b l^(-5/2),  -u_a(u_a phi_aa + u_b phi_ab)/3 = c_a c_c l^(-5/2)
+   V32.defect_formula   D_om(x1 -> x2) = l1^(-3/2)(c_a rho_a + c_b rho_b + c_c) - l2^(-1/2)
+   Hypotheses: u_a, u_b nonzero, l > 0.  W_bc is W_ac with a and b exchanged.  Not done: the
+   instantiation of gk_abstract with these formulas (the report's item L2 is otherwise closed).
+   lean/Full.lean is a byte-identical copy of the report's file; lean/Full.recheck.log.
+
+3. FLOAT (mine)   V.lean; build: lean -c V.c V.lean && leanc -O2 V.c -o v (pinned toolchain)
+   ./v tha N SEED; ./v src N SEED YMINEXP DIRECT RMAX; ./v sweep N; ./v pci M NCFG SEED NS MODE;
+   ./v bed FILE NS SEED.  Logs: runs_core.log, runs_src.log, runs_pci.log, runs_bed.log, runs_peano.log.
+   The u-Hessian is computed by second-order jets in (u_a, u_b) through x1 = (s_a - s_b)/4,
+   x2 = sqrt(s_a - (x1+1)^2); at every point with y > 1e-3 the identity
+   grad_x P = F_a grad u_a + F_b grad u_b holds to 1.8e-13, and a second evaluation (squared
+   distance from the coordinates) agrees to 3e-10 where it is well conditioned.
+   ./v pci M 30 (10 M + MODE) 1200 MODE, M = 1, 2, 4, 8, MODE = 0 generic planar, 1 depth 1e-7..1e-2,
+   2 lower half-space off the plane, 3 wall, 4 sources on the line ab, 6 deep and far, 7 below a or b
+   with charges over 8 decades, 8 cluster, 9 mixture of plane, half-space and wall.  Points: half
+   generic, the rest within 1e-4..1 of a or b, at distance 10..1000, or at height 1e-5..1e-2; pairs:
+   consecutive both ways and a partner at relative distance 1e-4.5..1e-0.5.
+   Result: 36 runs, 5,184,000 pairs, min margin -3.4e-16; K x K 1,390,254 pairs, see GK-strong.
+   Beds (gadA_m2, gadB_m3, gadC_m2, gadD_m2, m3c5, m4c7, m5c9b; all have positives on both sides
+   of ab, so they are outside the scope): the pointwise inequality fails on at least one side of
+   each (up to 17671 of 24000 pairs); no (GK) failure on the sampled pairs of K x K, which only
+   means that random points do not reach the small components of K.
+
+4. WHAT THE RESULT DOES NOT YET COVER
+- Lean end to end.  Lean has Theorem A, the pairing, gk_abstract (finitely many wall atoms) and
+  now 3.2.  A planar charge is not a wall atom: for it the proof needs the sweep and the integral
+  form of gk_abstract, which are Paper.  "lean_ready" for the sweep is optimistic: Mathlib has no
+  Poisson kernel of a half-space; the realistic route is to prove the one identity
+  1/|x-p| = int Pois(p,om)/|x-om| dA directly or to carry the wall representation as a hypothesis.
+- Maxima in H+ only.  M <= 1 for a planar one-sided configuration also uses Count.apart (no maximum
+  on the line or in H-), which is in the library and was not rechecked here.
+- Float near the line ab has little power: the entries of Hess_u P grow like y^-3 and the margin
+  is normalised by them.
+
+5. TRIED AND FAILED (mine)
+- A first comparison of 3.2 with the direct AD gave a mismatch 1.3e-6 at x = (-65, 8.6): rounding
+  of the direct AD (terms of size R^6/y^3 cancel in d^2(|x-om|^2)/du_a du_b); restricted to
+  |x| < 6, y > 0.1 the mismatch is 1.8e-10, and the second evaluation gives 3.7e-12 everywhere.
+- convert ... using 1 on HasDerivAt left instance goals; replaced by HasDerivAt.congr_deriv.

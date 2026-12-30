@@ -1,0 +1,35 @@
+waveform_l1_weight = 0.0
+complex_stft_weight = 0.0
+residual_l1_weight = 1.0
+
+[[reconstruction_resolutions]]
+window = 512
+hop = 128
+
+[[reconstruction_resolutions]]
+window = 1024
+hop = 256
+
+[[reconstruction_resolutions]]
+window = 2048
+hop = 512
+
+[decoder]
+latent_dim = 16
+channels = 2
+samples_per_frame = 8
+max_abs = 0.1
+base_channels = 64
+latent_dilations = [1]
+stage_dilations = [1, 2, 4]
+kernel_size = 3
+bias = true
+weight_normalization = "none"
+
+[[decoder.stages]]
+out_channels = 64
+ratio = 2
+
+[[decoder.stages]]
+out_channels = 32
+ratio = 2

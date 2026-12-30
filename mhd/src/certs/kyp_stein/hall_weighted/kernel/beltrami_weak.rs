@@ -16,13 +16,13 @@ use crate::exact_limbs::{
 /// Inclusive numerator/denominator cap (`1_000_000`) for weak-norm and contour Beltrami checks.
 pub const MAX_WEAK_PARAM: u64 = 1_000_000;
 
-/// Inclusive Fourier-mode count cap (`32`) for [`verify_beltrami_h_minus2_continuity_bound`].
+/// Inclusive Fourier-mode count cap (`32`) for [`verify_beltrami_h_minus2_continuity_bound`](super::super::verify_beltrami_h_minus2_continuity_bound).
 pub const MAX_FOURIER_MODES: usize = 32;
 
-/// Inclusive squared curl-eigenvalue cap (`64`) for [`verify_beltrami_viscosity_nonvanishing`].
+/// Inclusive squared curl-eigenvalue cap (`64`) for [`verify_beltrami_viscosity_nonvanishing`](super::super::verify_beltrami_viscosity_nonvanishing).
 pub const MAX_BELTRAMI_WEAK_KAPPA_SQ: u64 = 64;
 
-/// Parameters for [`verify_beltrami_h_minus2_continuity_bound`]:
+/// Parameters for [`verify_beltrami_h_minus2_continuity_bound`](super::super::verify_beltrami_h_minus2_continuity_bound):
 /// verifies `C_B = sum_{j < mode_count} amp_j * (1 + (k_norm_j + |kappa|) / 2) <= c_upper`,
 /// where `amp_j = amp_nums[j] / scale` bounds `||B_k||_2` and `k_norm_j = k_norm_nums[j] / scale`
 /// bounds `||k||_2` under a shared positive integer denominator `scale`.
@@ -53,7 +53,7 @@ pub struct BeltramiHMinus2Params {
     pub c_upper_den: u64,
 }
 
-/// Parameters for [`verify_beltrami_viscosity_nonvanishing`]:
+/// Parameters for [`verify_beltrami_viscosity_nonvanishing`](super::super::verify_beltrami_viscosity_nonvanishing):
 /// verifies that for mean-zero solenoidal fields on `E_kappa^perp subset L^2_{sigma,0}(T_{2 pi}^3)`
 /// (the `2 pi`-periodic cubic torus with `Q = I - kappa curl^{-1}`, `L = curl^2`, and integer-squared
 /// `kappa^2` from the Beltrami background `curl B = kappa B` generating `H_0 = P H_B P`) and
@@ -86,7 +86,7 @@ pub struct BeltramiViscosityParams {
     pub v_sq_floor_den: u64,
 }
 
-/// Exact viscosity non-vanishing audit returned by [`verify_beltrami_viscosity_nonvanishing`].
+/// Exact viscosity non-vanishing audit returned by [`verify_beltrami_viscosity_nonvanishing`](super::super::verify_beltrami_viscosity_nonvanishing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BeltramiViscositySummary {
     /// `true` iff `kappa^2 >= 2` (so `Q L = C^2 - kappa C` has nonzero negative eigenvalues on `L^2_{sigma,0}`).
@@ -99,7 +99,7 @@ pub struct BeltramiViscositySummary {
     pub used_zero_ql_lattice_bound: bool,
 }
 
-/// Parameters for [`verify_beltrami_uniform_contour_gate`]:
+/// Parameters for [`verify_beltrami_uniform_contour_gate`](super::super::verify_beltrami_uniform_contour_gate):
 /// verifies the finite uniform contour perturbation condition
 /// `g_0 * (eta_lh * r_q / a + e_round) <= eps < 1` and transfers the uniform Schur resolvent
 /// upper bound `g_0 / (1 - eps) <= g_schur_upper` on a fixed surrogate `S_hat(z)` whose high
@@ -150,7 +150,7 @@ pub struct BeltramiContourGateParams {
     pub g_schur_den: u64,
 }
 
-/// Summary returned by [`verify_beltrami_uniform_contour_gate`].
+/// Summary returned by [`verify_beltrami_uniform_contour_gate`](super::super::verify_beltrami_uniform_contour_gate).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BeltramiContourSummary {
     /// `true` iff `g_0 * (eta_lh * r_q / a + e_round) <= eps < 1`.

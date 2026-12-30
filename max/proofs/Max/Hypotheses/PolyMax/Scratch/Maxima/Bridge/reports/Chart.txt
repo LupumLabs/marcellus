@@ -1,0 +1,67 @@
+REPORT: Lean check of the abstract injectivity lemmas and the bridge (round two, 19 Dec 2026)
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.EqVEivMQ
+Files: Chart.lean (everything, imports Mathlib and three library modules), Abstract.lean and
+Mean.lean (part 1 alone, import Mathlib only), DESIGN.txt (definitions and statements).
+Check commands (all exit 0, no warnings, no sorry):
+  cd /Users/alp/max/proofs && lake env lean -DwarningAsError=true <dir>/Chart.lean
+  (likewise Abstract.lean, Mean.lean). Chart.lean takes about 3 minutes.
+#print axioms (on a copy, since removed) for grad_injOn_of_strictConcave,
+injOn_of_support_pairing, elevated_concave, hessian_eq, crest_subsingleton, one_sided:
+propext, Classical.choice, Quot.sound only.
+
+1. Abstract lemmas (Lean)
+ 1a grad_injOn_of_strictConcave. E a real normed space, s convex (part of
+    StrictConcaveOn), P has derivative P' u at each u in s, P strictly concave on s:
+    P' is injective on s. Via concave_le_tangent (P y - P x <= P'(y - x) for concave P,
+    through the slope limit along the segment) and strictConcave_lt_tangent (midpoint).
+    The round-one sorry Scratch.grad_injOn_of_strictConcave (on R x R) is the special case.
+ 1b injOn_of_support_pairing (Lemma A). K open in a real normed space E; B : G x H -> R
+    continuous bilinear, nondegenerate on the right; P, F, u with derivatives P', F', u'
+    on K; u injective on K; P' x v = B (F x) (u' x v); F' x surjective; and the support
+    inequality P y - B(F x)(u y) <= P x - B(F x)(u x) for x, y in K. Then F is injective
+    on K. Proof as in the task: g has a local minimum at x1, its derivative is
+    B(F' x1 v, u x2 - u x1) = 0, surjectivity and nondegeneracy give u x1 = u x2.
+    Corollaries: injOn_of_support_inner (G an inner product space), injOn_of_support
+    (E = G = H = R x R with Line.dot).
+ 1c elevated_concave. la, lb, lc >= 0 of positive sum: (la/u1^2 + lb/u2^2 + lc)^(-1/2) is
+    concave on the open positive quadrant. Proof: the function is the infimum of its
+    tangent planes, S(w)^(-1/2) <= T(z,w) / (S(z) sqrt S(z)) (mean_le_tangent), which is
+    Hoelder S(z)^3 <= T^2 S(w), obtained termwise from AM-GM d^2 <= (2/3) d^3/c + (1/3) c^2
+    with the choice t = T/S(z) (no cube roots needed).
+
+2. The bridge (Lean, all proved; see DESIGN.txt for the definitions)
+ Hypotheses throughout: |v| = 1, every site in <v,.> = b, p k != p l, k != l, e != 0,
+ <v,e> = 0, <e, p l - p k> = 0; z in upper (z.2 > 0) and place z no site where stated.
+ (i)   equilibrium_iff: place z is an equilibrium of charges q k l c iff charge z = c.
+ (ii)  crest_iff_region: for such an equilibrium, Hess negative on the plane iff z in region.
+ crit  pot_fderiv: D pot z w = dot (charge z) (D chart z w).
+ (iii) hessian_eq: D^2 (V_{charge z} o place)(z)[w, w'] = dot (D charge z w) (D chart z w').
+ (iii') fderiv_charge_injective: D charge z injective on the region.
+ Also: place_surj, chart_injOn, region_open, differentiableAt, chart_contDiffAt,
+ hessian_place, potential_charges, field_charges, cramer, gram_place.
+ (iv)  charge_injOn: (GK) on the region implies charge injective on the region.
+       crest_subsingleton: (GK) implies at most one crest with given charges on the side e.
+ (v)   one_sided: positive sites strictly on the side -e, some positive site, c >= 0, and
+       (GK): the set {x in light p (charges q k l c) | Hess < 0 on the plane} is a
+       subsingleton (the shape of three_crest_any). This is T1 conditional on (GK).
+ (U=>GK) support_of_concave: Q concave on chart '' region, Q o chart = pot and
+       DQ (chart z) = dotL (charge z) on the region imply (GK).
+
+3. Labels
+ Lean: everything in sections 1 and 2 above (Chart.lean).
+ Conjecture (unchanged): (GK) and (U) for one-sided configurations; they remain the only
+ missing input for T1 (M <= 1 one-sided) in Lean.
+
+4. What failed or was changed, and why
+ - The order of the directions in (iii): the natural statement from differentiating the
+   critical relation is dot (DF w)(Du w') for the pair ![w, w'], not dot (DF w')(Du w) as
+   first drafted; the drafted order would need symmetry of the second derivative. The
+   final statement uses the natural order.
+ - Lean 4.31 / current Mathlib: ContinuousLinearMap.sub_apply, add_apply, neg_apply are
+   deprecated (use root add_apply, neg_apply); continuousAt_finset_sum does not exist (used
+   tendsto_finsetSum); fun_prop has no rule for inner and dist, so two local fun_prop
+   wrappers are given and norms are rewritten as inner products before fun_prop.
+ - rw with potential_charges must fix c explicitly, otherwise it rewrites the occurrence
+   with c = 0 first.
+ - kl' : k != l is redundant with p k != p l; left in for now (polish).
+ Nothing was written to /Users/alp/max. No lake build was run.

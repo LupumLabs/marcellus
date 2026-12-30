@@ -12,6 +12,7 @@
 //! 5. H5: Dropped or sign-flipped seam jump support breaking weak duality vs. live 2-piece
 //!    `verify_dual_arc` replay confirming exact jump-support subtraction.
 
+use hce::{Verdict, WorkBudget};
 use navier_action::checker::{DualArcCertificate, DualArcPiece, SignEvidence, verify_dual_arc};
 use navier_action::model::{Point2, RatTerm, SlabModel};
 use navier_action::poly::RatPoly;
@@ -19,7 +20,6 @@ use navier_arith::hom_poly::{
     HOM_MAX_DEGREE, HomPoly, HomStatus, I256, hom_add_aligned, hom_controls_nonneg,
     hom_controls_positive, hom_mul, hom_wronskian,
 };
-use navier_core::{Verdict, WorkBudget};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Zero};

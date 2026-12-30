@@ -1,0 +1,77 @@
+CELLS, THE INTERCEPT SWEEP
+20 December 2026. Supplement to sections 3, 5 and 8 of Cells.txt.
+
+Statement in space
+
+Fix A and B. V is the actual Euclidean potential of the normalized configuration
+in Section.txt. Suppose an interval I of real intercepts t has, at each t in I,
+a nondegenerate local maximum X(t) of V on the upper open section
+
+  y = A(x²+y²+z²) + Bx + t,    z > 0.
+
+Suppose also that some positive source lies off the marked line. Sweep.spatial
+proves that V(X(t)) is strictly convex and
+
+  Y(t) = Σ qᵢ ηᵢ / |X(t)−Pᵢ|³
+
+is strictly increasing on I. Here ηᵢ is the y-coordinate of site Pᵢ. There
+is no regularity hypothesis on the choice X(t). Both assertions hold also
+for endpoints belonging to I. The theorem applies unchanged to the open
+chart continuation, even where no spatial section exists.
+
+Mechanism
+
+Write F(t,w) in inverse distances w. Differentiating with w fixed yields
+F_t = Y and F_tt = 3 Σ qᵢ ηᵢ² φᵢ⁵ > 0. The marked terms are independent of
+the intercept. The positivity assumption cannot simply be discarded from
+this calculation. When all nonzero charges are on the axis the expression
+is identically zero.
+
+The C² joint function F has C¹ differential in the two w variables. Its
+w-derivative is the slice Hessian, invertible at a nondegenerate maximum.
+Envelope.persist uses the implicit function theorem and uniform negativity
+over the compact tangent unit circle to obtain a local C¹ branch w(t).
+The derivatives along that branch are
+
+  dF/dt = F_t,
+  dF_t/dt = F_tt − Hess_ww F[w′,w′].
+
+The second formula follows by differentiating stationarity, pairing it
+with the fixed tangent w′ at the observation, and using Hessian symmetry.
+It remains valid on a differentiable stationary branch at a singular
+slice Hessian. In particular a seminegative Hessian cannot decrease the
+explicit curvature lower bound.
+
+Sweep.unique applies the two-sided certificate at each fixed t. It forces
+any selection of nondegenerate maxima to agree locally on I with the C¹
+branch. Sweep.continuous_selection and Sweep.smooth_selection consequently
+give continuity on I and C¹ regularity in its interior. Sweep.strict_slope
+and Sweep.strict_value follow by one-dimensional calculus.
+
+A separation consequence
+
+Sweep.missing_between turns a reversed or equal pair of moments at two
+strict maxima into an intervening intercept with no regular nondegenerate
+maximum of the continued profile. The two intercepts must use the same A,B.
+This is a statement about a gap in the admissible parameter set. It does
+not place a charge in the gap. A bound on the number or types of such gaps
+would be needed for a linear count.
+
+Rim contact, C6
+
+Rim.in_lens identifies exactly the open set −2y < Q < 0 where a planar
+chart point has an upper spatial lift. Rim.differential compares the
+physical and continued profile gradients when Q = 0, working entirely in
+regular coordinates on the continued domain. It adjusts the intercept
+by −Q while holding the inverse distances fixed. For two points on the
+same rim the identity and lower bound of C6 are Rim.identity and Rim.bound.
+They give the full inequality for every member of the pencil with the
+physical vertical moment at the first endpoint. No supremum or existence
+of an optimal circle is assumed.
+
+Checks
+
+Envelope, Variation, Sweep and Rim pass a warning-as-error build and the
+45 new public theorem closures use only propext, Classical.choice and
+Quot.sound. The private build command is in Cells/README.md. There are
+no numerical inputs to these results.

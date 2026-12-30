@@ -11,16 +11,16 @@
 use super::StretchedShockSplineReject;
 use crate::exact_limbs::{u256_le, u256_lt, u256_mul_u128_exact};
 
-/// Inclusive maximum number of 1D cells (`32`) accepted by [`audit_stretched_block_transfer`].
+/// Inclusive maximum number of 1D cells (`32`) accepted by [`audit_stretched_block_transfer`](super::super::audit_stretched_block_transfer).
 pub const MAX_BLOCK_TRANSFER_CELLS: usize = 32;
 
-/// Inclusive maximum positive integer cell width (`1_024`) accepted by [`audit_stretched_block_transfer`].
+/// Inclusive maximum positive integer cell width (`1_024`) accepted by [`audit_stretched_block_transfer`](super::super::audit_stretched_block_transfer).
 pub const MAX_BLOCK_TRANSFER_WIDTH: u64 = 1_024;
 
-/// Inclusive numerator/denominator cap (`100_000`) for [`audit_stretched_block_transfer`] norm targets.
+/// Inclusive numerator/denominator cap (`100_000`) for [`audit_stretched_block_transfer`](super::super::audit_stretched_block_transfer) norm targets.
 pub const MAX_TRANSFER_TARGET_PARAM: u64 = 100_000;
 
-/// Inclusive rational parameter cap (`10_000`) for [`verify_noslip_corner_and_envelope_pareto`].
+/// Inclusive rational parameter cap (`10_000`) for [`verify_noslip_corner_and_envelope_pareto`](super::super::verify_noslip_corner_and_envelope_pareto).
 pub const MAX_NOSLIP_PARAM: u64 = 10_000;
 
 /// Exact rational pair `(num, den)` representing `num / den` (`den >= 1`) in `u128`.
@@ -32,7 +32,7 @@ pub struct ExactRatioU128 {
     pub den: u128,
 }
 
-/// Exact audit returned by [`audit_stretched_block_transfer`].
+/// Exact audit returned by [`audit_stretched_block_transfer`](super::super::audit_stretched_block_transfer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StretchedBlockTransferAudit {
     /// Exact squared-norm ceiling `max_B (L_B^3 + 2 Q_B) / (L_B^3 - Q_B)` under the
@@ -54,7 +54,7 @@ pub struct StretchedBlockTransferAudit {
     pub dp_strictly_improves_deterministic: bool,
 }
 
-/// Parameters for [`verify_noslip_corner_and_envelope_pareto`]:
+/// Parameters for [`verify_noslip_corner_and_envelope_pareto`](super::super::verify_noslip_corner_and_envelope_pareto):
 /// verifies strong-no-slip MAC corner loss `3 * eps / (2 * (eps + H) * (1 - eps^3)) <= mac_beta_sq_upper`
 /// on unit-cube meshes starting with `(eps, H)` (`0 < eps <= H < 1`), evaluates the universal
 /// weight-free symmetric Pareto lower bound
@@ -92,7 +92,7 @@ pub struct NoslipCornerParetoParams {
     pub env_alpha_den: u64,
 }
 
-/// Exact audit returned by [`verify_noslip_corner_and_envelope_pareto`].
+/// Exact audit returned by [`verify_noslip_corner_and_envelope_pareto`](super::super::verify_noslip_corner_and_envelope_pareto).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoslipCornerParetoSummary {
     /// `true` iff the exact MAC corner upper bound `3 * eps / (2 * (eps + H) * (1 - eps^3)) <= mac_beta_sq_upper`.

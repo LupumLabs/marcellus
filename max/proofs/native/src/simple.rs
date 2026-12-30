@@ -16,17 +16,11 @@ use crate::llbc::{
 
 pub(crate) const MAX_RUSTC_FLAGS: &[&str] = &[
     "--cfg",
+    "feature=\"std\"",
+    "--cfg",
     "feature=\"cert\"",
     "--cfg",
-    "feature=\"cert-curl\"",
-    "--cfg",
-    "feature=\"cert-whitney\"",
-    "--cfg",
-    "feature=\"cert-euler\"",
-    "--cfg",
-    "feature=\"cert-fracture\"",
-    "--cfg",
-    "feature=\"cert-circuit\"",
+    "feature=\"proof-capture\"",
 ];
 
 /// Runs the `box-transfer` capture and binds its allocation outcomes.

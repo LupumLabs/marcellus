@@ -170,7 +170,8 @@ fn verifies_critical_endpoint_riccati_and_tangential_hall_inverse() {
     assert_eq!(audit.riccati_trace_scaled, 11);
     assert!(audit.kappa_p_bound_verified);
     assert!(audit.respects_treewidth1_obstruction);
-    assert!(audit.hall_inverse_det_scaled > 0);
+    // hall_den^6 * lam * (lam^2 + a^2 * (a^2 + c^2)) at (5/3, 4/3, -7/3).
+    assert_eq!(audit.hall_inverse_det_scaled, 18_975);
     assert!(audit.tangential_hall_block_diagonal_verified);
 
     // Tightening kappa_bound below exact 8/3 (e.g. 266/100) MUST fail:

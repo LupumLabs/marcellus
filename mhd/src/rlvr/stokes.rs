@@ -15,7 +15,10 @@ use crate::{
 use super::{
     Action, CertificateRecord, GateReport, ObjectiveScore, Observation, ObservationPayload,
     RefusalReason, RlvrEnv, RlvrError, StepOutcome, StokesObservation, TaskGoal, TaskPhysics,
-    VerdictKind, env::EnvBackend, task::stokes_kinetic_energy,
+    VerdictKind,
+    env::{EnvBackend, passes_horizon, reaches_horizon},
+    task::stokes_kinetic_energy,
+    time_error::{InstalledStep, StepBound, Upper, kinetic_range},
 };
 
 #[derive(Default)]
@@ -56,8 +59,10 @@ pub(super) struct StokesBackend {
     pub(super) cancellation: Stokes3Cancellation,
     workspaces: StokesWorkspaceCache,
     // Exact integer sums of accepted energy words in units of 2^-1074 J.
-    cumulative_ohmic_heat_units: BigInt,
+    pub(super) cumulative_ohmic_heat_units: BigInt,
     cumulative_viscous_dissipation_units: BigInt,
+    /// Lower bound on the Ohmic heat of the exact flow, in the same units.
+    pub(super) ohmic_floor_units: BigInt,
     cumulative_ohmic_heat: f64,
     cumulative_viscous_dissipation: f64,
     last_kinetic_energy: f64,
@@ -65,6 +70,11 @@ pub(super) struct StokesBackend {
     last_viscous_dissipation: f64,
     last_energy_balance: f64,
     last_current_residual_amperes: f64,
+    /// Bound on the distance between the installed velocity and the exact flow under the same
+    /// inductions, as the square root of a kinetic energy in J.
+    pub(super) time_error: Upper,
+    #[cfg(test)]
+    pub(super) after_measurement: Option<fn(&Stokes3Cancellation)>,
 }
 
 fn map_init_error(err: Error) -> RlvrError {
@@ -129,6 +139,7 @@ impl StokesBackend {
             workspaces: StokesWorkspaceCache::default(),
             cumulative_ohmic_heat_units: BigInt::default(),
             cumulative_viscous_dissipation_units: BigInt::default(),
+            ohmic_floor_units: BigInt::default(),
             cumulative_ohmic_heat: 0.0,
             cumulative_viscous_dissipation: 0.0,
             last_kinetic_energy: initial_kinetic_energy,
@@ -136,6 +147,9 @@ impl StokesBackend {
             last_viscous_dissipation: 0.0,
             last_energy_balance: 0.0,
             last_current_residual_amperes: 0.0,
+            time_error: Upper::ZERO,
+            #[cfg(test)]
+            after_measurement: None,
         })
     }
 
@@ -143,10 +157,13 @@ impl StokesBackend {
         self.state
             .restore_checkpoint(&self.initial_checkpoint)
             .map_err(|_| RlvrError::InvalidTask)?;
-        self.cancellation = Stokes3Cancellation::default();
+        if self.cancellation.is_cancelled() {
+            self.cancellation = Stokes3Cancellation::default();
+        }
         self.budget = StepBudget::with_cancellation(budget_credits, self.cancellation.clone());
         self.cumulative_ohmic_heat_units = BigInt::default();
         self.cumulative_viscous_dissipation_units = BigInt::default();
+        self.ohmic_floor_units = BigInt::default();
         self.cumulative_ohmic_heat = 0.0;
         self.cumulative_viscous_dissipation = 0.0;
         self.last_kinetic_energy = self.initial_kinetic_energy;
@@ -154,6 +171,7 @@ impl StokesBackend {
         self.last_viscous_dissipation = 0.0;
         self.last_energy_balance = 0.0;
         self.last_current_residual_amperes = 0.0;
+        self.time_error = Upper::ZERO;
         Ok(())
     }
 
@@ -173,6 +191,7 @@ impl StokesBackend {
             workspaces: StokesWorkspaceCache::default(),
             cumulative_ohmic_heat_units: self.cumulative_ohmic_heat_units.clone(),
             cumulative_viscous_dissipation_units: self.cumulative_viscous_dissipation_units.clone(),
+            ohmic_floor_units: self.ohmic_floor_units.clone(),
             cumulative_ohmic_heat: self.cumulative_ohmic_heat,
             cumulative_viscous_dissipation: self.cumulative_viscous_dissipation,
             last_kinetic_energy: self.last_kinetic_energy,
@@ -180,6 +199,9 @@ impl StokesBackend {
             last_viscous_dissipation: self.last_viscous_dissipation,
             last_energy_balance: self.last_energy_balance,
             last_current_residual_amperes: self.last_current_residual_amperes,
+            time_error: self.time_error,
+            #[cfg(test)]
+            after_measurement: self.after_measurement,
         })
     }
 
@@ -257,6 +279,45 @@ impl StokesBackend {
 }
 
 impl RlvrEnv {
+    fn roll_back_stokes(&mut self, backup: &MhdCheckpoint) -> Result<(), RlvrError> {
+        let EnvBackend::PeriodicStokes(stokes) = &mut self.backend else {
+            return Err(RlvrError::InvalidTask);
+        };
+        let restored = stokes.state.restore_checkpoint(backup);
+        restored.map_err(|_| RlvrError::InvalidTask)
+    }
+
+    fn stokes_cancelled(&self) -> Result<bool, RlvrError> {
+        let EnvBackend::PeriodicStokes(stokes) = &self.backend else {
+            return Err(RlvrError::InvalidTask);
+        };
+        #[cfg(test)]
+        if let Some(hook) = stokes.after_measurement {
+            hook(&stokes.cancellation);
+        }
+        Ok(stokes.cancellation.is_cancelled())
+    }
+
+    /// Roll back a step that the solver installed and refuse it. A cancellation during the
+    /// measurements takes precedence over their result.
+    fn refuse_solved_step(
+        &mut self,
+        action: Action,
+        backup: &MhdCheckpoint,
+        refusal: RefusalReason,
+        gates: GateReport,
+        credits: u64,
+    ) -> Result<StepOutcome, RlvrError> {
+        self.roll_back_stokes(backup)?;
+        let (verdict, refusal, gates) = if self.stokes_cancelled()? {
+            let gates = GateReport::failed();
+            (VerdictKind::Cancelled, RefusalReason::Cancelled, gates)
+        } else {
+            (VerdictKind::Refuted, refusal, gates)
+        };
+        self.finish_step_refusal(action, verdict, refusal, gates, credits, false)
+    }
+
     pub(super) fn step_stokes_shear_control(
         &mut self,
         action: Action,
@@ -317,7 +378,7 @@ impl RlvrEnv {
             EnvBackend::HallCt(_) => return Err(RlvrError::InvalidTask),
         };
         let endpoint_time = current_time + timestep;
-        if !endpoint_time.is_finite() || endpoint_time > horizon_time + 1e-12 * horizon_time {
+        if passes_horizon(endpoint_time, horizon_time) {
             return self.finish_step_refusal(
                 action,
                 VerdictKind::InvalidAction,
@@ -350,46 +411,36 @@ impl RlvrEnv {
                 None
             };
 
-            let step_result = if let Some(current_exponent) = midpoint_current_exponent {
-                let grid = stokes.model.grid();
-                let replay_limits = ReplayLimits {
-                    faces: grid.face_count(),
-                    cells: grid.cells(),
-                    owners: grid.cells(),
-                };
-                stokes
-                    .state
-                    .advance_and_bind_midpoint(
-                        timestep,
-                        Some(induction),
-                        limits,
-                        ws,
-                        current_exponent,
-                        replay_limits,
-                        &mut stokes.budget,
-                    )
-                    .map(|(receipt, midpoint)| (receipt, Some(midpoint.units().heat_exponent())))
-            } else {
-                let res = match ws {
-                    Some(workspace) => stokes.state.advance_with_anderson_with_induction(
-                        timestep,
-                        induction,
-                        limits,
-                        workspace,
-                        &mut stokes.budget,
-                    ),
-                    None => stokes
-                        .state
-                        .advance_with_induction(timestep, induction, limits, &mut stokes.budget)
-                        .map_err(CouplingError::Solve),
-                };
-                res.map(|receipt| (receipt, None))
-                    .map_err(ReplayStepError::Coupling)
+            let grid = stokes.model.grid();
+            let replay_limits = ReplayLimits {
+                faces: grid.face_count(),
+                cells: grid.cells(),
+                owners: grid.cells(),
             };
+            let step_result = stokes.state.run_step(
+                timestep,
+                Some(induction),
+                limits,
+                ws,
+                &mut stokes.budget,
+                |receipt| {
+                    let heat_exponent = midpoint_current_exponent
+                        .map(|exponent| receipt.midpoint_replay(exponent, replay_limits))
+                        .transpose()?
+                        .map(|midpoint| midpoint.units().heat_exponent());
+                    let words = receipt.electric().cell_potential();
+                    let mut potential = Vec::new();
+                    potential
+                        .try_reserve_exact(words.len())
+                        .map_err(|_| CouplingError::Solve(Error::Allocation))?;
+                    potential.extend_from_slice(words);
+                    Ok((heat_exponent, potential))
+                },
+            );
             (backup, step_result)
         };
 
-        let (receipt, midpoint_heat_exponent) = match step_result {
+        let (receipt, (midpoint_heat_exponent, potential)) = match step_result {
             Ok(pair) => pair,
             Err(err) => {
                 let credits = self.total_spent_credits().saturating_sub(spent_before);
@@ -400,89 +451,99 @@ impl RlvrEnv {
         };
 
         let credits = self.total_spent_credits().saturating_sub(spent_before);
-        let is_cancelled = match &self.backend {
-            EnvBackend::PeriodicStokes(stokes) => stokes.cancellation.is_cancelled(),
-            EnvBackend::HallCt(_) => return Err(RlvrError::InvalidTask),
-        };
-        if is_cancelled {
-            if let EnvBackend::PeriodicStokes(stokes) = &mut self.backend {
-                stokes
-                    .state
-                    .restore_checkpoint(&backup)
-                    .map_err(|_| RlvrError::InvalidTask)?;
-            }
-            return self.finish_step_refusal(
-                action,
-                VerdictKind::Cancelled,
-                RefusalReason::Cancelled,
-                GateReport::failed(),
-                credits,
-                true,
-            );
-        }
 
         let balance_ceiling = receipt.energy_balance_ceiling();
+        let energy = receipt.energy();
         let certificate = CertificateRecord::StokesCoupledEnergy {
-            coupling_iterations: receipt.coupling_iterations,
-            max_momentum_residual: receipt.max_momentum_residual,
-            max_divergence: receipt.max_divergence,
-            max_current_residual_amperes: receipt.max_current_residual_amperes,
-            energy_balance_joules: receipt.energy.balance,
+            coupling_iterations: receipt.coupling_iterations(),
+            max_momentum_residual: receipt.max_momentum_residual(),
+            max_divergence: receipt.max_divergence(),
+            max_current_residual_amperes: receipt.max_current_residual_amperes(),
+            energy_balance_joules: energy.balance(),
             energy_balance_ceiling_joules: balance_ceiling,
-            ohmic_heat_joules: receipt.energy.ohmic_heat,
-            viscous_dissipation_joules: receipt.energy.viscous_dissipation,
+            ohmic_heat_joules: energy.ohmic_heat(),
+            viscous_dissipation_joules: energy.viscous_dissipation(),
             midpoint_heat_exponent,
         };
 
-        // Enforce per-cell Joule heating thermal hotspot safety envelope; roll back atomically on exceedance.
-        let mut max_cell_heat = 0.0_f64;
-        for &q in &receipt.cell_ohmic_heat {
-            if !q.is_finite() {
-                if let EnvBackend::PeriodicStokes(stokes) = &mut self.backend {
+        let (cell_heat, heat_floor, time_error) = {
+            let EnvBackend::PeriodicStokes(stokes) = &mut self.backend else {
+                return Err(RlvrError::InvalidTask);
+            };
+            let measured = StepBound::measure(&InstalledStep {
+                physics: &self.task.physics,
+                grid: stokes.model.grid(),
+                timestep,
+                induction,
+                before: backup.velocity(),
+                after: stokes.state.velocity(),
+                pressure: stokes.state.pressure(),
+                potential: &potential,
+            });
+            match measured {
+                Ok(bound) => (
+                    bound.cell_heat(stokes.time_error),
+                    bound.ohmic_heat_floor(stokes.time_error),
+                    stokes.time_error + bound.velocity_error(),
+                ),
+                Err(err) => {
                     stokes
                         .state
                         .restore_checkpoint(&backup)
                         .map_err(|_| RlvrError::InvalidTask)?;
+                    return Err(err);
                 }
-                return self.finish_step_refusal(
-                    action,
-                    VerdictKind::Refuted,
-                    RefusalReason::NonFinite,
-                    GateReport::failed(),
-                    credits,
-                    false,
-                );
             }
-            max_cell_heat = max_cell_heat.max(q);
-        }
-        if max_cell_heat > max_cell_ohmic_heat {
-            if let EnvBackend::PeriodicStokes(stokes) = &mut self.backend {
-                stokes
-                    .state
-                    .restore_checkpoint(&backup)
-                    .map_err(|_| RlvrError::InvalidTask)?;
-            }
-            let gates = GateReport {
-                faraday_ok: true,
-                divergence_ok: true,
-                energy_ok: true,
-                certificate_ok: true,
-                safety_ok: false,
-                budget_ok: true,
-                certificate: Some(certificate),
-            };
-            return self.finish_step_refusal(
+        };
+        // The solver settled these gates before it installed the step.
+        let solved = GateReport {
+            faraday_ok: true,
+            divergence_ok: true,
+            energy_ok: true,
+            budget_ok: true,
+            ..GateReport::failed()
+        };
+        // A coarse step must not hide a hotspot of the exact flow or of the ledger.
+        let max_cell_heat = receipt
+            .cell_ohmic_heat()
+            .iter()
+            .copied()
+            .fold(cell_heat.get(), f64::max);
+        // A bound that overflows decides nothing.
+        let cells_finite = receipt.cell_ohmic_heat().iter().all(|q| q.is_finite());
+        if !(cells_finite && max_cell_heat.is_finite() && time_error.get().is_finite()) {
+            return self.refuse_solved_step(
                 action,
-                VerdictKind::Refuted,
+                &backup,
+                RefusalReason::NonFinite,
+                solved,
+                credits,
+            );
+        }
+        // Enforce the per-cell Joule heating safety envelope and roll back atomically on exceedance.
+        if max_cell_heat > max_cell_ohmic_heat {
+            let gates = GateReport {
+                certificate_ok: true,
+                certificate: Some(certificate),
+                ..solved
+            };
+            return self.refuse_solved_step(
+                action,
+                &backup,
                 RefusalReason::ThermalHotspotExceeded {
                     max_cell_heat,
                     limit: max_cell_ohmic_heat,
                 },
                 gates,
                 credits,
-                false,
             );
         }
+
+        // The certificate gate stays closed, so a refused step never passes every gate.
+        let safe = GateReport {
+            safety_ok: true,
+            ..solved
+        };
 
         // Accumulate exact accepted heat words in units of 2^-1074 J and round once for
         // observations BEFORE mutating episode metadata so repeated rounding cannot trigger
@@ -492,6 +553,7 @@ impl RlvrEnv {
         let (
             next_cum_ohmic_units,
             next_cum_viscous_units,
+            next_floor_units,
             next_cum_ohmic,
             next_cum_viscous,
             observation,
@@ -501,64 +563,51 @@ impl RlvrEnv {
                 return Err(RlvrError::InvalidTask);
             };
             let next_cum_ohmic_units =
-                &stokes.cumulative_ohmic_heat_units + units(receipt.energy.ohmic_heat);
-            let next_cum_viscous_units = &stokes.cumulative_viscous_dissipation_units
-                + units(receipt.energy.viscous_dissipation);
+                &stokes.cumulative_ohmic_heat_units + units(energy.ohmic_heat());
+            let next_cum_viscous_units =
+                &stokes.cumulative_viscous_dissipation_units + units(energy.viscous_dissipation());
+            let next_floor_units = &stokes.ohmic_floor_units + units(heat_floor);
             let next_cum_ohmic = nearest(next_cum_ohmic_units.clone(), &one, -1074);
             let next_cum_viscous = nearest(next_cum_viscous_units.clone(), &one, -1074);
             if !next_cum_ohmic.is_finite() || !next_cum_viscous.is_finite() {
-                let EnvBackend::PeriodicStokes(stokes_mut) = &mut self.backend else {
-                    return Err(RlvrError::InvalidTask);
-                };
-                stokes_mut
-                    .state
-                    .restore_checkpoint(&backup)
-                    .map_err(|_| RlvrError::InvalidTask)?;
-                return self.finish_step_refusal(
+                return self.refuse_solved_step(
                     action,
-                    VerdictKind::Refuted,
+                    &backup,
                     RefusalReason::NonFinite,
-                    GateReport::failed(),
+                    safe,
                     credits,
-                    false,
                 );
             }
             let obs = match stokes.build_observation(
                 horizon_time,
                 spent_total,
-                receipt.energy.kinetic_after,
+                energy.kinetic_after(),
                 next_cum_ohmic,
                 next_cum_viscous,
-                receipt.energy.ohmic_heat,
-                receipt.energy.viscous_dissipation,
-                receipt.energy.balance,
-                receipt.max_current_residual_amperes,
+                energy.ohmic_heat(),
+                energy.viscous_dissipation(),
+                energy.balance(),
+                receipt.max_current_residual_amperes(),
             ) {
                 Ok(obs) => obs,
                 Err(err) => {
-                    let EnvBackend::PeriodicStokes(stokes_mut) = &mut self.backend else {
-                        return Err(RlvrError::InvalidTask);
-                    };
-                    stokes_mut
-                        .state
-                        .restore_checkpoint(&backup)
-                        .map_err(|_| RlvrError::InvalidTask)?;
                     if matches!(err, RlvrError::PeriodicMhd(Error::Arithmetic(_))) {
-                        return self.finish_step_refusal(
+                        return self.refuse_solved_step(
                             action,
-                            VerdictKind::Refuted,
+                            &backup,
                             RefusalReason::NonFinite,
-                            GateReport::failed(),
+                            safe,
                             credits,
-                            false,
                         );
                     }
+                    self.roll_back_stokes(&backup)?;
                     return Err(err);
                 }
             };
             (
                 next_cum_ohmic_units,
                 next_cum_viscous_units,
+                next_floor_units,
                 next_cum_ohmic,
                 next_cum_viscous,
                 obs,
@@ -566,42 +615,52 @@ impl RlvrEnv {
             )
         };
 
-        // Exact integer comparison against min_ohmic_heat prevents repeated-rounding premature pass.
+        // The exact flow must make the target heat. Sum its floor exactly.
         let min_ohmic_units = units(min_ohmic_heat);
-        let ohmic_met = next_cum_ohmic_units >= min_ohmic_units;
+        let ohmic_met = next_floor_units >= min_ohmic_units;
         let ohmic_deficit = if ohmic_met {
             0.0
         } else {
-            nearest(&min_ohmic_units - &next_cum_ohmic_units, &one, -1074).max(f64::from_bits(1))
+            nearest(&min_ohmic_units - &next_floor_units, &one, -1074).max(f64::from_bits(1))
         };
+
+        // The last check before the commit covers every measurement of the step.
+        if self.stokes_cancelled()? {
+            return self.refuse_solved_step(
+                action,
+                &backup,
+                RefusalReason::Cancelled,
+                GateReport::failed(),
+                credits,
+            );
+        }
 
         // Commit accumulators and episode counters.
         if let EnvBackend::PeriodicStokes(stokes) = &mut self.backend {
             stokes.cumulative_ohmic_heat_units = next_cum_ohmic_units;
             stokes.cumulative_viscous_dissipation_units = next_cum_viscous_units;
+            stokes.ohmic_floor_units = next_floor_units;
             stokes.cumulative_ohmic_heat = next_cum_ohmic;
             stokes.cumulative_viscous_dissipation = next_cum_viscous;
-            stokes.last_kinetic_energy = receipt.energy.kinetic_after;
-            stokes.last_ohmic_heat = receipt.energy.ohmic_heat;
-            stokes.last_viscous_dissipation = receipt.energy.viscous_dissipation;
-            stokes.last_energy_balance = receipt.energy.balance;
-            stokes.last_current_residual_amperes = receipt.max_current_residual_amperes;
+            stokes.last_kinetic_energy = energy.kinetic_after();
+            stokes.last_ohmic_heat = energy.ohmic_heat();
+            stokes.last_viscous_dissipation = energy.viscous_dissipation();
+            stokes.last_energy_balance = energy.balance();
+            stokes.last_current_residual_amperes = receipt.max_current_residual_amperes();
+            stokes.time_error = time_error;
         }
         self.actions.push(action);
         self.steps_attempted += 1;
         self.steps_accepted += 1;
         self.worst_certified_error = self.worst_certified_error.max(balance_ceiling);
 
-        let ke = receipt.energy.kinetic_after;
-        let ke_dist = if ke < target_kinetic_lo {
-            target_kinetic_lo - ke
-        } else if ke > target_kinetic_hi {
-            ke - target_kinetic_hi
-        } else {
-            0.0
-        };
+        // Every kinetic energy that the exact flow could have must lie inside the band.
+        let [ke_lo, ke_hi] = kinetic_range(energy.kinetic_after(), time_error);
+        let ke_dist = (target_kinetic_lo - ke_lo)
+            .max(ke_hi - target_kinetic_hi)
+            .clamp(0.0, f64::MAX);
         let goal_met = ke_dist == 0.0 && ohmic_met;
-        let target_error = ke_dist + ohmic_deficit;
+        let target_error = (ke_dist + ohmic_deficit).min(f64::MAX);
         let scale = target_kinetic_hi.max(min_ohmic_heat).max(1e-6);
         let progress = if goal_met {
             1.0
@@ -627,7 +686,7 @@ impl RlvrEnv {
         self.last_objective = objective;
         self.last_verdict = VerdictKind::Certified;
 
-        let reached_horizon = current_end_time + 1e-12 * horizon_time >= horizon_time;
+        let reached_horizon = reaches_horizon(current_end_time, horizon_time);
         if goal_met {
             self.episode_verified = true;
             self.done = true;

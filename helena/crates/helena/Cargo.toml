@@ -1,0 +1,36 @@
+[package]
+name = "helena"
+description = "Core types and component interfaces for helena, a latent data-to-waveform generation platform."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+# helena's own source floor: let-chains (stable 1.88 on edition 2024). Independent of
+# the dependency tree's own MSRVs, which compose separately. Verify in CI before a bump.
+rust-version = "1.88"
+readme = "README.md"
+repository = "https://github.com/LupumLabs/marcellus"
+documentation = "https://docs.rs/helena"
+keywords = ["audio", "generative", "diffusion", "sonification", "machine-learning"]
+categories = ["multimedia::audio", "science"]
+
+[features]
+# The pairwise human-judgment + metric-vs-human meta-evaluation arm of `eval`
+# (`BradleyTerry`, `Judgment`, `Outcome`, `Reliability`, `MetricScore(s)`,
+# `RankAgreement`, `rank_agreement`, `kendall_tau_b`, `spearman_rho`). Off by default:
+# it is study-facing and still awaits the operated human study, while the CLI consumers
+# live behind `helena-cli/meta-eval`. Enable it to build against the in-progress API;
+# the source ships either way.
+meta-eval = []
+
+[dependencies]
+serde = { workspace = true }
+serde_bytes = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+ciborium = { workspace = true }
+proptest = { workspace = true }

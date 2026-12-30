@@ -2,10 +2,10 @@
 //!
 //! This module implements a `'static`, allocation-reusing Hall and resistive
 //! constrained-transport (CT) induction engine on a 3D periodic rectangular
-//! mesh. It uses the exact skew-symmetric discrete Hall EMF operator verified
-//! in [`crate::signed_current_replay::native_ct::helicity`], preserving
-//! discrete `div B = 0` to machine precision and exact discrete magnetic
-//! energy balance under implicit midpoint stepping.
+//! mesh. It uses the same staggered, skew-symmetric Hall EMF discretization as
+//! the integer helicity checker available with the `cert` feature.
+//! This floating-point implementation is not itself verified. A committed step
+//! meets the Faraday, divergence and energy limits in [`HallCtLimits`].
 //!
 //! Ownership and resource boundaries follow the shared prepare / commit /
 //! cancel pattern:
@@ -35,8 +35,11 @@ use std::sync::{
 
 mod arith;
 pub mod certify;
+pub mod coupled;
 mod diagnostics;
 mod energy_replay;
+pub mod fluid_tangent;
+mod fourier;
 mod operator;
 mod solver;
 mod spec;
@@ -45,10 +48,16 @@ mod spectrum;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(test, feature = "rlvr"))]
+pub(crate) use diagnostics::fluctuation_band_distance;
+#[cfg(feature = "rlvr")]
+pub(crate) use diagnostics::max_current_density_upper;
 pub use diagnostics::{
     HallCtCheckpoint, HallCtDiagnostics, HallCtEvaluation, HallCtFieldView, HallCtSnapshot,
 };
-pub(crate) use diagnostics::{fluctuation_energy_for_flux, max_current_density_upper};
+pub(crate) use diagnostics::{
+    average_pair_exact, cell_centered_current_for_flux, cell_magnetic_for_flux,
+};
 pub use solver::{
     HallCtLimits, HallCtReceipt, HallCtState, HallCtWorkspace, MAX_ANDERSON_DEPTH,
     MAX_KRYLOV_DIMENSION, PreparedHallStep,
@@ -136,6 +145,7 @@ impl HallCtBudget {
 
 /// Stage where nonfinite floating-point arithmetic occurred.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HallCtStage {
     /// Model material or geometry parameters.
     Model,
@@ -151,6 +161,7 @@ pub enum HallCtStage {
 
 /// Refusal to build a Hall-CT model, admit a state, or advance a step.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum HallCtError {
     /// An axis extent was zero.
     #[error("periodic axis {axis} must have positive extent")]

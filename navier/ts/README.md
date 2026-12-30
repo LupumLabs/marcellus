@@ -6,7 +6,7 @@ includes TypeScript declarations and supports named ESM imports and CommonJS
 `require("navier")`. All numerical work runs in the native Node-API addon.
 
 Version 0.3.0 covers these core simulation and certificate kernels. The
-six-domain RLVR environments, graders, and trajectory audits ship in the 0.4.x
+six-domain RLVR environments, graders, and trajectory audits ship in the 0.5.x
 Python package and the Rust `navier-env` crate, not here.
 
 ## Install

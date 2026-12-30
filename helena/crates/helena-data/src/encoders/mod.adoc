@@ -1,0 +1,134 @@
+= `helena-data::encoders` - source tensor to conditioning latent boundary
+:icons: font
+
+The source-data encoder boundary: deterministic first-party encoders that turn a
+validated [`SourceBatch`] into slot-typed [`Conditioning`]. This module owns
+latent layout and encoder-specific validation. It does not read files, train
+neural models, decode audio, or operate a plugin loader.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the encoder boundary has this
+shape*. The module rustdoc (`mod.rs`) is the API-level "what". The upstream
+ingestion note is link:../source/mod.adoc[`helena-data::source`]; the core
+trait lives in `helena::seams` as [`SourceEncoder`]. The cross-crate
+source-conditioning contract is
+link:../../../../docs/target_arch/source-conditioning.adoc[`docs/target_arch/source-conditioning.adoc`].
+Product requirements are PRD §11.3 and §13.1; the live backlog is `todos.adoc`
+`ENCODE~1` and `PLAT~1`.
+====
+
+== A `SourceEncoder` is ready-to-encode
+
+The Rust trait is deliberately smaller than the PRD's Python sketch:
+
+`encode(&self, &SourceBatch) -> Conditioning`
+
+There is no trait-level `fit`. The current implementations are frozen values:
+`VectorEncoder`, `ScalarEncoder`, `CategoricalEncoder`, and `TemporalEncoder`
+can be constructed from validated config and then encode deterministically. That
+shape keeps the runtime capability obvious: once a value implements
+`SourceEncoder`, it is already fitted, configured, and ready to run.
+
+The open `SourceEncoder::fit` architecture question should be resolved by adding a
+typed *construction* boundary, not by making runtime encoding stateful by
+convention. A future fitted or learned encoder should produce a frozen encoder
+artifact with:
+
+* encoder kind and version;
+* output schema for each populated latent field, not just one `latent_dim`;
+* fitted parameters and their validation rules;
+* dataset/config/provenance hashes;
+* a loader that yields a ready `SourceEncoder`.
+
+That keeps the effectful phase explicit and lets generation load a frozen
+capability without access to the training dataset.
+
+== The current baseline encoders make only simple latent promises
+
+Each encoder populates exactly one field:
+
+[cols="1,2,2",options="header"]
+|===
+|Encoder |Input tensor contract |Output
+
+|`VectorEncoder`
+|each item is rank-1 and all items share width
+|`z_global = [batch, width]`
+
+|`ScalarEncoder`
+|first feature exists
+|standardized `z_global = [batch, 1]`
+
+|`CategoricalEncoder`
+|first feature is finite, non-negative, whole, and in range
+|one-hot `z_global = [batch, num_classes]`
+
+|`TemporalEncoder`
+|exactly one `[steps, channels]` item
+|`z_temporal = [steps, channels]` (a single sequence)
+|===
+
+These are baseline encoders, not a hidden learned representation stack. Variable
+length sequences, padding masks, pretrained image/text/audio embeddings, and
+user-authored modules are the named `ENCODE-3` / `ENCODE-4` follow-ups.
+
+Refoundation shifted the temporal slot: the refounded `TemporalLatent` is rank-2
+`[steps, channels]` — a single clip's time-varying conditioning, with its mask
+length tied to `steps` at construction — so the old batched rank-3
+`z_temporal = [batch, steps, channels]` stack is *unrepresentable*.
+`TemporalEncoder` therefore emits one sequence per call and rejects a
+multi-item batch; batching temporal conditioning across items is the separate
+temporal-pairing boundary (`ENCODE-4`), not a shape this slot can hold. The
+clip-level encoders still stack the batch into `GlobalLatent`'s rank-2
+`[items, dim]`, unchanged.
+
+== Invariants live where they can be typed
+
+The module prefers construction-time invariants where possible:
+
+* `CategoricalEncoder::num_classes` is `NonZeroUsize`, so zero-width one-hot
+  output is unrepresentable.
+* `BuiltinEncoder::from_config` rejects unknown `extra` keys per kind. Typos and
+  settings for the wrong encoder fail closed.
+* `ScalarEncoder`'s `mean`/`std` are private, validated at construction
+  (`ScalarEncoder::new` proves `std` is finite and non-zero), so the encode path
+  never re-checks the divisor — the old public-field re-validation died with the
+  public field.
+* fixed-width encoders compare `DataEncoderSpec::latent_dim` (a `NonZeroUsize`)
+  with the actual output width at the resolver boundary.
+
+`VectorEncoder` and `TemporalEncoder` have data-dependent widths, so the resolver
+cannot prove their output width from config alone. They instead prove uniform
+shape at encode time, and downstream consumers validate the fields they can use.
+This is the main reason a future fitted-encoder artifact should carry an output
+schema richer than a single `latent_dim`.
+
+== Closed built-ins, open trait
+
+`BuiltinEncoder` is a closed enum over first-party encoders. That gives config
+resolution a compiler-checked set of variants and a fail-loud
+`Error::Unsupported` for unknown kinds. The open seam remains the
+`SourceEncoder` trait: plugins and learned encoders can implement the same
+runtime capability once `ENCODE-4` adds a loader.
+
+Do not turn every encoder into `dyn SourceEncoder` by default. Static dispatch and
+closed enums are simpler while the built-in set is small; trait objects become
+useful at the plugin or artifact-loading boundary where the concrete type is
+actually unknown.
+
+== Boundaries
+
+* Upstream `helena-data::source` owns bytes, manifest-root path confinement, and
+  tensor parsing.
+* This module owns tensor-to-latent layout and encoder-specific validation.
+* `helena-train` and `helena-infer` own consumer-specific projection. Today the
+  training batch assembler consumes clip-level `z_global`; temporal conditioning
+  needs a separate pairing slice before it can be trained end to end.
+
+== References
+
+* link:../source/mod.adoc[`helena-data::source`] - source item ingestion and path confinement.
+* link:../codec/mod.adoc[`helena-data::codec`] - the audio-side boundary paired with source conditioning.
+* link:../../../../docs/PRD.adoc[`docs/PRD.adoc`] §11.3, §13.1.
+* `todos.adoc` `ENCODE~1`, `PLAT-3`, and `DOCS-4`.

@@ -1,13 +1,13 @@
 //! Unit-interval polynomial sign evidence types, metered kernel preflight,
 //! and replay delegation into Charon/Aeneas-captured `navier_arith::unit_sign`.
 
+use hce::{BudgetExceeded, WorkMeter};
 use navier_arith::unit_sign::{
     DyadicLeaf, UNIT_SIGN_COEFFICIENTS, UNIT_SIGN_MAX_DEGREE, UNIT_SIGN_MAX_DEPTH,
     UNIT_SIGN_MAX_LEAVES, UNIT_SIGN_MAX_TERMS, UnitMultiplier, UnitSignCertificate, UnitSignClaim,
     UnitSignOperand, UnitSignRefusal, UnitSignShape, UnitSquareTerm, UnitWeightedCertificate,
     UnitWeightedOperand, UnitWeightedRefusal, verify_unit_sign, verify_weighted_unit_sign,
 };
-use navier_core::{BudgetExceeded, WorkMeter};
 use thiserror::Error;
 
 use crate::poly::{ClearDenomError, RatPoly};
@@ -568,20 +568,54 @@ pub(super) fn reserve_replay_round(
     }
 }
 
+/// Most obligations one replay remembers, so a lookup stays far below one kernel call.
+const MAX_REMEMBERED: usize = 16;
+
+/// Obligations the kernel accepted earlier in the same certificate replay.
+///
+/// Many obligations clear to one primitive polynomial: every zero one, and every
+/// positive constant. The kernel is a pure function of the claim, the coefficients
+/// and the evidence, so an equal triple needs no second call. Only that call is
+/// skipped. Every charge and cap precedes it, and refusals are never remembered.
+#[derive(Default)]
+pub(super) struct AcceptedSigns<'c>(Vec<(UnitSignClaim, Vec<i128>, &'c SignEvidence)>);
+
 /// Replays a polynomial sign obligation whose round was already reserved by
 /// [`reserve_replay_round`], charging the actual limb width of `poly` before
-/// clearing denominators and invoking `unit_sign`.
-pub(super) fn replay_sign_reserved(
+/// clearing denominators and invoking `unit_sign`, unless `accepted` already
+/// holds the same obligation.
+pub(super) fn replay_sign_reserved<'c>(
     meter: &mut WorkMeter,
+    accepted: &mut AcceptedSigns<'c>,
     claim: UnitSignClaim,
     poly: &RatPoly,
-    ev: &SignEvidence,
+    ev: &'c SignEvidence,
 ) -> Result<Result<(), SignRefusal>, Result<BudgetExceeded, ClearDenomError>> {
     if let Err(b) = meter.charge_read_words(poly_words(poly)) {
         return Err(Ok(b));
     }
     let coeffs =
         poly.to_primitive_i128_metered(UNIT_SIGN_MAX_DEGREE, |w| meter.charge_read_words(w))?;
+    if accepted
+        .0
+        .iter()
+        .any(|(c, p, e)| *c == claim && *p == coeffs && *e == ev)
+    {
+        return Ok(Ok(()));
+    }
+    let verdict = call_kernel(claim, &coeffs, ev);
+    if verdict.is_ok() && accepted.0.len() < MAX_REMEMBERED {
+        accepted.0.push((claim, coeffs, ev));
+    }
+    Ok(verdict)
+}
+
+/// Runs the captured `unit_sign` kernel on one obligation.
+fn call_kernel(
+    claim: UnitSignClaim,
+    coeffs: &[i128],
+    ev: &SignEvidence,
+) -> Result<(), SignRefusal> {
     match ev {
         SignEvidence::Subdivision {
             scale,
@@ -599,10 +633,7 @@ pub(super) fn replay_sign_reserved(
                 factor,
                 leaves,
             };
-            match verify_unit_sign(claim, &coeffs, &cert) {
-                Ok(_) => Ok(Ok(())),
-                Err(r) => Ok(Err(r.into())),
-            }
+            verify_unit_sign(claim, coeffs, &cert)?;
         }
         SignEvidence::Weighted {
             scale,
@@ -620,10 +651,67 @@ pub(super) fn replay_sign_reserved(
                 offset: *offset,
                 terms,
             };
-            match verify_weighted_unit_sign(claim, &coeffs, &cert) {
-                Ok(_) => Ok(Ok(())),
-                Err(r) => Ok(Err(r.into())),
-            }
+            verify_weighted_unit_sign(claim, coeffs, &cert)?;
         }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use hce::WorkBudget;
+
+    use super::*;
+    use crate::poly::try_rat;
+
+    #[test]
+    fn a_remembered_obligation_bills_in_full_and_vouches_only_for_itself() {
+        let constant = |n| RatPoly::constant(try_rat(n, 3).unwrap());
+        let (zero, one) = (
+            SignEvidence::zero_nonnegative(),
+            SignEvidence::Subdivision {
+                scale: 1,
+                left_order: 0,
+                right_order: 0,
+                root: vec![1],
+                factor: vec![1],
+                leaves: vec![DyadicLeaf { depth: 0, index: 0 }],
+            },
+        );
+        let mut meter = WorkMeter::new(WorkBudget::new(u64::MAX, u64::MAX, 0));
+        let mut accepted = AcceptedSigns::default();
+        let mut replay = |claim, poly: &RatPoly, ev| {
+            let before = meter.used().read_words;
+            let verdict = replay_sign_reserved(&mut meter, &mut accepted, claim, poly, ev);
+            let held = accepted.0.len();
+            (verdict, meter.used().read_words - before, held)
+        };
+        use UnitSignClaim::{Nonnegative, Positive};
+        let first = replay(Nonnegative, &constant(2), &one);
+        assert_eq!((&first.0, first.2), (&Ok(Ok(())), 1));
+        // `2/3` and `5/3` both clear to the constant one.
+        assert_eq!(replay(Nonnegative, &constant(2), &one), first);
+        assert_eq!(replay(Nonnegative, &constant(5), &one), first);
+        // Another polynomial, evidence or claim goes to the kernel.
+        assert!(matches!(
+            replay(Nonnegative, &constant(-2), &one),
+            (Ok(Err(_)), _, 1)
+        ));
+        assert!(matches!(
+            replay(Nonnegative, &constant(2), &zero),
+            (Ok(Err(_)), _, 1)
+        ));
+        assert!(matches!(
+            replay(Nonnegative, &RatPoly::zero(), &zero),
+            (Ok(Ok(())), _, 2)
+        ));
+        assert!(matches!(
+            replay(Positive, &RatPoly::zero(), &zero),
+            (Ok(Err(_)), _, 2)
+        ));
+        assert!(matches!(
+            replay(Positive, &constant(2), &one),
+            (Ok(Ok(())), _, 3)
+        ));
     }
 }

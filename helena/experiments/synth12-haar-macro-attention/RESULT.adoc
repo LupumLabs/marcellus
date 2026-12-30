@@ -1,0 +1,42 @@
+= SYNTH-12 Haar macro-attention result
+:revdate: 2026-08-12
+:status: Qualified evidence recreation complete
+
+== Qualified evidence recreation
+
+The accepted macro-context arm was recreated from clean revision
+`2e9b721efa549ab8951c2f9e148cb5d28a164b33`. The WGPU run froze all 96
+coherent excerpts, trained all 1,152 steps, and evaluated one held-out excerpt
+from every source/block cell. The checkpoint is source-bound to the recreated
+four-channel teacher weights `sha256:f8b1e37d...d6058f0`.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Recipe
+|`sha256:97022925e13ab509207727561b9bfd8836400c456945cf2e1d2e294cc428ccf4`
+
+|Checkpoint sidecar
+|`sha256:48d54294535494776d26eb408bf4f4e391d6095cc23f47cf9c7be4cde2747677`
+
+|Checkpoint weights
+|`sha256:3f6957f341dab1a96b9d1e0f10575efdaa5eda4cf7d93abc2398c70ba7c006b7`
+
+|Training report
+|`sha256:c6d84cbc0f601a4ecf882ba63ca824f689320e5776f961fee0f963654cd36e4f`
+
+|Evaluation report
+|`sha256:d765baa95bdbbd8c732e91c89cb8a90e5943503d24107f4dae695e7cc7afef4b`
+|===
+
+Macro context lowers mean held-out residual-fit RMS error from `0.020463` to
+`0.019999`, a `2.27%` reduction. Every excerpt improves, ranging from `0.61%`
+to `3.51%`. Normalized residual error falls from `0.090699` to `0.088641`,
+zero-lag correlation rises from `0.993082` to `0.993376`, and spectral tracking
+rises from `0.841204` to `0.846116`. Energy tracking changes from `0.999822` to
+`0.999803`. This reproduces the bounded identity-fidelity decision; it provides
+no evidence of autonomous variation.
+
+The immediate macro-prior launcher pins this exact source chain and evaluation.
+The new user-facing listening package remains pending.

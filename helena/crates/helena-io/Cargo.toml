@@ -1,0 +1,19 @@
+[package]
+name = "helena-io"
+description = "The rim's durability vocabulary for helena: atomic writes and bounded reads."
+# Kept unpublished until further testing; only `helena` is released for now.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+tempfile = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "android", target_os = "linux"))'.dependencies]
+getrandom = { workspace = true }
+rustix = { workspace = true }

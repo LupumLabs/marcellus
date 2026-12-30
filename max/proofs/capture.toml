@@ -257,6 +257,10 @@ edition = "2024"
 start_from = [
     "max_arith::strip::quartic_sextic_strip",
     "max_arith::strip::three_layer_strip",
+    "max_arith::strip::radial_strip",
+    "max_arith::strip::spectral_gap_node",
+    "max_arith::strip::spectral_residual_weight",
+    "max_arith::strip::spectral_buffered_node",
 ]
 namespace = "MaxStripSource"
 subdir = "Max/Generated"
@@ -348,47 +352,51 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::sum::compact::exceeds"]
 namespace = "MaxCompactSource"
 subdir = "Max/Generated"
 lean_file = "CompactSource.lean"
+verify_profiles = true
 
 [capture.wide]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::sum::wide_exceeds"]
 namespace = "MaxWideMagnitudeSource"
 subdir = "Max/Generated"
 lean_file = "WideMagnitudeSource.lean"
+verify_profiles = true
 
 [capture.round]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::sum::round_bits"]
 namespace = "MaxWideRoundSource"
 subdir = "Max/Generated"
 lean_file = "WideRoundSource.lean"
+verify_profiles = true
 
 [capture.signed]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::sum::replay_promotion_bits"]
 namespace = "MaxSignedUpdateSource"
 subdir = "Max/Generated"
 lean_file = "SignedUpdateSource.lean"
+verify_profiles = true
 
 [capture.tetrahedral]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::tetrahedral::kernel::_::new",
     "crate::tetrahedral::kernel::_::moments24",
@@ -404,7 +412,7 @@ lean_file = "TetrahedralSource.lean"
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["default", "cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::work_curl::kernel::primal_failure",
     "crate::work_curl::kernel::dual_failure",
@@ -413,12 +421,13 @@ namespace = "MaxWorkCurlSource"
 subdir = "Max/Generated"
 lean_file = "WorkCurlSource.lean"
 strip_trailing_blanks = true
+verify_profiles = true
 
 [capture.frozen-work]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::frozen_work::kernel::first_mismatch",
     "crate::frozen_work::kernel::evaluate",
@@ -427,12 +436,13 @@ namespace = "MaxFrozenWorkSource"
 subdir = "Max/Generated"
 lean_file = "FrozenWorkSource.lean"
 strip_trailing_blanks = true
+verify_profiles = true
 
 [capture.tetrahedral-motion]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::tetrahedral::motion::replay"]
 namespace = "MaxTetrahedronMotionSource"
 subdir = "Max/Generated"
@@ -442,7 +452,7 @@ lean_file = "TetrahedronMotionSource.lean"
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::curl_budget::kernel::primal_failure",
     "crate::curl_budget::kernel::adjoint_failure",
@@ -451,12 +461,13 @@ namespace = "MaxCurlBudgetSource"
 subdir = "Max/Generated"
 lean_file = "CurlBudgetSource.lean"
 strip_trailing_blanks = true
+verify_profiles = true
 
 [capture.receipt-curl]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::curl_budget::receipt::kernel::clear_rhs"]
 namespace = "MaxReceiptCurlRhsSource"
 subdir = "Max/Generated"
@@ -467,7 +478,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::patch_curl::tree::kernel::first_late_parent",
     "crate::patch_curl::tree::kernel::tops_at_most_one",
@@ -480,7 +491,7 @@ lean_file = "WhitneyTreeSource.lean"
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::patch_curl::graph::kernel::first_bad_seam",
     "crate::patch_curl::graph::kernel::earlier_neighbors",
@@ -493,7 +504,7 @@ lean_file = "WhitneyGraphSource.lean"
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::reciprocal_gradient::kernel::verify"]
 namespace = "MaxReciprocalGradientSource"
 subdir = "Max/Generated"
@@ -504,7 +515,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::certificate_replay::check_inverse_defect",
     "crate::certificate_replay::check_feedback_target",
@@ -518,7 +529,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::collective_fracture::verify",
     "crate::fracture_load_interval::verify",
@@ -533,7 +544,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::exterior_cancellation::_::new",
     "crate::exterior_cancellation::_::verify_cancellation",
@@ -553,7 +564,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::rotation_polygon::_::register",
     "crate::rotation_polygon::_::verify",
@@ -570,7 +581,6 @@ strip_trailing_blanks = true
 source = "verification/independent_slab.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
 start_from = [
     "crate::emit_row",
     "crate::emit_height_dependent_row",
@@ -583,7 +593,6 @@ lean_file = "IndependentSlabSource.lean"
 source = "verification/near_tangent_slab.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
 start_from = [
     "crate::emit_row",
     "crate::emit_midpoint_row",
@@ -599,7 +608,6 @@ lean_file = "NearTangentSlabSource.lean"
 source = "verification/coalescing_ownership.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
 start_from = [
     "crate::classify_shear",
     "crate::classify_fold",
@@ -612,7 +620,7 @@ lean_file = "CoalescingOwnershipSource.lean"
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::heat::enclosure::product::brackets_square_root"]
 namespace = "MaxProductOrderSource"
 subdir = "Max/Generated"
@@ -622,7 +630,7 @@ lean_file = "ProductOrderSource.lean"
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = ["crate::heat::branch_probe::cutoff::check_cutoff"]
 namespace = "MaxBranchHeatCutoffSource"
 subdir = "Max/Generated"
@@ -633,7 +641,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::contact_heat::kernel::equation_matches",
     "crate::contact_heat::kernel::accumulate_heat",
@@ -643,12 +651,13 @@ namespace = "MaxContactHeatSource"
 subdir = "Max/Generated"
 lean_file = "ContactHeatSource.lean"
 strip_trailing_blanks = true
+verify_profiles = true
 
 [capture.two-bath-covariance]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::two_bath_covariance::kernel::pair_matches",
     "crate::two_bath_covariance::kernel::emission_invertible",
@@ -666,7 +675,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::guard_face_envelope_replay::verify",
     "crate::guard_face_envelope_replay::_::certificate",
@@ -682,7 +691,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::guard_face_euler_word::verify",
     "crate::guard_face_euler_word::_::word",
@@ -699,7 +708,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::euler_word::verify",
     "crate::euler_word::_::word",
@@ -717,7 +726,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::euler_word::window::verify_two_rate",
     "crate::euler_word::window::verify_grouped",
@@ -742,7 +751,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::rational_envelope_violation::verify",
     "crate::rational_envelope_violation::_::model",
@@ -760,7 +769,6 @@ strip_trailing_blanks = true
 source = "verification/mixed_gram.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
 start_from = ["crate::check_entry"]
 namespace = "MaxMixedGramSource"
 subdir = "Max/Generated"
@@ -771,7 +779,6 @@ expand_discriminant = "Verdict"
 source = "verification/sixth_moment.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
 start_from = ["crate::check_cube"]
 namespace = "MaxSixthMomentSource"
 subdir = "Max/Generated"
@@ -782,7 +789,7 @@ expand_discriminant = "Verdict"
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::ellipsoid_curl::kernel::_::from_word",
     "crate::ellipsoid_curl::kernel::_::add",
@@ -814,7 +821,7 @@ strip_trailing_blanks = true
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::whitney_remesh::kernel::row_allowed",
     "crate::whitney_remesh::kernel::apply_row",
@@ -835,7 +842,7 @@ prefixes = ["ellipsoid_curl.kernel."]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::whitney_remesh::observation::kernel::budget_slack",
     "crate::whitney_remesh::observation::kernel::residual_pair",
@@ -859,7 +866,7 @@ order = [
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::whitney_remesh::observation::midpoint_word::kernel::advance_row",
     "crate::whitney_remesh::observation::midpoint_word::kernel::add_outer",
@@ -880,7 +887,7 @@ prefixes = ["ellipsoid_curl.kernel."]
 source = "src/lib.rs"
 crate_name = "max"
 edition = "2024"
-cfg_features = ["cert", "cert-curl", "cert-whitney", "cert-euler", "cert-fracture", "cert-circuit"]
+cfg_features = ["std", "cert", "proof-capture"]
 start_from = [
     "crate::planar_pec_bank::kernel::dot_step",
     "crate::planar_pec_bank::kernel::identity_entry",
@@ -897,3 +904,282 @@ lean_file = "proofs/Max/Generated/EllipsoidCurlSource.lean"
 import = "Max.Generated.EllipsoidCurlSource"
 namespace = "MaxEllipsoidCurlSource"
 prefixes = ["ellipsoid_curl.kernel."]
+
+[capture.field-frame]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field", "field-io"]
+start_from = [
+    "crate::field::io::checkpoint::frame::components",
+    "crate::field::io::checkpoint::frame::electric",
+    "crate::field::io::checkpoint::frame::ends_word",
+    "crate::field::io::checkpoint::frame::ends",
+    "crate::field::io::checkpoint::frame::step_words",
+    "crate::field::io::checkpoint::frame::step",
+    "crate::field::io::checkpoint::frame::media_count",
+    "crate::field::io::checkpoint::frame::length_mismatch",
+]
+namespace = "MaxFieldFrameSource"
+subdir = "Max/Generated"
+lean_file = "FieldFrameSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.field-word]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field", "field-io"]
+start_from = [
+    "crate::field::io::checkpoint::word::encode",
+    "crate::field::io::checkpoint::word::decode",
+    "crate::field::io::checkpoint::word::seal",
+    "crate::field::io::checkpoint::word::accepts",
+]
+namespace = "MaxFieldWordSource"
+subdir = "Max/Generated"
+lean_file = "FieldWordSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.field-boundary]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field", "field-io"]
+start_from = [
+    "crate::field::grid::boundary::span",
+    "crate::field::grid::boundary::upper",
+    "crate::field::grid::boundary::beside",
+    "crate::field::grid::boundary::opening",
+    "crate::field::grid::boundary::carries_flux",
+    "crate::field::grid::boundary::closes_flux",
+]
+namespace = "MaxFieldBoundarySource"
+subdir = "Max/Generated"
+lean_file = "FieldBoundarySource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.field-boundary.shared_provider]
+lean_file = "proofs/Max/Generated/FieldFrameSource.lean"
+import = "Max.Generated.FieldFrameSource"
+namespace = "MaxFieldFrameSource"
+prefixes = ["field.domain."]
+
+[capture.field-energy]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field"]
+start_from = [
+    "crate::field::grid::curl_axes",
+    "crate::field::balance::loaded",
+    "crate::field::balance::share",
+    "crate::field::balance::uniform",
+    "crate::field::balance::energy",
+    "crate::field::balance::work",
+    "crate::field::balance::residual",
+    "crate::field::balance::stagger",
+    "crate::field::lattice::shifted",
+]
+namespace = "MaxFieldEnergySource"
+subdir = "Max/Generated"
+lean_file = "FieldEnergySource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.field-media]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field"]
+start_from = [
+    "crate::field::domain::admittance",
+    "crate::field::media::edge_cell",
+    "crate::field::media::edge_sheet",
+    "crate::field::media::edge_weights",
+    "crate::field::media::face_cell",
+]
+namespace = "MaxFieldMediaSource"
+subdir = "Max/Generated"
+lean_file = "FieldMediaSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.field-courant]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field"]
+start_from = [
+    "crate::field::courant::add_axis",
+    "crate::field::courant::limit",
+    "crate::field::courant::fraction",
+    "crate::field::courant::admits",
+]
+namespace = "MaxFieldCourantSource"
+subdir = "Max/Generated"
+lean_file = "FieldCourantSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.field-yee]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field"]
+start_from = [
+    "crate::field::yee::entry",
+    "crate::field::yee::ahead",
+    "crate::field::yee::wrap_edges",
+    "crate::field::yee::wrap_faces",
+    "crate::field::yee::behind",
+]
+namespace = "MaxFieldYeeSource"
+subdir = "Max/Generated"
+lean_file = "FieldYeeSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.field-port]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std", "field"]
+start_from = [
+    "crate::field::step::port::response",
+    "crate::field::step::port::solve",
+    "crate::field::step::port::absorb",
+    "crate::field::step::port::begin_step",
+    "crate::field::step::port::rl::magnetic",
+    "crate::field::step::port::rl::coupled",
+    "crate::field::step::port::rl::combine",
+    "crate::sum::_::cancel_odd",
+    "crate::field::antenna::quarter_share",
+    "crate::field::antenna::record_turn",
+    "crate::field::antenna::imbalance",
+]
+namespace = "MaxFieldPortSource"
+subdir = "Max/Generated"
+lean_file = "FieldPortSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.circuit-residual]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std"]
+start_from = [
+    "crate::solve::decision::cell_ends",
+    "crate::solve::decision::inflow",
+    "crate::solve::decision::may_probe",
+    "crate::solve::decision::_::include",
+    "crate::solve::decision::_::within_tolerance",
+]
+namespace = "MaxCircuitResidualSource"
+subdir = "Max/Generated"
+lean_file = "CircuitResidualSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.eddy-loop]
+source = "examples/eddy_loop/transition.rs"
+crate_name = "eddy_loop"
+edition = "2024"
+start_from = ["crate::advance"]
+namespace = "MaxEddyLoopSource"
+subdir = "Max/Generated"
+lean_file = "EddyLoopSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.sample-clock]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std"]
+start_from = ["crate::experiment::clock::sample"]
+namespace = "MaxSampleClockSource"
+subdir = "Max/Generated"
+lean_file = "SampleClockSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.cavity-fit]
+source = "examples/cavity_dispersion/fit.rs"
+crate_name = "cavity_fit"
+edition = "2024"
+start_from = ["crate::accumulate", "crate::coefficient"]
+namespace = "MaxCavityFitSource"
+subdir = "Max/Generated"
+lean_file = "CavityFitSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.series-rlc]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std"]
+start_from = [
+    "crate::experiment::series::kernel::impedances",
+    "crate::experiment::series::kernel::advance",
+    "crate::experiment::series::kernel::energy",
+    "crate::experiment::series::kernel::exchange",
+]
+namespace = "MaxSeriesSource"
+subdir = "Max/Generated"
+lean_file = "SeriesSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.coupled-loops]
+source = "src/lib.rs"
+crate_name = "max"
+edition = "2024"
+cfg_features = ["std"]
+start_from = [
+    "crate::experiment::coupled::kernel::load",
+    "crate::experiment::coupled::kernel::factor",
+    "crate::experiment::coupled::kernel::rates",
+    "crate::experiment::coupled::kernel::advance",
+    "crate::experiment::coupled::kernel::energy",
+    "crate::experiment::coupled::kernel::exchange",
+]
+namespace = "MaxCoupledSource"
+subdir = "Max/Generated"
+lean_file = "CoupledSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.governor]
+source = "src/governor_no_std.rs"
+crate_name = "max"
+edition = "2024"
+start_from = [
+    "crate::at_rest",
+    "crate::step",
+]
+namespace = "MaxGovernorSource"
+subdir = "Max/Generated"
+lean_file = "GovernorSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true
+
+[capture.bounded-governor]
+source = "src/governor_no_std.rs"
+crate_name = "max"
+edition = "2024"
+start_from = [
+    "crate::bounded",
+    "crate::bounded_step",
+    "crate::bounded_bias",
+]
+namespace = "MaxBoundedGovernorSource"
+subdir = "Max/Generated"
+lean_file = "BoundedGovernorSource.lean"
+strip_trailing_blanks = true
+verify_profiles = true

@@ -1,0 +1,40 @@
+= SYNTH-12 bias-free bounded latent-skip correction arm
+
+This directory defines the matched WGPU arm for the bias-free bounded
+latent-skip projection. It is identical to the completed
+`synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`
+arm except for experiment identity and
+`vae.decoder.fine_detail_head.type = "bias_free_bounded_latent_skip_mlp"`.
+Gain cap, correction and ordinary fine-detail losses, optimizer, data, seed,
+384-window denominator, and 1152-step horizon remain fixed.
+
+The direct projection cannot own an input-independent bias, while the shared
+decoder and fine-detail refiner retain their existing bias policy. The arm is
+supported if the forced projection's relative input variation becomes material
+without regressions in learned skip effect, surviving fine detail, reconstruction,
+active rank, spectral and energy tracking, or SI-SNR.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bias-free-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-bias-free-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or still-active runs before taking a persistent atomic claim.
+A failed attempt remains claimed so partial evidence cannot be overwritten
+without deliberate cleanup.
+
+The completed run's recipe and config hashes are pinned in
+`evaluate-projection.command`. It performs a one-time two-sided forced-gain
+evaluation behind a persistent atomic claim and validates the full denominator
+and bounded attribution schema before publishing the report. The completed
+evidence and decision are recorded in `RESULT.adoc`.

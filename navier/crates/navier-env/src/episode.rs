@@ -1,9 +1,9 @@
 //! The accounting every environment shares: one owner, one closed guard, and
 //! one place that records a refusal.
 
-use navier_core::{
-    BudgetExceeded, Owner, OwnerCounters, PrepareError, Verdict, WorkBudget, WorkCharge, WorkMeter,
-    WorkUsage,
+use hce::{
+    BudgetExceeded, BuildError, Owner, OwnerCounters, PrepareError, Verdict, WorkBudget,
+    WorkCharge, WorkMeter, WorkUsage,
 };
 
 use crate::protocol::{Environment, EpisodeStatus, StepOutcome};
@@ -18,6 +18,7 @@ pub(crate) enum Turn<S, T, V> {
     Probe(V),
 }
 
+#[cfg(feature = "certificates")]
 impl<S, V> Turn<S, (), V> {
     pub(crate) fn commit(settles: bool, next: S, verdict: V) -> Self {
         if settles {
@@ -39,7 +40,7 @@ pub(crate) struct Episode<S, T, R> {
     last_refusal: Option<R>,
 }
 
-impl<S: Clone, T, R: Clone + From<BudgetExceeded>> Episode<S, T, R> {
+impl<S, T, R: Clone + From<BudgetExceeded>> Episode<S, T, R> {
     pub(crate) fn new(initial: S, budget: WorkBudget) -> Self {
         Self {
             owner: Owner::new(initial, budget),
@@ -93,29 +94,28 @@ impl<S: Clone, T, R: Clone + From<BudgetExceeded>> Episode<S, T, R> {
         }
         let before = self.meter().used();
         let mut verdict = None;
-        // The metadata is what to commit: `None` cancels, `Some(end)` installs
-        // the state and `end`.
+        // The metadata is the record a settlement leaves behind.
         let prepared = self.owner.prepare(|state, charge| {
-            let (next, commit, reached) =
-                match build(state, charge).map_err(PrepareError::Rejected)? {
-                    Turn::Advance(next, reached) => (next, Some(None), reached),
-                    Turn::Settle(next, end, reached) => (next, Some(Some(end)), reached),
-                    Turn::Probe(reached) => (state.clone(), None, reached),
-                };
+            let (reached, turn) = match build(state, charge).map_err(BuildError::Rejected)? {
+                Turn::Advance(next, reached) => (reached, Ok((next, None))),
+                Turn::Settle(next, end, reached) => (reached, Ok((next, Some(end)))),
+                Turn::Probe(reached) => (reached, Err(BuildError::Cancelled)),
+            };
             verdict = Some(reached);
-            Ok((next, commit))
+            turn
         });
         let refusal = match prepared {
             Ok(prepared) => {
-                if prepared.metadata().is_some() {
-                    self.settled = prepared.commit().metadata.flatten();
-                } else {
-                    prepared.cancel();
-                }
+                self.settled = prepared.commit().metadata;
                 None
             }
+            // Only a probe cancels: its work is billed and its verdict stands.
+            Err(PrepareError::Cancelled { .. }) => None,
             Err(PrepareError::Budget(exceeded)) => Some(R::from(exceeded)),
             Err(PrepareError::Rejected(refusal)) => Some(refusal),
+            // Every attempt bills an action and the guard above saw one left,
+            // so attempts stay below the `u64` action ceiling.
+            Err(PrepareError::CounterExhausted) => unreachable!("more attempts than actions"),
         };
         self.last_refusal.clone_from(&refusal);
         let spent = self.meter().used().checked_sub(before);
@@ -149,7 +149,7 @@ macro_rules! episode_accessors {
             &self.task
         }
 
-        fn task_id(&self) -> &navier_core::CanonicalId {
+        fn task_id(&self) -> &hce::CanonicalId {
             self.task.task_id()
         }
 
@@ -157,19 +157,19 @@ macro_rules! episode_accessors {
             self.episode.status()
         }
 
-        fn budget(&self) -> navier_core::WorkBudget {
+        fn budget(&self) -> hce::WorkBudget {
             self.episode.meter().budget()
         }
 
-        fn usage(&self) -> navier_core::WorkUsage {
+        fn usage(&self) -> hce::WorkUsage {
             self.episode.meter().used()
         }
 
-        fn remaining(&self) -> navier_core::WorkUsage {
+        fn remaining(&self) -> hce::WorkUsage {
             self.episode.meter().remaining()
         }
 
-        fn counters(&self) -> navier_core::OwnerCounters {
+        fn counters(&self) -> hce::OwnerCounters {
             self.episode.counters()
         }
     };

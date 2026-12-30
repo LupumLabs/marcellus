@@ -15,7 +15,7 @@ use super::ShadowCertReject;
 // 1. Fused Preconditioned X_2 Radii Gate: 4 * t * q * beta^2 * Y < (1 - delta)^2
 // ---------------------------------------------------------------------------
 
-/// Input contract for [`verify_preconditioned_x2_radii_gate`] (`(C6)`).
+/// Input contract for [`verify_preconditioned_x2_radii_gate`](super::super::verify_preconditioned_x2_radii_gate) (`(C6)`).
 ///
 /// Certifies the strict rational discriminant `4 * t * q * beta^2 * Y < (1 - delta)^2`
 /// with `0 <= delta < 1` directly, avoiding any intermediate upward rounding of
@@ -133,7 +133,7 @@ pub const fn verify_preconditioned_x2_radii_gate(
 // 2. Weighted-Commutator (A4) and Weighted-Gram (A5) Mixed-Inverse Gates
 // ---------------------------------------------------------------------------
 
-/// Input contract for [`verify_weighted_commutator_mixed_inverse`] (`(A4)`).
+/// Input contract for [`verify_weighted_commutator_mixed_inverse`](super::super::verify_weighted_commutator_mixed_inverse) (`(A4)`).
 ///
 /// **Caller premises**: On an invariant subspace `V` (`A(V) subseteq V`) with decomposition
 /// `A = P + t (J + L)` where `P = P^* > 0` is self-adjoint positive-definite on `V`,
@@ -199,7 +199,7 @@ pub const fn verify_weighted_commutator_mixed_inverse(
     }
 }
 
-/// Input contract for [`verify_weighted_gram_radii_gate`] (`(A5)`).
+/// Input contract for [`verify_weighted_gram_radii_gate`](super::super::verify_weighted_gram_radii_gate) (`(A5)`).
 ///
 /// Given a positive-definite self-adjoint weight `P` (`P = P^*`, `P > 0`) on `V` and a certified
 /// lower bound `sigma_B^2 = sb2_num / sb2_den > 0` on

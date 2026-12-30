@@ -21,7 +21,7 @@ pub const MAX_KAPPA_SQ_MAX: u64 = 64;
 /// certificates.
 pub const MAX_METRIC_PARAM: u64 = 10_000;
 
-/// Parameters for [`verify_pontryagin_raw_kernel_band`]:
+/// Parameters for [`verify_pontryagin_raw_kernel_band`](super::super::verify_pontryagin_raw_kernel_band):
 /// `Q = diag(1, -1)` and `Q`-self-adjoint `A = [[a, b], [-b, d]]`, so `Q A = [[a, b], [b, -d]]`
 /// is Hermitian with ordinary deficiency indices `(0, 0)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,7 +55,7 @@ pub enum PontryaginBandVerdict {
     RealDistinct,
 }
 
-/// Parameters for [`classify_parabolic_block_spd_threshold`] (`(M1)` and
+/// Parameters for [`classify_parabolic_block_spd_threshold`](super::super::classify_parabolic_block_spd_threshold) (`(M1)` and
 /// Hurwitz-`BC` counterexample): `F = a I`, `D = alpha I`, and `z = x + i y in spec(B C)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParabolicMetricParams {
@@ -97,7 +97,7 @@ pub enum ParabolicMetricVerdict {
     },
 }
 
-/// Parameters for [`audit_rotated_spd_diagonal_iff`] (`(M2)` and exact iff):
+/// Parameters for [`audit_rotated_spd_diagonal_iff`](super::super::audit_rotated_spd_diagonal_iff) (`(M2)` and exact iff):
 /// `F = a I_2`, `D = alpha I_2`, `B = I_2`, `C = -[[d, c], [c, d]]` with `d > |c| >= 0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RotatedSpdDiagonalParams {
@@ -138,7 +138,7 @@ pub enum RotatedSpdDiagonalVerdict {
 }
 
 /// Positive rational ratios `r_ij = -C_{ji} / B_{ij} > 0` on a `2 x 2` bipartite coupling cycle
-/// for [`verify_bipartite_diagonal_cancellation_cycle`] (§1.1).
+/// for [`verify_bipartite_diagonal_cancellation_cycle`](super::super::verify_bipartite_diagonal_cancellation_cycle) (§1.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BipartiteCycleParams {
     /// Numerators `[r11_num, r12_num, r21_num, r22_num]` (all in `1..=MAX_METRIC_PARAM`).

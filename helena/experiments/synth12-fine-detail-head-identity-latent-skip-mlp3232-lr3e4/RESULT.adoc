@@ -1,0 +1,72 @@
+= Result: amplitude recovery with weaker rank and spectral tracking
+
+Run date:: 2026-07-12
+Git revision:: `e4125b57c670b4910fe2c58f366c5669854255f9`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:c5289872b01e49cf0a5025db8bb6575589b4ca2e6f1714c13b4d805299c36117`
+
+== Outcome
+
+Training completed all 1152 steps in `1275.7s` and published the final
+checkpoint as best, with epoch mean loss `7.47895` over 384 windows and final
+loss `5.54625`. Low-energy windows produced finite loss spikes up to `184.14`
+early in epoch two and `138.61` early in epoch three; ordinary-window loss
+recovered without intervention.
+
+The final checkpoint had active rank `5/16` over 144,000 observations. Across
+six exported reconstruction pairs, mean original RMS was `0.0080168`, mean
+reconstruction RMS was `0.0233376`, mean per-pair reconstruction-to-original
+RMS ratio was `3.3142x`, and mean per-pair error-to-original RMS ratio was
+`3.4893x`. The carrier supplied mean RMS `0.0233463` (`1.00037x` final waveform
+RMS). The direct-waveform branch supplied mean RMS `0.00067100`, or `0.02875x`
+final waveform RMS. Energy tracking was `0.90438`; spectral tracking was
+`-0.37762`; mean SI-SNR was `-36.65 dB`.
+
+== Interpretation
+
+The combined fine-detail output remained input-variable under zero-initialized
+skip training. Its RMS ranged by `9.32e-6`, or `1.39%` of its mean, across the six
+inputs. That is about `144x` the stable MLP arm's `6.46e-8` range, though `5.49x`
+smaller than the unrestricted latent-skip arm's `5.12e-5` range. Fine-detail RMS
+correlated `0.974` with original RMS, replacing the unrestricted arm's
+amplitude-opposed `-0.966` correlation with source-amplitude tracking. The report
+measures the refined shared logits plus the latent projection; without a skip-only
+ablation, this variation cannot be attributed to the direct path itself.
+
+The initialization hypothesis fails its full acceptance condition. Relative to
+the unrestricted skip, mean reconstruction ratio improved `3.750x -> 3.314x`,
+error ratio improved `3.906x -> 3.489x`, and mean SI-SNR improved by `7.89 dB`.
+The reconstruction ratio also narrowly beat the stable MLP arm's `3.350x`.
+However, active rank fell below both denominators (`7 -> 5`, stable `6`), spectral
+tracking regressed further (`-0.040 -> -0.378`, stable `0.291`), energy tracking
+fell to `0.904`, and mean residual RMS dropped by `62.9%` from the unrestricted
+skip. The total fine-detail output is too weak and spectrally misaligned to count
+as recovered detail.
+
+Do not sweep initialization, width, learning rate, or clipping for this head.
+Identity-preserving initialization demonstrates that the amplitude regression of
+the unrestricted architecture is avoidable, but this arm trades away latent rank
+and does not repair spectral tracking. Before choosing an explicit bounded-mix
+policy, add a skip-only or skip-ablated diagnostic that measures whether the learned
+projection contributes the observed variation.
+
+== Latent-skip attribution follow-up
+
+The 2026-07-16 WGPU rerun used the same checkpoint, recipe, three-file corpus,
+384-window denominator, and six exported pairs. It evaluated the post-bound
+fine-detail waveform both with and without the latent projection at revision
+`41c4f43014c232141966da93273ded08f794882d`.
+
+The skip-ablated fine-detail waveform had mean RMS `0.00285382` and varied by
+only `1.21e-7` across inputs (`0.00425%` of its mean). The latent-skip effect had
+mean RMS `0.00306389`, varied by `1.42e-5` (`0.463%`), and correlated `0.970`
+with source RMS. The effect was `0.1313x` final waveform RMS and `4.566x` the
+surviving combined fine-detail RMS on average. The combined branch's previously
+reported `0.974` source correlation is therefore attributable to the latent path,
+not the nearly invariant shared branch. As in the unrestricted arm, the final
+residual is formed by substantial post-bound cancellation rather than by a small
+additive correction.
+
+Zero initialization reduced the cancellation scale but did not change its
+character. This supports retaining direct latent access behind an explicit
+bounded mix; it does not support another initialization or width sweep.

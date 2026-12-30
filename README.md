@@ -1,37 +1,59 @@
 # Marcellus
 
-Verified physics, simulation, and CAD environments from
-[Lupum](https://lupum.io)—engineered for both standalone numerical simulation
-and verifiable-reward learning (RLVR) alongside
+Verified physics, numerical simulation, fundamental finance, and audio
+environments from [Lupum](https://lupum.io), built for both standalone
+scientific computing and verifiable-reward learning (RLVR) alongside
 [`LupumLabs/lupum`](https://github.com/LupumLabs/lupum) (*Methods for Learning
 Provably*).
 
-Every solver and certificate kernel in Marcellus is built around three
-commitments:
+![Marcellus D07 First Light: Driven Hall Torus](https://lupum.io/pub/fusion-hero-ignition.gif)
 
-- **No `unsafe` Rust:** Memory safety and deterministic integer/binary64
-  accounting are enforced statically across every workspace crate.
+*`max 0.2.0` + `navier 0.5.0` + `mhd 0.3.0` + `fusion` Beer-Lambert volume rendering on an `8 x 96 x 24` torus: driven excitation, `29.43 uJ` high-mode burst, and unforced resistive decay backed by 376 Lean 4 + Charon/Aeneas theorems.*
+
+## Engineering Commitments
+
+- **No `unsafe` Rust:** Memory safety and checked integer or binary64
+  accounting are enforced statically across every crate.
 - **Explicit budgets and refusal contracts:** Operations meter work, refuse
   non-finite or out-of-domain inputs before mutating state, and return
-  auditable receipts rather than silently clamping.
-- **Machine-checked foundations:** Critical numerical kernels pair executable
-  Rust with Lean 4 proofs and pinned Charon/Aeneas extraction, verified
-  declaratively with [`MerCI`](https://github.com/LupumLabs/merci).
+  auditable receipts instead of silently clamping.
+- **Lean 4 + Charon/Aeneas + RLVR workflow:** Critical numerical and accounting
+  kernels are written in restricted `#![forbid(unsafe_code)]` Rust with checked
+  arithmetic, extracted via pinned Charon/Aeneas into Lean 4 theorem suites
+  (verified declaratively with [`MerCI`](https://github.com/LupumLabs/merci)),
+  and exposed as deterministic verifiers whose receipts and shaped rewards feed
+  RLVR training and route promotion in `LupumLabs/lupum` (`lupo`, `loup`,
+  `maximus`).
 
-## Crates
+## Crates in This Repository
 
-| Path | Crate | Description |
-| --- | --- | --- |
-| [`max/`](max/) | `max`, `max-arith` | Zero-dependency conservative electromagnetic currents, steady heat certificates, and exact mesh transfers |
-| [`navier/`](navier/) | `navier`, `stokes`, `navier-env`, `navier-*` | Conservative transport, incompressible Stokes flow, event-driven physical simulation, and six verifiable RLVR environments (`navier-env`, Python `navier.rlvr` with TRL/verl adapters, and TypeScript bindings) |
-| [`mhd/`](mhd/) | `mhd` | Periodic quasi-static MHD (Stokes + steady currents), implicit Hall induction, formal certificates, and a five-family verifiable RLVR environment (`mhd::rlvr`, `mhd_rlvr` CLI/JSONL server) |
-| [`chiaroscuro/`](chiaroscuro/) | `scuro-kernel`, `scuro`, `clero`, `claro` | Long-horizon fundamental analysis, 53 Lean-4-verified *Security Analysis* accounting kernels (427 audited theorems), Burn `0.21.0` causal encoder/decoder, and paired CRN corporate-dynamics RLVR stress environments |
+| Path | Crates | Target Line | Description |
+| :--- | :--- | :--- | :--- |
+| [`max/`](max/) | `max`, `max-arith` | `0.2.0` | Zero-dependency conservative electromagnetic currents, steady heat certificates, and exact mesh transfers. |
+| [`navier/`](navier/) | `navier`, `stokes`, `navier-env`, `navier-*` | `0.5.0` | 2D and 3D incompressible flow, conservative transport, event-driven simulation, and six verifiable RLVR environments (`navier-env`, Python `navier.rlvr` with TRL/verl adapters, and TypeScript bindings). |
+| [`mhd/`](mhd/) | `mhd` | `0.3.0` | Periodic quasi-static MHD (Stokes plus steady currents), implicit Hall induction, formal certificates, and a five-family verifiable RLVR environment (`mhd::rlvr`, `mhd_rlvr` CLI/JSONL server). |
+| [`chiaroscuro/`](chiaroscuro/) | `scuro-kernel`, `scuro`, `clero`, `claro` | `0.14.0` | Long-horizon fundamental analysis, 53 Lean-4-verified *Security Analysis* accounting kernels (427 audited theorems), Burn `0.21.0` six-head causal encoder (`clero`) and accounting-constrained decoder (`claro`), and paired CRN corporate-dynamics RLVR stress environments. |
+| [`fusion/`](fusion/) | `fusion` | `0.1.0` | Bounded simplicial geometry and Beer-Lambert volume visualization of staggered scientific fields, pairing with `max`, `navier`, and `mhd` via `lupum::viewport`. |
+| [`helena/`](helena/) | `helena` | `0.2.0` | Data-to-waveform synthesis, Haar-4/MR-STFT spectral verification, operational acoustic alerting, and Burn-backed conditional audio generation. |
 
-Companion repositories:
-- [**`LupumLabs/lupum`**](https://github.com/LupumLabs/lupum) — Permissive
-  (`MIT OR Apache-2.0`) foundational libraries, runtime, and provenance core.
-- [**`LupumLabs/merci`**](https://github.com/LupumLabs/merci) — Standalone
-  proof-oriented CI, workspace hygiene, and evidence tooling (`MerCI`).
+### Permissive Foundations
+
+Permissive (`MIT OR Apache-2.0`) mathematical and runtime primitives stay
+strictly outside AGPL Marcellus in
+[**`LupumLabs/lupum`**](https://github.com/LupumLabs/lupum), including
+`cubical 0.2.0` (marked boxes, legal cubes, and count recursion), `lupum` (the
+`#![no_std]` `Component` SDK that crates across `marcellus`, `wolfgang`, or
+`merci` adopt via optional `--features lupum`), `lupum-plugin`, `maximum`,
+`maximus`, `wolves`, `beowulf`, `minerva`, `loup`, `lupe`, and `lupo`.
+
+### The Four `LupumLabs` Public Monorepos
+
+| Repository | License | Scope |
+| :--- | :--- | :--- |
+| [**`LupumLabs/marcellus`**](https://github.com/LupumLabs/marcellus) (this repo) | `AGPL-3.0-only` | Scientific solvers, RLVR environments, ML, and simulation rendering (`max`, `navier`, `stokes`, `mhd`, `fusion`, `helena`, `chiaroscuro`). |
+| [**`LupumLabs/lupum`**](https://github.com/LupumLabs/lupum) | `MIT OR Apache-2.0` | Permissive core: 4-crate SDK/gateway (`lupum`, `lupum-plugin`, `maximum`, `maximus`, `lupi`), CRDT/messaging (`rhapsody`, `rhapsode`, `fora`), and foundational kernels (`wolves`, `beowulf`, `minerva`, `cubical`, `lupo`, `hce`, `anna`, `plethos`, `titania`, `wolfgang-mcp*`). |
+| [**`LupumLabs/wolfgang`**](https://github.com/LupumLabs/wolfgang) | `AGPL-3.0-only` | IDE, ops-oriented agent runtime, display/conversion, editing, and coordination (`wolfgang`, `luff`, `polis`, `ethos`, `kalos`, `kalos-display`, alongside permissive `ethica`). |
+| [**`LupumLabs/merci`**](https://github.com/LupumLabs/merci) | `AGPL-3.0-only` | Proof-oriented CI, review gates, and remote execution (`merci`, `helen`, `halina`). |
 
 ## Building & Testing
 
@@ -44,7 +66,8 @@ cargo test -p mhd --doc
 (cd chiaroscuro && cargo test --workspace --locked && cargo run --release -p claro --example release_showcase --locked)
 ```
 
-Run the five-family verifiable MHD RLVR showcase or parallel split-safe baseline benchmark:
+Run the five-family verifiable MHD RLVR showcase or parallel split-safe
+baseline benchmark:
 
 ```sh
 cargo run --release -p mhd --example rlvr_rollout
@@ -53,9 +76,11 @@ cargo run --release -p mhd --bin mhd_rlvr -- verify-batch --jsonl --threads 4 -
 ```
 
 Each component defines declarative verification suites in its
-`proofs/verify.toml` (run with `merci verify run hygiene` /
-`merci verify run default`). See each crate's `README.md` for API guides,
-examples, Lean 4 proof targets, and Python/TypeScript binding builds.
+`proofs/verify.toml` (run with `merci verify run hygiene` or
+`merci verify run default`). Downstream consumers outside this workspace that
+want checked integer arithmetic in release builds matching the Lean captures
+should set `[profile.release] overflow-checks = true`. See each crate's
+`README.md` for API guides, Lean 4 proof targets, and Python/TypeScript builds.
 
 ## License & Commercial Licensing
 
@@ -63,5 +88,5 @@ All code in this repository is licensed under the **GNU Affero General Public
 License v3.0 only (`AGPL-3.0-only`)**. See [LICENSE](LICENSE) for full terms.
 
 Commercial dual-licensing is available for teams using Marcellus or any of its
-crates in proprietary software without AGPL-3.0 obligations—contact
+crates in proprietary software without AGPL-3.0 obligations. Contact
 **licensing@lupum.io**.

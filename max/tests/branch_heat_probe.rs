@@ -1,10 +1,12 @@
 //! Exact-reference controls for marked-face heat inferred from conductance probes.
 
 use max::Node::{Cell, Electrode};
+use max::heat::{
+    BranchHeatCutoff, BranchHeatDecision, BranchHeatProbeError, BranchHeatProbes, BranchHeatRun,
+    WattInterval,
+};
 use max::{
-    Axis, BranchHeatCutoff, BranchHeatDecision, BranchHeatProbeError, BranchHeatProbes,
-    BranchHeatRun, Circuit, Error, Face, Field, Limits, Node, PotentialInputs, SolveError,
-    SolveOptions, WattInterval,
+    Axis, Circuit, Error, Face, Field, Limits, Node, PotentialInputs, SolveError, SolveOptions,
 };
 
 const DRIVE: [f64; 2] = [1.0, 0.0];

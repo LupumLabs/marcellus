@@ -18,26 +18,26 @@ pub type Mat2 = [[i64; 2]; 2];
 /// Exact `4 x 4` wide integer matrix in row-major order for intermediate products.
 type Mat4Wide = [[i128; 4]; 4];
 
-/// Cap on numerators and denominators in [`verify_spectral_imbalance_kyp_refutation`].
+/// Cap on numerators and denominators in [`verify_spectral_imbalance_kyp_refutation`](super::verify_spectral_imbalance_kyp_refutation).
 pub const MAX_KYP_IMBALANCE_PARAM: u64 = 10_000;
 
-/// Cap on matrix entries in [`verify_rescaled_schur_spd4`].
+/// Cap on matrix entries in [`verify_rescaled_schur_spd4`](super::verify_rescaled_schur_spd4).
 pub const MAX_SCHUR_ENTRY: i64 = 100_000;
 
-/// Cap on positive rescaling factors in [`verify_rescaled_schur_spd4`].
+/// Cap on positive rescaling factors in [`verify_rescaled_schur_spd4`](super::verify_rescaled_schur_spd4).
 pub const MAX_SCHUR_SCALE: i64 = 100_000;
 
-/// Cap on per-phase denominators `d_j` in [`verify_general_period4_sdd_stein`].
+/// Cap on per-phase denominators `d_j` in [`verify_general_period4_sdd_stein`](super::verify_general_period4_sdd_stein).
 pub const MAX_STEIN_DEN: i64 = 1_024;
 
-/// Cap on propagator matrix entries `|A_j[r][c]|` in [`verify_general_period4_sdd_stein`].
+/// Cap on propagator matrix entries `|A_j[r][c]|` in [`verify_general_period4_sdd_stein`](super::verify_general_period4_sdd_stein).
 pub const MAX_STEIN_A_ENTRY: i64 = 1_024;
 
-/// Cap on cyclic metric entries `|N_j[r][c]|` in [`verify_general_period4_sdd_stein`].
+/// Cap on cyclic metric entries `|N_j[r][c]|` in [`verify_general_period4_sdd_stein`](super::verify_general_period4_sdd_stein).
 pub const MAX_STEIN_N_ENTRY: i64 = 100_000;
 
 /// Cap on matrix, diagonal weight, and Bloch parameters in
-/// [`verify_sparse_nonnormal_diagonal_metric`].
+/// [`verify_sparse_nonnormal_diagonal_metric`](super::verify_sparse_nonnormal_diagonal_metric).
 pub const MAX_DIAG_METRIC_ENTRY: i64 = 10_000;
 
 /// Rejection reasons returned by the `core`-only kernels.
@@ -49,7 +49,7 @@ pub enum SpectralImbalanceKypSteinReject {
     CertificateFailed,
 }
 
-/// Parameters for [`verify_spectral_imbalance_kyp_refutation`].
+/// Parameters for [`verify_spectral_imbalance_kyp_refutation`](super::verify_spectral_imbalance_kyp_refutation).
 ///
 /// Represents rational `a = a_num / a_den`, `b = b_num / b_den`, `det(Q) = det_q_sign in {-1, +1}`,
 /// positive `sigma = sigma_num / sigma_den`, KYP target `t = t_num / t_den`, and single-frequency
@@ -80,7 +80,7 @@ pub struct SpectralImbalanceKypParams {
     pub w_den: u64,
 }
 
-/// Audit summary returned by [`verify_spectral_imbalance_kyp_refutation`].
+/// Audit summary returned by [`verify_spectral_imbalance_kyp_refutation`](super::verify_spectral_imbalance_kyp_refutation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpectralImbalanceKypAudit {
     /// `true` iff `t < 4 / 3` (`3 * t_num < 4 * t_den`).
@@ -99,7 +99,7 @@ pub struct SpectralImbalanceKypAudit {
     pub imbalance_margin_num: i128,
 }
 
-/// Parameters for [`verify_rescaled_schur_spd4`].
+/// Parameters for [`verify_rescaled_schur_spd4`](super::verify_rescaled_schur_spd4).
 ///
 /// Encodes a symmetric `4 x 4` integer matrix `m` together with positive rescaling integers
 /// `(s1, s2, s3)` and reduced symmetric Schur complements `(b3, b2, b1)`.
@@ -121,7 +121,7 @@ pub struct RescaledSchurSpd4Params {
     pub b1: i64,
 }
 
-/// Audit summary returned by [`verify_rescaled_schur_spd4`].
+/// Audit summary returned by [`verify_rescaled_schur_spd4`](super::verify_rescaled_schur_spd4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RescaledSchurSpd4Audit {
     /// Minimum pivot among `(m[0][0], b3[0][0], b2[0][0], b1)`, guaranteed strictly positive.
@@ -132,7 +132,7 @@ pub struct RescaledSchurSpd4Audit {
     pub strict_spd_certified: bool,
 }
 
-/// Parameters for [`verify_general_period4_sdd_stein`].
+/// Parameters for [`verify_general_period4_sdd_stein`](super::verify_general_period4_sdd_stein).
 ///
 /// Represents four cyclic propagators `T_j = (1 / d_j) * A_j` (`j = 0, 1, 2, 3`) and four
 /// symmetric integer metrics `N_0..N_3`, each certified strictly positive definite via a
@@ -147,7 +147,7 @@ pub struct GeneralPeriod4SddSteinParams {
     pub n_metrics: [RescaledSchurSpd4Params; 4],
 }
 
-/// Audit summary returned by [`verify_general_period4_sdd_stein`].
+/// Audit summary returned by [`verify_general_period4_sdd_stein`](super::verify_general_period4_sdd_stein).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GeneralPeriod4SddSteinAudit {
     /// Minimum rescaled-Schur pivot across all four metrics `N_0..N_3` (`> 0`).
@@ -166,7 +166,7 @@ pub struct GeneralPeriod4SddSteinAudit {
     pub strict_contraction_certified: bool,
 }
 
-/// Parameters for [`verify_sparse_nonnormal_diagonal_metric`].
+/// Parameters for [`verify_sparse_nonnormal_diagonal_metric`](super::verify_sparse_nonnormal_diagonal_metric).
 ///
 /// Verifies exact `P`-skew-symmetry `S_hat^T P + P S_hat = 0` for a diagonal metric
 /// `P = diag(p_diag)` and a `4 x 4` generator `s_hat`, alongside the exact 3D Bloch inverse
@@ -187,7 +187,7 @@ pub struct SparseNonnormalDiagMetricParams {
     pub bloch_s_den: u64,
 }
 
-/// Audit summary returned by [`verify_sparse_nonnormal_diagonal_metric`].
+/// Audit summary returned by [`verify_sparse_nonnormal_diagonal_metric`](super::verify_sparse_nonnormal_diagonal_metric).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SparseNonnormalDiagMetricAudit {
     /// `true` iff `S_hat^T S_hat != S_hat S_hat^T`.

@@ -4,23 +4,28 @@ use std::sync::Arc;
 
 use navier::cartesian::Stokes3Error;
 
-use crate::{
-    EnergyLedger, Error,
-    signed_current_replay::{
-        ReplayLimits,
-        midpoint::{MidpointError, MidpointModel},
-    },
+#[cfg(any(test, feature = "cert"))]
+use crate::signed_current_replay::{
+    ReplayLimits,
+    midpoint::{MidpointError, MidpointModel},
 };
+use crate::{EnergyLedger, Error};
 
-use super::{CouplingError, CouplingWorkspace, PeriodicMhd3, StepBudget, StepLimits, StepReceipt};
+use super::acceleration::{AndersonHistory, StepScratch};
+use super::{
+    CouplingError, CouplingWorkspace, LoadKey, PeriodicMhd3, QuasiStaticWorkspace, StepBudget,
+    StepLimits, StepReceipt,
+};
 
 /// Refusal to restore an [`MhdCheckpoint`] onto an [`OwnedMhdState`] with a different model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("checkpoint model parameters do not match the installed model")]
 pub struct CheckpointError;
 
+#[cfg(any(test, feature = "cert"))]
 /// Failure advancing an [`OwnedMhdState`] while binding an exact [`MidpointModel`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ReplayStepError {
     /// Coupled fluid-electromagnetic solve or workspace check failed.
     #[error(transparent)]
@@ -31,40 +36,95 @@ pub enum ReplayStepError {
 }
 
 /// Owned `'static` measured diagnostics for one accepted periodic Stokes-MHD step.
+///
+/// ```compile_fail,E0616
+/// fn rewrite_endpoint_time(receipt: &mut mhd::OwnedStepReceipt) {
+///     receipt.endpoint_time = 0.0;
+/// }
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwnedStepReceipt {
-    /// Stored time of the source state, in s.
-    pub source_time: f64,
-    /// Rounded time of the installed velocity and pressure, in s.
-    pub endpoint_time: f64,
-    /// Timestep duration supplied to the accepted solve, in s.
-    pub duration: f64,
-    /// Monotone installed step number, starting at one.
-    pub step: u64,
-    /// Number of Stokes trials needed to accept this endpoint.
-    pub coupling_iterations: u32,
-    /// Maximum momentum residual with the accepted endpoint's Lorentz load, in m/s^2.
-    pub max_momentum_residual: f64,
-    /// Maximum measured absolute divergence, in 1/s.
-    pub max_divergence: f64,
-    /// Maximum absolute continuity residual from the endpoint potential solve, in A.
-    pub max_current_residual_amperes: f64,
-    /// Volume-weighted energy and work measurements, in J.
-    pub energy: EnergyLedger,
-    /// Allocated Ohmic energy in J, in native cell order.
-    pub cell_ohmic_heat: Vec<f64>,
-    /// Uniform imposed magnetic induction `[Bx, By, Bz]` in T used for this step.
-    pub imposed_induction: [f64; 3],
+    source_time: f64,
+    endpoint_time: f64,
+    duration: f64,
+    step: u64,
+    coupling_iterations: u32,
+    max_momentum_residual: f64,
+    max_divergence: f64,
+    max_current_residual_amperes: f64,
+    energy: EnergyLedger,
+    cell_ohmic_heat: Vec<f64>,
+    imposed_induction: [f64; 3],
     energy_balance_ceiling: f64,
 }
 
 impl OwnedStepReceipt {
+    /// Stored time of the source state, in s.
+    pub const fn source_time(&self) -> f64 {
+        self.source_time
+    }
+
+    /// Rounded time of the installed velocity and pressure, in s.
+    pub const fn endpoint_time(&self) -> f64 {
+        self.endpoint_time
+    }
+
+    /// Timestep duration supplied to the accepted solve, in s.
+    pub const fn duration(&self) -> f64 {
+        self.duration
+    }
+
+    /// Monotone installed step number, starting at one.
+    pub const fn step(&self) -> u64 {
+        self.step
+    }
+
+    /// Number of Stokes trials needed to accept this endpoint.
+    pub const fn coupling_iterations(&self) -> u32 {
+        self.coupling_iterations
+    }
+
+    /// Maximum momentum residual with the accepted endpoint's Lorentz load, in m/s^2.
+    pub const fn max_momentum_residual(&self) -> f64 {
+        self.max_momentum_residual
+    }
+
+    /// Maximum measured absolute divergence, in 1/s.
+    pub const fn max_divergence(&self) -> f64 {
+        self.max_divergence
+    }
+
+    /// Maximum absolute continuity residual from the endpoint potential solve, in A.
+    pub const fn max_current_residual_amperes(&self) -> f64 {
+        self.max_current_residual_amperes
+    }
+
+    /// Volume-weighted energy and work measurements, in J.
+    pub const fn energy(&self) -> &EnergyLedger {
+        &self.energy
+    }
+
+    /// Allocated Ohmic energy in J, in native cell order.
+    pub fn cell_ohmic_heat(&self) -> &[f64] {
+        &self.cell_ohmic_heat
+    }
+
+    /// Take the cell energies in native order without copying them.
+    pub fn into_cell_ohmic_heat(self) -> Vec<f64> {
+        self.cell_ohmic_heat
+    }
+
+    /// Uniform imposed magnetic induction `[Bx, By, Bz]` in T used for this step.
+    pub const fn imposed_induction(&self) -> [f64; 3] {
+        self.imposed_induction
+    }
+
     /// Outward upper bound on the exact full-step energy balance magnitude, in J.
     pub const fn energy_balance_ceiling(&self) -> f64 {
         self.energy_balance_ceiling
     }
 
-    fn from_borrowed(receipt: StepReceipt<'_>, step: u64, imposed_induction: [f64; 3]) -> Self {
+    fn from_borrowed(receipt: StepReceipt<'_>, imposed_induction: [f64; 3]) -> Self {
         let max_current_residual_amperes = receipt.electric().max_residual_amperes();
         let duration = receipt.duration();
         let energy_balance_ceiling = receipt.energy_balance_ceiling();
@@ -72,13 +132,13 @@ impl OwnedStepReceipt {
             source_time: receipt.source_time,
             endpoint_time: receipt.endpoint_time,
             duration,
-            step,
+            step: receipt.step,
             coupling_iterations: receipt.coupling_iterations,
             max_momentum_residual: receipt.max_momentum_residual,
             max_divergence: receipt.max_divergence,
             max_current_residual_amperes,
             energy: receipt.energy,
-            cell_ohmic_heat: receipt.cell_ohmic_heat,
+            cell_ohmic_heat: receipt.into_cell_ohmic_heat(),
             imposed_induction,
             energy_balance_ceiling,
         }
@@ -137,6 +197,8 @@ pub struct OwnedMhdState {
     time: f64,
     step: u64,
     divergence: f64,
+    /// Lorentz load that the last accepted step measured at `velocity`.
+    load: Option<(LoadKey, Vec<f64>)>,
 }
 
 fn clone_f64_vec(src: &[f64]) -> Result<Vec<f64>, Error> {
@@ -156,18 +218,29 @@ impl OwnedMhdState {
         divergence_limit: f64,
     ) -> Result<Self, Error> {
         let admitted = model.state(velocity, time, divergence_limit)?;
+        Self::from_admitted(&model, admitted)
+    }
+
+    pub(crate) fn from_admitted(
+        model: &Arc<PeriodicMhd3>,
+        admitted: super::MhdState<'_>,
+    ) -> Result<Self, Error> {
+        if !std::ptr::eq(&**model, admitted.model()) {
+            return Err(Stokes3Error::Owner.into());
+        }
         let vel = clone_f64_vec(admitted.velocity())?;
         let pres = clone_f64_vec(admitted.pressure())?;
         let admitted_time = admitted.time();
         let admitted_step = admitted.step();
         let divergence = admitted.divergence;
         Ok(Self {
-            model,
+            model: Arc::clone(model),
             velocity: vel,
             pressure: pres,
             time: admitted_time,
             step: admitted_step,
             divergence,
+            load: None,
         })
     }
 
@@ -226,6 +299,7 @@ impl OwnedMhdState {
         self.time = checkpoint.time;
         self.step = checkpoint.step;
         self.divergence = checkpoint.divergence;
+        self.load = None;
         Ok(())
     }
 
@@ -236,7 +310,7 @@ impl OwnedMhdState {
         limits: StepLimits,
         budget: &mut StepBudget,
     ) -> Result<OwnedStepReceipt, Error> {
-        self.advance_core(timestep, None, limits, None, budget)
+        self.advance_core(timestep, None, limits, None, None, budget)
             .map_err(|e| match e {
                 CouplingError::Solve(err) => err,
                 CouplingError::Depth(_) | CouplingError::FaceCount { .. } => {
@@ -253,13 +327,51 @@ impl OwnedMhdState {
         limits: StepLimits,
         budget: &mut StepBudget,
     ) -> Result<OwnedStepReceipt, Error> {
-        self.advance_core(timestep, Some(induction), limits, None, budget)
+        self.advance_core(timestep, Some(induction), limits, None, None, budget)
             .map_err(|e| match e {
                 CouplingError::Solve(err) => err,
                 CouplingError::Depth(_) | CouplingError::FaceCount { .. } => {
                     unreachable!("no workspace supplied")
                 }
             })
+    }
+
+    /// Advance one backward-Euler step reusing `mhd`-owned scratch buffers from `workspace`.
+    ///
+    /// Uses Picard iteration when `workspace` was created with [`QuasiStaticWorkspace::for_model`]
+    /// and restarted Anderson mixing when created with [`QuasiStaticWorkspace::with_anderson`].
+    pub fn advance_with_workspace(
+        &mut self,
+        timestep: f64,
+        limits: StepLimits,
+        workspace: &mut QuasiStaticWorkspace,
+        budget: &mut StepBudget,
+    ) -> Result<OwnedStepReceipt, CouplingError> {
+        workspace.check_size(self.velocity.len())?;
+        let (scratch, history) = workspace.split_mut();
+        self.advance_core(timestep, None, limits, Some(scratch), history, budget)
+    }
+
+    /// Advance one backward-Euler step under an explicit per-step induction `[Bx, By, Bz]` in T,
+    /// reusing `mhd`-owned scratch buffers from `workspace`.
+    pub fn advance_with_induction_and_workspace(
+        &mut self,
+        timestep: f64,
+        induction: [f64; 3],
+        limits: StepLimits,
+        workspace: &mut QuasiStaticWorkspace,
+        budget: &mut StepBudget,
+    ) -> Result<OwnedStepReceipt, CouplingError> {
+        workspace.check_size(self.velocity.len())?;
+        let (scratch, history) = workspace.split_mut();
+        self.advance_core(
+            timestep,
+            Some(induction),
+            limits,
+            Some(scratch),
+            history,
+            budget,
+        )
     }
 
     /// Advance one step with restarted Anderson mixing using the model's default induction.
@@ -270,7 +382,9 @@ impl OwnedMhdState {
         workspace: &mut CouplingWorkspace,
         budget: &mut StepBudget,
     ) -> Result<OwnedStepReceipt, CouplingError> {
-        self.advance_core(timestep, None, limits, Some(workspace), budget)
+        workspace.check_size(self.velocity.len())?;
+        let (scratch, history) = workspace.split_mut();
+        self.advance_core(timestep, None, limits, Some(scratch), Some(history), budget)
     }
 
     /// Advance one step with restarted Anderson mixing under an explicit per-step induction `[Bx, By, Bz]` in T.
@@ -282,9 +396,19 @@ impl OwnedMhdState {
         workspace: &mut CouplingWorkspace,
         budget: &mut StepBudget,
     ) -> Result<OwnedStepReceipt, CouplingError> {
-        self.advance_core(timestep, Some(induction), limits, Some(workspace), budget)
+        workspace.check_size(self.velocity.len())?;
+        let (scratch, history) = workspace.split_mut();
+        self.advance_core(
+            timestep,
+            Some(induction),
+            limits,
+            Some(scratch),
+            Some(history),
+            budget,
+        )
     }
 
+    #[cfg(any(test, feature = "cert"))]
     /// Advance one step and bind the exact Tier-1 [`MidpointModel`] heat verifier atomically.
     ///
     /// If either the coupled solve or exact `MidpointModel` binding fails, `self` remains
@@ -310,18 +434,25 @@ impl OwnedMhdState {
         timestep: f64,
         induction: Option<[f64; 3]>,
         limits: StepLimits,
-        workspace: Option<&mut CouplingWorkspace>,
+        scratch: Option<&mut StepScratch>,
+        history: Option<&mut AndersonHistory>,
         budget: &mut StepBudget,
     ) -> Result<OwnedStepReceipt, CouplingError> {
-        self.run_step(timestep, induction, limits, workspace, budget, |_| Ok(()))
-            .map(|(receipt, ())| receipt)
-            .map_err(|err| match err {
-                ReplayStepError::Coupling(c) => c,
-                ReplayStepError::Midpoint(_) => unreachable!("no midpoint replay requested"),
-            })
+        self.run_step_with_scratch(
+            timestep,
+            induction,
+            limits,
+            scratch,
+            history,
+            budget,
+            |_| Ok(()),
+        )
+        .map(|(receipt, ())| receipt)
     }
 
-    fn run_step<T>(
+    #[cfg(any(test, feature = "cert"))]
+    /// Advance one step and read its borrowed receipt before anything is installed.
+    pub(crate) fn run_step<T>(
         &mut self,
         timestep: f64,
         induction: Option<[f64; 3]>,
@@ -330,11 +461,29 @@ impl OwnedMhdState {
         budget: &mut StepBudget,
         bind: impl FnOnce(&StepReceipt<'_>) -> Result<T, ReplayStepError>,
     ) -> Result<(OwnedStepReceipt, T), ReplayStepError> {
-        if let Some(ws) = workspace.as_deref() {
-            ws.check_size(self.velocity.len())?;
-        }
-        let next_step = self
-            .step
+        let (scratch, history) = match workspace {
+            Some(ws) => {
+                ws.check_size(self.velocity.len())?;
+                let (s, h) = ws.split_mut();
+                (Some(s), Some(h))
+            }
+            None => (None, None),
+        };
+        self.run_step_with_scratch(timestep, induction, limits, scratch, history, budget, bind)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_step_with_scratch<T, E: From<CouplingError>>(
+        &mut self,
+        timestep: f64,
+        induction: Option<[f64; 3]>,
+        limits: StepLimits,
+        scratch: Option<&mut StepScratch>,
+        history: Option<&mut AndersonHistory>,
+        budget: &mut StepBudget,
+        bind: impl FnOnce(&StepReceipt<'_>) -> Result<T, E>,
+    ) -> Result<(OwnedStepReceipt, T), E> {
+        self.step
             .checked_add(1)
             .ok_or_else(|| CouplingError::Solve(Stokes3Error::Time.into()))?;
         // Run the shared zero-allocation preflight before cloning velocity or allocating transient state.
@@ -352,29 +501,35 @@ impl OwnedMhdState {
         let vel_copy = clone_f64_vec(&self.velocity).map_err(CouplingError::Solve)?;
         let mut transient = self
             .model
-            .state(vel_copy, self.time, limits.fluid.divergence)
+            .state_with_divergence(
+                vel_copy,
+                self.time,
+                self.step,
+                self.divergence,
+                limits.fluid.divergence,
+            )
             .map_err(CouplingError::Solve)?;
+        // Losing the load, here or on a refusal, only costs its solve again.
+        transient.load = self
+            .load
+            .take()
+            .and_then(|(key, load)| Some((key, self.model.stokes.force(load).ok()?)));
         let imposed = induction.unwrap_or_else(|| self.model.default_induction());
-        let receipt = match (induction, workspace) {
-            (None, None) => transient
-                .advance(timestep, limits, budget)
-                .map_err(CouplingError::Solve)?,
-            (Some(b), None) => transient
-                .advance_with_induction(timestep, b, limits, budget)
-                .map_err(CouplingError::Solve)?,
-            (None, Some(ws)) => transient.advance_with_anderson(timestep, limits, ws, budget)?,
-            (Some(b), Some(ws)) => {
-                transient.advance_with_anderson_with_induction(timestep, b, limits, ws, budget)?
-            }
-        };
+        let receipt = transient
+            .advance_inner(timestep, induction, limits, budget, scratch, history)
+            .map_err(CouplingError::Solve)?;
         let bound = bind(&receipt)?;
         budget.check_cancellation().map_err(CouplingError::Solve)?;
-        let owned_receipt = OwnedStepReceipt::from_borrowed(receipt, next_step, imposed);
+        let owned_receipt = OwnedStepReceipt::from_borrowed(receipt, imposed);
         self.velocity.copy_from_slice(transient.velocity());
         self.pressure.copy_from_slice(transient.pressure());
         self.time = transient.time();
-        self.step = next_step;
+        self.step = owned_receipt.step;
         self.divergence = owned_receipt.max_divergence;
+        self.load = transient
+            .load
+            .as_ref()
+            .and_then(|(key, load)| Some((*key, clone_f64_vec(load.as_slice()).ok()?)));
         Ok((owned_receipt, bound))
     }
 }

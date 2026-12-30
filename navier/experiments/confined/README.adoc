@@ -1,0 +1,447 @@
+= Fixed-sphere channel reference
+:stem: latexmath
+
+This diagnostic evolves one fixed sphere in a closed periodic circular
+channel, with molecular diffusivity and saturation concentration normalized
+to one. Uniform finite Robin kinetics supply a maintained emitter. Released
+amount is a feed ledger; it is not a shrinking sphere's stock. No production
+dissolution law, interpolation stencil or native certificate is changed.
+
+The confined-flow calculation remains an independent research input. This
+owned reference uses a different spatial discretization to investigate its
+positivity and refinement concerns. It is not yet a resolved continuum
+reference or an admitted finite-mode closure.
+
+== Construction and invariants
+
+`Mesh` owns immutable positive liquid volumes, distinct shared faces with
+positive conductances, and nonnegative reactive areas with positive total.
+It requires a connected liquid graph. Its diffusion stiffness is a symmetric
+graph Laplacian, with nonpositive off-diagonal entries and zero row sums.
+For a face joining cells `i` and `j`, the amount flux is
+`g_ij (c_i - c_j)`. That single flux enters the two cell ledgers with opposite
+signs. There is no separate account for an observation or memory mode.
+
+`Channel` contains physical geometry; `Resolution` contains numerical counts
+and grading. `ChannelMesh` binds their immutable cell geometry and graph.
+`Field`, `InitialField` and `Window` retain that exact graph owner. A field
+from another mesh is refused even if the cell count and measures coincide.
+An explicit projection is required to cross that boundary. Initial fields
+have the strict physical range; solved fields retain the admitted roundoff
+excursions. The experimental Python API now requires these types, and
+`Evolution.field` replaces the unbound concentration tuple. Run records
+separate `geometry` and `resolution` and add `window_means` to observations.
+
+`SurfaceTransfer` binds nonnegative per-area diffusion resistances `r_i` to
+that same mesh. `Robin` now requires this explicit transfer, with
+`SurfaceTransfer.cell_trace(mesh)` selecting the original zero-resistance
+reconstruction. Physical areas stay in `Mesh.surface_areas`; effective
+reaction weights are computed separately. Nonreactive cells require zero
+surface resistance. The baseline runners explicitly retain `cell_trace`;
+their records name the reconstruction. This is a deliberate experimental
+Python API change.
+
+With `b_i = k_s S_i/(1+k_s r_i)`, the implicit update is
+
+[stem]
+++++
+(V+\Delta t(L+\operatorname{diag}(b)))c^{n+1}
+ = Vc^n+\Delta t\,b.
+++++
+
+Here `V` is the positive diagonal volume matrix and `L` is the diffusion
+stiffness. Its row dominance gap is `V_i + dt b_i > 0`. In exact arithmetic
+the update preserves `0 <= c <= 1` for every nonnegative step. Its amount
+change is exactly `dt sum_i b_i (1-c_i^{n+1})`. The cumulative release uses
+this same end-of-step rate.
+
+`FixedDiffusion.lean` proves the finite-graph diffusion conservation through
+Minerva's balanced-net semiflow, constant-mode preservation, the Robin amount
+identity, the implicit ledger and the concentration-range theorem. It also
+proves that closing the prescribed-total-flux response with the Robin release
+restores the local Robin equation, and that its total amount rate is the
+prescribed rate. These are exact-real statements conditional on the discrete
+step equation. They do not prove the Python solver, geometric consistency,
+PDE convergence or Aeneas native correspondence.
+
+The response redistributes flux using the effective reaction weights:
+
+[stem]
+++++
+\dot m_i=-(Lc)_i+b_i\left(\frac{R}{B}+\bar c_b-c_i\right),
+\qquad B=\sum_i b_i,\quad \bar c_b=\frac{\sum_i b_i c_i}{B}.
+++++
+
+Here the mean inside the response equation is `cbar_b`. It is an effective-
+weight mean of cell values, distinct from the physical area mean of the
+reconstructed surface values. Substituting `R = B(1-cbar_b)` gives the same
+implicit Robin right-hand side.
+The response and local boundary equation are two descriptions of the same
+liquid inventory. The algebra check is separate from spatial accuracy.
+
+== Geometry and numerical boundary
+
+The mesh is rectangular in axial coordinate and cylindrical radius. It
+integrates actual sphere-cut liquid volumes, open face areas and spherical
+reactive areas analytically, including the `2 pi r` volume weight. Whole
+volume and surface sums match the sphere/cylinder formulas to floating
+roundoff; there is no polygonal sphere whose area changes with refinement.
+An even axial count places the sphere center on a face, avoiding disconnected
+liquid pieces represented by one cut cell. The wall and periodic images stay
+strictly separated from the sphere. Tiny liquid slivers are refused.
+
+The default gradient uses distances between nominal axial or radial cell centers.
+The baseline Robin surface concentration uses the adjacent cut-cell constant reconstruction.
+These are approximations. Exact geometry measures do not make either trace
+or gradient reconstruction exact, nor establish second-order accuracy. In
+particular, no Dirichlet-limit accuracy is claimed. The finite positive
+surface coefficient remains fixed during a refinement sequence.
+
+Grading applies a bounded hyperbolic-sine map to each positive coordinate
+axis, retaining the sphere-center face and exact periodic endpoints. It
+concentrates cells near the sphere and coarsens them farther away. The default shared
+conductance uses the same open area and center distance on both sides,
+including the periodic seam. Grading is a resolution choice; it does
+not change the physical domain or boundary law.
+
+SciPy's sparse LU factors the fixed implicit matrix once. NumPy and SciPy are
+experiment-only prerequisites; no Rust dependencies are added. Floating
+solutions must pass range, volume-scaled residual and amount checks. Small
+roundoff excursions are retained and reported, never clipped. Public rate,
+mean and response readouts share the solver's concentration tolerance; only
+initial-state admission requires the strict physical interval. The residual
+is a diagnostic computed in floating arithmetic, not an outward-rounded
+certificate. Failure raises `NumericalFailure`; invalid inputs and exhausted
+work bounds raise `Refusal`.
+
+The implementation bounds cells (4096), faces (16384), steps (20000), retained
+observations (1000), physical windows (16) and cell-steps (20000000). Geometry and time ranges are
+also bounded. Runs create a new output directory and refuse replacement.
+
+== Bulk flux reconstruction and its limits
+
+`BulkFlux` makes the construction choice explicit at `Channel.discretize`.
+`NOMINAL_DISTANCE` preserves the default graph. `SPHERICAL_HARMONIC` changes
+only its conductances, retaining identical cell volumes, physical areas,
+face topology, projection and window measures. The result owns a new mesh;
+fields and surface transfers from the other graph cannot be reused by identity.
+No trajectory or reaction coefficient enters the bulk fit.
+
+For the geometric basis `h=1/rho`, let `hbar_i` be its liquid-volume average
+and `F_f(h)` the integrated diffusive flux oriented from tail to head. The
+selected conductance is
+
+[stem]
+++++
+g_f=\frac{F_f(h)}{\bar h_{\mathrm{tail}}-\bar h_{\mathrm{head}}},
+\qquad F_f(h)=-\int_f\nabla h\cdot n_f\,dS.
+++++
+
+For an axial annular face at `x`, with liquid radial limits `r_l,r_u`,
+`F=2 pi x (1/sqrt(x^2+r_l^2)-1/sqrt(x^2+r_u^2))`. For a radial face at `r`,
+each open axial interval `[l,u]` contributes
+`2 pi [x/sqrt(x^2+r^2)]_l^u`. The implementation uses the rationalized axial
+expression. Positive 16/32-point section quadrature computes the cell means;
+unresolved quadrature, a zero jump or a nonpositive fitted coefficient is
+refused. An admissible nominal mesh need not admit this fit, particularly
+with extreme aspect ratios. There is no fallback for a failed fit.
+
+The symmetry plane has zero harmonic flux and jump, so it retains the
+nominal weight. The periodic seam also retains its nominal weight: the
+radial preparation has matching endpoint values but a nonsmooth periodic
+extension. Seam faces are explicitly omitted from its analytic face-flux
+diagnostic. Axial cosine probes are smooth and include every face.
+
+Exactness for this one radial basis is a construction check. A cell average
+of an affine field follows the liquid centroid, which can shift tangentially
+in a cut cell. Fitting one scalar coefficient cannot correct every gradient
+orientation. The orthogonal-mesh and flux-consistency hypotheses discussed
+in https://www.math.univ-toulouse.fr/~fboyer/_media/exposes/mexique2013.pdf[Boyer's
+finite-volume lectures, admissible meshes and TPFA analysis] do not follow
+from positive graph weights. This experiment makes no general consistency,
+order or continuum-convergence claim.
+
+`flux_probes.py` independently integrates held-out radial face fluxes and
+compares distinct-field graph pairings with
+`integral_liquid grad(u).grad(v) dV`. The mixed comparisons include radial
+powers against axial cosine, two different radial powers and two cosine
+modes. These are bulk weak-form diagnostics; they do not evaluate a strong
+PDE residual or silently impose zero boundary flux on incompatible initial
+preparations. Continuum quadrature errors are numerical estimates.
+
+`DiffusionEnergy.lean` proves discrete integration by parts, symmetric
+pairing, nonnegative gradient energy and Robin dissipation for every
+nonnegative weighted graph. It also proves an exact implicit energy balance,
+uniqueness and contraction of two solutions with the same boundary forcing:
+
+[stem]
+++++
+\|c^{n+1}-d^{n+1}\|_V^2\le\|c^n-d^n\|_V^2,
+\qquad \|z\|_V^2=\sum_i V_i z_i^2.
+++++
+
+These signed-difference contracts require no initial concentration range.
+They supplement the Minerva-backed amount ledger and range theorem. They
+are conditional exact-real statements about the discrete step, not proofs
+of floating factorization, geometric quadrature or continuum consistency.
+
+== Surface transfer and its evidence boundary
+
+For normalized saturation and diffusivity, let `s_i` be the surface value,
+`c_i` the liquid cell average, and `q_i` the incoming flux per physical area.
+The reconstruction imposes `s_i-c_i=r_i q_i` together with the local Robin
+law `q_i=k_s(1-s_i)`. Eliminating the massless surface value gives
+
+[stem]
+++++
+s_i=\frac{c_i+k_s r_i}{1+k_s r_i},\qquad
+S_iq_i=\frac{k_s S_i}{1+k_s r_i}(1-c_i)=b_i(1-c_i).
+++++
+
+This trace is a convex combination of the cell value and saturation. Positive
+resistance preserves positive effective reaction weights, the concentration
+range theorem and the original liquid-volume ledger. The surface has no
+invented storage. `surface_mean` reports `sum_i S_i s_i / sum_i S_i`, and
+release remains `k_s S_total (1-surface_mean)` up to floating roundoff.
+
+For a prescribed total rate, set `d=R/B+cbar_b` and reconstruct
+`s_i=(c_i+k_s r_i d)/(1+k_s r_i)`. These values satisfy
+`q_i=R/S_total-k_s(s_i-surface_mean)` and sum to the prescribed release.
+Closing this response with the Robin release restores the same local law.
+`port_surface_mean` returns a signed scalar: an arbitrary prescribed rate
+does not imply a physical-range surface trace. The effective-weight cell
+mean must not be substituted for this area-weighted surface observation.
+
+`SurfaceTransfer.lean` proves trace balance and uniqueness, range
+preservation, physical/effective flux equality, the physical release and
+implicit amount identities, and prescribed-port consistency and closure.
+It builds an effective `FixedDiffusion.Model`, retaining the Minerva-backed
+diffusion inventory and range argument. `Model.reactionMean` replaces the
+misleading `surfaceMean` name across this proof boundary. Its weights are
+reaction coefficients; interpreting it as an area mean requires uniform
+kinetics and physical surface values. The new theorems do not assert that
+the floating reconstruction approximates the continuum solution accurately.
+
+The experimental local spherical reconstruction chooses
+
+[stem]
+++++
+r_i=a\left(1-a\left\langle\frac1\rho\right\rangle_i\right),
+\qquad \rho=\sqrt{x^2+r^2}.
+++++
+
+The bracket is the liquid-volume average over the actual cut cell. For a
+local field `A+B/rho`, its difference from the sphere value is exactly this
+resistance times `B/a^2`. The radius and geometry determine the coefficient;
+no transient trajectory or material kinetic rate is fitted. Positive 16/32-
+point quadrature computes the radial-section resistance with the same
+bounded integration primitive used by the probes. This derivation is local
+and radial. It does not reconstruct tangential variation or repair the bulk
+face gradient.
+
+The distinction between cut-cell values, grid-center reconstruction and
+boundary-normal reconstruction is also explicit in
+https://arxiv.org/html/2102.07966v2#S3.SS1[Barrett, Fogelson and Griffith,
+Section 3.1, equations 10--14]. That paper uses additional reconstructions;
+its reported order of accuracy does not transfer to this simpler spherical
+fit. The positive resistance and its algebra above are this experiment's
+declared approximation, not an implementation of that paper's full method.
+
+The harmonic probe is a fitted-basis check for this reconstruction, not
+independent validation. Additional radial preparations
+`c_p=C_p(a/rho)^p`, with `C_p=k_s a/(k_s a+p)` and `p=2,3,4`, satisfy the
+same Robin law at the sphere and are held out from the derivation. Their
+radial-section averages and gradient energies have independent formulas
+checked by adaptive integration. Like the harmonic preparation, they do not
+satisfy the channel wall and seam conditions as steady solutions.
+
+An initially zero field or the cosine preparation generally violates the
+Robin condition at time zero. The resistance reconstruction imposes that
+condition immediately and can bias the initial trace and rate; this bias is
+retained in the diagnostics. The baseline cell trace instead recovers the
+empty-bath initial rate exactly. Neither result is a uniform startup error
+bound for an evolving solution.
+
+== Physical observations and independent probes
+
+A window has fixed axial endpoints, independent of the grid. Its cell weights
+are actual liquid intersection volumes, including the sphere exclusion.
+The mean is `sum_i V_window,i c_i / sum_i V_window,i`. A partition of the
+period therefore partitions the same liquid amount, and a whole-period
+mean times actual liquid volume recovers the inventory. Partial-cell windows
+use the piecewise constant reconstruction; exact intersection geometry does
+not make a nonconstant field's window mean exact.
+
+Whole-cell intersections reuse the authoritative volume. Partial intersections
+admit excursions outside `[0,V_i]` of at most sixteen ulps of `V_i`, snapping
+only those excursions to the nearest endpoint before strict containment
+validation. Larger discrepancies are refused. This is a declared geometric
+roundoff tolerance, not a proved enclosure; it does not clip concentrations
+or alter the underlying cell inventory.
+
+`FixedObservation.lean` binds nonnegative contained window volumes to the
+same `FixedDiffusion.Model`. It proves constant preservation, monotonicity,
+range preservation, a pointwise-to-mean error bound, inventory containment
+for nonnegative fields, partitioned amounts and the partitioned implicit
+Robin ledger. These are exact-real finite-dimensional contracts. They do
+not prove the floating intersection calculation or a sharp-window PDE error
+bound, and the pointwise error premise must be supplied independently.
+
+Two nonconstant analytic preparations separate reconstruction errors before
+time stepping. Let `a` be the sphere radius, `H` the channel radius, `L` the
+period, `b=L/2`, `rho=sqrt(x^2+r^2)`, and `k=2 pi n/L`.
+
+[stem]
+++++
+c_A=\mu+A\cos(kx),\qquad
+\overline c_{A,\Gamma}=\mu+A\frac{\sin(ka)}{ka},
+++++
+
+[stem]
+++++
+\int_\Omega |\nabla c_A|^2\,dV
+=\pi A^2 k^2\left[\frac{H^2L}{2}-\frac{2a^3}{3}
++\frac{2(\sin(2ka)-2ka\cos(2ka))}{(2k)^3}\right].
+++++
+
+The second preparation uses the isolated harmonic profile:
+
+[stem]
+++++
+c_B=\frac{K}{\rho},\qquad K=\frac{k_sa^2}{1+k_sa},\qquad
+\overline c_{B,\Gamma}=\frac Ka,\qquad
+\int_\Omega |\nabla c_B|^2\,dV
+=\pi K^2\left[\frac4a-\frac2b-\frac2H\arctan\frac bH\right].
+++++
+
+This profile is continuous under the periodic identification but its axial
+derivative has a seam mismatch. It also does not satisfy the closed wall's
+steady condition. It is an admissible initial preparation with a known
+energy, not a steady solution of this channel. Its exact initial Robin rate
+is `4 pi K` when the evolution uses the same `k_s`.
+
+Cell averages use positive Gauss-Legendre quadrature after splitting at
+sphere/cell intersections. Radial integration is analytic: the harmonic
+section average over liquid annulus `r_l <= r <= r_u` is
+`2K/(sqrt(x^2+r_u^2)+sqrt(x^2+r_l^2))`. Normalizing each cell by its positive
+quadrature volume preserves the preparation's range; its inventory still
+uses the authoritative analytic cell volume. Sixteen- and thirty-two-point
+results are compared, and quadrature volume is checked against geometric
+volume. These discrepancies are diagnostics, not certified enclosures.
+Tests compare against separate adaptive integrals. No mesh-dependent
+inventory correction or concentration clipping is applied.
+
+The graph energy `sum_faces g_ij (c_i-c_j)^2` is compared with the independent
+continuum integral. The area-weighted adjacent-cell surface mean is compared
+with the independent surface formula. Both use the volume-averaged initial
+field and run before time stepping. They probe distinct approximations and
+do not translate directly into a bound on released amount.
+
+== Verification and reproduction
+
+[source,shell]
+----
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B -m unittest discover -s experiments/confined -v
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B experiments/confined/run.py --output /tmp/navier-confined-reference
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B experiments/confined/spatial.py --output /tmp/navier-confined-spatial
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B experiments/confined/surface.py --output /tmp/navier-confined-surface
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B experiments/confined/bulk.py --output /tmp/navier-confined-bulk
+----
+
+The regressions cover sphere tangency and geometric additivity, exact total
+volume and area on nonmatching meshes, constant diffusion modes, analytic
+one-cell and unequal-volume two-cell implicit solutions, temporal refinement
+against a continuous exponential, nonuniform Robin/response equivalence,
+saturation preservation, arbitrary initial inventory, and input/work refusals.
+These tests distinguish algebraic, temporal and geometric checks; they do not
+substitute for spatial convergence of the channel solution.
+
+The observation tests additionally cover mesh ownership, frozen inputs,
+window partitions across cuts on graded meshes, complete-inventory readouts,
+analytic probe integrals, zero-energy constants and independent smooth-probe
+refinement. A successful smooth-probe test does not establish the order of
+the cut-cell solution.
+
+The fixed reproduction uses `a=0.2`, channel radius `1`, period `8`, `D=1`,
+`k_s=5`, initially zero concentration and horizon `10`. It reports release,
+liquid amount, surface mean, sampled extrema, ledger error and solve residual
+at twenty fixed physical times. Three spatial meshes share `dt=0.05`; the
+finest also runs at `dt=0.025`. The observed changes are diagnostics, not
+certified errors or an extrapolated continuum value.
+
+`spatial.py` retains those physical parameters and compares grading values
+0, 1, 2 and 3 at 8, 16, 24 and 32 radial cells, with four times as many axial
+cells. It computes both analytic probes on all sixteen grids and zero-field
+evolutions on each. The finest grid in each family also evolves both
+nonuniform preparations and halves the time step for all three preparations.
+Thirty-six trajectories retain twenty fixed physical times and windows
+`[-0.5,0.5]`, `[-1,1]` and the whole period `[-4,4]`. Initial amounts and
+window means are recorded separately.
+
+On the finest uniform mesh the harmonic surface-mean error is `-0.0279820`
+and relative energy error is `-0.101371`; grading 3 changes them to
+`-0.0134791` and `-0.0560692`. The exact harmonic surface mean is `0.5`.
+The smooth axial energy error instead grows from about `-0.0004071` to
+`-0.0014202` with that grading. Concentrating resolution near the sphere
+therefore has a measured far-field cost. The finest zero-preparation release
+at time 10 ranges from `9.6496193` to `9.6995805` across the four families.
+Mesh-family agreement and spatial consistency remain unresolved. A small
+last refinement change within one family is insufficient evidence.
+
+`surface.py` compares both boundary reconstructions on those same sixteen
+meshes, with the harmonic basis, two held-out powers and incompatible cosine.
+It retains zero-field trajectories at every resolution and separately halves
+the time step for zero and power-2 preparations on the finest meshes. The
+matrix contains 56 trajectories, with the same windows and observation times.
+On the finest grading-2 mesh, power-2 surface error changes from `-0.0202387`
+to `0.000526597`, and power-4 error changes from `-0.0230533` to `0.00180937`.
+Harmonic agreement is at roundoff by construction. The initial empty-bath
+rate error is `-0.0753551` against the continuum rate `2.5132741`; the cosine
+surface error grows from about `-0.0000943` to `0.0089334`.
+
+The reconstructed finest-mesh release at time 10 ranges from `9.4946475` to
+`9.5712554` across grading families. This spread is larger than the baseline
+spread. All 56 trajectories pass range, residual and ledger checks, but no
+overall accuracy improvement or resolved continuum reference is claimed.
+The bulk graph energy is unchanged by the surface reconstruction alone.
+
+`bulk.py` separately compares nominal and spherical-harmonic bulk weights,
+using the same spherical surface reconstruction on both. Sixteen geometric
+meshes yield 72 trajectories: zero initial fields throughout, and zero,
+power-2 and cosine preparations at two time steps on each finest mesh.
+All pass range, ledger and residual checks. The largest ledger error is
+5.10e-12 and volume-scaled residual is 6.06e-11. The nominal branch reproduces
+the preceding surface experiment's matching trajectories exactly.
+
+The fitted finest-mesh releases at time 10 are `9.6521204`, `9.6520533`,
+`9.6518000` and `9.6513258` for grading 0 through 3. Their spread is about
+`0.000795`, compared with `0.076608` for nominal bulk weights. On the finest
+grading-2 mesh, the weighted face-flux defect for power 2 changes from
+`0.117899` to `0.00521611`, and for power 4 from `0.139559` to `0.0163909`.
+The radial power-2/power-4 weak-pairing error improves from `-0.059231` to
+`-0.0386454`; the power-2/cosine error improves from `-0.000174670` to
+`-0.000118426`.
+
+Counterevidence remains explicit. The finest uniform cosine energy error
+changes from `-0.000407087` to `-0.000664260`, and its weighted face defect
+increases. The cosine-mode cross-pairing worsens in the graded families.
+Harmonic face fluxes agree by construction, but even the fitted graph's
+harmonic energy differs from the continuum value. Better release agreement
+across these families is not a certified error bound or independent proof
+of continuum accuracy. Startup bias in the unchanged surface approximation
+also remains.
+
+The link:consistency.adoc[tangential and startup comparison] now supplies
+independent periodic manufactured balances with separate bulk and surface
+defects, plus a bounded-size spectral startup reference for the same finite
+graph. Its exact-real residual theorem controls graph concentrations and
+window observations under explicit defect premises. These checks do not
+yet admit a continuum reference. Hidden-transverse preparations and
+fast-pulse response still precede compression. No production coefficient,
+mode count or physical error tolerance is admitted.
+
+The link:correction.adoc[geometry-aware correction] now reconstructs shared
+face fluxes from liquid moments and applies a separate capacity-limited
+amount update. Minerva-backed exact-real contracts preserve amount and
+range. Spatial consistency improves in the tested cases, while graded
+transients expose time-step sensitivity that still prevents method selection.

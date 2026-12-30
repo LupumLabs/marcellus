@@ -1,7 +1,10 @@
 # Restart observation replay check
 
-Run `sh proofs/restart-replay-check/check.sh` from the repository root with
-Charon 0.1.232, its pinned Rust nightly, and Aeneas daa85d7e. The check
+Run `merci verify run restart-replay --repo-root .` from the repository root. It
+needs Elan, Git, curl and the `nightly-2026-06-01` toolchain installed through
+`rustup`. Set `MERCI_AENEAS_ROOT` to the Charon and Aeneas bundle pinned in
+[`capture.toml`](../capture.toml). Homebrew's zstd and GMP libraries must match the
+pins there too. The check
 regenerates the scalar kernel and compares it with the checked-in Lean
 artifact before building the proof package.
 

@@ -1,0 +1,628 @@
+VERDICT SUMMARY
+  [Float] Every record reproduces exactly with my own census.  The coordinates of each crest match the other
+  agent's to 12-15 digits.  Counts:
+     base1 (m=1): 1   gadD_m2: 3 (2 in-plane W<0 + 1 off-plane pair W=0)   gadD_m2 tilt1e-5: 3 strict
+     gadD_m3: 5 (3+2)   tilt: 5 strict   gadD_m4: 7 (4+3)   tilt: 7 strict   gadD_m5: 9 (5+4)   tilt: 9 strict
+     gadD_m6: 11 (6+5)  tilt: 11 strict  gadD_m7: 13 (7+6)  tilt: 13 strict  rec2 (sixth session): 3 strict
+  Each census is identical under two seeds (30000 starts with K=300 local restarts, and 60000 starts with K=500).
+  Every point was hit at least 277 times.  The degree check is true and no point has index 0 or 3.  The
+  u-point Morse check is true (c - h = -2) in every census.  For all tilted records and rec2 the R^4 census gives
+  M4 = S4 = 0, so the R^4 Morse relation is true.  min|eig|/max|eig| over all equilibria is 0.155 (m=2), 0.151 (m=3),
+  0.152 (m=4), 0.0307 (m=5), 0.0300 (m=6), 0.0506 (m=7) and 0.109 (rec2).  Residuals are below 6e-16 relative.
+  No point is a site, and no point is misclassified or duplicated: each coplanar mirror pair has W ~ 1e-17
+  sum|w| and is counted once as a u-point.  I found NO error in any record.
+
+  [Float] ERROR FOUND in the general-position robustness claim (their C6/C7 and summary: "after a generic tilt of
+  1e-5 diam all 2m-1 crests are strict, for m=2..7"; "1e-4 keeps m=3").  With my own random tilts of 1e-5 diam:
+     m=2,3,4: kept (seeds 5,6);   m=5: 9 for seeds 6,8 but 8 for seeds 5,9,10,11;
+     m=6: 11 (seed 6) / 10 (seed 5);  m=7: 13 for seeds 6,8 but 11, 10, 11, 10 for seeds 5, 9, 10, 11.
+  At 1e-4 (seed 7) m=3 drops to 4, m=4 to 5, m=5 to 6, m=6 to 7 and m=7 to 8.  At 1e-6 (seed 5) m=5 and m=7 keep
+  9 and 13.
+  Mechanism of the loss (m=5, seed 5): the in-plane light saddle (-1.77095,-0.67794) of the smallest gadget
+  (charge 4.2e-8) and its off-plane crest pair (z = +-2.6e-3) are a pitchfork.  Under the tilt, the W<0 member of
+  the pair annihilates with the saddle, and only the W>0 (heavy) member survives.  So "exactly one member of each
+  pair stays a strict crest" is false.  It holds only for tilts below the unfolding scale of each pitchfork, or for
+  favourable tilt directions.  The other agent's tilted FILES are still valid general-position configurations
+  with 2m-1 strict crests, so the general-position LOWER BOUNDS c >= 2m-1 (m=2..7) stand.  In those files the
+  off-plane crests are only barely strict (W/sum|w| between -5e-5 and -2e-4).
+  [Paper] C3a (bump fold threshold) rechecked by hand.  On the axis -l2 y + eps/(eL-y)^2 = 0 gives
+  y (e-y)^2 = 1, whose maximum over y is 4e^3/27, so e* = (27/4)^(1/3) and t = e - y = 2^(1/3) at the fold.  The
+  Hessian of the charge there is (l2/2) diag(-1, 2, -1), which gives V_xx = l2(rho-1/2) and V_zz = l2(1/2-rho).
+  Correct.
+  Not checked by me: C3b/C5 (local-model windows), C4 (descending-axis geometry of rec2), C7/C8 (searches), and the
+  C2 decomposition beyond the planar Poincare-Hopf count, which is elementary.
+  [Conjecture, theirs] c(m) = 2m-1.  My work confirms only the lower bounds c(m) >= 2m-1 for m = 2..7.
+
+INDEPENDENT VERIFICATION OF THE 'mechanism' CREST RECORDS (max.Img9lYq6), 19 December 2026
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.2K3fI9am   (Lean 4 Float only; repository untouched; no code reused)
+
+PROGRAM
+  VLib.lean + VMain.lean (concatenated to V.lean), binary ver3.  Written from scratch:
+  - jets of V in dimension d = 3 or 4 (sites padded with 0), flat Hessian, W = sum q/r^3, sum|w|, gscale = sum|q|/r^2;
+  - Gaussian-elimination Newton, step capped at 0.3 x (distance to nearest site), converged when |grad|/gscale < 1e-14 twice;
+  - eigenvalues by cyclic Jacobi (not the trigonometric formula used by the other agent);
+  - starts: log-radius shells around every site (e^-14..e^0.5 diam, half of them flattened toward z = 0 for coplanar
+    sites), thin slabs (heights e^-12..1 diam), a 3-D box, points along segments between site pairs with log-size
+    perturbations, exact in-plane starts; then up to 5 rounds of K local restarts around every point found (radius
+    rmin e^-9..rmin, mirrored z for coplanar sites) until no new point appears;
+  - dedupe of points: |x-y| < 1e-7 rmin; u-points: |du| < 1e-9 u (mirror pairs of coplanar sites coincide);
+  - classes: CREST = index 2 and W/sum|w| <= 1e-10; strict if W/sum|w| < -1e-10; W=0 class otherwise;
+  - degree check n1 - n2 = sgn Q - (m-2) over all points of R^3; Morse check c - h = -1 - [Q>0] (u-points, light);
+  - mode r4: Newton in R^4 for equilibria with w != 0 (seeded also by every R^3 equilibrium lifted to w = 1e-3 rmin);
+  - mode tilt: my own random heights z += delta*diam*U[-1,1] (different RNG from the other agent).
+  Build: cat VLib.lean <(grep -v '^import' VMain.lean) > V.lean; $LEAN/lean -c V.c V.lean; $LEAN/leanc -O2 V.c -o ver3
+COMMANDS
+  ./ver3 c3 in_<rec> 30000 11 300  > out/c3_<rec>.s11        (all 13 record files)
+  ./ver3 c3 in_<rec> 60000 23 500  > out/c3_<rec>.s23        (coplanar m=2..7, tilted m=3,5,7, rec2)
+  ./ver3 r4 in_<tilted rec> 20000 41 200 > out/r4_<rec>       (tilted m=2..7, rec2)
+  ./ver3 r4 in_gadD_m2.txt 3000 5 0  > out/r4test_coplanar_m2.txt   (sanity: the R^4 search does find off-R^3 points)
+  ./ver3 tilt in_gadD_m<m>.txt 1e-5 {5,6,8,9,10,11} ; 1e-4 7 ; 1e-6 5   then ./ver3 c3 ... (out/c3_my_*)
+  ./ver3 c3 in_base1.txt 10000 3 200 (m=1 base)
+
+======================================================================================
+RESULTS (Float)
+======================================================================================
+--- out/c3_base1.txt
+SUMMARY in_base1.txt: total=4 n1=3 n2=1 other=0 | degree n1-n2=2 vs sgnQ-(m-2)=2 -> true
+  crests (u-points)=1 [strict W<0: 1, W=0: 0] crest points=1 | light idx1 u-points=3 (strict 3) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.94671e-1 crests=2.67434e-1 ; max rel residual=3.67097e-16 ; min hits=632 ; failed starts=5096
+--- out/c3_gadD_m2.txt.s11
+SUMMARY in_gadD_m2.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 2, W=0: 1] crest points=4 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-3
+  min|eig|/max|eig| all=1.54846e-1 crests=2.41128e-1 ; max rel residual=1.72792e-16 ; min hits=626 ; failed starts=13543
+--- out/c3_gadD_m2.txt.s23
+SUMMARY in_gadD_m2.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 2, W=0: 1] crest points=4 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-3
+  min|eig|/max|eig| all=1.54846e-1 crests=2.41128e-1 ; max rel residual=2.70433e-16 ; min hits=1163 ; failed starts=26950
+--- out/c3_gadD_m2.txt.tilt1e-5.s1.txt.s11
+SUMMARY in_gadD_m2.txt.tilt1e-5.s1.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 3, W=0: 0] crest points=3 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=1
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.54846e-1 crests=2.41128e-1 ; max rel residual=4.32831e-16 ; min hits=559 ; failed starts=13904
+R4SUMMARY in_gadD_m2.txt.tilt1e-5.s1.txt: off-R^3 points (w>0, mirror pairs counted once) = 0: M4(det>0)=0 S4(det<0)=0 ; R^3 eq in seed census=9 ; failed=10670
+--- out/c3_gadD_m3.txt.s11
+SUMMARY in_gadD_m3.txt: total=14 n1=7 n2=7 other=0 | degree n1-n2=0 vs sgnQ-(m-2)=0 -> true
+  crests (u-points)=5 [strict W<0: 3, W=0: 2] crest points=7 | light idx1 u-points=7 (strict 7) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-4
+  min|eig|/max|eig| all=1.50845e-1 crests=1.85629e-1 ; max rel residual=3.76003e-16 ; min hits=513 ; failed starts=12494
+--- out/c3_gadD_m3.txt.s23
+SUMMARY in_gadD_m3.txt: total=14 n1=7 n2=7 other=0 | degree n1-n2=0 vs sgnQ-(m-2)=0 -> true
+  crests (u-points)=5 [strict W<0: 3, W=0: 2] crest points=7 | light idx1 u-points=7 (strict 7) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-4
+  min|eig|/max|eig| all=1.50845e-1 crests=1.85629e-1 ; max rel residual=3.41813e-16 ; min hits=935 ; failed starts=25023
+--- out/c3_gadD_m3.txt.tilt1e-5.s1.txt.s11
+SUMMARY in_gadD_m3.txt.tilt1e-5.s1.txt: total=14 n1=7 n2=7 other=0 | degree n1-n2=0 vs sgnQ-(m-2)=0 -> true
+  crests (u-points)=5 [strict W<0: 5, W=0: 0] crest points=5 | light idx1 u-points=7 (strict 7) | heavy idx1=0 idx2=2
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.50845e-1 crests=1.84678e-1 ; max rel residual=3.60137e-16 ; min hits=449 ; failed starts=12742
+--- out/c3_gadD_m3.txt.tilt1e-5.s1.txt.s23
+SUMMARY in_gadD_m3.txt.tilt1e-5.s1.txt: total=14 n1=7 n2=7 other=0 | degree n1-n2=0 vs sgnQ-(m-2)=0 -> true
+  crests (u-points)=5 [strict W<0: 5, W=0: 0] crest points=5 | light idx1 u-points=7 (strict 7) | heavy idx1=0 idx2=2
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.50845e-1 crests=1.84678e-1 ; max rel residual=3.05365e-16 ; min hits=840 ; failed starts=25460
+R4SUMMARY in_gadD_m3.txt.tilt1e-5.s1.txt: off-R^3 points (w>0, mirror pairs counted once) = 0: M4(det>0)=0 S4(det<0)=0 ; R^3 eq in seed census=14 ; failed=9997
+--- out/c3_gadD_m4.txt.s11
+SUMMARY in_gadD_m4.txt: total=19 n1=9 n2=10 other=0 | degree n1-n2=-1 vs sgnQ-(m-2)=-1 -> true
+  crests (u-points)=7 [strict W<0: 4, W=0: 3] crest points=10 | light idx1 u-points=9 (strict 9) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-5
+  min|eig|/max|eig| all=1.52082e-1 crests=1.85599e-1 ; max rel residual=2.76672e-16 ; min hits=449 ; failed starts=11787
+--- out/c3_gadD_m4.txt.s23
+SUMMARY in_gadD_m4.txt: total=19 n1=9 n2=10 other=0 | degree n1-n2=-1 vs sgnQ-(m-2)=-1 -> true
+  crests (u-points)=7 [strict W<0: 4, W=0: 3] crest points=10 | light idx1 u-points=9 (strict 9) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-5
+  min|eig|/max|eig| all=1.52082e-1 crests=1.85599e-1 ; max rel residual=4.34260e-16 ; min hits=810 ; failed starts=23416
+--- out/c3_gadD_m4.txt.tilt1e-5.s1.txt.s11
+SUMMARY in_gadD_m4.txt.tilt1e-5.s1.txt: total=19 n1=9 n2=10 other=0 | degree n1-n2=-1 vs sgnQ-(m-2)=-1 -> true
+  crests (u-points)=7 [strict W<0: 7, W=0: 0] crest points=7 | light idx1 u-points=9 (strict 9) | heavy idx1=0 idx2=3
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.52081e-1 crests=1.84648e-1 ; max rel residual=3.99672e-16 ; min hits=410 ; failed starts=11964
+R4SUMMARY in_gadD_m4.txt.tilt1e-5.s1.txt: off-R^3 points (w>0, mirror pairs counted once) = 0: M4(det>0)=0 S4(det<0)=0 ; R^3 eq in seed census=19 ; failed=9498
+--- out/c3_gadD_m5.txt.s11
+SUMMARY in_gadD_m5.txt: total=24 n1=11 n2=13 other=0 | degree n1-n2=-2 vs sgnQ-(m-2)=-2 -> true
+  crests (u-points)=9 [strict W<0: 5, W=0: 4] crest points=13 | light idx1 u-points=11 (strict 11) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-6
+  min|eig|/max|eig| all=3.07479e-2 crests=3.47785e-2 ; max rel residual=3.33519e-16 ; min hits=383 ; failed starts=11204
+--- out/c3_gadD_m5.txt.s23
+SUMMARY in_gadD_m5.txt: total=24 n1=11 n2=13 other=0 | degree n1-n2=-2 vs sgnQ-(m-2)=-2 -> true
+  crests (u-points)=9 [strict W<0: 5, W=0: 4] crest points=13 | light idx1 u-points=11 (strict 11) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-6
+  min|eig|/max|eig| all=3.07479e-2 crests=3.47785e-2 ; max rel residual=3.40628e-16 ; min hits=747 ; failed starts=22355
+--- out/c3_gadD_m5.txt.tilt1e-5.s1.txt.s11
+SUMMARY in_gadD_m5.txt.tilt1e-5.s1.txt: total=24 n1=11 n2=13 other=0 | degree n1-n2=-2 vs sgnQ-(m-2)=-2 -> true
+  crests (u-points)=9 [strict W<0: 9, W=0: 0] crest points=9 | light idx1 u-points=11 (strict 11) | heavy idx1=0 idx2=4
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=3.07491e-2 crests=3.47802e-2 ; max rel residual=3.52091e-16 ; min hits=404 ; failed starts=11358
+--- out/c3_gadD_m5.txt.tilt1e-5.s1.txt.s23
+SUMMARY in_gadD_m5.txt.tilt1e-5.s1.txt: total=24 n1=11 n2=13 other=0 | degree n1-n2=-2 vs sgnQ-(m-2)=-2 -> true
+  crests (u-points)=9 [strict W<0: 9, W=0: 0] crest points=9 | light idx1 u-points=11 (strict 11) | heavy idx1=0 idx2=4
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=3.07491e-2 crests=3.47802e-2 ; max rel residual=5.45131e-16 ; min hits=644 ; failed starts=22607
+R4SUMMARY in_gadD_m5.txt.tilt1e-5.s1.txt: off-R^3 points (w>0, mirror pairs counted once) = 0: M4(det>0)=0 S4(det<0)=0 ; R^3 eq in seed census=24 ; failed=9088
+--- out/c3_gadD_m6.txt.s11
+SUMMARY in_gadD_m6.txt: total=29 n1=13 n2=16 other=0 | degree n1-n2=-3 vs sgnQ-(m-2)=-3 -> true
+  crests (u-points)=11 [strict W<0: 6, W=0: 5] crest points=16 | light idx1 u-points=13 (strict 13) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-7
+  min|eig|/max|eig| all=2.99550e-2 crests=3.37628e-2 ; max rel residual=5.22170e-16 ; min hits=362 ; failed starts=10845
+--- out/c3_gadD_m6.txt.s23
+SUMMARY in_gadD_m6.txt: total=29 n1=13 n2=16 other=0 | degree n1-n2=-3 vs sgnQ-(m-2)=-3 -> true
+  crests (u-points)=11 [strict W<0: 6, W=0: 5] crest points=16 | light idx1 u-points=13 (strict 13) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-7
+  min|eig|/max|eig| all=2.99550e-2 crests=3.37628e-2 ; max rel residual=3.79769e-16 ; min hits=619 ; failed starts=21591
+--- out/c3_gadD_m6.txt.tilt1e-5.s1.txt.s11
+SUMMARY in_gadD_m6.txt.tilt1e-5.s1.txt: total=29 n1=13 n2=16 other=0 | degree n1-n2=-3 vs sgnQ-(m-2)=-3 -> true
+  crests (u-points)=11 [strict W<0: 11, W=0: 0] crest points=11 | light idx1 u-points=13 (strict 13) | heavy idx1=0 idx2=5
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=2.99563e-2 crests=3.37645e-2 ; max rel residual=4.05254e-16 ; min hits=352 ; failed starts=10957
+R4SUMMARY in_gadD_m6.txt.tilt1e-5.s1.txt: off-R^3 points (w>0, mirror pairs counted once) = 0: M4(det>0)=0 S4(det<0)=0 ; R^3 eq in seed census=29 ; failed=8857
+--- out/c3_gadD_m7.txt.s11
+SUMMARY in_gadD_m7.txt: total=34 n1=15 n2=19 other=0 | degree n1-n2=-4 vs sgnQ-(m-2)=-4 -> true
+  crests (u-points)=13 [strict W<0: 7, W=0: 6] crest points=19 | light idx1 u-points=15 (strict 15) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-8
+  min|eig|/max|eig| all=5.06282e-2 crests=6.27989e-2 ; max rel residual=4.35754e-16 ; min hits=342 ; failed starts=10593
+--- out/c3_gadD_m7.txt.s23
+SUMMARY in_gadD_m7.txt: total=34 n1=15 n2=19 other=0 | degree n1-n2=-4 vs sgnQ-(m-2)=-4 -> true
+  crests (u-points)=13 [strict W<0: 7, W=0: 6] crest points=19 | light idx1 u-points=15 (strict 15) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-8
+  min|eig|/max|eig| all=5.06282e-2 crests=6.27989e-2 ; max rel residual=4.39768e-16 ; min hits=584 ; failed starts=21030
+--- out/c3_gadD_m7.txt.tilt1e-5.s1.txt.s11
+SUMMARY in_gadD_m7.txt.tilt1e-5.s1.txt: total=34 n1=15 n2=19 other=0 | degree n1-n2=-4 vs sgnQ-(m-2)=-4 -> true
+  crests (u-points)=13 [strict W<0: 13, W=0: 0] crest points=13 | light idx1 u-points=15 (strict 15) | heavy idx1=0 idx2=6
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=5.06286e-2 crests=6.27998e-2 ; max rel residual=3.43687e-16 ; min hits=277 ; failed starts=10673
+--- out/c3_gadD_m7.txt.tilt1e-5.s1.txt.s23
+SUMMARY in_gadD_m7.txt.tilt1e-5.s1.txt: total=34 n1=15 n2=19 other=0 | degree n1-n2=-4 vs sgnQ-(m-2)=-4 -> true
+  crests (u-points)=13 [strict W<0: 13, W=0: 0] crest points=13 | light idx1 u-points=15 (strict 15) | heavy idx1=0 idx2=6
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=5.06286e-2 crests=6.27998e-2 ; max rel residual=4.72583e-16 ; min hits=468 ; failed starts=21199
+R4SUMMARY in_gadD_m7.txt.tilt1e-5.s1.txt: off-R^3 points (w>0, mirror pairs counted once) = 0: M4(det>0)=0 S4(det<0)=0 ; R^3 eq in seed census=34 ; failed=8633
+--- out/c3_rec2.txt.s11
+SUMMARY in_rec2.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 3, W=0: 0] crest points=3 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=1
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.08650e-1 crests=1.49379e-1 ; max rel residual=2.34807e-16 ; min hits=427 ; failed starts=12254
+--- out/c3_rec2.txt.s23
+SUMMARY in_rec2.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 3, W=0: 0] crest points=3 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=1
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.08650e-1 crests=1.49379e-1 ; max rel residual=3.11552e-16 ; min hits=761 ; failed starts=24386
+R4SUMMARY in_rec2.txt: off-R^3 points (w>0, mirror pairs counted once) = 0: M4(det>0)=0 S4(det<0)=0 ; R^3 eq in seed census=9 ; failed=9283
+
+Morse relation with R^4 points (non-coplanar records): M4 = S4 = 0 found in every tilted record and in rec2, so
+  c - h + M4 - S4 = (2m-1) - (2m+1) + 0 - 0 = -2 = -1 - [Q>0]  -> true for gadD_m2..m7 tilted and rec2.
+  Sanity check of the R^4 search: for the COPLANAR gadD_m2 it finds 194 points on the degenerate circle
+  (x,y,z0 cos t, z0 sin t) of the off-plane pair (out/r4test_coplanar_m2.txt), so the search sees off-R^3 points
+  when they exist.
+
+======================================================================================
+FULL EQUILIBRIUM LISTS (my census, seed 11; sites and charges to 15 digits)
+======================================================================================
+
+=== c3 in_gadD_m2.txt N=30000 seed=11 K=300  m=2 Q=3.22608193136360e-1 planar=true diam=2.77999876418642e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 0.00000000000000e0) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, 0.00000000000000e0) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, 0.00000000000000e0) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, 0.00000000000000e0) q=4.40776459980994e-5
+   light1(W<0) x=(-7.24671943724269e-1, 2.63209504272284e-1, 0.00000000000000e0) W=-2.32500889678476e-1 W/sum|w|=-2.61172762588315e-1 eig=(-3.72372122847023e-1, 1.39871233168547e-1, 2.32500889678476e-1) ratio=3.75622e-1 V=6.15285890603159e-2 u=(1.12390830543246e0, 8.77225616322264e-1) rel=7.78253e-17 hits=4817
+   light1(W<0) x=(-1.72872978456978e0, -7.07510488931076e-1, 0.00000000000000e0) W=-1.65518608669462e-2 W/sum|w|=-1.18076918170637e-1 eig=(-2.33673902369438e-2, 6.81552936999756e-3, 1.65518608669462e-2) ratio=2.91668e-1 V=6.61404609511217e-2 u=(4.37681948191851e-1, 4.98599871119581e-1) rel=1.72792e-16 hits=3664
+   light1(W<0) x=(-1.71976169144287e0, 8.22269529586825e-1, 0.00000000000000e0) W=-1.63339943482032e-2 W/sum|w|=-1.13513777267064e-1 eig=(-1.93266493340001e-2, 2.99265498579699e-3, 1.63339943482032e-2) ratio=1.54846e-1 V=6.77992433217870e-2 u=(6.29101715641407e-1, 4.38451644718398e-1) rel=1.44706e-16 hits=1944
+   light1(W<0) x=(-1.72798747824235e0, 9.84993874951077e-1, 0.00000000000000e0) W=-1.43807076148230e-2 W/sum|w|=-1.06699951345497e-1 eig=(-1.81660278479391e-2, 3.78532023311615e-3, 1.43807076148230e-2) ratio=2.08374e-1 V=6.78007028497303e-2 u=(6.26859950019507e-1, 4.21120641452682e-1) rel=1.32796e-16 hits=3372
+   light1(W<0) x=(-1.77597794705597e0, 9.11172140725102e-1, 0.00000000000000e0) W=-4.33439189836864e-3 W/sum|w|=-3.11731358996734e-2 eig=(-9.56282123706857e-3, 4.33439189836864e-3, 5.22842933869991e-3) ratio=4.53255e-1 V=6.78047898086822e-2 u=(6.08891548405152e-1, 4.21070367262754e-1) rel=9.24317e-17 hits=1122
+   CREST(W<0) x=(-1.75481832205919e0, 9.11330302786116e-1, 0.00000000000000e0) W=-9.47111635724217e-3 W/sum|w|=-6.85074774775841e-2 eig=(-4.96712910207401e-3, -4.50398725516814e-3, 9.47111635724217e-3) ratio=4.75550e-1 V=6.78051512574286e-2 u=(6.16839036881585e-1, 4.24263985334983e-1) rel=1.65645e-16 hits=626
+   CREST(W=0) x=(-1.79075485649656e0, 9.10857803337112e-1, 2.68454785159798e-2) W=-5.55111512312578e-17 W/sum|w|=-3.95324604330248e-16 eig=(-1.35331876032987e-2, -4.89996006448794e-3, 1.84331476677866e-2) ratio=2.65823e-1 V=6.78055272314356e-2 u=(6.03381799396829e-1, 4.18855125607924e-1) rel=5.57838e-17 hits=880
+   CREST(W=0) x=(-1.79075485649657e0, 9.10857803337112e-1, -2.68454785159810e-2) W=2.42861286636753e-17 W/sum|w|=1.72954514394483e-16 eig=(-1.35331876032988e-2, -4.89996006448834e-3, 1.84331476677871e-2) ratio=2.65823e-1 V=6.78055272314356e-2 u=(6.03381799396829e-1, 4.18855125607924e-1) rel=6.32037e-17 hits=929
+   CREST(W<0) x=(-1.59469974809062e0, 3.80557592181939e-1, 0.00000000000000e0) W=-2.70878418918393e-2 W/sum|w|=-1.45343889595115e-1 eig=(-2.05562171364594e-2, -6.53162475537988e-3, 2.70878418918393e-2) ratio=2.41128e-1 V=6.79883956074913e-2 u=(6.40904607600949e-1, 5.06678108252068e-1) rel=1.26546e-16 hits=1803
+SUMMARY in_gadD_m2.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 2, W=0: 1] crest points=4 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-3
+  min|eig|/max|eig| all=1.54846e-1 crests=2.41128e-1 ; max rel residual=1.72792e-16 ; min hits=626 ; failed starts=13543
+
+=== c3 in_gadD_m2.txt.tilt1e-5.s1.txt N=30000 seed=11 K=300  m=2 Q=3.22608193136360e-1 planar=false diam=2.77999876419233e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 3.19295558195909e-6) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, -1.66375081865300e-5) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, -1.94054610929985e-5) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, -1.36718158056198e-5) q=4.40776459980994e-5
+   light1(W<0) x=(-7.24671943627258e-1, 2.63209504075347e-1, 4.19846076786963e-6) W=-2.32500889660490e-1 W/sum|w|=-2.61172762597764e-1 eig=(-3.72372122846065e-1, 1.39871233185524e-1, 2.32500889660541e-1) ratio=3.75622e-1 V=6.15285890475961e-2 u=(1.12390830532716e0, 8.77225616319233e-1) rel=2.16045e-16 hits=4237
+   light1(W<0) x=(-1.72872978448828e0, -7.07510488563283e-1, 7.73361567126648e-6) W=-1.65518608691555e-2 W/sum|w|=-1.18076918180157e-1 eig=(-2.33673902333477e-2, 6.81552936417128e-3, 1.65518608691765e-2) ratio=2.91668e-1 V=6.61404609482732e-2 u=(4.37681948252333e-1, 4.98599871119461e-1) rel=1.31812e-16 hits=3654
+   light1(W<0) x=(-1.71976169356233e0, 8.22269544784163e-1, 3.50496012960255e-5) W=-1.63339940397349e-2 W/sum|w|=-1.13513775981851e-1 eig=(-1.93266489741047e-2, 2.99265382939319e-3, 1.63339951447115e-2) ratio=1.54846e-1 V=6.77992433065632e-2 u=(6.29101715079642e-1, 4.38451642766881e-1) rel=1.29015e-17 hits=1828
+   light1(W<0) x=(-1.72798747774587e0, 9.84993859648095e-1, 4.05752457698300e-5) W=-1.43807078527617e-2 W/sum|w|=-1.06699952574242e-1 eig=(-1.81660279571165e-2, 3.78531824103359e-3, 1.43807097160829e-2) ratio=2.08373e-1 V=6.78007028327292e-2 u=(6.26859950255755e-1, 4.21120642917377e-1) rel=2.78462e-17 hits=3194
+   light1(W<0) x=(-1.77597871327570e0, 9.11172125021538e-1, 1.53633750975509e-4) W=-4.33418573548321e-3 W/sum|w|=-3.11716416862739e-2 eig=(-9.56300827769278e-3, 4.33155829958534e-3, 5.23144997810742e-3) ratio=4.52949e-1 V=6.78047897517921e-2 u=(6.08891261730146e-1, 4.21070252163997e-1) rel=4.32831e-16 hits=643
+   CREST(W<0) x=(-1.75481820457967e0, 9.11330300034328e-1, 6.55838303932490e-5) W=-9.47114225639114e-3 W/sum|w|=-6.85076654970519e-2 eig=(-4.96710697167258e-3, -4.50405555659601e-3, 9.47116252826858e-3) ratio=4.75555e-1 V=6.78051512316118e-2 u=(6.16839081111125e-1, 4.24264003262089e-1) rel=9.63958e-17 hits=559
+   CREST(W<0) x=(-1.79067230170801e0, 9.10859523361385e-1, 2.67434932066540e-2) W=-2.64566583862216e-5 W/sum|w|=-1.88425574776045e-4 eig=(-1.35087357803275e-2, -4.85588465174611e-3, 1.83646204320736e-2) ratio=2.64415e-1 V=6.78055082635311e-2 u=(6.03412476718987e-1, 4.18867472720102e-1) rel=6.20310e-17 hits=1396
+   heavy2 x=(-1.79083676310026e0, 9.10856098009007e-1, -2.69465764702170e-2) W=2.62769530056176e-5 W/sum|w|=1.87118842329543e-4 eig=(-1.35574758203962e-2, -4.94371108420641e-3, 1.85011869046027e-2) ratio=2.67210e-1 V=6.78055462662938e-2 u=(6.03351364050999e-1, 4.18842875815346e-1) rel=1.78599e-16 hits=1412
+   CREST(W<0) x=(-1.59469974803203e0, 3.80557590937330e-1, 1.83945771693441e-5) W=-2.70878418868868e-2 W/sum|w|=-1.45343889582211e-1 eig=(-2.05562171088847e-2, -6.53162478060666e-3, 2.70878418894914e-2) ratio=2.41128e-1 V=6.79883955977979e-2 u=(6.40904607413566e-1, 5.06678108302844e-1) rel=3.44236e-16 hits=1873
+SUMMARY in_gadD_m2.txt.tilt1e-5.s1.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 3, W=0: 0] crest points=3 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=1
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.54846e-1 crests=2.41128e-1 ; max rel residual=4.32831e-16 ; min hits=559 ; failed starts=13904
+
+=== c3 in_gadD_m3.txt N=30000 seed=11 K=300  m=3 Q=3.22652863451221e-1 planar=true diam=2.77999876418642e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 0.00000000000000e0) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, 0.00000000000000e0) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, 0.00000000000000e0) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, 0.00000000000000e0) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 0.00000000000000e0) q=4.46703148605752e-5
+   light1(W<0) x=(-7.24571420739046e-1, 2.63184520820425e-1, 0.00000000000000e0) W=-2.32545865322085e-1 W/sum|w|=-2.61162375246469e-1 eig=(-3.72535008463529e-1, 1.39989143141443e-1, 2.32545865322085e-1) ratio=3.75774e-1 V=6.15565143388863e-2 u=(1.12396904251221e0, 8.77301443320369e-1) rel=3.76003e-16 hits=3856
+   light1(W<0) x=(-1.77370148025649e0, -7.51968704870863e-1, 0.00000000000000e0) W=-8.79195462774809e-3 W/sum|w|=-6.45883788944041e-2 eig=(-1.10167331301172e-2, 2.22477850236906e-3, 8.79195462774809e-3) ratio=2.01945e-1 V=6.63420228108743e-2 u=(4.25895971555616e-1, 4.85841277549789e-1) rel=3.67655e-16 hits=3079
+   light1(W<0) x=(-1.81798599077300e0, -7.18214908717805e-1, 0.00000000000000e0) W=-1.31570015161508e-3 W/sum|w|=-9.60577613097178e-3 eig=(-7.07573854563471e-3, 1.31570015161510e-3, 5.76003839401965e-3) ratio=1.85945e-1 V=6.63420698761176e-2 u=(4.24553766104365e-1, 4.77251867749928e-1) rel=6.80479e-17 hits=977
+   light1(W<0) x=(-1.78364819290431e0, -6.73580762022036e-1, 0.00000000000000e0) W=-9.13998910866909e-3 W/sum|w|=-6.62474388835490e-2 eig=(-1.11388031854327e-2, 1.99881407676363e-3, 9.13998910866909e-3) ratio=1.79446e-1 V=6.63421052029753e-2 u=(4.34844596183078e-1, 4.86893289263376e-1) rel=1.29431e-16 hits=2504
+   CREST(W=0) x=(-1.82341532453309e0, -7.18927538765666e-1, -1.63166184387168e-2) W=5.20417042793042e-17 W/sum|w|=3.79191439143978e-16 eig=(-8.31458608312733e-3, -1.89523449037744e-3, 1.02098205735048e-2) ratio=1.85629e-1 V=6.63421552624037e-2 u=(4.23755134882375e-1, 4.75995139530754e-1) rel=2.57803e-16 hits=657
+   CREST(W=0) x=(-1.82341532453308e0, -7.18927538765664e-1, 1.63166184387017e-2) W=5.20417042793042e-18 W/sum|w|=3.79191439143977e-17 eig=(-8.31458608312732e-3, -1.89523449037446e-3, 1.02098205735018e-2) ratio=1.85629e-1 V=6.63421552624038e-2 u=(4.23755134882375e-1, 4.75995139530754e-1) rel=8.13588e-17 hits=693
+   CREST(W<0) x=(-1.79151367861880e0, -7.13914976416670e-1, 0.00000000000000e0) W=-6.79191647305799e-3 W/sum|w|=-4.96826671878792e-2 eig=(-4.81327722930252e-3, -1.97863924375542e-3, 6.79191647305798e-3) ratio=2.91323e-1 V=6.63426973901610e-2 u=(4.28535266791978e-1, 4.83438319006434e-1) rel=3.25110e-17 hits=549
+   light1(W<0) x=(-1.72685705597888e0, 9.88533187449674e-1, 0.00000000000000e0) W=-1.45511906105827e-2 W/sum|w|=-1.08082074271432e-1 eig=(-1.86041644704952e-2, 4.05297385991247e-3, 1.45511906105827e-2) ratio=2.17853e-1 V=6.78263281369664e-2 u=(6.27253189608329e-1, 4.20936504287251e-1) rel=1.51572e-16 hits=2794
+   light1(W<0) x=(-1.72180237177423e0, 8.27342514433287e-1, 0.00000000000000e0) W=-1.59979199584743e-2 W/sum|w|=-1.11490693416756e-1 eig=(-1.88398069200148e-2, 2.84188696154041e-3, 1.59979199584743e-2) ratio=1.50845e-1 V=6.78274441628993e-2 u=(6.28427273809596e-1, 4.37618376463966e-1) rel=1.33436e-16 hits=1573
+   light1(W<0) x=(-1.77563648128523e0, 9.09479329887566e-1, 0.00000000000000e0) W=-4.43480510404209e-3 W/sum|w|=-3.18822998476012e-2 eig=(-9.47256929432024e-3, 4.43480510404209e-3, 5.03776419027812e-3) ratio=4.68173e-1 V=6.78316808354621e-2 u=(6.09011260498828e-1, 4.21279949301778e-1) rel=4.23272e-17 hits=945
+   CREST(W<0) x=(-1.75507134178138e0, 9.08139303570587e-1, 0.00000000000000e0) W=-9.42873355998812e-3 W/sum|w|=-6.81211589499484e-2 eig=(-5.36585237298263e-3, -4.06288118700552e-3, 9.42873355998811e-3) ratio=4.30904e-1 V=6.78320101831100e-2 u=(6.16728825150618e-1, 4.24530084713440e-1) rel=5.18864e-17 hits=513
+   CREST(W=0) x=(-1.79077766980163e0, 9.09664070961217e-1, -2.70314507796519e-2) W=8.47371760433202e-18 W/sum|w|=6.03219768198327e-17 eig=(-1.35191232228417e-2, -4.95751104889692e-3, 1.84766342717386e-2) ratio=2.68312e-1 V=6.78324432482620e-2 u=(6.03367642629105e-1, 4.18961027302869e-1) rel=1.00263e-16 hits=840
+   CREST(W=0) x=(-1.79077766980163e0, 9.09664070961217e-1, 2.70314507796558e-2) W=4.99071812522234e-18 W/sum|w|=3.55274977431482e-17 eig=(-1.35191232228417e-2, -4.95751104889805e-3, 1.84766342717397e-2) ratio=2.68312e-1 V=6.78324432482621e-2 u=(6.03367642629104e-1, 4.18961027302869e-1) rel=2.04810e-16 hits=831
+   CREST(W<0) x=(-1.59444021393110e0, 3.76464713703024e-1, 0.00000000000000e0) W=-2.70685668425640e-2 W/sum|w|=-1.45070190719143e-1 eig=(-2.04348289453005e-2, -6.63373789726347e-3, 2.70685668425641e-2) ratio=2.45072e-1 V=6.80262664694194e-2 u=(6.40412507536268e-1, 5.07123041274508e-1) rel=5.95456e-17 hits=1895
+SUMMARY in_gadD_m3.txt: total=14 n1=7 n2=7 other=0 | degree n1-n2=0 vs sgnQ-(m-2)=0 -> true
+  crests (u-points)=5 [strict W<0: 3, W=0: 2] crest points=7 | light idx1 u-points=7 (strict 7) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-4
+  min|eig|/max|eig| all=1.50845e-1 crests=1.85629e-1 ; max rel residual=3.76003e-16 ; min hits=513 ; failed starts=12494
+
+=== c3 in_gadD_m3.txt.tilt1e-5.s1.txt N=30000 seed=11 K=300  m=3 Q=3.22652863451221e-1 planar=false diam=2.77999876419233e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 3.19295558195909e-6) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, -1.66375081865300e-5) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, -1.94054610929985e-5) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, -1.36718158056198e-5) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 2.61974319987599e-6) q=4.46703148605752e-5
+   light1(W<0) x=(-7.24571420642017e-1, 2.63184520623530e-1, 4.19710841250733e-6) W=-2.32545865304106e-1 W/sum|w|=-2.61162375255919e-1 eig=(-3.72535008462613e-1, 1.39989143158455e-1, 2.32545865304158e-1) ratio=3.75774e-1 V=6.15565143261673e-2 u=(1.12396904240692e0, 8.77301443317342e-1) rel=4.57454e-17 hits=3426
+   light1(W<0) x=(-1.77370148093095e0, -7.51968701834074e-1, 1.33007666889887e-5) W=-8.79195457393453e-3 W/sum|w|=-6.45883784745818e-2 eig=(-1.10167329042662e-2, 2.22477810988870e-3, 8.79195479437748e-3) ratio=2.01945e-1 V=6.63420228077657e-2 u=(4.25895971860430e-1, 4.85841277486027e-1) rel=5.71651e-17 hits=2925
+   light1(W<0) x=(-1.81798614825091e0, -7.18214931241707e-1, 8.48482039238597e-5) W=-1.31566289333715e-3 W/sum|w|=-9.60550364214473e-3 eig=(-7.07577354725480e-3, 1.31556335275543e-3, 5.76021019449940e-3) ratio=1.85925e-1 V=6.63420698689902e-2 u=(4.24553742714532e-1, 4.77251830984908e-1) rel=3.60137e-16 hits=542
+   light1(W<0) x=(-1.78364819211853e0, -6.73580763069790e-1, 1.40682125424288e-5) W=-9.13998918392200e-3 W/sum|w|=-6.62474394352003e-2 eig=(-1.11388033094241e-2, 1.99881391956248e-3, 9.13998938986160e-3) ratio=1.79446e-1 V=6.63421051996449e-2 u=(4.34844596146806e-1, 4.86893289352376e-1) rel=1.31327e-16 hits=2413
+   CREST(W<0) x=(-1.82338824314287e0, -7.18924252917841e-1, 1.62738409920735e-2) W=-6.72071356990975e-6 W/sum|w|=-4.89696960372434e-5 eig=(-8.30824399413458e-3, -1.88189504308891e-3, 1.01901390372235e-2) ratio=1.84678e-1 V=6.63421534778641e-2 u=(4.23759085706328e-1, 4.76001354830326e-1) rel=4.18801e-17 hits=1053
+   heavy2 x=(-1.82344225255610e0, -7.18930803829957e-1, -1.63590560192692e-2) W=6.68426345749526e-6 W/sum|w|=4.87029856491286e-5 eig=(-8.32089391444977e-3, -1.90848829099330e-3, 1.02293822054431e-2) ratio=1.86569e-1 V=6.63421570466225e-2 u=(4.23751206698346e-1, 4.75988959945455e-1) rel=2.43302e-16 hits=1037
+   CREST(W<0) x=(-1.79151367400888e0, -7.13914977023220e-1, 1.76756675398185e-5) W=-6.79191724280040e-3 W/sum|w|=-4.96826728043599e-2 eig=(-4.81327940511768e-3, -1.97863856134339e-3, 6.79191796646103e-3) ratio=2.91323e-1 V=6.63426973867176e-2 u=(4.28535267306753e-1, 4.83438319973880e-1) rel=9.74499e-17 hits=537
+   light1(W<0) x=(-1.72685705533564e0, 9.88533173934227e-1, 4.00089387057019e-5) W=-1.45511908631949e-2 W/sum|w|=-1.08082075671891e-1 eig=(-1.86041646642081e-2, 4.05297209632162e-3, 1.45511925678865e-2) ratio=2.17853e-1 V=6.78263281201673e-2 u=(6.27253189894602e-1, 4.20936505600917e-1) rel=3.96170e-17 hits=2646
+   light1(W<0) x=(-1.72180237432186e0, 8.27342531902542e-1, 3.59019961805005e-5) W=-1.59979195688619e-2 W/sum|w|=-1.11490691655648e-1 eig=(-1.88398064080571e-2, 2.84188556754950e-3, 1.59979208405077e-2) ratio=1.50845e-1 V=6.78274441473896e-2 u=(6.28427273110823e-1, 4.37618374220315e-1) rel=2.36209e-16 hits=1459
+   light1(W<0) x=(-1.77563723485536e0, 9.09479347130517e-1, 1.49912595208497e-4) W=-4.43460299400431e-3 W/sum|w|=-3.18808358933385e-2 eig=(-9.47275149756711e-3, 4.43092907365466e-3, 5.04182242391249e-3) ratio=4.67755e-1 V=6.78316807798974e-2 u=(6.09010978664730e-1, 4.21279832927624e-1) rel=2.43752e-16 hits=543
+   CREST(W<0) x=(-1.75507121776215e0, 9.08139285608325e-1, 6.59013689921556e-5) W=-9.42876100561298e-3 W/sum|w|=-6.81213575894089e-2 eig=(-5.36585570961408e-3, -4.06292614983375e-3, 9.42878185944778e-3) ratio=4.30907e-1 V=6.78320101571842e-2 u=(6.16728871771692e-1, 4.24530105125687e-1) rel=2.04319e-16 hits=449
+   CREST(W<0) x=(-1.79069574793620e0, 9.09663650335651e-1, 2.69310492298734e-2) W=-2.62668987188794e-5 W/sum|w|=-1.86999763666063e-4 eig=(-1.34949068702403e-2, -4.91397708429408e-3, 1.84088839545343e-2) ratio=2.66935e-1 V=6.78324241522194e-2 u=(6.03398074385891e-1, 4.18973484123113e-1) rel=1.78630e-16 hits=1251
+   heavy2 x=(-1.79085896238315e0, 9.09664484477050e-1, -2.71310024229695e-2) W=2.60927255151025e-5 W/sum|w|=1.85733606187524e-4 eig=(-1.35431816196862e-2, -5.00073391480938e-3, 1.85439155344955e-2) ratio=2.69670e-1 V=6.78324624101340e-2 u=(6.03337445705071e-1, 4.18948667038244e-1) rel=1.92829e-16 hits=1263
+   CREST(W<0) x=(-1.59444021387971e0, 3.76464712464034e-1, 1.83480582600623e-5) W=-2.70685668370300e-2 W/sum|w|=-1.45070190704897e-1 eig=(-2.04348289179787e-2, -6.63373792158567e-3, 2.70685668395643e-2) ratio=2.45072e-1 V=6.80262664597597e-2 u=(6.40412507346214e-1, 5.07123041322715e-1) rel=1.66626e-16 hits=1914
+SUMMARY in_gadD_m3.txt.tilt1e-5.s1.txt: total=14 n1=7 n2=7 other=0 | degree n1-n2=0 vs sgnQ-(m-2)=0 -> true
+  crests (u-points)=5 [strict W<0: 5, W=0: 0] crest points=5 | light idx1 u-points=7 (strict 7) | heavy idx1=0 idx2=2
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.50845e-1 crests=1.84678e-1 ; max rel residual=3.60137e-16 ; min hits=449 ; failed starts=12742
+
+=== c3 in_gadD_m4.txt N=30000 seed=11 K=300  m=4 Q=3.22652961888974e-1 planar=true diam=2.77999876418642e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 0.00000000000000e0) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, 0.00000000000000e0) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, 0.00000000000000e0) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, 0.00000000000000e0) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 0.00000000000000e0) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 0.00000000000000e0) q=9.84377537033135e-8
+   light1(W<0) x=(-7.24570978732047e-1, 2.63184632245071e-1, 0.00000000000000e0) W=-2.32546075750118e-1 W/sum|w|=-2.61162348142138e-1 eig=(-3.72535798547780e-1, 1.39989722797662e-1, 2.32546075750118e-1) ratio=3.75775e-1 V=6.15565985814774e-2 u=(1.12396951857019e0, 8.77301686699359e-1) rel=1.24551e-16 hits=3269
+   light1(W<0) x=(-1.77369281096393e0, -7.51982172790026e-1, 0.00000000000000e0) W=-8.79293836569603e-3 W/sum|w|=-6.45956251372012e-2 eig=(-1.10192355137963e-2, 2.22629714810024e-3, 8.79293836569603e-3) ratio=2.02037e-1 V=6.63420855361856e-2 u=(4.25895321581997e-1, 4.85842645491887e-1) rel=9.85754e-17 hits=2881
+   light1(W<0) x=(-1.81798807881007e0, -7.18209349394801e-1, 0.00000000000000e0) W=-1.31534142569301e-3 W/sum|w|=-9.60313970389264e-3 eig=(-7.07604954148800e-3, 1.31534142569301e-3, 5.76070811579502e-3) ratio=1.85886e-1 V=6.63421339293879e-2 u=(4.24554197485973e-1, 4.77251628781273e-1) rel=1.39234e-16 hits=858
+   light1(W<0) x=(-1.78365345368267e0, -6.73601892612249e-1, 0.00000000000000e0) W=-9.13859821490917e-3 W/sum|w|=-6.62377069057390e-2 eig=(-1.11356491850097e-2, 1.99705097010048e-3, 9.13859821490917e-3) ratio=1.79339e-1 V=6.63421712181472e-2 u=(4.34841099166796e-1, 4.86891244149689e-1) rel=1.79100e-16 hits=2265
+   CREST(W=0) x=(-1.82341576159060e0, -7.18922640412303e-1, -1.63146354410255e-2) W=-4.51368935253566e-17 W/sum|w|=-3.28880531981746e-16 eig=(-8.31454828336119e-3, -1.89485799910131e-3, 1.02094062824624e-2) ratio=1.85599e-1 V=6.63422192724985e-2 u=(4.23755695154530e-1, 4.75995246006023e-1) rel=8.34190e-17 hits=652
+   CREST(W=0) x=(-1.82341576159060e0, -7.18922640412303e-1, 1.63146354410221e-2) W=3.11909394176229e-17 W/sum|w|=2.27266254885608e-16 eig=(-8.31454828336126e-3, -1.89485799910067e-3, 1.02094062824619e-2) ratio=1.85599e-1 V=6.63422192724985e-2 u=(4.23755695154530e-1, 4.75995246006023e-1) rel=8.14133e-17 hits=634
+   CREST(W<0) x=(-1.79151441699048e0, -7.13893869567651e-1, 0.00000000000000e0) W=-6.79229981304010e-3 W/sum|w|=-4.96852652625931e-2 eig=(-4.81429437483150e-3, -1.97800543820861e-3, 6.79229981304011e-3) ratio=2.91213e-1 V=6.63427616605530e-2 u=(4.28537898413440e-1, 4.83439041890315e-1) rel=5.52582e-17 hits=505
+   light1(W<0) x=(-1.72662152256825e0, 9.89287716956238e-1, 0.00000000000000e0) W=-1.45695737136202e-2 W/sum|w|=-1.08230274767422e-1 eig=(-1.87110790744882e-2, 4.14150536086799e-3, 1.45695737136202e-2) ratio=2.21340e-1 V=6.78268947645833e-2 u=(6.27334531871286e-1, 4.20896345838332e-1) rel=1.12997e-16 hits=2714
+   light1(W<0) x=(-1.73155241247123e0, 8.42254746373587e-1, 0.00000000000000e0) W=-1.18577152141076e-2 W/sum|w|=-8.19937202754324e-2 eig=(-1.39845045003821e-2, 2.12678928627449e-3, 1.18577152141076e-2) ratio=1.52082e-1 V=6.78306235637066e-2 u=(6.24948212219201e-1, 4.34573343292176e-1) rel=9.11850e-17 hits=1362
+   light1(W<0) x=(-1.72204970708159e0, 8.12976223714851e-1, 0.00000000000000e0) W=-1.32091621227585e-2 W/sum|w|=-8.98801329260396e-2 eig=(-1.59195094636957e-2, 2.71034734093719e-3, 1.32091621227585e-2) ratio=1.70253e-1 V=6.78306350923673e-2 u=(6.27944474444057e-1, 4.38980361901615e-1) rel=1.30824e-16 hits=1424
+   light1(W<0) x=(-1.73387654737222e0, 8.24431181056233e-1, 0.00000000000000e0) W=-3.83068501266571e-3 W/sum|w|=-2.50312094989991e-2 eig=(-7.67310749373119e-3, 3.83068501266571e-3, 3.84242248106546e-3) ratio=4.99235e-1 V=6.78307633108328e-2 u=(6.23631857671370e-1, 4.35918530558479e-1) rel=6.37910e-17 hits=761
+   CREST(W<0) x=(-1.73120140817032e0, 8.25336175394944e-1, 0.00000000000000e0) W=-7.58061375444499e-3 W/sum|w|=-5.05884011420039e-2 eig=(-4.32683623428685e-3, -3.25377752015813e-3, 7.58061375444499e-3) ratio=4.29223e-1 V=6.78307680023568e-2 u=(6.24694636380297e-1, 4.36269396520530e-1) rel=2.76672e-16 hits=478
+   CREST(W=0) x=(-1.73602670696067e0, 8.23668057574461e-1, 3.85890225092586e-3) W=-4.51028103753970e-17 W/sum|w|=-2.88348242849557e-16 eig=(-1.11734537263343e-2, -4.27305903802366e-3, 1.54465127643579e-2) ratio=2.76636e-1 V=6.78307769043725e-2 u=(6.22777465085144e-1, 4.35639475435965e-1) rel=6.59872e-17 hits=449
+   CREST(W=0) x=(-1.73602670696067e0, 8.23668057574464e-1, -3.85890225093106e-3) W=1.94289029309402e-16 W/sum|w|=1.24211550765963e-15 eig=(-1.11734537263339e-2, -4.27305903803271e-3, 1.54465127643666e-2) ratio=2.76636e-1 V=6.78307769043726e-2 u=(6.22777465085143e-1, 4.35639475435965e-1) rel=1.92969e-16 hits=459
+   light1(W<0) x=(-1.77625769422584e0, 9.08378124310753e-1, 0.00000000000000e0) W=-4.13792405377872e-3 W/sum|w|=-2.96991046551543e-2 eig=(-9.45676030716604e-3, 4.13792405377872e-3, 5.31883625338733e-3) ratio=4.37563e-1 V=6.78327233219652e-2 u=(6.08776124367728e-1, 4.21288981081297e-1) rel=1.73812e-16 hits=1034
+   CREST(W<0) x=(-1.75456998300648e0, 9.05523182330020e-1, 0.00000000000000e0) W=-9.40527470943100e-3 W/sum|w|=-6.78193443716358e-2 eig=(-5.72849751829786e-3, -3.67677719113315e-3, 9.40527470943100e-3) ratio=3.90927e-1 V=6.78331083980863e-2 u=(6.16906324544512e-1, 4.24856582654630e-1) rel=2.76577e-16 hits=680
+   CREST(W=0) x=(-1.79042911581966e0, 9.09040947257643e-1, 2.62990953460683e-2) W=-6.50927879305985e-17 W/sum|w|=-4.63040636189260e-16 eig=(-1.33240769425699e-2, -4.72899146077250e-3, 1.80530684033424e-2) ratio=2.61949e-1 V=6.78334001246517e-2 u=(6.03496221914446e-1, 4.19071862865241e-1) rel=1.01624e-16 hits=793
+   CREST(W=0) x=(-1.79042911581966e0, 9.09040947257642e-1, -2.62990953460630e-2) W=-8.18979216041238e-17 W/sum|w|=-5.82584752132354e-16 eig=(-1.33240769425699e-2, -4.72899146077101e-3, 1.80530684033410e-2) ratio=2.61949e-1 V=6.78334001246517e-2 u=(6.03496221914447e-1, 4.19071862865241e-1) rel=1.70392e-16 hits=723
+   CREST(W<0) x=(-1.59446024462396e0, 3.76529162395816e-1, 0.00000000000000e0) W=-2.70664576509373e-2 W/sum|w|=-1.45063782147863e-1 eig=(-2.04369832429037e-2, -6.62947440803367e-3, 2.70664576509373e-2) ratio=2.44933e-1 V=6.80264765740373e-2 u=(6.40414164714096e-1, 5.07112222756684e-1) rel=2.54803e-16 hits=1972
+SUMMARY in_gadD_m4.txt: total=19 n1=9 n2=10 other=0 | degree n1-n2=-1 vs sgnQ-(m-2)=-1 -> true
+  crests (u-points)=7 [strict W<0: 4, W=0: 3] crest points=10 | light idx1 u-points=9 (strict 9) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-5
+  min|eig|/max|eig| all=1.52082e-1 crests=1.85599e-1 ; max rel residual=2.76672e-16 ; min hits=449 ; failed starts=11787
+
+=== c3 in_gadD_m4.txt.tilt1e-5.s1.txt N=30000 seed=11 K=300  m=4 Q=3.22652961888974e-1 planar=false diam=2.77999876419233e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 3.19295558195909e-6) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, -1.66375081865300e-5) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, -1.94054610929985e-5) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, -1.36718158056198e-5) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 2.61974319987599e-6) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 1.03057151132737e-5) q=9.84377537033135e-8
+   light1(W<0) x=(-7.24570978635019e-1, 2.63184632048175e-1, 4.19710727110198e-6) W=-2.32546075732138e-1 W/sum|w|=-2.61162348151589e-1 eig=(-3.72535798546861e-1, 1.39989722814672e-1, 2.32546075732190e-1) ratio=3.75775e-1 V=6.15565985687583e-2 u=(1.12396951846490e0, 8.77301686696331e-1) rel=5.77951e-17 hits=2912
+   light1(W<0) x=(-1.77369281163737e0, -7.51982169755927e-1, 1.32991425230076e-5) W=-8.79293831198363e-3 W/sum|w|=-6.45956247181398e-2 eig=(-1.10192352882850e-2, 2.22629675597856e-3, 8.79293853230639e-3) ratio=2.02037e-1 V=6.63420855330770e-2 u=(4.25895321886595e-1, 4.85842645428245e-1) rel=4.34606e-17 hits=2737
+   light1(W<0) x=(-1.81798823635759e0, -7.18209371957357e-1, 8.48712553488777e-5) W=-1.31530414938531e-3 W/sum|w|=-9.60286708383603e-3 eig=(-7.07608455967891e-3, 1.31520457286769e-3, 5.76087998681120e-3) ratio=1.85866e-1 V=6.63421339222593e-2 u=(4.24554174082068e-1, 4.77251591998848e-1) rel=4.30403e-17 hits=506
+   light1(W<0) x=(-1.78365345289668e0, -6.73601893661770e-1, 1.40698107665601e-5) W=-9.13859829015669e-3 W/sum|w|=-6.62377074573764e-2 eig=(-1.11356493089498e-2, 1.99705081271081e-3, 9.13859849623896e-3) ratio=1.79339e-1 V=6.63421712148168e-2 u=(4.34841099130318e-1, 4.86891244238661e-1) rel=7.37089e-18 hits=2166
+   CREST(W<0) x=(-1.82338867737288e0, -7.18919350333052e-1, 1.62718467350815e-2) W=-6.72156006054783e-6 W/sum|w|=-4.89758060535581e-5 eig=(-8.30820544740668e-3, -1.88151596156961e-3, 1.01897214089763e-2) ratio=1.84648e-1 V=6.63422174881703e-2 u=(4.23759646894796e-1, 4.76001462126698e-1) rel=5.39169e-17 hits=946
+   heavy2 x=(-1.82344269237019e0, -7.18925909671865e-1, -1.63570840624053e-2) W=6.68509173708253e-6 W/sum|w|=4.87089630771128e-5 eig=(-8.32085684481561e-3, -1.90811433997971e-3, 1.02289711847953e-2) ratio=1.86540e-1 V=6.63422210565070e-2 u=(4.23751766068104e-1, 4.75989065617218e-1) rel=2.39272e-17 hits=983
+   CREST(W<0) x=(-1.79151441238311e0, -7.13893870167271e-1, 1.76751319024309e-5) W=-6.79230058250522e-3 W/sum|w|=-4.96852708769658e-2 eig=(-4.81429654925099e-3, -1.97800475675511e-3, 6.79230130600607e-3) ratio=2.91213e-1 V=6.63427616571097e-2 u=(4.28537898928789e-1, 4.83439042857475e-1) rel=3.99672e-16 hits=499
+   light1(W<0) x=(-1.72662152188096e0, 9.89287703830654e-1, 3.99267233417144e-5) W=-1.45695739682855e-2 W/sum|w|=-1.08230276194900e-1 eig=(-1.87110792939526e-2, 4.14150364327391e-3, 1.45695756506787e-2) ratio=2.21340e-1 V=6.78268947478185e-2 u=(6.27334532172356e-1, 4.20896347120555e-1) rel=1.77154e-16 hits=2568
+   light1(W<0) x=(-1.73155239197993e0, 8.42254733291752e-1, 4.67162223397286e-5) W=-1.18577243248191e-2 W/sum|w|=-8.19937855214725e-2 eig=(-1.39845200454028e-2, 2.12677793469160e-3, 1.18577421107112e-2) ratio=1.52081e-1 V=6.78306235453906e-2 u=(6.24948219704496e-1, 4.34573347716810e-1) rel=9.32786e-17 hits=1189
+   light1(W<0) x=(-1.72204972579320e0, 8.12976277605792e-1, 4.06455918413373e-5) W=-1.32091559833854e-2 W/sum|w|=-8.98800918415073e-2 eig=(-1.59194975908535e-2, 2.71032219731848e-3, 1.32091753935350e-2) ratio=1.70252e-1 V=6.78306350761189e-2 u=(6.27944468451530e-1, 4.38980353398200e-1) rel=1.19636e-16 hits=1324
+   light1(W<0) x=(-1.73387907314978e0, 8.24430267495057e-1, 1.20618459510243e-4) W=-3.82664580075853e-3 W/sum|w|=-2.50042419593106e-2 eig=(-7.67676750341883e-3, 3.65188075545737e-3, 4.02488674796143e-3) ratio=4.75706e-1 V=6.78307632772299e-2 u=(6.23630852716497e-1, 4.35918204288173e-1) rel=1.34927e-16 hits=410
+   CREST(W<0) x=(-1.73120091527619e0, 8.25336307180430e-1, 6.56151193592712e-5) W=-7.58120934780960e-3 W/sum|w|=-5.05925412890923e-2 eig=(-4.32631873253068e-3, -3.25533510730937e-3, 7.58165383984004e-3) ratio=4.29370e-1 V=6.78307679804427e-2 u=(6.24694831165765e-1, 4.36269464285449e-1) rel=8.40617e-17 hits=445
+   CREST(W<0) x=(-1.73597016853304e0, 8.23687648520281e-1, 3.80714534408393e-3) W=-1.11754259910378e-4 W/sum|w|=-7.14916587575131e-4 eig=(-1.10706361524459e-2, -4.08716066452147e-3, 1.51577968169673e-2) ratio=2.69641e-1 V=6.78307752695901e-2 u=(6.22799894033219e-1, 4.35646852528359e-1) rel=2.74166e-16 hits=727
+   heavy2 x=(-1.73608119377544e0, 8.23649202037627e-1, -3.90782577890086e-3) W=1.08325165914505e-4 W/sum|w|=6.92108191233951e-4 eig=(-1.12731515365064e-2, -4.45285488401705e-3, 1.57260064205234e-2) ratio=2.83152e-1 V=6.78307785444220e-2 u=(6.22755852214944e-1, 4.35632364158918e-1) rel=2.23268e-16 hits=732
+   light1(W<0) x=(-1.77625851639267e0, 9.08378178038807e-1, 1.60794734790492e-4) W=-4.13770283471083e-3 W/sum|w|=-2.96975060023416e-2 eig=(-9.45696426529398e-3, 4.13553228375956e-3, 5.32143198153439e-3) ratio=4.37300e-1 V=6.78327232627234e-2 u=(6.08775817129116e-1, 4.21288850765240e-1) rel=5.14192e-17 hits=613
+   CREST(W<0) x=(-1.75456986529589e0, 9.05523152468564e-1, 6.58096812722200e-5) W=-9.40530070604765e-3 W/sum|w|=-6.78195317750362e-2 eig=(-5.72852483037435e-3, -3.67679615636527e-3, 9.40532098673964e-3) ratio=3.90927e-1 V=6.78331083722652e-2 u=(6.16906368717037e-1, 4.24856603276086e-1) rel=1.46625e-16 hits=632
+   CREST(W<0) x=(-1.79034431079724e0, 9.09038204140890e-1, 2.61930357205838e-2) W=-2.69391445974660e-5 W/sum|w|=-1.91646363243959e-4 eig=(-1.32986869412070e-2, -4.68381537362654e-3, 1.79825023148335e-2) ratio=2.60465e-1 V=6.78333815952794e-2 u=(6.03527722793829e-1, 4.19084978780385e-1) rel=5.91585e-17 hits=1211
+   heavy2 x=(-1.79051321608081e0, 9.09043656299433e-1, -2.64041720514704e-2) W=2.67444072128100e-5 W/sum|w|=1.90234297759106e-4 eig=(-1.33492851222808e-2, -4.77381286174160e-3, 1.81230979840224e-2) ratio=2.63410e-1 V=6.78334187236846e-2 u=(6.03464983924028e-1, 4.19058857561964e-1) rel=7.11130e-17 hits=1131
+   CREST(W<0) x=(-1.59446024457232e0, 3.76529161156215e-1, 1.83497196860788e-5) W=-2.70664576454271e-2 W/sum|w|=-1.45063782133681e-1 eig=(-2.04369832155623e-2, -6.62947443240371e-3, 2.70664576479661e-2) ratio=2.44933e-1 V=6.80264765643773e-2 u=(6.40414164524065e-1, 5.07112222805010e-1) rel=1.05107e-16 hits=2005
+SUMMARY in_gadD_m4.txt.tilt1e-5.s1.txt: total=19 n1=9 n2=10 other=0 | degree n1-n2=-1 vs sgnQ-(m-2)=-1 -> true
+  crests (u-points)=7 [strict W<0: 7, W=0: 0] crest points=7 | light idx1 u-points=9 (strict 9) | heavy idx1=0 idx2=3
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.52081e-1 crests=1.84648e-1 ; max rel residual=3.99672e-16 ; min hits=410 ; failed starts=11964
+
+=== c3 in_gadD_m5.txt N=30000 seed=11 K=300  m=5 Q=3.22653004185998e-1 planar=true diam=2.77999876418642e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 0.00000000000000e0) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, 0.00000000000000e0) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, 0.00000000000000e0) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, 0.00000000000000e0) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 0.00000000000000e0) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 0.00000000000000e0) q=9.84377537033135e-8
+  site 6: (-1.75450498773816e0, -6.79804236136770e-1, 0.00000000000000e0) q=4.22970236286120e-8
+   light1(W<0) x=(-7.24570859995591e-1, 2.63184598117915e-1, 0.00000000000000e0) W=-2.32546125690487e-1 W/sum|w|=-2.61162331340479e-1 eig=(-3.72535986720703e-1, 1.39989861030216e-1, 2.32546125690486e-1) ratio=3.75775e-1 V=6.15566288710661e-2 u=(1.12396958594796e0, 8.77301778151850e-1) rel=1.18585e-16 hits=2960
+   light1(W<0) x=(-1.77225179515754e0, -7.53930878713935e-1, 0.00000000000000e0) W=-8.86456174983513e-3 W/sum|w|=-6.50734124752559e-2 eig=(-1.13827148111776e-2, 2.51815306134248e-3, 8.86456174983513e-3) ratio=2.21226e-1 V=6.63426460547496e-2 u=(4.25824709421399e-1, 4.86083578017627e-1) rel=6.88619e-17 hits=3333
+   light1(W<0) x=(-1.81917669205595e0, -7.17979855503845e-1, 0.00000000000000e0) W=-9.07998934033464e-4 W/sum|w|=-6.61951670278934e-3 eig=(-7.42913607075575e-3, 9.07998934033476e-4, 6.52113713672226e-3) ratio=1.22221e-1 V=6.63427004949079e-2 u=(4.24429917710052e-1, 4.76994927723785e-1) rel=3.14671e-16 hits=1282
+   CREST(W=0) x=(-1.82298145395629e0, -7.18578631260679e-1, 1.41163138179048e-2) W=2.53567783090047e-17 W/sum|w|=1.84623690660712e-16 eig=(-8.29242993610812e-3, -1.43250866230337e-3, 9.72493859841154e-3) ratio=1.47303e-1 V=6.63427451563186e-2 u=(4.23857226687703e-1, 4.76109732150901e-1) rel=1.60456e-17 hits=546
+   CREST(W=0) x=(-1.82298145395629e0, -7.18578631260679e-1, -1.41163138178941e-2) W=1.78893358460108e-18 W/sum|w|=1.30252951187675e-17 eig=(-8.29242993610812e-3, -1.43250866230146e-3, 9.72493859840957e-3) ratio=1.47303e-1 V=6.63427451563186e-2 u=(4.23857226687703e-1, 4.76109732150901e-1) rel=4.22764e-17 hits=518
+   light1(W<0) x=(-1.78538635339787e0, -6.96748862087291e-1, 0.00000000000000e0) W=-7.18368667555125e-3 W/sum|w|=-5.19060393748695e-2 eig=(-7.41157691807875e-3, 2.27890242527551e-4, 7.18368667555125e-3) ratio=3.07479e-2 V=6.63436744783399e-2 u=(4.31572185943524e-1, 4.85567901936152e-1) rel=2.15865e-16 hits=548
+   CREST(W<0) x=(-1.78689833439007e0, -7.01418743970093e-1, 0.00000000000000e0) W=-7.09205478046571e-3 W/sum|w|=-5.14098929910621e-2 eig=(-6.84540362233771e-3, -2.46651158128008e-4, 7.09205478046571e-3) ratio=3.47785e-2 V=6.63436754342986e-2 u=(4.30762729495142e-1, 4.85025408389991e-1) rel=7.95635e-17 hits=418
+   light1(W<0) x=(-1.77757996880366e0, -6.65729308321380e-1, 0.00000000000000e0) W=-7.92907633785793e-3 W/sum|w|=-5.63145696804268e-2 eig=(-9.79365918258773e-3, 1.86458284472985e-3, 7.92907633785793e-3) ratio=1.90387e-1 V=6.63437075802978e-2 u=(4.36709918986872e-1, 4.88618815136904e-1) rel=1.35190e-16 hits=2440
+   light1(W<0) x=(-1.77095312931299e0, -6.77938846023369e-1, 0.00000000000000e0) W=-1.05216820216919e-3 W/sum|w|=-7.08993970625326e-3 eig=(-7.35366278075319e-3, 1.05216820216920e-3, 6.30149457858394e-3) ratio=1.43081e-1 V=6.63437236261593e-2 u=(4.35989900004974e-1, 4.89708628063099e-1) rel=2.93047e-16 hits=797
+   CREST(W=0) x=(-1.77012579804454e0, -6.78058612864888e-1, 2.60476195706519e-3) W=2.94902990916057e-17 W/sum|w|=1.97104000135158e-16 eig=(-8.46516104011890e-3, -1.65151855491510e-3, 1.01166795950340e-2) ratio=1.63247e-1 V=6.63437254329218e-2 u=(4.36085934722643e-1, 4.89899205115203e-1) rel=1.36179e-16 hits=383
+   CREST(W=0) x=(-1.77012579804454e0, -6.78058612864890e-1, -2.60476195706263e-3) W=-3.81639164714898e-17 W/sum|w|=-2.55075764880793e-16 eig=(-8.46516104011870e-3, -1.65151855491224e-3, 1.01166795950309e-2) ratio=1.63247e-1 V=6.63437254329218e-2 u=(4.36085934722643e-1, 4.89899205115202e-1) rel=8.02512e-17 hits=395
+   CREST(W<0) x=(-1.77673743318081e0, -6.77134701901925e-1, 0.00000000000000e0) W=-6.02636370315483e-3 W/sum|w|=-4.23518621263202e-2 eig=(-4.10931391414466e-3, -1.91704978901019e-3, 6.02636370315483e-3) ratio=3.18111e-1 V=6.63437522435793e-2 u=(4.35312273872510e-1, 4.88376046693291e-1) rel=1.95107e-16 hits=455
+   light1(W<0) x=(-1.72662036108562e0, 9.89291070888274e-1, 0.00000000000000e0) W=-1.45697420357996e-2 W/sum|w|=-1.08231627014314e-1 eig=(-1.87114906077281e-2, 4.14174857192854e-3, 1.45697420357996e-2) ratio=2.21348e-1 V=6.78269201023603e-2 u=(6.27334938206081e-1, 4.20896184070656e-1) rel=7.12138e-17 hits=2514
+   light1(W<0) x=(-1.73155385043813e0, 8.42263096264897e-1, 0.00000000000000e0) W=-1.18586049020797e-2 W/sum|w|=-8.20008085934820e-2 eig=(-1.39861573468102e-2, 2.12755244473049e-3, 1.18586049020797e-2) ratio=1.52118e-1 V=6.78306513498173e-2 u=(6.24947826948655e-1, 4.34572300368999e-1) rel=1.88222e-16 hits=1059
+   light1(W<0) x=(-1.72205317518845e0, 8.12981204215423e-1, 0.00000000000000e0) W=-1.32074799321435e-2 W/sum|w|=-8.98683087393381e-2 eig=(-1.59167444933994e-2, 2.70926456125588e-3, 1.32074799321435e-2) ratio=1.70215e-1 V=6.78306634200164e-2 u=(6.27943252837660e-1, 4.38979299839309e-1) rel=4.67484e-17 hits=1366
+   light1(W<0) x=(-1.73387424436288e0, 8.24429549181225e-1, 0.00000000000000e0) W=-3.83350313010371e-3 W/sum|w|=-2.50499863362159e-2 eig=(-7.67073029692787e-3, 3.83350313010371e-3, 3.83722716682417e-3) ratio=4.99757e-1 V=6.78307914268238e-2 u=(6.23632710322358e-1, 4.35919065013627e-1) rel=5.70585e-17 hits=701
+   CREST(W<0) x=(-1.73120189984726e0, 8.25331730688665e-1, 0.00000000000000e0) W=-7.57878563536050e-3 W/sum|w|=-5.05755454547056e-2 eig=(-4.32884494100036e-3, -3.24994069436017e-3, 7.57878563536050e-3) ratio=4.28821e-1 V=6.78307961007436e-2 u=(6.24694333244786e-1, 4.36269745872139e-1) rel=1.25345e-16 hits=443
+   CREST(W=0) x=(-1.73602636366893e0, 8.23666503478059e-1, -3.85978756276879e-3) W=-1.61181671231172e-16 W/sum|w|=-1.03045475381059e-15 eig=(-1.11735906571587e-2, -4.27462838044923e-3, 1.54482190376079e-2) ratio=2.76707e-1 V=6.78308050350617e-2 u=(6.22777557813014e-1, 4.35639680785002e-1) rel=1.82350e-17 hits=442
+   CREST(W=0) x=(-1.73602636366893e0, 8.23666503478060e-1, 3.85978756276850e-3) W=-3.45468740284771e-17 W/sum|w|=-2.20862523015304e-16 eig=(-1.11735906571587e-2, -4.27462838044882e-3, 1.54482190376075e-2) ratio=2.76707e-1 V=6.78308050350618e-2 u=(6.22777557813013e-1, 4.35639680785002e-1) rel=7.15626e-17 hits=432
+   light1(W<0) x=(-1.77625797349785e0, 9.08376366176457e-1, 0.00000000000000e0) W=-4.13783733718654e-3 W/sum|w|=-2.96984562834216e-2 eig=(-9.45685297339442e-3, 4.13783733718654e-3, 5.31901563620783e-3) ratio=4.37549e-1 V=6.78327499518291e-2 u=(6.08776012938597e-1, 4.21289102978907e-1) rel=4.06638e-17 hits=927
+   CREST(W<0) x=(-1.75456916391080e0, 9.05519383765773e-1, 0.00000000000000e0) W=-9.40544053439789e-3 W/sum|w|=-6.78204367097419e-2 eig=(-5.72922443304790e-3, -3.67621610135000e-3, 9.40544053439789e-3) ratio=3.90861e-1 V=6.78331350784262e-2 u=(6.16906615849606e-1, 4.24857070835759e-1) rel=3.33519e-16 hits=597
+   CREST(W=0) x=(-1.79042908176417e0, 9.09039690004644e-1, -2.62989491922976e-2) W=-3.40694849359156e-18 W/sum|w|=-2.42354775727880e-17 eig=(-1.33240724867614e-2, -4.72894421821139e-3, 1.80530167049728e-2) ratio=2.61948e-1 V=6.78334267354535e-2 u=(6.03496229814485e-1, 4.19071983783777e-1) rel=2.45429e-17 hits=669
+   CREST(W=0) x=(-1.79042908176417e0, 9.09039690004642e-1, 2.62989491922878e-2) W=-4.85639193467761e-17 W/sum|w|=-3.45461570783750e-16 eig=(-1.33240724867614e-2, -4.72894421820863e-3, 1.80530167049700e-2) ratio=2.61948e-1 V=6.78334267354535e-2 u=(6.03496229814485e-1, 4.19071983783778e-1) rel=3.08777e-16 hits=700
+   CREST(W<0) x=(-1.59445956825886e0, 3.76524071000486e-1, 0.00000000000000e0) W=-2.70664555072072e-2 W/sum|w|=-1.45063485675601e-1 eig=(-2.04368646243507e-2, -6.62959088285645e-3, 2.70664555072072e-2) ratio=2.44938e-1 V=6.80265161636721e-2 u=(6.40413686226720e-1, 5.07112860313919e-1) rel=1.75246e-16 hits=2071
+SUMMARY in_gadD_m5.txt: total=24 n1=11 n2=13 other=0 | degree n1-n2=-2 vs sgnQ-(m-2)=-2 -> true
+  crests (u-points)=9 [strict W<0: 5, W=0: 4] crest points=13 | light idx1 u-points=11 (strict 11) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-6
+  min|eig|/max|eig| all=3.07479e-2 crests=3.47785e-2 ; max rel residual=3.33519e-16 ; min hits=383 ; failed starts=11204
+
+=== c3 in_gadD_m5.txt.tilt1e-5.s1.txt N=30000 seed=11 K=300  m=5 Q=3.22653004185998e-1 planar=false diam=2.77999876419233e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 3.19295558195909e-6) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, -1.66375081865300e-5) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, -1.94054610929985e-5) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, -1.36718158056198e-5) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 2.61974319987599e-6) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 1.03057151132737e-5) q=9.84377537033135e-8
+  site 6: (-1.75450498773816e0, -6.79804236136770e-1, -1.82462000369840e-5) q=4.22970236286120e-8
+   light1(W<0) x=(-7.24570859898566e-1, 2.63184597921019e-1, 4.19710694435859e-6) W=-2.32546125672505e-1 W/sum|w|=-2.61162331349929e-1 eig=(-3.72535986719778e-1, 1.39989861047222e-1, 2.32546125672556e-1) ratio=3.75775e-1 V=6.15566288583471e-2 u=(1.12396958584267e0, 8.77301778148820e-1) rel=1.54698e-16 hits=2658
+   light1(W<0) x=(-1.77225179596504e0, -7.53930875560502e-1, 1.33734562827866e-5) W=-8.86456169382047e-3 W/sum|w|=-6.50734120475064e-2 eig=(-1.13827145677896e-2, 2.51815259920345e-3, 8.86456196858622e-3) ratio=2.21226e-1 V=6.63426460516129e-2 u=(4.25824709724860e-1, 4.86083577929079e-1) rel=8.20756e-17 hits=3176
+   light1(W<0) x=(-1.81917699599582e0, -7.17979907898068e-1, 1.24392889923856e-4) W=-9.07927967318914e-4 W/sum|w|=-6.61899877627055e-3 eig=(-7.42920364387923e-3, 9.07759119724054e-4, 6.52144452415516e-3) ratio=1.22188e-1 V=6.63427004854746e-2 u=(4.24429871386500e-1, 4.76994856474949e-1) rel=8.80769e-17 hits=945
+   CREST(W<0) x=(-1.82294902916082e0, -7.18573939660841e-1, 1.40547098745988e-2) W=-7.90014979510556e-6 W/sum|w|=-5.75220084960190e-5 eig=(-8.28492528657203e-3, -1.41534011584881e-3, 9.70026540242085e-3) ratio=1.45907e-1 V=6.63427435900426e-2 u=(4.23862055491077e-1, 4.76117221822105e-1) rel=6.26058e-17 hits=836
+   heavy2 x=(-1.82301357838071e0, -7.18583273536918e-1, -1.41770993277849e-2) W=7.82966570525729e-6 W/sum|w|=5.70074022917541e-5 eig=(-8.29986758109711e-3, -1.44949406685964e-3, 9.74936164795675e-3) ratio=1.48676e-1 V=6.63427467243438e-2 u=(4.23852443354186e-1, 4.76102312734228e-1) rel=3.52091e-16 hits=834
+   light1(W<0) x=(-1.78538630522429e0, -6.96748715949612e-1, 1.96974032072920e-5) W=-7.18368995172874e-3 W/sum|w|=-5.19060579094643e-2 eig=(-7.41159343746777e-3, 2.27899802502065e-4, 7.18369363496576e-3) ratio=3.07491e-2 V=6.63436744743856e-2 u=(4.31572211418502e-1, 4.85567919021785e-1) rel=2.02476e-16 hits=449
+   CREST(W<0) x=(-1.78689836061014e0, -7.01418830324329e-1, 1.91625392938985e-5) W=-7.09205355370027e-3 W/sum|w|=-5.14098872413732e-2 eig=(-6.84539297841283e-3, -2.46662803455737e-4, 7.09205578186848e-3) ratio=3.47802e-2 V=6.63436754304825e-2 u=(4.30762714770773e-1, 4.85025398679381e-1) rel=5.47578e-17 hits=421
+   light1(W<0) x=(-1.77757998035515e0, -6.65729364378689e-1, 2.13682312966302e-5) W=-7.92907564633834e-3 W/sum|w|=-5.63145665922257e-2 eig=(-9.79365462608176e-3, 1.86455809003823e-3, 7.92909653604352e-3) ratio=1.90384e-1 V=6.63437075756972e-2 u=(4.36709909948883e-1, 4.88618810197359e-1) rel=2.24178e-16 hits=2339
+   light1(W<0) x=(-1.77094137594051e0, -6.77940572136475e-1, 2.87398598169908e-4) W=-1.03801897021463e-3 W/sum|w|=-6.99382069939527e-3 eig=(-7.36866301369616e-3, 1.00255762050772e-3, 6.36610539318843e-3) ratio=1.36057e-1 V=6.63437235796519e-2 u=(4.35991261634769e-1, 4.89711333740342e-1) rel=5.58802e-17 hits=435
+   CREST(W<0) x=(-1.77022346776545e0, -6.78044666624427e-1, 2.42435361363207e-3) W=-1.30406986658570e-4 W/sum|w|=-8.72472443375934e-4 eig=(-8.32780538487115e-3, -1.36968421612556e-3, 9.69748960099674e-3) ratio=1.41241e-1 V=6.63437246295869e-2 u=(4.36074576537155e-1, 4.89876693260004e-1) rel=3.38203e-16 hits=599
+   heavy2 x=(-1.77003973463104e0, -6.78070856720980e-1, -2.75844571540066e-3) W=1.16362227662595e-4 W/sum|w|=7.77036590735373e-4 eig=(-8.58763551005950e-3, -1.89700302331944e-3, 1.04846385333788e-2) ratio=1.80932e-1 V=6.63437262870790e-2 u=(4.36095948076032e-1, 4.89919044987746e-1) rel=2.75403e-16 hits=662
+   CREST(W<0) x=(-1.77673757945808e0, -6.77134691522348e-1, 3.26535678630436e-5) W=-6.02645147039228e-3 W/sum|w|=-4.23525137515125e-2 eig=(-4.10960928850939e-3, -1.91695006955072e-3, 6.02655935806014e-3) ratio=3.18084e-1 V=6.63437522373194e-2 u=(4.35312255386225e-1, 4.88376012548359e-1) rel=1.07954e-16 hits=444
+   light1(W<0) x=(-1.72662036039823e0, 9.89291057764199e-1, 3.99261910921584e-5) W=-1.45697422904734e-2 W/sum|w|=-1.08231628441908e-1 eig=(-1.87114908272522e-2, 4.14174685453288e-3, 1.45697439727193e-2) ratio=2.21348e-1 V=6.78269200855960e-2 u=(6.27334938507186e-1, 4.20896185352749e-1) rel=1.78134e-16 hits=2367
+   light1(W<0) x=(-1.73155382996147e0, 8.42263083224328e-1, 4.67141813589212e-5) W=-1.18586140091219e-2 W/sum|w|=-8.20008738161147e-2 eig=(-1.39861728847126e-2, 2.12754110678765e-3, 1.18586317779249e-2) ratio=1.52117e-1 V=6.78306513315015e-2 u=(6.24947834429148e-1, 4.34572304787247e-1) rel=6.39748e-17 hits=908
+   light1(W<0) x=(-1.72205319392417e0, 8.12981258155231e-1, 4.06499747070757e-5) W=-1.32074737823789e-2 W/sum|w|=-8.98682675827882e-2 eig=(-1.59167325992417e-2, 2.70923938759334e-3, 1.32074932116483e-2) ratio=1.70213e-1 V=6.78306634037669e-2 u=(6.27943246836962e-1, 4.38979291327135e-1) rel=4.71270e-17 hits=1276
+   light1(W<0) x=(-1.73387676948532e0, 8.24428637047719e-1, 1.20536184880606e-4) W=-3.82946614114900e-3 W/sum|w|=-2.50230328526518e-2 eig=(-7.67438817717448e-3, 3.65107049271740e-3, 4.02331768445713e-3) ratio=4.75747e-1 V=6.78307913932385e-2 u=(6.23631705657000e-1, 4.35918738713023e-1) rel=2.10472e-16 hits=411
+   CREST(W<0) x=(-1.73120140584877e0, 8.25331862332451e-1, 6.56281545905748e-5) W=-7.57938251776467e-3 W/sum|w|=-5.05796944558526e-2 eig=(-4.32832674593202e-3, -3.25150089275944e-3, 7.57982763869145e-3) ratio=4.28968e-1 V=6.78307960788268e-2 u=(6.24694528456491e-1, 4.36269813831932e-1) rel=5.76333e-17 hits=404
+   CREST(W<0) x=(-1.73596983519645e0, 8.23686075119542e-1, 3.80806591124186e-3) W=-1.11726808832320e-4 W/sum|w|=-7.14740144513603e-4 eig=(-1.10707990415634e-2, -4.08880491618445e-3, 1.51596039577478e-2) ratio=2.69717e-1 V=6.78308033999016e-2 u=(6.22799982411696e-1, 4.35647058108129e-1) rel=9.59855e-17 hits=671
+   heavy2 x=(-1.73608084225172e0, 8.23647665876525e-1, -3.90867966869506e-3) W=1.08301213230865e-4 W/sum|w|=6.91954565953321e-4 eig=(-1.12732657587207e-2, -4.45435750367934e-3, 1.57276232624001e-2) ratio=2.83219e-1 V=6.78308066754749e-2 u=(6.22755948588595e-1, 4.35632569126720e-1) rel=1.97495e-16 hits=676
+   light1(W<0) x=(-1.77625879567325e0, 9.08376419943199e-1, 1.60798300962678e-4) W=-4.13761611523599e-3 W/sum|w|=-2.96968576117603e-2 eig=(-9.45705693261420e-3, 4.13544595138170e-3, 5.32161098123250e-3) ratio=4.37287e-1 V=6.78327498925861e-2 u=(6.08775705696995e-1, 4.21288972657775e-1) rel=5.95249e-17 hits=548
+   CREST(W<0) x=(-1.75456904620779e0, 9.05519353886963e-1, 6.58083576835935e-5) W=-9.40546652914407e-3 W/sum|w|=-6.78206240987342e-2 eig=(-5.72925175505300e-3, -3.67623505304955e-3, 9.40548680810254e-3) ratio=3.90861e-1 V=6.78331350526055e-2 u=(6.16906660019184e-1, 4.24857091457774e-1) rel=2.69687e-16 hits=548
+   CREST(W<0) x=(-1.79034427621906e0, 9.09036944448770e-1, 2.61928882079909e-2) W=-2.69392982562999e-5 W/sum|w|=-1.91647359568509e-4 eig=(-1.32986824061400e-2, -4.68376764896162e-3, 1.79824500551016e-2) ratio=2.60463e-1 V=6.78334082061835e-2 u=(6.03527730878001e-1, 4.19085100013863e-1) rel=3.71593e-17 hits=1077
+   heavy2 x=(-1.79051318253107e0, 9.09042401458323e-1, -2.64040272209534e-2) W=2.67445559727097e-5 W/sum|w|=1.90235260042281e-4 eig=(-1.33492807418511e-2, -4.77376608883602e-3, 1.81230468306871e-2) ratio=2.63409e-1 V=6.78334453343852e-2 u=(6.03464991646121e-1, 4.19058978170777e-1) rel=1.29945e-16 hits=1047
+   CREST(W<0) x=(-1.59445956820722e0, 3.76524069760896e-1, 1.83496801590430e-5) W=-2.70664555016962e-2 W/sum|w|=-1.45063485661417e-1 eig=(-2.04368645970098e-2, -6.62959090722538e-3, 2.70664555042352e-2) ratio=2.44938e-1 V=6.80265161540120e-2 u=(6.40413686036686e-1, 5.07112860362241e-1) rel=1.31354e-16 hits=2111
+SUMMARY in_gadD_m5.txt.tilt1e-5.s1.txt: total=24 n1=11 n2=13 other=0 | degree n1-n2=-2 vs sgnQ-(m-2)=-2 -> true
+  crests (u-points)=9 [strict W<0: 9, W=0: 0] crest points=9 | light idx1 u-points=11 (strict 11) | heavy idx1=0 idx2=4
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=3.07491e-2 crests=3.47802e-2 ; max rel residual=3.52091e-16 ; min hits=404 ; failed starts=11358
+
+=== c3 in_gadD_m6.txt N=30000 seed=11 K=300  m=6 Q=3.22653052028693e-1 planar=true diam=2.77999876418642e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 0.00000000000000e0) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, 0.00000000000000e0) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, 0.00000000000000e0) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, 0.00000000000000e0) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 0.00000000000000e0) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 0.00000000000000e0) q=9.84377537033135e-8
+  site 6: (-1.75450498773816e0, -6.79804236136770e-1, 0.00000000000000e0) q=4.22970236286120e-8
+  site 7: (-1.70148376962654e0, 9.82199617784831e-1, 0.00000000000000e0) q=4.78426948852773e-8
+   light1(W<0) x=(-7.24570679266680e-1, 2.63184657916912e-1, 0.00000000000000e0) W=-2.32546211846952e-1 W/sum|w|=-2.61162320464836e-1 eig=(-3.72536303204878e-1, 1.39990091357925e-1, 2.32546211846952e-1) ratio=3.75776e-1 V=6.15566683130618e-2 u=(1.12396979404938e0, 8.77301871869525e-1) rel=9.14006e-17 hits=2669
+   light1(W<0) x=(-1.77224879062287e0, -7.53935590627611e-1, 0.00000000000000e0) W=-8.86491137759461e-3 W/sum|w|=-6.50759913440125e-2 eig=(-1.13835860422644e-2, 2.51867466466981e-3, 8.86491137759461e-3) ratio=2.21255e-1 V=6.63426735889328e-2 u=(4.25824477474545e-1, 4.86084049159265e-1) rel=6.85061e-17 hits=3045
+   light1(W<0) x=(-1.81917757271642e0, -7.17977803266259e-1, 0.00000000000000e0) W=-9.07833989437445e-4 W/sum|w|=-6.61830920085030e-3 eig=(-7.42930269223456e-3, 9.07833989437445e-4, 6.52146870279713e-3) ratio=1.22196e-1 V=6.63427285675345e-2 u=(4.24430062552869e-1, 4.76994814914217e-1) rel=2.10397e-16 hits=1187
+   CREST(W=0) x=(-1.82298160303649e0, -7.18576693462583e-1, -1.41151679836620e-2) W=2.22803248660751e-17 W/sum|w|=1.62223831993274e-16 eig=(-8.29243155173255e-3, -1.43230278144311e-3, 9.72473433317568e-3) ratio=1.47285e-1 V=6.63427732137548e-2 u=(4.23857451767984e-1, 4.76109779913758e-1) rel=4.10730e-17 hits=447
+   CREST(W=0) x=(-1.82298160303649e0, -7.18576693462583e-1, 1.41151679836487e-2) W=1.45009724464221e-18 W/sum|w|=1.05582092362995e-17 eig=(-8.29243155173252e-3, -1.43230278144077e-3, 9.72473433317325e-3) ratio=1.47285e-1 V=6.63427732137548e-2 u=(4.23857451767984e-1, 4.76109779913759e-1) rel=3.10848e-16 hits=511
+   light1(W<0) x=(-1.78541059749143e0, -6.96816970575268e-1, 0.00000000000000e0) W=-7.18284683032966e-3 W/sum|w|=-5.19027659007417e-2 eig=(-7.40465314610309e-3, 2.21806315773392e-4, 7.18284683032966e-3) ratio=2.99550e-2 V=6.63437029378715e-2 u=(4.31560070377087e-1, 4.85559487538059e-1) rel=5.22170e-16 hits=500
+   CREST(W<0) x=(-1.78687954724607e0, -7.01354161593088e-1, 0.00000000000000e0) W=-7.09367286648871e-3 W/sum|w|=-5.14196085344357e-2 eig=(-6.85417034612945e-3, -2.39502520359262e-4, 7.09367286648871e-3) ratio=3.37628e-2 V=6.63437038149392e-2 u=(4.30773625476911e-1, 4.85032425512498e-1) rel=1.32459e-16 hits=416
+   light1(W<0) x=(-1.77757949816522e0, -6.65738700957631e-1, 0.00000000000000e0) W=-7.92754388109241e-3 W/sum|w|=-5.63032244487020e-2 eig=(-9.78980694939675e-3, 1.86226306830431e-3, 7.92754388109241e-3) ratio=1.90225e-1 V=6.63437365813260e-2 u=(4.36708736367356e-1, 4.88618568728949e-1) rel=2.70278e-16 hits=2253
+   light1(W<0) x=(-1.77095253304144e0, -6.77936562060033e-1, 0.00000000000000e0) W=-1.05171635137312e-3 W/sum|w|=-7.08686188010249e-3 eig=(-7.35425248896723e-3, 1.05171635137312e-3, 6.30253613759413e-3) ratio=1.43008e-1 V=6.63437524194779e-2 u=(4.35990284965383e-1, 4.89708859829477e-1) rel=1.83585e-16 hits=732
+   CREST(W=0) x=(-1.77012562603614e0, -6.78056577972067e-1, -2.60423430748449e-3) W=-9.44944678544589e-17 W/sum|w|=-6.31571078875725e-16 eig=(-8.46528578386294e-3, -1.65095159743868e-3, 1.01162373813016e-2) ratio=1.63198e-1 V=6.63437542247249e-2 u=(4.36086229275520e-1, 4.89899326962426e-1) rel=1.73664e-16 hits=368
+   CREST(W=0) x=(-1.77012562603614e0, -6.78056577972066e-1, 2.60423430748991e-3) W=-4.28882890569149e-18 W/sum|w|=-2.86651733226640e-17 eig=(-8.46528578386315e-3, -1.65095159744470e-3, 1.01162373813078e-2) ratio=1.63198e-1 V=6.63437542247250e-2 u=(4.36086229275520e-1, 4.89899326962426e-1) rel=2.89673e-16 hits=367
+   CREST(W<0) x=(-1.77673624608874e0, -6.77125832570096e-1, 0.00000000000000e0) W=-6.02669594447432e-3 W/sum|w|=-4.23540889440510e-2 eig=(-4.10949347485735e-3, -1.91720246961699e-3, 6.02669594447432e-3) ratio=3.18118e-1 V=6.63437810465140e-2 u=(4.35313609415487e-1, 4.88376674654934e-1) rel=1.93936e-16 hits=427
+   light1(W<0) x=(-1.72044233291389e0, 9.94722825997145e-1, 0.00000000000000e0) W=-1.12024328675792e-2 W/sum|w|=-8.06088171167952e-2 eig=(-1.38511943799659e-2, 2.64876151238669e-3, 1.12024328675792e-2) ratio=1.91230e-1 V=6.78289294738642e-2 u=(6.29687658814385e-1, 4.21263168883972e-1) rel=6.76810e-17 hits=2505
+   light1(W<0) x=(-1.72449590408152e0, 9.79914018675789e-1, 0.00000000000000e0) W=-1.07842425914075e-2 W/sum|w|=-7.73429447950394e-2 eig=(-1.28559721510100e-2, 2.07172955960248e-3, 1.07842425914075e-2) ratio=1.61149e-1 V=6.78289370011425e-2 u=(6.28302229747517e-1, 4.22139349227776e-1) rel=1.76214e-16 hits=1129
+   light1(W<0) x=(-1.71614696378509e0, 9.85664721174224e-1, 0.00000000000000e0) W=-1.60590678624381e-3 W/sum|w|=-1.07010953897499e-2 eig=(-1.00955509198655e-2, 1.60590678624381e-3, 8.48964413362161e-3) ratio=1.59071e-1 V=6.78289394779705e-2 u=(6.31534894187295e-1, 4.22801818155183e-1) rel=1.88672e-16 hits=761
+   CREST(W=0) x=(-1.71544395544930e0, 9.85493680241108e-1, -2.19012563391179e-3) W=2.11636264069170e-16 W/sum|w|=1.39381520967475e-15 eig=(-1.17758096663331e-2, -2.44951823316369e-3, 1.42253278994967e-2) ratio=1.72194e-1 V=6.78289414090783e-2 u=(6.31817082657331e-1, 4.22922890722380e-1) rel=7.62715e-17 hits=374
+   CREST(W=0) x=(-1.71544395544930e0, 9.85493680241108e-1, 2.19012563390830e-3) W=-3.29597460435593e-16 W/sum|w|=-2.17069581834593e-15 eig=(-1.17758096663325e-2, -2.44951823315657e-3, 1.42253278994891e-2) ratio=1.72194e-1 V=6.78289414090783e-2 u=(6.31817082657331e-1, 4.22922890722380e-1) rel=3.99232e-17 hits=362
+   CREST(W<0) x=(-1.72039605954955e0, 9.86558516878581e-1, 0.00000000000000e0) W=-8.63157394941596e-3 W/sum|w|=-6.07587807062151e-2 eig=(-6.05629742921869e-3, -2.57527652019724e-3, 8.63157394941596e-3) ratio=2.98355e-1 V=6.78289617040090e-2 u=(6.29832944649999e-1, 4.22084276811121e-1) rel=8.87248e-17 hits=362
+   light1(W<0) x=(-1.72176691130065e0, 8.12586755113701e-1, 0.00000000000000e0) W=-1.33330195592886e-2 W/sum|w|=-9.07463157070561e-2 eig=(-1.61348066617416e-2, 2.80178710245305e-3, 1.33330195592886e-2) ratio=1.73649e-1 V=6.78309437868480e-2 u=(6.28044557431711e-1, 4.39065356027231e-1) rel=2.73240e-16 hits=1374
+   light1(W<0) x=(-1.73135203186031e0, 8.41237812058275e-1, 0.00000000000000e0) W=-1.17354073942955e-2 W/sum|w|=-8.10242940296067e-2 eig=(-1.37814966328559e-2, 2.04608923856042e-3, 1.17354073942955e-2) ratio=1.48466e-1 V=6.78309844989360e-2 u=(6.25004857458547e-1, 4.34704467991941e-1) rel=3.65321e-17 hits=1086
+   light1(W<0) x=(-1.73415738396996e0, 8.24541164896225e-1, 0.00000000000000e0) W=-3.42157351176583e-3 W/sum|w|=-2.23083798012608e-2 eig=(-8.00851126007977e-3, 3.42157351176583e-3, 4.58693774831394e-3) ratio=4.27242e-1 V=6.78310885231018e-2 u=(6.23525654513418e-1, 4.35861947591406e-1) rel=3.04901e-16 hits=698
+   CREST(W<0) x=(-1.73106540429340e0, 8.25802510601096e-1, 0.00000000000000e0) W=-7.84020595406319e-3 W/sum|w|=-5.24090537711484e-2 eig=(-4.27690427416729e-3, -3.56330167989592e-3, 7.84020595406319e-3) ratio=4.54491e-1 V=6.78310962092662e-2 u=(6.24759297215105e-1, 4.36246572226653e-1) rel=6.81315e-17 hits=425
+   CREST(W=0) x=(-1.73604044859452e0, 8.23809818218970e-1, -3.71606300644995e-3) W=2.43325460691848e-16 W/sum|w|=1.55571353897698e-15 eig=(-1.11399071061589e-2, -4.02276041789027e-3, 1.51626675240492e-2) ratio=2.65307e-1 V=6.78310999443618e-2 u=(6.22775860630505e-1, 4.35623638008757e-1) rel=8.29559e-17 hits=435
+   CREST(W=0) x=(-1.73604044859452e0, 8.23809818218970e-1, 3.71606300645008e-3) W=6.10981805513472e-17 W/sum|w|=3.90634282250330e-16 eig=(-1.11399071061587e-2, -4.02276041789037e-3, 1.51626675240491e-2) ratio=2.65307e-1 V=6.78310999443620e-2 u=(6.22775860630505e-1, 4.35623638008757e-1) rel=1.24453e-16 hits=451
+   light1(W<0) x=(-1.77678359772536e0, 9.08730850109422e-1, 0.00000000000000e0) W=-3.93621208020133e-3 W/sum|w|=-2.82356715434033e-2 eig=(-9.57378191334157e-3, 3.93621208020133e-3, 5.63756983314027e-3) ratio=4.11145e-1 V=6.78332049916964e-2 u=(6.08582873555806e-1, 4.21176698845639e-1) rel=3.06451e-16 hits=945
+   CREST(W<0) x=(-1.75408245335270e0, 9.06420504972453e-1, 0.00000000000000e0) W=-9.43605756364969e-3 W/sum|w|=-6.80297697263114e-2 eig=(-5.52473232199025e-3, -3.91132524165947e-3, 9.43605756364969e-3) ratio=4.14508e-1 V=6.78336508532971e-2 u=(6.17096628795448e-1, 4.24845539572282e-1) rel=1.39957e-16 hits=619
+   CREST(W=0) x=(-1.79028125943796e0, 9.09198501166965e-1, 2.58861436008370e-2) W=4.14504043068364e-17 W/sum|w|=2.94812959812480e-16 eig=(-1.32872150075436e-2, -4.59510462588758e-3, 1.78823196334312e-2) ratio=2.56964e-1 V=6.78338322428296e-2 u=(6.03553102999846e-1, 4.19080301524664e-1) rel=3.85814e-17 hits=658
+   CREST(W=0) x=(-1.79028125943796e0, 9.09198501166965e-1, -2.58861436008384e-2) W=3.27429056090622e-17 W/sum|w|=2.32881514110496e-16 eig=(-1.32872150075436e-2, -4.59510462588797e-3, 1.78823196334315e-2) ratio=2.56964e-1 V=6.78338322428296e-2 u=(6.03553102999846e-1, 4.19080301524664e-1) rel=1.15137e-16 hits=680
+   CREST(W<0) x=(-1.59446418577540e0, 3.76542485486537e-1, 0.00000000000000e0) W=-2.70659920232926e-2 W/sum|w|=-1.45062224241304e-1 eig=(-2.04374575579873e-2, -6.62853446530528e-3, 2.70659920232926e-2) ratio=2.44903e-1 V=6.80265939504611e-2 u=(6.40414583752484e-1, 5.07110034164017e-1) rel=3.19364e-17 hits=2069
+SUMMARY in_gadD_m6.txt: total=29 n1=13 n2=16 other=0 | degree n1-n2=-3 vs sgnQ-(m-2)=-3 -> true
+  crests (u-points)=11 [strict W<0: 6, W=0: 5] crest points=16 | light idx1 u-points=13 (strict 13) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-7
+  min|eig|/max|eig| all=2.99550e-2 crests=3.37628e-2 ; max rel residual=5.22170e-16 ; min hits=362 ; failed starts=10845
+
+=== c3 in_gadD_m6.txt.tilt1e-5.s1.txt N=30000 seed=11 K=300  m=6 Q=3.22653052028693e-1 planar=false diam=2.77999876419233e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 3.19295558195909e-6) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, -1.66375081865300e-5) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, -1.94054610929985e-5) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, -1.36718158056198e-5) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 2.61974319987599e-6) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 1.03057151132737e-5) q=9.84377537033135e-8
+  site 6: (-1.75450498773816e0, -6.79804236136770e-1, -1.82462000369840e-5) q=4.22970236286120e-8
+  site 7: (-1.70148376962654e0, 9.82199617784831e-1, -2.36768096659285e-5) q=4.78426948852773e-8
+   light1(W<0) x=(-7.24570679169654e-1, 2.63184657720016e-1, 4.19711078799674e-6) W=-2.32546211828971e-1 W/sum|w|=-2.61162320474286e-1 eig=(-3.72536303203956e-1, 1.39990091374932e-1, 2.32546211829023e-1) ratio=3.75776e-1 V=6.15566683003427e-2 u=(1.12396979394409e0, 8.77301871866496e-1) rel=1.72388e-16 hits=2399
+   light1(W<0) x=(-1.77224879143000e0, -7.53935587475117e-1, 1.33728843600952e-5) W=-8.86491132161501e-3 W/sum|w|=-6.50759909165258e-2 eig=(-1.13835857989915e-2, 2.51867420266547e-3, 8.86491159632598e-3) ratio=2.21255e-1 V=6.63426735857962e-2 u=(4.25824477777932e-1, 4.86084049070762e-1) rel=3.98241e-16 hits=2928
+   light1(W<0) x=(-1.81917787675528e0, -7.17977855696799e-1, 1.24415770862327e-4) W=-9.07762998546942e-4 W/sum|w|=-6.61779109838849e-3 eig=(-7.42937028753622e-3, 9.07594100471332e-4, 6.52177618706486e-3) ratio=1.22163e-1 V=6.63427285580998e-2 u=(4.24430016211717e-1, 4.76994743641419e-1) rel=3.54234e-17 hits=847
+   CREST(W<0) x=(-1.82294917562426e0, -7.18571999629642e-1, 1.40535527180741e-2) W=-7.90083899406018e-6 W/sum|w|=-5.75269978477830e-5 eig=(-8.28492630286238e-3, -1.41513202166356e-3, 9.70005832452596e-3) ratio=1.45889e-1 V=6.63427716475989e-2 u=(4.23862281201862e-1, 4.76117270273164e-1) rel=1.22088e-16 hits=791
+   heavy2 x=(-1.82301372997822e0, -7.18581337936448e-1, -1.41759644524015e-2) W=7.83033062977892e-6 W/sum|w|=5.70122149652479e-5 eig=(-8.29986977365875e-3, -1.44929032885829e-3, 9.74916010251702e-3) ratio=1.48658e-1 V=6.63427747816610e-2 u=(4.23852667821513e-1, 4.76102359832914e-1) rel=3.25909e-16 hits=709
+   light1(W<0) x=(-1.78541054834285e0, -6.96816821454917e-1, 1.96863876844575e-5) W=-7.18285017142331e-3 W/sum|w|=-5.19027848005110e-2 eig=(-7.40467006153801e-3, 2.21816237954597e-4, 7.18285382358336e-3) ratio=2.99563e-2 V=6.63437029339199e-2 u=(4.31560096369881e-1, 4.85559504972485e-1) rel=1.43106e-16 hits=452
+   CREST(W<0) x=(-1.78687957448022e0, -7.01354251043827e-1, 1.91674592925432e-5) W=-7.09367157558129e-3 W/sum|w|=-5.14196024305680e-2 eig=(-6.85415930863514e-3, -2.39514508238879e-4, 7.09367381687399e-3) ratio=3.37645e-2 V=6.63437038111216e-2 u=(4.30773610214495e-1, 4.85032415439456e-1) rel=2.93673e-16 hits=399
+   light1(W<0) x=(-1.77757950972863e0, -6.65738757135127e-1, 2.13750457581776e-5) W=-7.92754318118692e-3 W/sum|w|=-5.63032213006649e-2 eig=(-9.78980236551899e-3, 1.86223826496618e-3, 7.92756410055281e-3) ratio=1.90222e-1 V=6.63437365767243e-2 u=(4.36708727311798e-1, 4.88618563781940e-1) rel=3.61649e-16 hits=2195
+   light1(W<0) x=(-1.77094077056547e0, -6.77938294321357e-1, 2.87538090378919e-4) W=-1.03755450321490e-3 W/sum|w|=-6.99065799277015e-3 eig=(-7.36926623911318e-3, 1.00206687511822e-3, 6.36719936399500e-3) ratio=1.35979e-1 V=6.63437523729486e-2 u=(4.35991647011969e-1, 4.89711567413932e-1) rel=5.78621e-17 hits=383
+   CREST(W<0) x=(-1.77022331582658e0, -6.78042594869567e-1, 2.42374196282240e-3) W=-1.30440370595881e-4 W/sum|w|=-8.72695177394174e-4 eig=(-8.32789320733072e-3, -1.36901548952144e-3, 9.69690869685215e-3) ratio=1.41181e-1 V=6.63437534215660e-2 u=(4.36074873261832e-1, 4.89876811819985e-1) rel=2.66030e-16 hits=595
+   heavy2 x=(-1.77003955172924e0, -6.78068852760341e-1, -2.75797224920978e-3) W=1.16382981462619e-4 W/sum|w|=7.77174334798917e-4 eig=(-8.58778365371507e-3, -1.89650159388102e-3, 1.04842852475961e-2) ratio=1.80890e-1 V=6.63437550787279e-2 u=(4.36096240001612e-1, 4.89919168189362e-1) rel=4.05254e-16 hits=563
+   CREST(W<0) x=(-1.77673639224333e0, -6.77125821736899e-1, 3.26522839362971e-5) W=-6.02678370526088e-3 W/sum|w|=-4.23547405078919e-2 eig=(-4.10978888626692e-3, -1.91710270377526e-3, 6.02689159004212e-3) ratio=3.18091e-1 V=6.63437810402541e-2 u=(4.35313591005748e-1, 4.88376640556584e-1) rel=4.43698e-17 hits=425
+   light1(W<0) x=(-1.72044243819177e0, 9.94722418410705e-1, 6.03621502888612e-5) W=-1.12024275573342e-2 W/sum|w|=-8.06087743486219e-2 eig=(-1.38511286507057e-2, 2.64841379344161e-3, 1.12027148572641e-2) ratio=1.91206e-1 V=6.78289294471753e-2 u=(6.29687623450270e-1, 4.21263193868305e-1) rel=1.69041e-16 hits=2387
+   light1(W<0) x=(-1.72449576321027e0, 9.79914465507931e-1, 6.26606125964746e-5) W=-1.07842535029928e-2 W/sum|w|=-7.73430275992629e-2 eig=(-1.28559425932636e-2, 2.07143814654706e-3, 1.07845044467166e-2) ratio=1.61127e-1 V=6.78289369737115e-2 u=(6.28302279179729e-1, 4.22139325485886e-1) rel=9.08496e-17 hits=1017
+   light1(W<0) x=(-1.71608218252665e0, 9.85649046837289e-1, 6.25784659536496e-4) W=-1.46470313539462e-3 W/sum|w|=-9.75001639849916e-3 eig=(-1.02436329950574e-2, 1.12857353951929e-3, 9.11505945553819e-3) ratio=1.10173e-1 V=6.78289391969887e-2 u=(6.31560892768388e-1, 4.22812964540091e-1) rel=1.75215e-16 hits=367
+   CREST(W<0) x=(-1.71566838170539e0, 9.85548486669593e-1, 1.77035637255124e-3) W=-5.30778609385708e-4 W/sum|w|=-3.50913396797452e-3 eig=(-1.12213670279816e-2, -1.30266787550506e-3, 1.25240349034866e-2) ratio=1.04013e-1 V=6.78289395034350e-2 u=(6.31726985930648e-1, 4.22884215178528e-1) rel=8.00526e-17 hits=594
+   heavy2 x=(-1.71528336846655e0, 9.85454370503163e-1, -2.46220657934796e-3) W=3.90863863104982e-4 W/sum|w|=2.56694742483790e-3 eig=(-1.21835637432807e-2, -3.24395816530600e-3, 1.54275219085866e-2) ratio=2.10271e-1 V=6.78289436337558e-2 u=(6.31881557041596e-1, 4.22950576788881e-1) rel=1.61993e-16 hits=644
+   CREST(W<0) x=(-1.72039700388527e0, 9.86558641967407e-1, 8.53485035732962e-5) W=-8.63274922957011e-3 W/sum|w|=-6.07676474626431e-2 eig=(-6.06005076301011e-3, -2.57403083683242e-3, 8.63408159984254e-3) ratio=2.98124e-1 V=6.78289616655718e-2 u=(6.29832567632362e-1, 4.22084124533924e-1) rel=7.90575e-17 hits=360
+   light1(W<0) x=(-1.72176692816251e0, 8.12586805366598e-1, 4.03494917531417e-5) W=-1.33330142128633e-2 W/sum|w|=-9.07462801243126e-2 eig=(-1.61347963940782e-2, 2.80176417666007e-3, 1.33330322174181e-2) ratio=1.73647e-1 V=6.78309437706600e-2 u=(6.28044552068886e-1, 4.39065348184926e-1) rel=1.53412e-16 hits=1303
+   light1(W<0) x=(-1.73135200955478e0, 8.41237793961606e-1, 4.70574322535338e-5) W=-1.17354170125457e-2 W/sum|w|=-8.10243625610642e-2 eig=(-1.37815131247242e-2, 2.04607606175680e-3, 1.17354370629673e-2) ratio=1.48465e-1 V=6.78309844805552e-2 u=(6.25004865538932e-1, 4.34704473198033e-1) rel=2.86762e-16 hits=949
+   light1(W<0) x=(-1.73416011380482e0, 8.24540060345657e-1, 1.34089538644822e-4) W=-3.41705422899152e-3 W/sum|w|=-2.22783399581235e-2 eig=(-8.01261663394434e-3, 3.37942104771837e-3, 4.63319558622596e-3) ratio=4.21762e-1 V=6.78310884865984e-2 u=(6.23524565543429e-1, 4.35861606242849e-1) rel=2.08932e-16 hits=352
+   CREST(W<0) x=(-1.73106503432687e0, 8.25802642411455e-1, 6.38572960890631e-5) W=-7.84065312489108e-3 W/sum|w|=-5.24121725308444e-2 eig=(-4.27702088753015e-3, -3.56399749723346e-3, 7.84101838476362e-3) ratio=4.54532e-1 V=6.78310961876960e-2 u=(6.24759444173733e-1, 4.36246619834367e-1) rel=3.16078e-16 hits=415
+   CREST(W<0) x=(-1.73598186197840e0, 8.23831697389404e-1, 3.65824197102045e-3) W=-1.16457471437321e-4 W/sum|w|=-7.45073529502604e-4 eig=(-1.10326908339925e-2, -3.82414104119291e-3, 1.48568318751854e-2) ratio=2.57399e-1 V=6.78310983695405e-2 u=(6.22799142938366e-1, 4.35631130541273e-1) rel=1.89865e-16 hits=681
+   heavy2 x=(-1.73609665992084e0, 8.23788873031641e-1, -3.77035060255116e-3) W=1.12401096289109e-4 W/sum|w|=7.18179503630746e-4 eig=(-1.12434254506819e-2, -4.21379670687478e-3, 1.54572221575567e-2) ratio=2.72610e-1 V=6.78311015268822e-2 u=(6.22753525134989e-1, 4.35616445240343e-1) rel=1.56291e-16 hits=692
+   light1(W<0) x=(-1.77678446549460e0, 9.08730890818348e-1, 1.69691714119920e-4) W=-3.93597822989733e-3 W/sum|w|=-2.82339828656327e-2 eig=(-9.57400084114499e-3, 3.93429445558718e-3, 5.63970638555782e-3) ratio=4.10935e-1 V=6.78332049292543e-2 u=(6.08582549236628e-1, 4.21176562812339e-1) rel=2.31427e-17 hits=548
+   CREST(W<0) x=(-1.75408234433906e0, 9.06420481152188e-1, 6.56868497505525e-5) W=-9.43608160162908e-3 W/sum|w|=-6.80299430665164e-2 eig=(-5.52476647306834e-3, -3.91133475646258e-3, 9.43610122953089e-3) ratio=4.14508e-1 V=6.78336508274730e-2 u=(6.17096669723096e-1, 4.24845558281579e-1) rel=1.48177e-16 hits=576
+   CREST(W<0) x=(-1.79019464604146e0, 9.09196345984446e-1, 2.57761208670640e-2) W=-2.73926540108285e-5 W/sum|w|=-1.94842108316549e-4 eig=(-1.32612536124531e-2, -4.54864461968896e-3, 1.78098982321420e-2) ratio=2.55400e-1 V=6.78338139943993e-2 u=(6.03585283840924e-1, 4.19093638728382e-1) rel=2.74083e-17 hits=1017
+   heavy2 x=(-1.79036711427243e0, 9.09200628823976e-1, -2.59950799759471e-2) W=2.71831898206652e-5 W/sum|w|=1.93324760200306e-4 eig=(-1.33129788773812e-2, -4.64117507672310e-3, 1.79541539541043e-2) ratio=2.58501e-1 V=6.78338505636947e-2 u=(6.03521205174708e-1, 4.19067082514778e-1) rel=1.20116e-16 hits=1053
+   CREST(W<0) x=(-1.59446418572366e0, 3.76542484246655e-1, 1.83503656320399e-5) W=-2.70659920177901e-2 W/sum|w|=-1.45062224227141e-1 eig=(-2.04374575306376e-2, -6.62853448969621e-3, 2.70659920203338e-2) ratio=2.44903e-1 V=6.80265939408007e-2 u=(6.40414583562449e-1, 5.07110034212390e-1) rel=1.30224e-16 hits=2102
+SUMMARY in_gadD_m6.txt.tilt1e-5.s1.txt: total=29 n1=13 n2=16 other=0 | degree n1-n2=-3 vs sgnQ-(m-2)=-3 -> true
+  crests (u-points)=11 [strict W<0: 11, W=0: 0] crest points=11 | light idx1 u-points=13 (strict 13) | heavy idx1=0 idx2=5
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=2.99563e-2 crests=3.37645e-2 ; max rel residual=4.05254e-16 ; min hits=352 ; failed starts=10957
+
+=== c3 in_gadD_m7.txt N=30000 seed=11 K=300  m=7 Q=3.22653054470721e-1 planar=true diam=2.77999876418642e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 0.00000000000000e0) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, 0.00000000000000e0) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, 0.00000000000000e0) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, 0.00000000000000e0) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 0.00000000000000e0) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 0.00000000000000e0) q=9.84377537033135e-8
+  site 6: (-1.75450498773816e0, -6.79804236136770e-1, 0.00000000000000e0) q=4.22970236286120e-8
+  site 7: (-1.70148376962654e0, 9.82199617784831e-1, 0.00000000000000e0) q=4.78426948852773e-8
+  site 8: (-1.78254445947196e0, -7.58908613731089e-1, 0.00000000000000e0) q=2.44202797064192e-9
+   light1(W<0) x=(-7.24570673230133e-1, 2.63184656075990e-1, 0.00000000000000e0) W=-2.32546214395880e-1 W/sum|w|=-2.61162319624439e-1 eig=(-3.72536312690438e-1, 1.39990098294557e-1, 2.32546214395880e-1) ratio=3.75776e-1 V=6.15566699731214e-2 u=(1.12396979737484e0, 8.77301876562064e-1) rel=1.40448e-16 hits=2367
+   light1(W<0) x=(-1.81923083784979e0, -7.18078232003567e-1, 0.00000000000000e0) W=-8.74988137104903e-4 W/sum|w|=-6.37801302234746e-3 eig=(-7.42891704814908e-3, 8.74988137104903e-4, 6.55392891104418e-3) ratio=1.17781e-1 V=6.63427730404729e-2 u=(4.24410557856343e-1, 4.76978771011378e-1) rel=8.32300e-17 hits=1157
+   CREST(W=0) x=(-1.82291229519339e0, -7.18633494003388e-1, 1.38961797115266e-2) W=1.98154887680671e-17 W/sum|w|=1.44266612617337e-16 eig=(-8.27015530074237e-3, -1.38967811663522e-3, 9.65983341737764e-3) ratio=1.43861e-1 V=6.63428147720129e-2 u=(4.23859476751719e-1, 4.76123240477907e-1) rel=9.97378e-17 hits=554
+   CREST(W=0) x=(-1.82291229519339e0, -7.18633494003388e-1, -1.38961797115305e-2) W=-1.47299029527523e-17 W/sum|w|=-1.07241018783256e-16 eig=(-8.27015530074235e-3, -1.38967811663590e-3, 9.65983341737825e-3) ratio=1.43861e-1 V=6.63428147720130e-2 u=(4.23859476751719e-1, 4.76123240477906e-1) rel=2.95726e-17 hits=500
+   light1(W<0) x=(-1.77281156089980e0, -7.57502776458140e-1, 0.00000000000000e0) W=-6.23791732446112e-3 W/sum|w|=-4.50257848508517e-2 eig=(-7.88268497924467e-3, 1.64476765478356e-3, 6.23791732446112e-3) ratio=2.08656e-1 V=6.63429085902835e-2 u=(4.25290413450552e-1, 4.85783587790868e-1) rel=9.49094e-17 hits=2604
+   light1(W<0) x=(-1.77574106995272e0, -7.51593484724417e-1, 0.00000000000000e0) W=-5.99288450199694e-3 W/sum|w|=-4.32558693635916e-2 eig=(-7.27416785608965e-3, 1.28128335409267e-3, 5.99288450199694e-3) ratio=1.76142e-1 V=6.63429095783199e-2 u=(4.25686271263279e-1, 4.85387742331760e-1) rel=1.35415e-16 hits=1409
+   light1(W<0) x=(-1.77625964947254e0, -7.55508789005639e-1, 0.00000000000000e0) W=-1.69206393319994e-3 W/sum|w|=-1.18718466650769e-2 eig=(-4.13996178333791e-3, 1.69206393319994e-3, 2.44789785013798e-3) ratio=4.08715e-1 V=6.63429122013758e-2 u=(4.25113757404077e-1, 4.85082964578362e-1) rel=3.41442e-17 hits=586
+   CREST(W<0) x=(-1.77537223486003e0, -7.54996700739251e-1, 0.00000000000000e0) W=-4.01493980037529e-3 W/sum|w|=-2.85953239883962e-2 eig=(-2.19319950930893e-3, -1.82174029106635e-3, 4.01493980037529e-3) ratio=4.53740e-1 V=6.63429125918131e-2 u=(4.25292060690211e-1, 4.85311896187406e-1) rel=4.63125e-17 hits=342
+   CREST(W=0) x=(-1.77678833945534e0, -7.55794199350330e-1, -1.15284351263387e-3) W=8.84708972748172e-17 W/sum|w|=6.13950538680702e-16 eig=(-5.75084382339600e-3, -2.00131086530594e-3, 7.75215468870195e-3) ratio=2.58162e-1 V=6.63429127396707e-2 u=(4.25010091596958e-1, 4.84947530311661e-1) rel=3.08585e-16 hits=372
+   CREST(W=0) x=(-1.77678833945534e0, -7.55794199350330e-1, 1.15284351262574e-3) W=-3.45209971719385e-16 W/sum|w|=-2.39561092544039e-15 eig=(-5.75084382339581e-3, -2.00131086528329e-3, 7.75215468867914e-3) ratio=2.58162e-1 V=6.63429127396708e-2 u=(4.25010091596958e-1, 4.84947530311662e-1) rel=4.35754e-16 hits=363
+   light1(W<0) x=(-1.78475782795610e0, -6.95061847672765e-1, 0.00000000000000e0) W=-7.18852860118143e-3 W/sum|w|=-5.18637567580937e-2 eig=(-7.57187933309492e-3, 3.83350731913477e-4, 7.18852860118143e-3) ratio=5.06282e-2 V=6.63437416372112e-2 u=(4.31876199609715e-1, 4.85782781802638e-1) rel=4.56466e-17 hits=518
+   CREST(W<0) x=(-1.78741901606645e0, -7.03370330264375e-1, 0.00000000000000e0) W=-7.02785598812657e-3 W/sum|w|=-5.09957839493571e-2 eig=(-6.58651412834618e-3, -4.41341859780375e-4, 7.02785598812657e-3) ratio=6.27989e-2 V=6.63437469258569e-2 u=(4.30439891530272e-1, 4.84824144579580e-1) rel=3.48759e-17 hits=441
+   light1(W<0) x=(-1.77758695556502e0, -6.65590733151155e-1, 0.00000000000000e0) W=-7.94847817328388e-3 W/sum|w|=-5.64579090756893e-2 eig=(-9.85331292039594e-3, 1.90483474711204e-3, 7.94847817328387e-3) ratio=1.93319e-1 V=6.63437627339331e-2 u=(4.36727361230437e-1, 4.88622439213868e-1) rel=2.73578e-16 hits=2382
+   light1(W<0) x=(-1.77095908024691e0, -6.77985827139262e-1, 0.00000000000000e0) W=-1.04692731566739e-3 W/sum|w|=-7.05454925525594e-3 eig=(-7.34271915151009e-3, 1.04692731566742e-3, 6.29579183584267e-3) ratio=1.42580e-1 V=6.63437822830685e-2 u=(4.35982838226091e-1, 4.89705353876775e-1) rel=1.12709e-16 hits=778
+   CREST(W=0) x=(-1.77013476496568e0, -6.78098815108060e-1, 2.59776880317808e-3) W=-1.54819835066194e-16 W/sum|w|=-1.03479486157547e-15 eig=(-8.44841856616711e-3, -1.64433055755669e-3, 1.00927491237238e-2) ratio=1.62922e-1 V=6.63437840710568e-2 u=(4.36079363542464e-1, 4.89895485134972e-1) rel=4.86834e-17 hits=366
+   CREST(W=0) x=(-1.77013476496567e0, -6.78098815108058e-1, -2.59776880319468e-3) W=1.60426346144070e-16 W/sum|w|=1.07226802418587e-15 eig=(-8.44841856616781e-3, -1.64433055757515e-3, 1.00927491237430e-2) ratio=1.62922e-1 V=6.63437840710568e-2 u=(4.36079363542464e-1, 4.89895485134973e-1) rel=1.76260e-16 hits=378
+   CREST(W<0) x=(-1.77676554839564e0, -6.77312402919259e-1, 0.00000000000000e0) W=-6.01710748872268e-3 W/sum|w|=-4.22884622524593e-2 eig=(-4.11888697116908e-3, -1.89822051755360e-3, 6.01710748872268e-3) ratio=3.15471e-1 V=6.63438108656116e-2 u=(4.35284929945739e-1, 4.88362444884848e-1) rel=7.74315e-17 hits=421
+   light1(W<0) x=(-1.72044233219350e0, 9.94723125301304e-1, 0.00000000000000e0) W=-1.12025250914481e-2 W/sum|w|=-8.06095450017929e-2 eig=(-1.38514362250608e-2, 2.64891113361281e-3, 1.12025250914481e-2) ratio=1.91237e-1 V=6.78289308655466e-2 u=(6.29687654142394e-1, 4.21263139133252e-1) rel=1.87210e-16 hits=2370
+   light1(W<0) x=(-1.72449570511304e0, 9.79914298841858e-1, 0.00000000000000e0) W=-1.07841544870578e-2 W/sum|w|=-7.73422497760306e-2 eig=(-1.28557718650660e-2, 2.07161737800820e-3, 1.07841544870578e-2) ratio=1.61143e-1 V=6.78289384047751e-2 u=(6.28302304671107e-1, 4.22139350864259e-1) rel=7.91310e-17 hits=967
+   light1(W<0) x=(-1.71614700070076e0, 9.85664650175142e-1, 0.00000000000000e0) W=-1.60595642929224e-3 W/sum|w|=-1.07014299891930e-2 eig=(-1.00954968066502e-2, 1.60595642929224e-3, 8.48954037735798e-3) ratio=1.59077e-1 V=6.78289408767431e-2 u=(6.31534880497971e-1, 4.22801819800996e-1) rel=2.22985e-16 hits=681
+   CREST(W=0) x=(-1.71544396684152e0, 9.85493614423218e-1, -2.19015672139648e-3) W=-1.88678068361722e-16 W/sum|w|=-1.24261482201255e-15 eig=(-1.17758067662986e-2, -2.44957686325361e-3, 1.42253836295523e-2) ratio=1.72198e-1 V=6.78289428079652e-2 u=(6.31817079043463e-1, 4.22922895627106e-1) rel=1.21324e-16 hits=346
+   CREST(W=0) x=(-1.71544396684152e0, 9.85493614423218e-1, 2.19015672140658e-3) W=-1.05411341773329e-16 W/sum|w|=-6.94228517564909e-16 eig=(-1.17758067662989e-2, -2.44957686327305e-3, 1.42253836295720e-2) ratio=1.72198e-1 V=6.78289428079652e-2 u=(6.31817079043463e-1, 4.22922895627106e-1) rel=1.30194e-16 hits=357
+   CREST(W<0) x=(-1.72039612205345e0, 9.86558224807662e-1, 0.00000000000000e0) W=-8.63155851771567e-3 W/sum|w|=-6.07586635098949e-2 eig=(-6.05633131130712e-3, -2.57522720640856e-3, 8.63155851771567e-3) ratio=2.98350e-1 V=6.78289631021916e-2 u=(6.29832924117133e-1, 4.22084296709998e-1) rel=2.34770e-16 hits=356
+   light1(W<0) x=(-1.72176708393392e0, 8.12587005442902e-1, 0.00000000000000e0) W=-1.33329375404970e-2 W/sum|w|=-9.07457396292863e-2 eig=(-1.61346731298018e-2, 2.80173558930478e-3, 1.33329375404970e-2) ratio=1.73647e-1 V=6.78309453396387e-2 u=(6.28044496699542e-1, 4.39065302906714e-1) rel=1.74238e-16 hits=1271
+   light1(W<0) x=(-1.73135210409153e0, 8.41238265799594e-1, 0.00000000000000e0) W=-1.17354606480928e-2 W/sum|w|=-8.10247138972750e-2 eig=(-1.37816009165149e-2, 2.04614026842213e-3, 1.17354606480928e-2) ratio=1.48469e-1 V=6.78309860242831e-2 u=(6.25004838938719e-1, 4.34704412264624e-1) rel=6.31608e-17 hits=981
+   light1(W<0) x=(-1.73415726918664e0, 8.24541087840520e-1, 0.00000000000000e0) W=-3.42172014452645e-3 W/sum|w|=-2.23093528065196e-2 eig=(-8.00838106691552e-3, 3.42172014452645e-3, 4.58666092238910e-3) ratio=4.27267e-1 V=6.78310900646024e-2 u=(6.23525697105964e-1, 4.35861973809597e-1) rel=6.82977e-17 hits=659
+   CREST(W<0) x=(-1.73106543391689e0, 8.25802253494646e-1, 0.00000000000000e0) W=-7.84010101730788e-3 W/sum|w|=-5.24083132965798e-2 eig=(-4.27672662772321e-3, -3.56337438958466e-3, 7.84010101730788e-3) ratio=4.54506e-1 V=6.78310977494464e-2 u=(6.24759279244444e-1, 4.36246592248480e-1) rel=1.38821e-16 hits=416
+   CREST(W=0) x=(-1.73604043122323e0, 8.23809737336527e-1, -3.71611631454823e-3) W=-2.38396840876367e-17 W/sum|w|=-1.52420208300285e-16 eig=(-1.11399107385043e-2, -4.02285501528880e-3, 1.51627657537931e-2) ratio=2.65311e-1 V=6.78311014866247e-2 u=(6.22775865262744e-1, 4.35623648613193e-1) rel=6.84920e-17 hits=386
+   CREST(W=0) x=(-1.73604043122323e0, 8.23809737336527e-1, 3.71611631455092e-3) W=-1.69612360244207e-16 W/sum|w|=-1.08442507810463e-15 eig=(-1.11399107385041e-2, -4.02285501529325e-3, 1.51627657537974e-2) ratio=2.65311e-1 V=6.78311014866248e-2 u=(6.22775865262743e-1, 4.35623648613193e-1) rel=4.19985e-18 hits=415
+   light1(W<0) x=(-1.77678360618350e0, 9.08730758687645e-1, 0.00000000000000e0) W=-3.93620942449426e-3 W/sum|w|=-2.82356513373895e-2 eig=(-9.57378468737725e-3, 3.93620942449425e-3, 5.63757526288300e-3) ratio=4.11145e-1 V=6.78332064560497e-2 u=(6.08582870018358e-1, 4.21176706095987e-1) rel=1.94456e-16 hits=887
+   CREST(W<0) x=(-1.75408242468713e0, 9.06420305107869e-1, 0.00000000000000e0) W=-9.43606361454645e-3 W/sum|w|=-6.80298080629388e-2 eig=(-5.52477060713581e-3, -3.91129300741068e-3, 9.43606361454645e-3) ratio=4.14505e-1 V=6.78336523194766e-2 u=(6.17096638678928e-1, 4.24845563058527e-1) rel=9.80299e-17 hits=587
+   CREST(W=0) x=(-1.79028125820419e0, 9.09198435105801e-1, 2.58861386229276e-2) W=-4.10829081232066e-17 W/sum|w|=-2.92199162661118e-16 eig=(-1.32872146523276e-2, -4.59510306155473e-3, 1.78823177138823e-2) ratio=2.56964e-1 V=6.78338337065891e-2 u=(6.03553103198859e-1, 4.19080307790814e-1) rel=3.43361e-16 hits=617
+   CREST(W=0) x=(-1.79028125820420e0, 9.09198435105804e-1, -2.58861386229346e-2) W=4.32781828099909e-17 W/sum|w|=3.07812892423525e-16 eig=(-1.32872146523276e-2, -4.59510306155672e-3, 1.78823177138844e-2) ratio=2.56964e-1 V=6.78338337065892e-2 u=(6.03553103198858e-1, 4.19080307790814e-1) rel=1.36300e-16 hits=643
+   CREST(W<0) x=(-1.59446415364392e0, 3.76542233396182e-1, 0.00000000000000e0) W=-2.70659919452647e-2 W/sum|w|=-1.45062210083554e-1 eig=(-2.04374515190198e-2, -6.62854042624483e-3, 2.70659919452647e-2) ratio=2.44903e-1 V=6.80265960722612e-2 u=(6.40414559541352e-1, 5.07110065406236e-1) rel=6.53968e-17 hits=2130
+SUMMARY in_gadD_m7.txt: total=34 n1=15 n2=19 other=0 | degree n1-n2=-4 vs sgnQ-(m-2)=-4 -> true
+  crests (u-points)=13 [strict W<0: 7, W=0: 6] crest points=19 | light idx1 u-points=15 (strict 15) | heavy idx1=0 idx2=0
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-8
+  min|eig|/max|eig| all=5.06282e-2 crests=6.27989e-2 ; max rel residual=4.35754e-16 ; min hits=342 ; failed starts=10593
+
+=== c3 in_gadD_m7.txt.tilt1e-5.s1.txt N=30000 seed=11 K=300  m=7 Q=3.22653054470721e-1 planar=false diam=2.77999876419233e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 3.19295558195909e-6) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, -1.66375081865300e-5) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, -1.94054610929985e-5) q=1.00000000000000e0
+  site 3: (-1.92655065967078e0, 9.10404274153793e-1, -1.36718158056198e-5) q=4.40776459980994e-5
+  site 4: (-1.97114815492848e0, -7.39305339070570e-1, 2.61974319987599e-6) q=4.46703148605752e-5
+  site 5: (-1.75336823833949e0, 8.17239484799358e-1, 1.03057151132737e-5) q=9.84377537033135e-8
+  site 6: (-1.75450498773816e0, -6.79804236136770e-1, -1.82462000369840e-5) q=4.22970236286120e-8
+  site 7: (-1.70148376962654e0, 9.82199617784831e-1, -2.36768096659285e-5) q=4.78426948852773e-8
+  site 8: (-1.78254445947196e0, -7.58908613731089e-1, -2.49700457764077e-5) q=2.44202797064192e-9
+   light1(W<0) x=(-7.24570673133107e-1, 2.63184655879094e-1, 4.19711078815589e-6) W=-2.32546214377899e-1 W/sum|w|=-2.61162319633889e-1 eig=(-3.72536312689515e-1, 1.39990098311564e-1, 2.32546214377951e-1) ratio=3.75776e-1 V=6.15566699604023e-2 u=(1.12396979726954e0, 8.77301876559035e-1) rel=1.83374e-16 hits=2131
+   light1(W<0) x=(-1.81923116603508e0, -7.18078285498707e-1, 1.29447626107933e-4) W=-8.74911882158903e-4 W/sum|w|=-6.37745660427806e-3 eig=(-7.42899083774799e-3, 8.74731723138935e-4, 6.55425911460908e-3) ratio=1.17746e-1 V=6.63427730307294e-2 u=(4.24410508227071e-1, 4.76978694218053e-1) rel=1.09246e-16 hits=799
+   CREST(W<0) x=(-1.82287913539661e0, -7.18628842148143e-1, 1.38321351180878e-2) W=-8.05021891773232e-6 W/sum|w|=-5.86103270923000e-5 eig=(-8.26245011469705e-3, -1.37205186846840e-3, 9.63450198316550e-3) ratio=1.42410e-1 V=6.63428132259135e-2 u=(4.23864396524277e-1, 4.76130895412483e-1) rel=3.43687e-16 hits=821
+   heavy2 x=(-1.82294513071632e0, -7.18638094980102e-1, -1.39593257529844e-2) W=7.97444031903098e-6 W/sum|w|=5.80571736475785e-5 eig=(-8.27778753959452e-3, -1.40710609652424e-3, 9.68489363611874e-3) ratio=1.45289e-1 V=6.63428163201335e-2 u=(4.23854605767625e-1, 4.76115661282371e-1) rel=2.96056e-16 hits=797
+   light1(W<0) x=(-1.77281173615194e0, -7.57502388650600e-1, 2.91921020789377e-5) W=-6.23792039044028e-3 W/sum|w|=-4.50258120421972e-2 eig=(-7.88263123331787e-3, 1.64423160393903e-3, 6.23839962937885e-3) ratio=2.08589e-1 V=6.63429085844869e-2 u=(4.25290441620636e-1, 4.85783565752957e-1) rel=1.63955e-16 hits=2495
+   light1(W<0) x=(-1.77574084915645e0, -7.51593953561848e-1, 3.00159597145456e-5) W=-5.99288191494341e-3 W/sum|w|=-4.32558446155077e-2 eig=(-7.27411493810483e-3, 1.28079836178125e-3, 5.99331657632360e-3) ratio=1.76076e-1 V=6.63429095725075e-2 u=(4.25686238444976e-1, 4.85387771087992e-1) rel=1.59781e-16 hits=1306
+   light1(W<0) x=(-1.77628022279380e0, -7.55520002173273e-1, 1.75720447623985e-4) W=-1.63131984887457e-3 W/sum|w|=-1.14411490661523e-2 eig=(-4.19753858420287e-3, 1.35662030671003e-3, 2.84091827749291e-3) ratio=3.23194e-1 V=6.63429121723459e-2 u=(4.25109709506746e-1, 4.85077688739802e-1) rel=1.20505e-16 hits=277
+   CREST(W<0) x=(-1.77669609986451e0, -7.55744681714788e-1, 1.00540290452650e-3) W=-3.16449480123956e-4 W/sum|w|=-2.20054239477071e-3 eig=(-5.44856391326332e-3, -1.45245666899551e-3, 6.90102058225876e-3) ratio=2.10470e-1 V=6.63429123859581e-2 u=(4.25028142209552e-1, 4.84971143914128e-1) rel=1.65377e-16 hits=554
+   CREST(W<0) x=(-1.77536988560147e0, -7.54995189954729e-1, 5.71825213650628e-5) W=-4.02048046152171e-3 W/sum|w|=-2.86358055928832e-2 eig=(-2.20200116605793e-3, -1.82309107839313e-3, 4.02509224445105e-3) ratio=4.52932e-1 V=6.63429125814933e-2 u=(4.25292552880387e-1, 4.85312509564716e-1) rel=2.15503e-16 hits=309
+   heavy2 x=(-1.77686240301871e0, -7.55833921305482e-1, -1.27047356197774e-3) W=2.61363321958190e-4 W/sum|w|=1.81067489118564e-3 eig=(-6.00081921629034e-3, -2.44651384798483e-3, 8.44733306427514e-3) ratio=2.89620e-1 V=6.63429131339277e-2 u=(4.24995602634801e-1, 4.84928572391438e-1) rel=2.77260e-16 hits=624
+   light1(W<0) x=(-1.78475779447189e0, -6.95061745090039e-1, 2.00717729838471e-5) W=-7.18853097629135e-3 W/sum|w|=-5.18637703518120e-2 eig=(-7.57188978535665e-3, 3.83354189075194e-4, 7.18853559628145e-3) ratio=5.06286e-2 V=6.63437416331778e-2 u=(4.31876217466397e-1, 4.85782793688496e-1) rel=1.97999e-16 hits=462
+   CREST(W<0) x=(-1.78741902660146e0, -7.03370369672930e-1, 1.91253561852891e-5) W=-7.02785574592341e-3 W/sum|w|=-5.09957836403445e-2 eig=(-6.58650965108584e-3, -4.41348021852697e-4, 7.02785767293855e-3) ratio=6.27998e-2 V=6.63437469220684e-2 u=(4.30439885002348e-1, 4.84824140435578e-1) rel=2.79975e-16 hits=433
+   light1(W<0) x=(-1.77758696695306e0, -6.65590787403434e-1, 2.12865846022866e-5) W=-7.94847761538943e-3 W/sum|w|=-5.64579069443765e-2 eig=(-9.85330880462763e-3, 1.90481069575587e-3, 7.94849810887174e-3) ratio=1.93317e-1 V=6.63437627293439e-2 u=(4.36727352454170e-1, 4.88622434382640e-1) rel=1.61177e-16 hits=2320
+   light1(W<0) x=(-1.77094718345477e0, -6.77987474368875e-1, 2.88982803416125e-4) W=-1.03262279895500e-3 W/sum|w|=-6.95738011251665e-3 eig=(-7.35787991127684e-3, 9.96815419443705e-4, 6.36106449183314e-3) ratio=1.35476e-1 V=6.63437822363183e-2 u=(4.35984229711911e-1, 4.89708096494985e-1) rel=9.78047e-17 hits=422
+   CREST(W<0) x=(-1.77023289799039e0, -6.78085499822605e-1, 2.41637381125502e-3) W=-1.30828004856672e-4 W/sum|w|=-8.75315427464432e-4 eig=(-8.31064888197646e-3, -1.36134202347537e-3, 9.67199090545180e-3) ratio=1.40751e-1 V=6.63437832701305e-2 u=(4.36067859016251e-1, 4.89872839154964e-1) rel=9.07635e-17 hits=564
+   heavy2 x=(-1.77004838038299e0, -6.78110502431668e-1, -2.75208477465473e-3) W=1.16628130888707e-4 W/sum|w|=7.78830780241601e-4 eig=(-8.57114639498926e-3, -1.89054384928422e-3, 1.04616902442735e-2) ratio=1.80711e-1 V=6.63437849230547e-2 u=(4.36089494144322e-1, 4.89915422668273e-1) rel=1.61815e-16 hits=619
+   CREST(W<0) x=(-1.77676569696703e0, -6.77312401573844e-1, 3.27050770955532e-5) W=-6.01719529278739e-3 W/sum|w|=-4.22891143953508e-2 eig=(-4.11918077547510e-3, -1.89812239048824e-3, 6.01730316596334e-3) ratio=3.15444e-1 V=6.63438108593460e-2 u=(4.35284909955365e-1, 4.88362409847218e-1) rel=8.98857e-17 hits=405
+   light1(W<0) x=(-1.72044243746588e0, 9.94722717752290e-1, 6.03614597389879e-5) W=-1.12025197862580e-2 W/sum|w|=-8.06095022735106e-2 eig=(-1.38513705139321e-2, 2.64856344434977e-3, 1.12028070695823e-2) ratio=1.91213e-1 V=6.78289308388579e-2 u=(6.29687618779881e-1, 4.21263164114667e-1) rel=1.12700e-16 hits=2297
+   light1(W<0) x=(-1.72449556422178e0, 9.79914745719759e-1, 6.26613640783136e-5) W=-1.07841653933136e-2 W/sum|w|=-7.73423325381372e-2 eig=(-1.28557422871370e-2, 2.07132592993608e-3, 1.07844163572009e-2) ratio=1.61121e-1 V=6.78289383773437e-2 u=(6.28302354110599e-1, 4.22139327120772e-1) rel=1.46957e-16 hits=852
+   light1(W<0) x=(-1.71608222411875e0, 9.85648978127515e-1, 6.25757570611912e-4) W=-1.46476407886968e-3 W/sum|w|=-9.75042634454622e-3 eig=(-1.02435669691923e-2, 1.12865615290416e-3, 9.11491081628815e-3) ratio=1.10182e-1 V=6.78289405957717e-2 u=(6.31560877184855e-1, 4.22812965265685e-1) rel=5.14354e-17 hits=341
+   CREST(W<0) x=(-1.71566838728014e0, 9.85548416060806e-1, 1.77040816652374e-3) W=-5.30763278353630e-4 W/sum|w|=-3.50903218030500e-3 eig=(-1.12213804091970e-2, -1.30277110300955e-3, 1.25241515122065e-2) ratio=1.04021e-1 V=6.78289409022852e-2 u=(6.31726984701836e-1, 4.22884221421900e-1) rel=1.00284e-16 hits=556
+   heavy2 x=(-1.71528338096787e0, 9.85454307242419e-1, -2.46223152041129e-3) W=3.90859853134612e-4 W/sum|w|=2.56692113693983e-3 eig=(-1.21835564875073e-2, -3.24400367990917e-3, 1.54275601674166e-2) ratio=2.10273e-1 V=6.78289450326690e-2 u=(6.31881552948728e-1, 4.22950581274365e-1) rel=9.55147e-17 hits=585
+   CREST(W<0) x=(-1.72039706644656e0, 9.86558349757930e-1, 8.53486797129029e-5) W=-8.63273381882743e-3 W/sum|w|=-6.07675304220553e-2 eig=(-6.06008463729126e-3, -2.57398156041645e-3, 8.63406619770773e-3) ratio=2.98119e-1 V=6.78289630637545e-2 u=(6.29832547078785e-1, 4.22084144438121e-1) rel=1.87878e-16 hits=344
+   light1(W<0) x=(-1.72176710079683e0, 8.12587055697996e-1, 4.03497025013451e-5) W=-1.33329321936339e-2 W/sum|w|=-9.07457040435144e-2 eig=(-1.61346628612395e-2, 2.80171266217937e-3, 1.33329501990601e-2) ratio=1.73646e-1 V=6.78309453234509e-2 u=(6.28044491336364e-1, 4.39065295064021e-1) rel=3.38857e-17 hits=1206
+   light1(W<0) x=(-1.73135208178690e0, 8.41238247705655e-1, 4.70573032078224e-5) W=-1.17354702661617e-2 W/sum|w|=-8.10247824276282e-2 eig=(-1.37816174080606e-2, 2.04612709257192e-3, 1.17354903154887e-2) ratio=1.48468e-1 V=6.78309860059024e-2 u=(6.25004847018813e-1, 4.34704417470305e-1) rel=1.36797e-16 hits=870
+   light1(W<0) x=(-1.73415999893281e0, 8.24539983387044e-1, 1.34084163421439e-4) W=-3.41720107374948e-3 W/sum|w|=-2.22793143262088e-2 eig=(-8.01248624808707e-3, 3.37955893877477e-3, 4.63292730931229e-3) ratio=4.21787e-1 V=6.78310900280999e-2 u=(6.23524608172830e-1, 4.35861632466224e-1) rel=1.62316e-16 hits=354
+   CREST(W<0) x=(-1.73106506390892e0, 8.25802385298787e-1, 6.38579961376933e-5) W=-7.84054823580034e-3 W/sum|w|=-5.24114323840220e-2 eig=(-4.27684279359025e-3, -3.56407073062647e-3, 7.84091352421671e-3) ratio=4.54548e-1 V=6.78310977278760e-2 u=(6.24759426219045e-1, 4.36246639863592e-1) rel=8.49223e-17 hits=391
+   CREST(W<0) x=(-1.73598184529813e0, 8.23831615377329e-1, 3.65829771949682e-3) W=-1.16455673011913e-4 W/sum|w|=-7.45061977277511e-4 eig=(-1.10326961255252e-2, -3.82424070062470e-3, 1.48569368261499e-2) ratio=2.57404e-1 V=6.78310999117804e-2 u=(6.22799147273941e-1, 4.35631141141363e-1) rel=4.39167e-17 hits=635
+   heavy2 x=(-1.73609664198686e0, 8.23788793183418e-1, -3.77040177061903e-3) W=1.12399556967524e-4 W/sum|w|=7.18169638253415e-4 eig=(-1.12434276611454e-2, -4.21388687184174e-3, 1.54573145329871e-2) ratio=2.72614e-1 V=6.78311030691670e-2 u=(6.22753530011653e-1, 4.35616455837279e-1) rel=1.04089e-16 hits=608
+   light1(W<0) x=(-1.77678447395310e0, 9.08730799398690e-1, 1.69691835396590e-4) W=-3.93597557407067e-3 W/sum|w|=-2.82339626588525e-2 eig=(-9.57400361522707e-3, 3.93429180525601e-3, 5.63971180997104e-3) ratio=4.10935e-1 V=6.78332063936076e-2 u=(6.08582545699056e-1, 4.21176570062427e-1) rel=4.65464e-17 hits=524
+   CREST(W<0) x=(-1.75408231567368e0, 9.06420281286690e-1, 6.56868012185277e-5) W=-9.43608765247920e-3 W/sum|w|=-6.80299814027650e-2 eig=(-5.52480475826335e-3, -3.91130252205998e-3, 9.43610728032330e-3) ratio=4.14504e-1 V=6.78336522936526e-2 u=(6.17096679606499e-1, 4.24845581767885e-1) rel=4.83904e-17 hits=528
+   CREST(W<0) x=(-1.79019464478917e0, 9.09196279792829e-1, 2.57761158408124e-2) W=-2.73926595538850e-5 W/sum|w|=-1.94842142731755e-4 eig=(-1.32612532548394e-2, -4.54864303832538e-3, 1.78098962931648e-2) ratio=2.55400e-1 V=6.78338154581623e-2 u=(6.03585284046260e-1, 4.19093645009934e-1) rel=1.42437e-16 hits=949
+   heavy2 x=(-1.79036711305656e0, 9.09200562891757e-1, -2.59950750450609e-2) W=2.71831951821251e-5 W/sum|w|=1.93324793372823e-4 eig=(-1.33129785244215e-2, -4.64117352896624e-3, 1.79541520533877e-2) ratio=2.58501e-1 V=6.78338520274508e-2 u=(6.03521205367621e-1, 4.19067088765768e-1) rel=7.28304e-17 hits=979
+   CREST(W<0) x=(-1.59446415359218e0, 3.76542232156299e-1, 1.83503639499376e-5) W=-2.70659919397624e-2 W/sum|w|=-1.45062210069391e-1 eig=(-2.04374514916703e-2, -6.62854045063581e-3, 2.70659919423061e-2) ratio=2.44903e-1 V=6.80265960626007e-2 u=(6.40414559351318e-1, 5.07110065454609e-1) rel=1.34714e-16 hits=2170
+SUMMARY in_gadD_m7.txt.tilt1e-5.s1.txt: total=34 n1=15 n2=19 other=0 | degree n1-n2=-4 vs sgnQ-(m-2)=-4 -> true
+  crests (u-points)=13 [strict W<0: 13, W=0: 0] crest points=13 | light idx1 u-points=15 (strict 15) | heavy idx1=0 idx2=6
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=5.06286e-2 crests=6.27998e-2 ; max rel residual=3.43687e-16 ; min hits=277 ; failed starts=10673
+
+=== c3 in_rec2.txt N=30000 seed=11 K=300  m=2 Q=3.27254541770918e-1 planar=false diam=1.65980401270870e0
+  site 0: (-1.33739555536858e-1, 9.28384720546903e-1, 1.30933636120507e-4) q=-1.39743796686395e-1
+  site 1: (2.42855264685701e-1, -3.39612533617100e-1, 2.06128790760482e-4) q=-5.37692087823243e-1
+  site 2: (6.99838061265984e-1, -8.99964514160021e-4, -5.54878242025544e-4) q=1.00000000000000e0
+  site 3: (-8.08953770414827e-1, -5.87872222415643e-1, 2.17815815144555e-4) q=4.69042628055609e-3
+   light1(W<0) x=(-7.15815416209243e-1, 2.46334987412631e-1, 1.26614397408552e-3) W=-2.28060021301992e-1 W/sum|w|=-2.48483709675533e-1 eig=(-3.69286468830138e-1, 1.41226347384459e-1, 2.28060121445678e-1) ratio=3.82430e-1 V=6.70325485357505e-2 u=(1.11524557254216e0, 8.90028822226180e-1) rel=1.68502e-16 hits=4929
+   light1(W<0) x=(-1.65953243295657e0, 1.09005868156523e0, 2.13544448593067e-3) W=-2.09458875895264e-2 W/sum|w|=-1.53757633174372e-1 eig=(-2.95378095050759e-2, 8.59192040562265e-3, 2.09458890994533e-2) ratio=2.90879e-1 V=7.01731491924533e-2 u=(6.51747805380338e-1, 4.20218425462437e-1) rel=2.64335e-17 hits=3626
+   light1(W<0) x=(-1.37754325933892e0, -8.24664212930409e-1, 4.51898965073341e-3) W=-1.55103481191591e-2 W/sum|w|=-6.60419733203539e-2 eig=(-2.11032975731913e-2, 5.59013769931867e-3, 1.55131598738727e-2) ratio=2.64894e-1 V=7.21893515038772e-2 u=(4.65229645277929e-1, 5.91210585369144e-1) rel=2.34807e-16 hits=3944
+   light1(W<0) x=(-1.42735849706188e0, -4.25986124245372e-1, 3.79081384733489e-3) W=-2.02924151347514e-2 W/sum|w|=-8.04836335899661e-2 eig=(-2.27677124863064e-2, 2.47371819106435e-3, 2.02939942952420e-2) ratio=1.08650e-1 V=7.22113470989336e-2 u=(5.33929103774586e-1, 5.97925386116750e-1) rel=9.93534e-17 hits=2169
+   light1(W<0) x=(-1.25966335959149e0, -6.24765471190105e-1, 1.91125057731080e-2) W=-4.51793985425355e-3 W/sum|w|=-1.34605649545283e-2 eig=(-1.73731014014395e-2, 3.32543067541801e-3, 1.40476707260216e-2) ratio=1.91413e-1 V=7.22221620445382e-2 u=(5.21261939324628e-1, 6.53827772915749e-1) rel=9.87545e-17 hits=427
+   CREST(W<0) x=(-1.24099709919870e0, -6.23308806563052e-1, 5.51374876582254e-2) W=-1.59480942663183e-3 W/sum|w|=-4.55688947924994e-3 eig=(-2.08786968746532e-2, -3.66653511788801e-3, 2.45452319925411e-2) ratio=1.49379e-1 V=7.22231266059626e-2 u=(5.24373121899762e-1, 6.61495048096378e-1) rel=7.23592e-17 hits=1129
+   heavy2 x=(-1.22528171946204e0, -6.21765618446084e-1, -7.44852673881776e-2) W=1.19841034795968e-3 W/sum|w|=3.30366108664760e-3 eig=(-2.41870841262227e-2, -9.05568991956467e-3, 3.32427740457873e-2) ratio=2.72411e-1 V=7.22348929966890e-2 u=(5.27046427008257e-1, 6.68061346270898e-1) rel=3.41101e-17 hits=1322
+   CREST(W<0) x=(-1.34971510416214e0, -6.16265809843906e-1, 5.58171414175307e-3) W=-1.41246560157460e-2 W/sum|w|=-5.09393289004810e-2 eig=(-9.78579658816211e-3, -4.35178986174644e-3, 1.41375864499084e-2) ratio=3.07817e-1 V=7.22349295595731e-2 u=(5.08685462421757e-1, 6.18647222441208e-1) rel=1.56110e-16 hits=570
+   CREST(W<0) x=(-1.44432380696058e0, 2.69274615841697e-2, 2.60990766178722e-3) W=-3.09886612153319e-2 W/sum|w|=-1.25257870165747e-1 eig=(-2.45817917696011e-2, -6.40697068451815e-3, 3.09887624541193e-2) ratio=2.06751e-1 V=7.23684139889852e-2 u=(6.28662011456966e-1, 5.79194020824236e-1) rel=1.35454e-16 hits=2330
+SUMMARY in_rec2.txt: total=9 n1=5 n2=4 other=0 | degree n1-n2=1 vs sgnQ-(m-2)=1 -> true
+  crests (u-points)=3 [strict W<0: 3, W=0: 0] crest points=3 | light idx1 u-points=5 (strict 5) | heavy idx1=0 idx2=1
+  Morse (u-points, W<=0): c-h=-2 vs -1-[Q>0]=-2 -> true ; strict only: c-h=-2
+  min|eig|/max|eig| all=1.08650e-1 crests=1.49379e-1 ; max rel residual=2.34807e-16 ; min hits=427 ; failed starts=12254

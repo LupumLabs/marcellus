@@ -1,0 +1,39 @@
+= SYNTH-12 carrier-Haar frozen-teacher detail adapter
+
+This is the matched deterministic-information-path arm for the accepted frozen
+Haar adapter. It preserves the accepted carrier VAE, Haar teacher,
+normalization, frame split, latent adapter, objective, optimizer, seed,
+384-window training denominator, 1,152-step horizon, and 18-window held-out
+denominator.
+
+The only recipe changes are experiment identity and
+`--input carrier-haar`. Each band receives normalized Haar features derived from
+the bit-unchanged accepted carrier through its own zero-initialized pointwise
+projection. No source-encoder intermediate, new fitted statistic, hidden-width
+increase, or cross-band parameter is admitted.
+
+`run.command` delegates to the reviewed frozen-teacher launcher with the
+experiment and input state fixed in its environment. `evaluate.command` runs the
+held-out ownership controls and per-band teacher-code diagnostics.
+`evaluate-training-codes.command` runs the exact 384-window training-complement
+code diagnostic. All three use the authenticated split from the accepted
+latent-only experiment and retain its source-evidence gates.
+
+The acceptance contract is fixed before training:
+
+* finite completion of all 1,152 steps;
+* training normalized code L1 at most `0.873404` for low and `0.95` for each
+  higher band;
+* training mean window-centered correlation at least `0.382171` for low and
+  `0.15` for each higher band;
+* held-out identity residual error below zero, temporal mean, and same-source
+  cross-block mismatch;
+* held-out higher-band code diagnostics improving in the same direction as
+  training without returning to zero-code-equivalent L1.
+
+Failure rejects this pointwise carrier feature path. It does not authorize a
+width, horizon, objective, optimizer, or normalization sweep.
+
+The authenticated arm missed the higher-band training error contract and is
+rejected. See link:RESULT.adoc[`RESULT.adoc`] for pinned artifacts, matched
+diagnostics, and the next research boundary.

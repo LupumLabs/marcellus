@@ -722,10 +722,10 @@ materials, or other period counts.
 
 Run `merci verify run hall-reversal --repo-root .` for the capture,
 kernel replay and axiom audit. The first build takes several minutes.
-`python3 proofs/hall-reversal/generate.py --check` reproduces the untrusted
-trial data and proof batches using the standard library. Omit `--check`
-to regenerate them. The proof uses no assumption about the generator,
-its precision or any external interval arithmetic implementation.
+The trial data and proof batches came from a generator that is no longer in the
+repository. The checked-in files are now the source. The proof uses no
+assumption about that generator, its precision or any external interval
+arithmetic implementation.
 
 ### Loss from a partial record
 
@@ -1265,6 +1265,222 @@ On [eighteen sites](Mhd/Kyp/Hall/Locality/DefectResonance.lean) an algebraic con
 
 At a fixed rate budget L > 0, the [excluded band](Mhd/Kyp/Hall/Locality/ResonanceBand.lean) has half-width 3.7/L about that same resonance, restricted to contrasts c ≥ 1. The [deformed tests](Mhd/Kyp/Hall/Locality/ResonanceRate.lean) keep the unpenalized rotation equations exact. They give |λ| |c − c★| > 3.7 even if each contrast gets its own storage. In particular |λ| > 176 at c = 1. A [single storage](Mhd/Kyp/Hall/Locality/CommonStorage.lean) cannot work on opposite sides of the resonance at any two nonnegative rates. These are necessary conditions for weak performance under live symmetry.
 
+## Checkpoint admission
+
+[Checkpoint](Mhd/Restart/Checkpoint.lean) verifies the [extracted word
+checks](Mhd/Generated/Checkpoint.lean) used by the model-bound v1 reader.
+The division test is equivalent to an unbounded natural-number size
+check even if the corresponding machine multiplication would overflow.
+The binary64 tests cover nonfinite encodings, either zero at the periodic
+pressure anchor, and nonnegative limits. Integer counts in units of
+2⁻¹⁰⁷⁴ increase strictly with magnitude through exponent transitions.
+
+The [audit](Mhd/Restart/CheckpointAudit.lean) covers the size and scalar
+decisions. It assumes the supplied stride and header layout. Byte assembly,
+model identity, checksum, native divergence measurement, field traversal
+and state installation remain Rust responsibilities.
+
+### Coupled pressure gauge
+
+[Dyadic](Mhd/Restart/Dyadic.lean) connects the [captured binary64
+split](Mhd/Generated/Dyadic.lean) in the shared accumulator to the real
+decoder used for Hall energy. For a nonempty field, comparing the exact
+absolute sum with the number of cells times the tolerance checks the
+mean without rounding. Every partial sum fits the 36-limb signed range,
+even for a field of 2⁶⁴ finite words. See the [audit](Mhd/Restart/DyadicAudit.lean).
+
+### Fixed-width signed accumulation
+
+[Carry](Mhd/Restart/Carry.lean) proves termination and modular arithmetic
+for the [extracted update](Mhd/Generated/WordSum.lean). Each significand
+fits in two adjacent limbs after alignment. The remaining carry or borrow
+propagates up to the highest limb.
+[WordSum](Mhd/Restart/WordSum.lean) combines the split, placement and
+update with the range theorem to recover the exact real total and check
+the pressure bound. The [audit](Mhd/Restart/WordSumAudit.lean) assumes
+the Rust traversal supplies the stated words in order. Export to BigInt
+and subsequent library arithmetic remain trusted.
+
+## Driven ring and free decay
+
+[Pulse](Mhd/Eddy/Pulse.lean) iterates the extracted one-loop arithmetic.
+For positive R, L and Δt it proves a closed endpoint for any number of
+driven and unforced steps and a telescoping energy identity through
+switch-off. The decay factor has magnitude below one but becomes
+negative when Δt R exceeds 2 L. The [audit](Mhd/Eddy/PulseAudit.lean)
+uses rational arithmetic. Circuit reduction to R, the scalar backend,
+runtime bit limits, voltage schedule and output conversion are trusted.
+
+## Damped Hall waves
+
+[Waves](Mhd/Hall/Waves.lean) specializes the extracted block inverse to a
+circular eigenmode when viscosity and magnetic diffusivity agree. For
+both signed roots it gives the complex midpoint, and reflection gives
+the damped endpoint. The normalized squared amplitude decreases by
+four times the half-step damping times the squared midpoint amplitude.
+A separate layer identity explains the sign of the axial helicity.
+
+The [audit](Mhd/Hall/WavesAudit.lean) treats exact real algebra. Mode
+selection, the grid symbols, black-box FFT, finite solver tolerances
+and floating-point evaluation remain outside this proof. The example
+compares the installed magnetic flux and velocity components to the
+discrete model. Coupled pressure is exported without an analytic comparison.
+
+## Full periodic magnetic helicity
+
+[Periodic](Mhd/Helicity/Periodic.lean) interprets the [extracted line,
+curl and pairing operations](Mhd/Generated/PeriodicHelicity.lean) over
+integers. The 12 parallel-edge contributions give 72 times the Whitney
+helicity. The independent reference uses all six oriented tetrahedra
+with edge integrals scaled by six and a denominator of 108.
+
+[Primitive](Mhd/Helicity/Primitive.lean) constructs the periodic potential.
+Two offsets close the cuts of the torus. For an exactly divergence-free
+field its curl recovers every centered face, including singleton axes.
+The [audit](Mhd/Helicity/PeriodicAudit.lean) covers the exact mathematics.
+The Rust traversal, common-scale reduction, integer backend, discrepancy
+bound and rounding are trusted. With a nonzero correction the pairing
+refers to the reconstructed curl.
+
+[Gauge](Mhd/Helicity/Gauge.lean) proves a local discrete Stokes identity.
+Opposite faces cancel on the periodic grid. This makes the mixed pairing
+symmetric and the total independent of the choice of edge potential,
+including a harmonic shift. For solenoidal input the interpreted stencil
+on the primitive therefore agrees with a six-tetrahedron sum on any
+potential for the centered field in the same integer units.
+The [audit](Mhd/Helicity/GaugeAudit.lean) has the same trust boundary.
+
+### Oblique restart reference
+
+[Oblique](Mhd/Helicity/Oblique.lean) uses the four phases of the
+[restart example](../examples/oblique_restart.rs). In units of 1/32 Wb
+the flux has a backward curl of six times the original edge potential.
+Every four consecutive phases cancel. The interpreted captured stencil
+returns −36 per cube, giving −1/32 Wb² on the 4³ grid. The fluctuation
+energy is 3/8 J before decay.
+
+The [audit](Mhd/Helicity/ObliqueAudit.lean) includes the real midpoint
+amplitude law for a constant drive, its two special cases and the work
+balance. The embedding of that scalar equation in the numerical solver,
+step acceptance, restart, time comparison and floating-point diagnostics
+are tested in Rust.
+
+## Axial magnetic helicity
+
+[Axial](Mhd/Helicity/Axial.lean) composes the [extracted integer kernels](Mhd/Generated/AxialHelicity.lean)
+on a list of plane totals. Centering closes the periodic potential and
+removes dependence on its two constants. At each layer the six oriented
+Kuhn tetrahedra contribute 108 times the transverse pairing with the
+lower potential, with edge integrals scaled by six. Repeating a layer
+over m identical cubes cancels one factor of m in the denominator.
+
+The [audit](Mhd/Helicity/AxialAudit.lean) covers integer and rational laws.
+The Rust plane traversal, binary64 decoding, arbitrary-precision backend,
+layout of the oriented edge vectors and final rounding remain trusted.
+The Rust property test compares against the integer Kuhn bridge on each axis.
+
+## Periodic magnetic shear response
+
+The [shear response](Mhd/Joule/ShearMode.lean) and its
+[audit](Mhd/Joule/ShearAudit.lean) extend the unit-spacing transverse
+shear model. The captured signed taps recover the real quadratic gather
+for supplied neighbours. On a finite grid with commuting shifts, a mode
+with second-difference eigenvalues a, b and a + b ≠ 0 admits a closing
+potential. All closing potentials produce the same x current. The normalized
+drag and heat carry a common factor b/(a+b) and the squared transfer gains
+`1 − a/4` or `1 − 3(a/4)²/4`. These physical-space results assume the
+mode equations. They do not certify the example's trigonometric samples,
+the binary64 solve, the grid mapping or its convergence rate.
+
+## Physical scales
+
+The [scaling bridge](Mhd/Bridges/CaseScaling.lean) interprets the live
+products and quotients over rational inputs. For positive scales and
+dimensionless groups it recovers the shear and wave groups using squared
+fields, including the zero Hall limit, and links conductivity to magnetic
+diffusivity. The [reference laws](Mhd/Case/Laws.lean) give a uniform
+transverse backward-Euler energy split and invariance of the ideal series
+ring step under subdivision. The [audit](Mhd/Case/Audit.lean) runs in
+the default build and the `case-scaling` suite.
+
+These are identities before rounding. Input validation, the rational backend,
+square roots, binary64 projection, geometry, circuit assembly and measured
+solver behavior remain outside the proofs.
+
+## Closed eddy-current windings
+
+The [eddy midpoint audit](Mhd/Eddy/Audit.lean) is in the default build and
+the focused `eddy-midpoint` suite. The [bridge](Mhd/Bridges/EddyMidpoint.lean)
+interprets the captured scalar operations as rational arithmetic. It checks
+the system entries, midpoint reflection, one-loop solve, restored physical
+current, signed flux law, Joule loss and ledger acceptance.
+
+[Balance](Mhd/Eddy/Balance.lean) assumes closed winding columns, positive
+duration and conductances, reciprocal inductance, midpoint currents and
+the accepted local Ohm and Faraday rows. These imply continuity, the
+magnetic work identity and the global energy check. Allocating half of
+each face loss to its endpoints counts heat once. With passive inductance,
+[uniqueness](Mhd/Eddy/Uniqueness.lean) holds for physical currents even when
+loop coordinates are redundant. The [fixture](Mhd/Eddy/Fixture.lean) checks
+both signs of a prescribed rational two-cell interval and an open return
+at rest. A separate [Rust test](../src/eddy/tests.rs) compares potentials
+and bias-restored currents with Max's steady solve.
+
+The Max geometry, exact decoding of binary64 inputs, rational backend,
+winding and matrix assembly, passivity check, elimination, forest gauge,
+resource limits and publication remain outside extraction. The equations
+model the specified winding span, which need not include all graph cycles.
+
+## Coupled fixed-guide Hall-Alfven step
+
+The [coupled audit](Mhd/Hall/CoupledAudit.lean) is part of the default build and
+the focused `hall-coupled` suite. The [arithmetic bridge](Mhd/Bridges/CoupledArithmetic.lean)
+interprets the extracted scalar operations over the reals. It checks the doubled
+edge gather, the transverse inverse and its positive denominator. The circular
+frequencies use the discrete Alfven and signed Hall symbols as inputs. Their
+midpoint rotation preserves amplitude at angle `2 atan(omega dt / 2)`. For
+nonzero Alfven coupling the extracted lossless inverse gives this phase on
+both components of the circular mode.
+
+The [exact step](Mhd/Hall/CoupledStep.lean) preserves divergence and every cut
+flux for an integrated edge circulation. Energy balance requires the two
+midpoint work equations, a shared exchange scale and zero midpoint velocity
+divergence. The [binder](Mhd/Bridges/CoupledBinder.lean) checks the work predicate
+against `NativeCtReplay.Balanced` on the quantized fields. The
+[quantizer](Mhd/Bridges/CoupledWords.lean) starts from the finite source
+and positive unit words. It proves the signed count minimizes absolute
+error over all integers, with ties to even. The admissible ratio is
+`[-32768.5, 32767.5)`. The exact error is a dyadic with at most 53
+significand bits. The proof covers the extracted splits, alignment,
+truncating division, signed remainder, correction and narrowing.
+The [residual encoder](Mhd/Bridges/CoupledResidual.lean) uses the
+leading zero count to normalize the residual without rounding. The
+returned binary64 word decodes to the exact absolute distance between
+the source and the integer multiple of the unit, including at subnormals.
+
+The binder also rejects nonfinite floating reconstruction. This check,
+spacing and auto-unit selection, row assembly, Fourier transforms and
+the runtime acceptance loop remain outside these theorems. Integer
+replay does not certify the floating-point trajectory.
+
+### Cumulative coupled drift
+
+The [trajectory theorem](Mhd/Hall/Drift.lean) allows a nonzero residual
+on every face at every step. Each cut mean changes by at most the sum
+of these per-step maxima. Each cell divergence changes by at most six
+times that sum. The interpreted energy balance telescopes with the two
+unrounded losses. These are bounds on conservation drift over any
+contiguous segment, including a fresh segment after restart.
+
+The [rounding proof](Mhd/Hall/DriftUpper.lean) interprets the captured
+`drift-upper` encoder in units of the least subnormal. Each total gets
+the least finite covering word, or a refusal on overflow. The
+[`coupled-drift` audit](Mhd/Hall/DriftAudit.lean) assumes sound receipt
+enclosures, trajectory order, exact accumulation, conversion to BigInt
+and extraction of the leading bits and sticky bit. Scaling by six
+precedes rounding. The separate [`word-sum` audit](Mhd/Restart/WordSumAudit.lean)
+verifies the fixed-width updates for up to `u64::MAX` finite words.
+
 ## Exact Hall-CT energy balance
 
 The energy gate combines two outward-enclosed totals for net work and Ohmic loss. [`work_summary_injective`](Mhd/Hall/ExactEnergyBalance.lean) and its dissipation counterpart prove that a sound and complete tolerance test on independently varying integer totals must preserve each total in its summary. The nearby two-scale example gives the same 106-bit prefix and a fixed common error bound for two totals separated by eight. Fixing the other channel makes one balance exact and the other nonzero. The example models the information loss at the summary boundary.
@@ -1277,23 +1493,52 @@ The [solver replay](../src/hall_ct/energy_replay.rs) uses the same stored endpoi
 
 ## Verify
 
-Run `merci verify run inventory --repo-root .` before an expensive build. This suite requires
-Python 3.11 or newer, Rust and the pinned Lean toolchain. It checks both rank-one fixture
-renderings without regenerating them. It also checks that every module under `proofs/Mhd/`
-and the root `Mhd.lean` belongs to at least one suite, and that generated modules have
-unique capture declarations. Each Lean suite must check every capture in its own
-transitive imports, including generated modules reached through another bridge.
-Selection by a different suite cannot establish that the local Rust and Lean agree.
-Lean parses the import headers.
-No compiled dependencies or external certificate archives are needed.
+Run `merci verify run hygiene --repo-root .` before an expensive build. It audits
+`Cargo.toml` and Cargo configuration, the Rust sources under `src/` with their doctests,
+and stray scripts, without building Lean. It also rejects research-query IDs in text
+files. It does not check the dependencies in `Cargo.lock`. Use
+`merci verify list --repo-root .` for the suites and
+`merci verify plan SUITE --repo-root .` for the steps one of them runs. The plan does not
+list Lean modules, because these suites build through Lake. Their Lake targets are in
+[verify.toml](verify.toml). A suite that names none builds the default targets of the
+`lakefile.toml` in its directory.
 
-Run `python3 proofs/inventory.py --guarantees` for the [guarantee index](guarantees.toml).
-It includes exact counterexamples to common simplifications. The inventory checks
-the named axiom guards, their suite membership and the captures imported by each
-audit. Indexed audit files contain imports, a one-line module comment and
-standalone `#guard_msgs` blocks separated by blank lines. A suite can check
-several captures. The list describes the audit's dependencies, without
-asserting that each theorem uses every capture.
+No current suite checks that every module under `proofs/Mhd/` belongs to a suite, that
+each suite checks every capture it imports, or that the two rank-one text fixtures
+(`rank_one_moment_cover.txt` and `rank_one_separators.txt`) match their Lean data. A
+capture checked only by another suite does not show that the Rust and Lean used by this
+one agree. The `default` suite does compare the generated terminal cover with its Lean
+certificate.
+
+Some generated Lean files name the script that wrote them. Those scripts have been
+removed, and the checked-in files are now the source.
+
+### Refreshing a capture
+
+A generated file records the path and line numbers of its Rust source, and `merci`
+compares captures byte for byte. Moving a captured kernel therefore makes its capture
+stale even when the code is the same. Suites that include a stale capture stop at the
+comparison, before their Lean build. To refresh one and compare them all:
+
+```sh
+merci capture write NAME --repo-root .
+merci capture check --all --repo-root .
+```
+
+Then rebuild the Lean modules that import it.
+
+Both commands need the tools pinned in [`capture.toml`](capture.toml). The `aeneas` binary
+also loads Homebrew's `libzstd.1.dylib` and `libgmp.10.dylib`, which must match the pins
+there. The zstd pin is for 1.5.7. With 1.6.0 installed, `merci` refuses to extract.
+
+### Guarantee index
+
+The [guarantee index](guarantees.toml) is a reviewed list. It includes exact
+counterexamples to common simplifications. No tool validates it now. Indexed audit
+files contain imports, a one-line module comment and standalone `#guard_msgs` blocks,
+so building an audit still checks the axioms of the theorems it names. A suite can
+check several captures. Where a table has a `captures` field, it lists the captures its
+audit imports, without asserting that each theorem uses every capture.
 
 The labels describe the claim. A theorem concerns the mathematical model,
 correspondence relates an extracted computation to its specification, and an
@@ -1324,16 +1569,14 @@ The plan uses linear space and O(k·2^k) arithmetic operations.
 
 Use `hall-sampling` to verify degree certificates, changes of grid,
 concentration and frequency trimming without the physical Hall model.
-The inventory tests enforce the import boundary across the entire suite.
 Use `hall-locality` for the physical implications and `kyp` for integration.
 
 The optional [large-grid replay](hall-sampling/Replay.lean) reads 8,388,624 bytes
 of signed little-endian 64-bit coefficients, primal first. From `proofs/` in a
-prepared checkout, run the input regressions without the archive.
+prepared checkout, build its dependencies first.
 
 ```sh
 lake --no-cache build Mhd.Kyp.Hall.Audit.Sampling
-python3 -B hall-sampling/test_replay.py
 ```
 
 For the full replay, set `RADIUS_FILE` to the external `Radius.i64.gz` archive
@@ -1348,13 +1591,6 @@ any accepted byte string yields degree 772451 at 2097152 samples and
 0.7366657257080078125 ≤ α ≤ 0.736667156219482421875. The archive stays outside
 the build. Its acceptance is evaluated by the Lean runtime. The kernel checks
 the implication and the small examples. It does not reduce the large replay.
-
-For a focused change, run `python3 proofs/inventory.py Mhd.Frontiers.RankOneKypWitness`
-to see the suites that reach a module and the size of its dependency and dependent sets.
-The [inventory](inventory.py) follows explicit Lean targets and the single Mhd library's
-exact roots or globs in each Lake project. It checks that Lake can select each imported
-module from that source tree and that staged suites copy it. Source coverage cannot
-establish successful elaboration, extraction agreement or theorem soundness.
 
 [Signed rational intervals](Mhd/Certificates/Arithmetic/Band.lean) carry two integer
 numerators and a common denominator. A real membership proof entails a positive
@@ -1371,7 +1607,7 @@ In a prepared checkout, pass any of these suites to `merci verify run` with
 checkout. Put temporary extraction and staging files on a volume with space
 for the pinned toolchain via `TMPDIR`. For Helen, set `ELENCHUS_CARGO_TARGET_PARENT`
 to a writable directory with room for a fresh Cargo build. Helen owns the
-per-run target beneath it. The inventory itself builds no oleans.
+per-run target beneath it.
 
 | Suite | Checked boundary | Captures |
 |---|---|---|
@@ -1433,7 +1669,7 @@ The [bounded decision theorem](Mhd/Frontiers/RankOneKypThreshold.lean) equates f
 
 The [terminal cover checker](../src/certs/kyp_stein/rank_one/terminal_cover.rs) replays a preorder slice on a grid of 1/10,000. A split inherits all seven spans and shares its cut between both closed children. Leaves can use either block at either frequency, the transverse cost bound, or the archived dual. The [interval proof](Mhd/Bridges/RankOneKypCoverInterval.lean) and [leaf proof](Mhd/Bridges/RankOneKypCoverLeaves.lean) bound real values throughout each cell. The cost bound survives rounding the ratio ceiling up to 7/5, where the penalty vanishes and the polynomial tests alone admit spurious points.
 
-The [replay bridge](Mhd/Bridges/RankOneKypCoverBridge.lean) covers both scopes. `verify_cell_at` excludes terminal and strict points through the supplied inclusive `CostCap` on the requested cell. `verify_global_at` uses the common sign-folded root `CAP_SEARCH` for caps 1 through 220. The [coupled bounds](Mhd/Frontiers/RankOneKypCapped.lean) add corresponding diagonals to cancel both rotations. Each feasible diagonal lies between zero and that sum. The archived dual applies only through 201. The original `verify_cell` and `verify_global` retain independent block tests at cost 200 and the original global root `SEARCH`. Replay rejects incomplete trees, unused instructions, more than 48 nested splits or more than 1,048,575 nodes.
+The [replay bridge](Mhd/Bridges/RankOneKypCoverBridge.lean) covers both scopes. `verify_cell_at` excludes terminal and strict points through the supplied inclusive `CostCap` on the requested cell. `verify_global_at` uses the common sign-folded root `CAP_SEARCH` for caps 1 through 220. The [coupled bounds](Mhd/Frontiers/RankOneKypCapped.lean) add corresponding diagonals to cancel both rotations. Each feasible diagonal lies between zero and that sum, so an empty range excludes the cell. The archived dual applies only through 201. The original `verify_cell` and `verify_global` retain independent block tests at cost 200 and the original global root `SEARCH`. Replay rejects incomplete trees, unused instructions, more than 48 nested splits or more than 1,048,575 nodes.
 
 The [adaptive search](../examples/rank_one_terminal_cover.rs) tries midpoint cuts on all seven coordinates. It scores each cut by weighted width times `1 + 6n`, where `n` counts children closed immediately. The cost-220 tree has 148,591 nodes, 74,296 leaves and depth 48. Four endpoint block tests and the cost bound suffice. The search calls `verify_global_at` before emitting the [certificate](Mhd/Frontiers/RankOneKypCoverData.lean).
 
@@ -1442,8 +1678,8 @@ Lean checks that certificate independently. [Replay](Mhd/Frontiers/RankOneKypRep
 Reproduce the certificate and compare it from the repository root.
 
 ```sh
-cargo run --locked --release --example rank_one_terminal_cover > /tmp/rank-one-terminal-cover.lean
-cmp /tmp/rank-one-terminal-cover.lean proofs/Mhd/Frontiers/RankOneKypCoverData.lean
+cargo run --locked --release --features cert --example rank_one_terminal_cover |
+    cmp - proofs/Mhd/Frontiers/RankOneKypCoverData.lean
 (cd proofs && lake build Mhd.Bridges.RankOneKypGlobalBridge)
 ```
 
@@ -1540,7 +1776,7 @@ At price `229268907503/10^9`, the [Rust verifier](../src/certs/kyp_stein/rank_on
 
 Run `cargo test --locked --lib rank_one::moment_cover` for the 22-row singleton certificate, negative controls and [full replay](../src/certs/kyp_stein/rank_one/moment_cover/fixture.rs). The [fixture](../tests/fixtures/rank_one_moment_cover.txt) has 14 pilot leaves, 166 fast leaves and 100 lower and 68 upper wing leaves. Blank lines separate preorder instructions. Each leaf records the integer numerator, contraction tag and direction per row. The verifier derives every box and margin.
 
-For an optional provenance check, set `MOMENT_ARCHIVE` to the original outer certificate JSON file. Run `python3 tests/fixtures/rank_one_moment_cover.py "$MOMENT_ARCHIVE"` to verify the pinned SHA-256, compare the transcription byte for byte and run the Rust tests. Add `--write` to regenerate the fixture.
+The script that transcribed the fixture from the original certificate archive is no longer in the repository. The tracked fixture is now the source. It stores no boxes or margins for the verifier to trust.
 
 [Dual.exclude](Mhd/Frontiers/RankOneKypMomentDual.lean) transfers a uniform scalar inequality on all real tuples to any normalized Gram realization. The [named point](Mhd/Frontiers/RankOneKypMomentSlice.lean) at `(51/50,17/50)` has a separate split residual of at least `1/2000`. The [chart trace](Mhd/Bridges/RankOneKypMomentChart.lean) is at most `18263/5800` through the ceiling. [Removing either the first sign or the mixed tensor](Mhd/Frontiers/RankOneKypMomentBound.lean) allows unbounded trace at rank two.
 
@@ -1559,7 +1795,7 @@ From `proofs/`, run `lake env lean --run ../tests/fixtures/rank_one_moment_cover
 
 Two routes establish positivity independently on that box. The [congruence proof](Mhd/Bridges/RankOneKypMomentPilotCongruence.lean) applies the same triangular basis and positive weights to each of the 21 shifted matrices, checking strict diagonal dominance separately. The [full pilot](Mhd/Bridges/RankOneKypMomentPilotCover.lean) uses division-free elimination directly on all 294 matrices from the 14 leaves. [Fraction-free elimination](Mhd/Certificates/FractionFree.lean) also implies the same pivot test, either by recomputing quotients or checking a trace of 84 integers per order-eight matrix. Both variants check the multiplication identities and divisor signs.
 
-Run `python3 tests/fixtures/rank_one_moment_pilot.py` from the repository root to compare the split stream, cells and 343 rows with the [typed witnesses](Mhd/Bridges/RankOneKypMomentPilotCoverData.lean). Add `--write` to regenerate the cover module. The first leaf shares [standalone data](Mhd/Bridges/RankOneKypMomentPilotData.lean) checked before regeneration. Lean checks the proposed boxes against the extracted traversal. The conclusion of `Pilot.covered` concerns these mathematical data. Neither the file parser nor Rust big-integer arithmetic is a premise.
+The split stream, cells and 343 rows are tracked as [typed witnesses](Mhd/Bridges/RankOneKypMomentPilotCoverData.lean). No current check compares them with the text fixture. The first leaf reuses the [standalone data](Mhd/Bridges/RankOneKypMomentPilotData.lean). Lean checks the proposed boxes against the extracted traversal. The conclusion of `Pilot.covered` concerns these mathematical data. Neither the file parser nor Rust big-integer arithmetic is a premise.
 
 #### Remote competitor reduction
 
@@ -1605,7 +1841,7 @@ the normalized bound and the sharp price theorems against the standard Lean axio
 
 [Mixed point masses](Mhd/Bridges/RankOneKypMomentMixtureChecks.lean) at one speed `ρ = 503/500` and two transverse values `1/5, 7/15` rule out every nonnegative finite combination of the same tests depending only on speed. Their quantitative obstruction is `1/50000` per unit trace and squared norm. The two nodes need only satisfy the tests in aggregate. A 13-row constant control achieves `1367/10⁸` on the pilot. At `29/100, 39/100` a second mixture already obstructs a constant on the widened pilot by `1/10⁶`.
 
-Run `python3 -B tests/fixtures/rank_one_separators.py` to compare the tracked controls with the Lean data. Add `--write` to regenerate them. The [Rust regression](../src/certs/kyp_stein/rank_one/moment_cover/bernstein/separators.rs) uses wider directions for these controls and checks a negative direction in the omitted center. The public replay format keeps signed 16-bit directions. Lean verifies the integer data independently of the renderer and Rust arithmetic.
+The [tracked controls](../tests/fixtures/rank_one_separators.txt) and the Lean data are separate files. No current check compares them. The [Rust regression](../src/certs/kyp_stein/rank_one/moment_cover/bernstein/separators.rs) uses wider directions for these controls and checks a negative direction in the omitted center. The public replay format keeps signed 16-bit directions. Lean verifies its integer data independently of Rust arithmetic.
 
 ### Sharp equal-speed price
 

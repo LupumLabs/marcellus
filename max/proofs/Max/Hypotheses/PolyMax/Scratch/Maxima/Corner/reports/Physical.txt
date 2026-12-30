@@ -1,0 +1,55 @@
+Exact physical cubic jets
+==========================
+
+20 December 2026. Lean proved. Checks in
+/Volumes/helio-clytie/scratch/max/tmp/max.IMw1LlKX.
+
+At zero prescribe the first three derivatives of
+  P = c(x^3 - 3xy^2/2) + (a x^2 + 2b xy + d y^2)/2 + l x + m y.
+The constant term is free. With s = a + 2d, the exact criterion is
+  s >= 0, and if s = 0 then b = m = 0.
+Physical.classification is the equivalence. The physical potential is
+Electrostatics.Kelvin.potential in the Euclidean plane. The origin is a
+regular point of the background, reserved for the second negative site.
+Every position is distinct. The background has one negative charge on
+the axis and all other charges strictly positive.
+
+Taylor.jet compares the complete ordered derivative tensors. Taylor.recover
+gives the polynomial on the diagonal with the factors 1, 1/2, 1/6. At a
+site z = (x,y) write R = |z| and w = q/R^3. The first three derivatives of
+q/|X-z| at X=0, shown on a direction v, are
+  w z.v,
+  w (3(z.v)^2/R^2 - v.v),
+  w (15(z.v)^3/R^4 - 9(z.v)(v.v)/R^2).
+Taylor.jet_atom proves the full tensor version. Taylor.jet_potential takes
+the finite sum. The weighted trace is therefore 3 sum w y^2/R^2. Its
+vanishing forces every positive site onto the axis. Both the mixed Hessian
+and the vertical gradient then vanish, proving necessity.
+
+For sufficiency set the marked site at (-2,0). At horizontal positions
+-2,-4,-1,1 the three axial moments are sum w, sum wx and sum w/x. They
+contribute Hessian diag(2W,-W), horizontal gradient l and cubic coefficient
+c when the moments are W,l,c. Moments.weights solves the three equations.
+Adding t(-10,4,5,1) leaves the moments fixed. Large positive t gives the
+desired signs, so three positive sites suffice when s=0.
+
+For s>0 set S=s/6 and r=b/(3S). Add the two antipodal sites
+  (r/2,1/2), (-r/2,-1/2), each of weight S(1+r^2)/2.
+Their odd derivatives cancel, their mixed Hessian is b and their weighted
+trace is 3S. Add vertical sites (0,h),(0,-k) with h,k >= 1,
+h-k=m/S and weights S h/(h+k), S k/(h+k). Their cubic terms cancel.
+They give vertical gradient m, no mixed Hessian and weighted trace 3S.
+The four off-axis heights are distinct, even when b=0. Use axial weight
+sum W=a+d-S(2+r^2) to obtain the required two diagonal Hessian entries.
+Physical.off_axis uses seven positive sites in all. Conversion to charges
+multiplies each weight by its own positive cubed radius.
+
+Physical.family_iff shows that the proposed background P_t has these exact
+derivatives for some distinct physical configuration precisely when t>1.
+The member t=1 fails the exact test because b=3. These equalities concern
+the background at zero. Higher Taylor terms still affect the gradient and
+Hessian at (0,1) after inserting the unit pole at the origin. The
+existence of a maximum of the exact physical potential is a separate issue.
+
+All 29 public theorems of Taylor, Moments and Physical compile with warnings
+as errors and use only propext, Classical.choice and Quot.sound.

@@ -14,24 +14,24 @@ use crate::exact_limbs::{
 };
 
 /// Inclusive denominator cap (`10^24`) for `y0_den`, `r_den`, and `lam_den` in
-/// [`verify_radii_polynomial_closure`], accommodating the `10^21` and `10^18` compact bounds.
+/// [`verify_radii_polynomial_closure`](super::super::verify_radii_polynomial_closure), accommodating the `10^21` and `10^18` compact bounds.
 pub const MAX_RADII_PARAM: u128 = 1_000_000_000_000_000_000_000_000;
 
-/// Inclusive truncation order cap (`64`) for [`verify_shear_all_tail_bound`].
+/// Inclusive truncation order cap (`64`) for [`verify_shear_all_tail_bound`](super::super::verify_shear_all_tail_bound).
 pub const MAX_SHEAR_CUTOFF_M: u64 = 64;
 
 /// Inclusive numerator/denominator cap (`1_000`) for background/weight parameters in
-/// [`verify_shear_all_tail_bound`].
+/// [`verify_shear_all_tail_bound`](super::super::verify_shear_all_tail_bound).
 pub const MAX_SHEAR_TAIL_PARAM: u64 = 1_000;
 
-/// Inclusive numerator/denominator cap (`1_000_000`) for [`verify_discrete_collapse_envelope`]
-/// and [`verify_fundamental_beltrami_floor`].
+/// Inclusive numerator/denominator cap (`1_000_000`) for [`verify_discrete_collapse_envelope`](super::super::verify_discrete_collapse_envelope)
+/// and [`verify_fundamental_beltrami_floor`](super::super::verify_fundamental_beltrami_floor).
 pub const MAX_COLLAPSE_PARAM: u64 = 1_000_000;
 
-/// Inclusive squared curl-eigenvalue cap (`64`) for [`audit_beltrami_pontryagin_shell`].
+/// Inclusive squared curl-eigenvalue cap (`64`) for [`audit_beltrami_pontryagin_shell`](super::super::audit_beltrami_pontryagin_shell).
 pub const MAX_BELTRAMI_KAPPA_SQ: u64 = 64;
 
-/// Rational bounds passed to [`verify_radii_polynomial_closure`].
+/// Rational bounds passed to [`verify_radii_polynomial_closure`](super::super::verify_radii_polynomial_closure).
 ///
 /// Checks the three exact infinite-dimensional self-map, Banach contraction, and nonzero-eigenvalue
 /// inequalities for a quadratic/bilinear remainder bound `C_R`:
@@ -63,7 +63,7 @@ pub struct RadiiClosureParams {
     pub lam_den: u128,
 }
 
-/// Parameters for [`verify_shear_all_tail_bound`] (Section 7.4).
+/// Parameters for [`verify_shear_all_tail_bound`](super::super::verify_shear_all_tail_bound) (Section 7.4).
 ///
 /// Certifies `Z_far(B_0, k, M, nu; L = 1) <= z_bound` across all infinitely many omitted
 /// Fourier modes `|l| >= k * (M + 2)` in exact `U512`.
@@ -87,7 +87,7 @@ pub struct ShearAllTailParams {
     pub z_bound_den: u64,
 }
 
-/// Parameters for [`verify_discrete_collapse_envelope`] (Section 8).
+/// Parameters for [`verify_discrete_collapse_envelope`](super::super::verify_discrete_collapse_envelope) (Section 8).
 ///
 /// Checks the conditional trial-vector singular-value upper bound for a continuum eigenvalue
 /// enclosure `lam_0 in [lam_center - lam_radius, lam_center + lam_radius]`:
@@ -107,7 +107,7 @@ pub struct DiscreteCollapseParams {
     pub lam_den: u128,
     /// Nonnegative continuum eigenvalue enclosure radius `lam_radius = lam_radius_num / lam_radius_den`
     /// (`lam_radius_num <= 10^12`; `0` for an exact rational eigenvalue, or `>= r` from
-    /// [`verify_radii_polynomial_closure`] when its validation norm satisfies `|delta_lam| <= ||delta_x||_X`).
+    /// [`verify_radii_polynomial_closure`](super::super::verify_radii_polynomial_closure) when its validation norm satisfies `|delta_lam| <= ||delta_x||_X`).
     pub lam_radius_num: u64,
     /// Positive denominator of `lam_radius` (`<= MAX_RADII_PARAM`, matching `RadiiClosureParams::r_den`).
     pub lam_radius_den: u128,
@@ -135,7 +135,7 @@ pub struct DiscreteCollapseParams {
     pub sigma_upper_den: u64,
 }
 
-/// Exact 3D integer lattice Pontryagin audit returned by [`audit_beltrami_pontryagin_shell`].
+/// Exact 3D integer lattice Pontryagin audit returned by [`audit_beltrami_pontryagin_shell`](super::super::audit_beltrami_pontryagin_shell).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BeltramiShellAudit {
     /// Squared curl eigenvalue `kappa^2` audited (`1 <= kappa_sq <= MAX_BELTRAMI_KAPPA_SQ`).

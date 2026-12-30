@@ -1,0 +1,69 @@
+= SYNTH-12 residual-split 20/4 latent arm
+
+This directory defines the first matched residual-specific latent arm. Relative
+to the accepted shape-and-level carrier experiment in
+`synth12-carrier-shape-level010-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`,
+the encoder posterior grows from 16 to 20 coordinates and declares a
+`residual_split` layout with a four-coordinate residual suffix. The leading 16
+coordinates retain exclusive ownership of the decoder body. Concatenative
+frame energy therefore keeps the decoder-body input at 18 channels, while only
+the four-coordinate suffix reaches the bounded fine-detail latent skip.
+
+The added posterior width and its KL/free-bits contribution are intentional arm
+differences. Carrier, objective, conditioning, decoder-body width, optimizer,
+data, seed, 384-window denominator, six-pair evidence set, and 1152-step horizon
+remain fixed.
+
+All 1152 steps must remain finite. Aggregate active rank is reported, but a
+partitioned posterior must also be read within each partition because scale
+differences can otherwise hide decoder-body structure.
+The ordinary evidence gate retains the accepted carrier floors: mean
+reconstruction RMS ratio at most `0.77393x`, mean error RMS ratio below
+`1.28581x`, spectral tracking at least `+0.25451`, and positive energy tracking.
+Those reads are necessary but cannot establish residual ownership. A separate
+provenance-pinned evaluator must test fixed evaluation windows with identity,
+zero, per-dimension temporal mean, latent-dimension rotation, and cyclic
+mismatched residual suffixes. Acceptance additionally requires materially better
+signed residual fit under identity than zero and mismatched controls. Training
+loss, aggregate rank, or residual magnitude alone cannot accept the
+representation. This is an in-domain checkpoint-control set because the VAE was
+trained on all three corpus files; it is not represented as held out.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-carrier-shape-level010-residual-split20x4-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, WAVs, and build artifacts are written under
+`$HELENA_RUN_ROOT/synth12-carrier-shape-level010-residual-split20x4-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher authenticates
+the three input files, requires a clean stable source revision, builds a locked
+release CLI inside its atomic run claim, and refuses repeated publication.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or active runs before taking a persistent claim.
+
+The arm completed. Aggregate rank initially appeared to reject it, but
+partition reconstruction shows that conclusion was not valid: the residual
+suffix owns `99.60%` of global posterior variance while the body retains
+eight-dimensional `99%`-energy rank within its own scale. The checkpoint-control
+evaluation then rejected residual ownership directly: temporal-mean and cyclic
+mismatch suffixes slightly outperform identity residual fit, and the identity
+fine detail is worse than emitting a zero residual. `RESULT.adoc` records the
+correction, immutable report digest, metrics, and final decision.
+
+The checkpoint-control evaluator is offline by contract. It holds the
+decoder-body prefix, frame-energy conditioning, carrier target, and waveform
+target fixed while changing only the residual suffix, then verifies carrier
+invariance and reports exact latent-skip attribution. Conditioned checkpoint
+streaming is not a supported inference API; existing model-level tests cover the
+separate full/streaming invariant.
+
+The bounded CPU evaluator was run from revision `adb8545` with:
+
+----
+./experiments/synth12-carrier-shape-level010-residual-split20x4-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/evaluate-residual-split.command
+----

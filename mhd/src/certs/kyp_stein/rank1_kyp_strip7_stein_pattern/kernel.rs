@@ -31,7 +31,7 @@ pub const MAX_EXPANDER_ETA_PARAM: u64 = 100_000_000;
 pub const MAX_YEE_STRIP_PARAM: u64 = 1_000_000;
 /// Maximum rational numerator/denominator for generalized symbolic Stein scalar weights `a_j, rho`.
 pub const MAX_STEIN_SCALAR_PARAM: u64 = 1_000_000;
-/// Maximum step slice length accepted by [`verify_generalized_stein_holonomy_word`].
+/// Maximum step slice length accepted by [`verify_generalized_stein_holonomy_word`](super::verify_generalized_stein_holonomy_word).
 pub const MAX_STEIN_WORD_LEN: usize = 1_000_000;
 
 /// Sharpened 4D rank-1 KYP universal lower bound numerator (`1323 / 8`).
@@ -123,7 +123,7 @@ pub struct Rank1KypBracketCornerParams {
     pub corner_rate_den: u64,
 }
 
-/// Exact audit outcome for [`verify_rank1_kyp_bracket_and_corner`].
+/// Exact audit outcome for [`verify_rank1_kyp_bracket_and_corner`](super::verify_rank1_kyp_bracket_and_corner).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rank1KypBracketCornerAudit {
     /// Exact scalar threshold comparison `J <= 1323/8`; see the wrapper
@@ -250,7 +250,7 @@ pub struct ExpanderSosDampingParams {
     pub eta_den: u64,
 }
 
-/// Exact audit outcome for [`verify_near_scalar_expander_damping_floor`].
+/// Exact audit outcome for [`verify_near_scalar_expander_damping_floor`](super::verify_near_scalar_expander_damping_floor).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExpanderSosDampingAudit {
     /// Whether `(kappa - 1) (c + d) < kappa + 1`, so `q = (kappa + 1 - (c + d)(kappa - 1)) / 2 > 0`.
@@ -431,7 +431,7 @@ pub struct YeeStrip7Params {
     pub d_den: u64,
 }
 
-/// Exact audit outcome for [`verify_yee_strip7_and_strip12_margin`].
+/// Exact audit outcome for [`verify_yee_strip7_and_strip12_margin`](super::verify_yee_strip7_and_strip12_margin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YeeStrip7Audit {
     /// Whether `tau <= 1`.
@@ -559,7 +559,7 @@ pub struct SteinSymbolicStep {
     pub a_den: u64,
 }
 
-/// Exact audit outcome for [`verify_generalized_stein_holonomy_word`].
+/// Exact audit outcome for [`verify_generalized_stein_holonomy_word`](super::verify_generalized_stein_holonomy_word).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GeneralizedSteinWordAudit {
     /// Period length `p = steps.len() >= 1`.

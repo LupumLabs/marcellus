@@ -1,0 +1,190 @@
+ADVERSARIAL VERIFICATION OF THE STRESS TEST IN max.uSr7SBPg  -  PolyMax round two, 19 December 2026
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.mK7iMSxv   (nothing under /Users/alp/max was touched)
+All numerics are my own Lean 4 Float programs, written from scratch.  None of the other agent's code
+is reused.  Evidence only.  Build: ./mk.sh NAME BIN files... (pinned lean -c, then leanc -O2).
+  VLib.lean     jet of f (value, gradient, Hessian), charge map F (closed-form 2x2 solve),
+                K-margin -lambda_max/sum|c|/r^3, parser, formatter, PRNG
+  Lobe.lean + LobeMain.lean (binary lobe)   axis function, line charges, s** (A''' = 0, bisection),
+                Z(s**) projection, lobe centre by zooming grid search, frontier by rays + bisection,
+                star check, images in (log alpha, log beta), gap = polygon distance AND a continuous
+                minimisation over the two ray angles (resolves cusp tips), crossing test, centre and
+                interior point-in-polygon tests, speed |dG/dtheta| at the closest points (cusp detector)
+  HClimbMain.lean (hclimb)   my own climb of c = gap/(rad sqrt h) with |s** - b| >= sepMin free
+  CenMain.lean (cen)   multistart census (about 19 000 starts: grid, rings at sites, far rings, near-axis
+                lines, random), polished Newton (8 iterates below 1e-13), planar PH S = M + mu + m + 1;
+                mode ridge: Lyapunov-Schmidt scan of the reduced gradient along the soft eigenvector
+  TuneMain.lean (tune)  interior umbilic with Z = grad Z = 0 (m = 4), margin vs -1.5 h^2 S/s3
+  GKMain.lean (gk)      independent (GK) spot check on random one-sided configurations
+Outputs in out/.
+
+=====================================================================================================
+1. VERDICTS
+=====================================================================================================
+P-1  VALID (Paper, for the model).  I re-derived every line.  A shorter proof exists: the model Hessian is
+     g_ss = -4D, g_sy = 2y + 1, g_yy = 2D (D = b + s), so det = -8D^2 - (2y+1)^2 < 0 except at D = 0,
+     y = -1/2.  No critical point of the model is an extremum.  The reduction of f to the model is still
+     only a Sketch.  I checked its bookkeeping: A'' = -4B (from f_ss = 2W, f_yy = -W on the axis), the
+     eps-orders of all dropped terms, and Z even in y.
+
+P-2  VALID (Paper, for the model).  K = {|z| < |w|/(6a)} and the injectivity argument check out.  The (GK)
+     statement F-4 also has a two-line proof.  Put d = z2 - z1.  Since f is cubic, the difference is
+     f_{l(z1)}(z2) - f_{l(z1)}(z1) = 3a Re(z1 d^2) + a Re(d^3) + (w/2)|d|^2 = a Re(d^2 (2 z1 + z2)) + (w/2)|d|^2.
+     In the open disc, |2 z1 + z2| < 3R = |w|/(2a), so the difference is < 0 for d != 0.
+
+S-1  VALID as a Sketch (numerics reproduced).
+     - Z = grad Z = 0 at the interior umbilic of the CONF 6 collinear base (m = 4, null vector of the
+       3x4 system; residuals 1e-18): no lobe on either side.  max margin / (-1.5 h^2 S / s3) =
+       0.925 / 1.064 (h = 0.1), 0.9930 / 1.0069 (1e-2), 0.99930 / 1.00070 (1e-3), with the ratio -> 1
+       linearly in h.  (./tune ..., out/ printed in the session; command in section 3.)
+     - CONF 6 with the stated eta: both lobes, gap/h = 1.70250 (h = 0.1), 1.704557 (1e-2), 1.704578
+       (1e-3).  The report gives 1.7025, 1.70456, 1.70458.  Lobe image radius 1.5e-6, 1.6e-10, 1.7e-14
+       (scales as h^4).  At h = 1e-3 that is at the limit of double precision.  (out/conf6.txt)
+     This does answer the coverage question for the verifier's heuristic.  The regime "first-order gap
+     tuned to zero" was really reached (tune 2), and in it the lobes are gone.
+
+S-2  GAP (as the report itself says).  I checked the model: with s = s** + sqrt(h) S, y = sqrt(h) T,
+     A' = h^1.5 a, A'' = h w, A''' = 0, Z(s**) = o(sqrt h), the h^2 terms are exactly the stated g.  g is
+     invariant under (S,T,a) -> (-S,-T,-a).  The Hessian is invariant too, so K-(model) = -K+(model).
+     The missing step is the claim that the leading-order images TOUCH, so that the sign is decided at
+     relative order sqrt(h).  That step is inferred from data only.  My data agree: gap/rad is
+     proportional to sqrt(h) on 5 configurations.  The closest points sit at a cusp of one image
+     (|dG/dtheta|/rad ~ 1e-2 .. 1e-7) facing a smooth arc or a cusp of the other.
+
+F-1  GAP: the reproduced numbers are right, but the reported minimum is a constraint artefact.
+     Reproduced with my own program (720 rays, continuous refinement):
+       first example, gap (log charges) 1.92975e-2, 2.61671e-4, 5.28269e-6, 1.65504e-7, 5.21237e-9 at
+         h = 1e-1..1e-5; gap/rad 21.056, 1.7528, 0.34339, 0.10778, 0.034010 (the report: 21.06,
+         1.753, 0.3434, 0.1078, 0.03401).  c = 10.86, 10.78, 10.76.  (out/ex1_free.txt)
+       least random case: c = 0.4634 (h = 1e-3), 0.4589 (1e-4) (the report: 1.4655e-2, 4.5937e-3 as
+         gap/rad).  (out/c046_free.txt)
+       climbed case 1: c = 0.06950 (h = 1e-3), 0.06830 (1e-4).  The report gives 0.06956 and 0.06832.
+         (out/c068_t.txt)
+       climbed case 2 (smallest c): c = 0.019067 (1e-3), 0.019514 (1e-4), 0.019640 (1e-5), with
+         Z(s**) = -2.967e-5 * (h/1e-3).  With Z(s**) held fixed, c = 741 at h = 1e-4: "stable in h" only
+         holds along Z(s**) proportional to h.  (out/minc_t*.txt)
+     No crossing of the image frontiers, no centre or interior sample of one lobe inside the other image,
+     and polygon and continuous distances agree to 1e-5 relative.  The tests resolve the gap.
+     Coverage problems:
+     (a) The search code (HFrom2.lean, huBuild, line 1106) rejects |s** - 1| < 0.05.  Both climbed
+         configurations have s** = 0.94999..., so they sit ON this hard-coded bound.  The "smallest c
+         reached, 0.0191" is the constrained optimum, not the climb's infimum.  With the bound relaxed to
+         0.01, my own climb (hclimb, h = 1e-5, from the c = 0.0191 configuration) reached
+           c = 0.0080658 (h = 1e-5), 0.0081228 (h = 1e-6)  at s** = 0.965484, and
+           c = 0.0062684 (h = 1e-5), 0.0063166 (h = 1e-6)  at s** = 0.973795.
+         The configurations are in section 2 and the full recomputations in out/my1_h*.txt and
+         out/my2_h*.txt.  Both stalled with s** well inside the new bound.  c stayed positive.
+     (b) Every low-c case is degenerate in the charges.  The line charge beta is 1.4e-6 (c = 0.019),
+         1.7e-6 (0.068), 3.2e-7 (0.0081) and 1.0e-7 (0.0063), against alpha ~ 6..22.  A positive site
+         sits 0.009 from a.  As c falls, the climbs (theirs and mine) drive beta/alpha towards 0.  That
+         is towards the boundary beta = 0 of the hypotheses.  Whether c -> 0 in that limit is open.
+     (c) "diam" in the report is the largest distance from the centre's image to the frontier image (a
+         radius).  The true diameter is about 1.75 times larger.  The ratios printed are gap/radius.
+     (d) At my climbed configurations c(h = 1e-4) = 347 against c(1e-5) = 0.0081.  The sqrt(h)
+         scaling sets in only for h <~ 1e-5 there, so a climb at h = 1e-3 cannot see this region.
+     The sampling claim (160 cases, 35 with both lobes, c in [0.459, 250]) is not recomputed.  It used
+     the other agent's generator.  I recomputed only its least case.
+
+F-2  VALID as stated (weak power, as the report says).
+     Counts from their outputs: ctl_RL 7/24, ctl_SK 3/24, ctl_SL 5/24 (15/72); R_ctl3_32 0/20; R_s1
+     0/40, 0/20, 0/20; R_t1 0/40, 0/20; R_s2_41 0/20.
+     The S2 control success, recomputed by my census with seeds 7 and 99: max+ 2, max- 0, 6 saddles,
+     PH true, seeds agree.  The maxima are (0.136840378608, 1.36832595310) and (0.258110198555,
+     0.460378956491), nondegenerate (lambda/s3 = -1.41e-2 and -2.46e-3).  M = 2 <= m = 3, all on one
+     side.  (out/cen_ctl.txt)
+     Extra observations:
+     - R_s1_m4 and R_s1_m5 stop at objective -0.33333333333333 exactly.  -lambda_max/(|lambda_max| +
+       |lambda_min|) = -1/3 is the eigenvalue ratio 2 : -1 of a critical point on the line ab
+       (f_ss = 2W, f_yy = -W).  The S1 search for m = 4, 5 never left points on the axis: zero power,
+       not merely "weak".
+     - The closest bed near-miss (bed_SK_m3c5, objective -1.48e-11) is degenerate.  Total charge
+       6.7e-4, positive charges down to 1.8e-8, l2/s3 ~ 1e-11 along two ridges.  My census returns
+       hundreds of ridge "maxima", and the reduced-gradient scan shows sign changes only at noise level.
+       Double precision cannot resolve this configuration either way.  Its own objective is negative, so
+       it is no candidate.  (out/cen_bednm.txt)
+
+F-3  GAP (the totals are overstated, near-collinear coverage is thin, and regime 6 failures go unreported).
+     - First round: the DONE lines give 198 + 31 + 189 + 200 + 174 + 182 = 974 configurations with K,
+       not 1174.  K points 72 789 and pairs 8 482 794 are as stated.  Second round with K:
+       80 + 5 + 77 + 80 + 56 + 77 + 26 = 401, plus part of regime 6.  The total is about 1 400-1 450,
+       not "about 1700".  Pairs: about 9.34 million (as stated).
+     - The near-collinear regimes carry almost none of the pairs: regime 1 has 31 + 5 configurations with
+       K, 4 632 pairs; regime 7 has 26 configurations, 6 790 pairs; regime 6 is partial.  The 9 million
+       pairs are almost all from generic regimes.
+     - Regime 6 (oneR_r6.txt): the "normalised GK after climb" is POSITIVE twice: conf 22 +9.40e-7 (raw
+       2.4e-26) and conf 32 +5.36e-8 (raw 2.7e-25).  The pairs are 5e-9 apart, so both are below rounding
+       and not real failures.  But the report's table has no GK column for regime 6 and calls the sup
+       negative everywhere.
+     - Independent spot check (gk, random one-sided, m = 2..7, positives at depth 1e-2..3): see section
+       2 for the final counts.  Seed 5: 56 configurations with K, 1 606 K points, 75 170 pairs.  Worst
+       relative difference -3.9e-8, 0 failures.
+
+F-4  VALID.  It is in fact Paper; the two-line proof is under P-2.
+
+R-1  VALID, and conf 22 is settled further than the report says.
+     - t1cand1 (my census, seeds 3 and 41): max+ 1, 12 saddles, PH true, seeds agree.  The close pair is
+       one maximum and one SADDLE, 4.2e-7 apart (a fold pair).  Ridge scan through the maximum (soft
+       eigenvalue -5.7e-8 s3, stiff -3.6e-5 s3): the reduced gradient g.e2 has signal 1e-11 against noise
+       7e-15.  It has exactly two zeros on [-3e-6, 3e-6]: the maximum (t = 0) and the saddle
+       (t = 4.19e-7).  (out/ridge1.txt)
+     - t1cand2: my census at duplicate tolerance 1e-8 relative reports two "maxima" 1.9e-8 apart, with
+       PH false.  The ridge scan shows they are one zero of g.e2 blurred by noise within +-1e-8.  Then
+       there is a saddle at t = -7.9e-7 and two saddles about 7e-6 away.  Merging the duplicate gives
+       M = 1, S = 11 = M + m + 1: PH true.  (out/ridge2.txt)
+     - conf 22: g.e2 is negative at both ends of [-4e-6, 4e-6] and close to -k (t - t0)^2.  It touches
+       zero only inside a noise band t in [-9e-8, 2e-8].  The configuration sits on a fold of F: there are
+       0 or 2 critical points there (at most one maximum and one saddle), never two maxima.
+       (out/ridge22.txt)
+     - Lesson, with the report: in these regimes a census in double precision invents ridge maxima, and
+       mine did too (24 "maxima" for conf 22).  The Lyapunov-Schmidt scan of the reduced gradient
+       resolves them where the signal exceeds the noise.
+
+C-1  GAP (conjecture, not refuted).  Every case I computed, including my relaxed climbs, has c > 0.  But
+     c falls below the reported minimum once the hard-coded bound on s** is relaxed.  The descent goes
+     towards a degenerate corner: beta/alpha -> 0, s** -> b, a positive charge at a.  If (S1) fails
+     near collinear, that corner (or the beta = 0 boundary itself) is where to look.
+
+=====================================================================================================
+2. DATA
+=====================================================================================================
+My relaxed climbs (hclimb SEED 400 1e-5 0.01 -0.029674178944757824 0.95 <min-c configuration>):
+  seed 1 END c = 8.0678e-3, s** = 0.965484337, beta = 3.24e-7.  Configuration (xi, q, eta), that = Z(s**)/h:
+    -1.00894629993e0 1.94983379509e1 -1.25689196990e0  2.23012381424e0 2.66499505358e-1 -3.65147353290e-1
+    -2.60035954308e0 1.09696798986e1 -2.38258598763e-1   that -8.03072744678e-2
+  seed 2 END c = 6.2701e-3, s** = 0.973794942, beta = 1.00e-7:
+    -1.00894629993e0 1.74370191688e1 -7.26075339116e-1  2.27154033892e0 2.69877568099e-1 -4.57900483434e-1
+    -2.65784570033e0 1.07719397632e1 -1.38980253492e-1   that -9.78727665426e-2
+  Recomputed with lobe (720 rays, continuous gap, Z(s**) = that*h):
+    seed 1: h = 1e-5 gap 1.33900e-10, rad 5.250e-6, c 8.0658e-3; h = 1e-6 gap 4.17533e-12, c 8.1228e-3
+    seed 2: h = 1e-5 gap 1.77934e-10, c 6.2684e-3; h = 1e-6 gap 5.54890e-12, c 6.3166e-3
+  No crossings, no centre or interior samples inside the other image.
+
+GK spot check totals (gk 200 6, gk 200 7): see out/gk_s6.txt, out/gk_s7.txt (final lines appended below).
+
+=====================================================================================================
+3. COMMANDS
+=====================================================================================================
+./lobe hu 720 1e-1:1e-2:1e-3:1e-4:1e-5 0.43 free <first example triples>            -> out/ex1_free.txt
+./lobe hu 720 1e-3:1e-4:1e-5 0.95 -2.9674178944757824e-5 <min-c triples>            -> out/minc_t.txt
+./lobe hu 720 1e-4 0.95 -2.9674178944757824e-6 ... ; 1e-5 with -2.967...e-7          -> out/minc_t4.txt, t5
+./lobe hu 720 1e-3:1e-4 0.95 -6.9188327884032464e-6 <c = 0.068 triples>              -> out/c068_t.txt
+./lobe hu 720 1e-3:1e-4 0.835 free <least random case>                              -> out/c046_free.txt
+./lobe iu 720 1e-1:1e-2:1e-3 1.2234776659715148 0.95038083491623664 3 <CONF 6 triples> -> out/conf6.txt
+./tune 1.2234776659715148 0.95038083491623664 <CONF 6 xi q pairs>
+./cen cen ctl.txt 7 99; ./cen cen t1cand1.txt 3 41 (also t1cand2.txt, conf22.txt)   -> out/cen_*.txt
+./cen ridge t1cand1.txt -6.89496138931e-2 7.11972930440e-1 3e-6 4000                -> out/ridge1.txt
+./cen ridge t1cand2.txt 1.12825265399 1.59375672398 2e-5 8000                       -> out/ridge2.txt
+./cen ridge conf22.txt 1.33091828261 1.56612977249 4e-6 8000                        -> out/ridge22.txt
+./hclimb 1|2 400 1e-5 0.01 -0.029674178944757824 0.95 <min-c triples>               -> out/myclimb_s*.txt
+./gk 60 5; ./gk 200 6; ./gk 200 7                                                   -> out/gk_s*.txt
+
+What failed: my first census (duplicate tolerance 1e-8 relative, acceptance |g|/sg < 1e-11) reproduces
+the ridge artefact on t1cand2, conf 22 and the bed near-miss.  Only the reduced-gradient scan decides
+those.  I did not recompute the 160-case survey, the 9 million GK pairs or the prescribed-maxima searches
+themselves.  I checked their recorded outputs, their key configurations and their constraints.
+
+GK spot check, final (Float; raw differences relative to P + alpha u_a + beta u_b, threshold 1e-12):
+  gk 60 5 : 56 configurations with K, 1 606 K points, 75 170 pairs, worst -3.93e-8, 0 failures
+  gk 200 6: 169 configurations with K, 5 292 K points, 326 486 pairs, worst -1.15e-8, 0 failures
+  gk 200 7: 174 configurations with K, 4 984 K points, 323 996 pairs, worst -1.30e-8, 0 failures
+  Total: 399 configurations, 725 652 pairs, 0 failures.  Generic regime only (grid in H+, heights
+  1e-3..4).  Near-collinear one-sided coverage stays thin, here as in the report.

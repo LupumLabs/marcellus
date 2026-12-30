@@ -1,8 +1,7 @@
 use max::{CurrentState, FaceState, PotentialSolution};
-use navier::cartesian::{Axis3, Grid3, Stokes3EnergyMeasurement, Stokes3Error};
-use num_bigint::{BigInt, BigUint};
+use navier::cartesian::{Grid3, Stokes3EnergyMeasurement, Stokes3Error};
 
-use crate::binary64::{nearest, units};
+use crate::binary64::{WeightedSum, split};
 use crate::error::finite;
 use crate::{ArithmeticStage, EnergyCheck, Error, StepBudget};
 
@@ -11,38 +10,94 @@ mod electromagnetic;
 /// Binary64 energy and work measurements for an accepted step, all in joules.
 /// Navier applies density, cell volume and any timestep factor to its exact
 /// discrete Stokes sums before rounding each physical channel to nearest-even.
+///
+/// ```compile_fail,E0616
+/// fn rewrite_heat(ledger: &mut mhd::EnergyLedger) {
+///     ledger.ohmic_heat = 0.0;
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnergyLedger {
+    kinetic_before: f64,
+    kinetic_after: f64,
+    temporal_dissipation: f64,
+    viscous_dissipation: f64,
+    ohmic_heat: f64,
+    circuit_heat: f64,
+    lorentz_work: f64,
+    native_force_work: f64,
+    current_residual_work: f64,
+    pressure_work: f64,
+    momentum_residual_work: f64,
+    balance: f64,
+}
+
+impl EnergyLedger {
     /// Kinetic energy of the source velocity.
-    pub kinetic_before: f64,
+    pub const fn kinetic_before(&self) -> f64 {
+        self.kinetic_before
+    }
+
     /// Kinetic energy of the installed velocity.
-    pub kinetic_after: f64,
+    pub const fn kinetic_after(&self) -> f64 {
+        self.kinetic_after
+    }
+
     /// Nonnegative backward-Euler temporal loss.
-    pub temporal_dissipation: f64,
+    pub const fn temporal_dissipation(&self) -> f64 {
+        self.temporal_dissipation
+    }
+
     /// Nonnegative viscous loss integrated over the step, rounded once from
     /// the density-scaled native stencil sum.
-    pub viscous_dissipation: f64,
+    pub const fn viscous_dissipation(&self) -> f64 {
+        self.viscous_dissipation
+    }
+
     /// Total Ohmic energy allocated to cells, rounded once from the exact
     /// sum of the stored per-cell energy words. The heat-transfer check
     /// compares this value with [`Self::circuit_heat`].
-    pub ohmic_heat: f64,
+    pub const fn ohmic_heat(&self) -> f64 {
+        self.ohmic_heat
+    }
+
     /// Total circuit Ohmic energy, rounded once after integrating the stored face powers.
-    pub circuit_heat: f64,
+    pub const fn circuit_heat(&self) -> f64 {
+        self.circuit_heat
+    }
+
     /// Signed electromagnetic work on the fluid, rounded once after integrating the stored mechanical face powers.
-    pub lorentz_work: f64,
+    pub const fn lorentz_work(&self) -> f64 {
+        self.lorentz_work
+    }
+
     /// Signed Navier force work after transpose scatter and mass conversion.
-    pub native_force_work: f64,
+    pub const fn native_force_work(&self) -> f64 {
+        self.native_force_work
+    }
+
     /// Signed work of the potential against the remaining current residual,
     /// measured as the timestep times Max’s reported continuity-residual power.
-    pub current_residual_work: f64,
+    pub const fn current_residual_work(&self) -> f64 {
+        self.current_residual_work
+    }
+
     /// Signed pressure work paired with the binary64 divergence rows.
-    pub pressure_work: f64,
+    pub const fn pressure_work(&self) -> f64 {
+        self.pressure_work
+    }
+
     /// Signed work of the binary64 momentum residual rows against the installed velocity.
-    pub momentum_residual_work: f64,
+    pub const fn momentum_residual_work(&self) -> f64 {
+        self.momentum_residual_work
+    }
+
     /// Nearest-even signed residual of kinetic change plus temporal, viscous
     /// and allocated Ohmic losses. The comparison to the step limit uses the
     /// exact balance of the native velocity, coefficient and cell-heat words.
-    pub balance: f64,
+    pub const fn balance(&self) -> f64 {
+        self.balance
+    }
 }
 
 /// Close the candidate measured with its own Lorentz acceleration. For the
@@ -55,6 +110,25 @@ pub(crate) fn account(
     limit: f64,
     budget: &mut StepBudget,
 ) -> Result<(EnergyLedger, f64, Vec<f64>), Error> {
+    let mut cell_heat = Vec::new();
+    let (ledger, ceiling) = account_into(grid, solution, fluid, limit, budget, &mut cell_heat)?;
+    Ok((ledger, ceiling, cell_heat))
+}
+
+/// Close the candidate into a caller-owned reusable `cell_heat` buffer.
+///
+/// Reuses `cell_heat`'s existing capacity across trials so repeated energy checks
+/// do not reallocate the per-cell heat deposit vector (exact circuit work checks
+/// still allocate bounded `BigInt` intermediates). On success, `cell_heat` contains
+/// the accepted per-cell Ohmic deposits in native cell order.
+pub(crate) fn account_into(
+    grid: &Grid3,
+    solution: &PotentialSolution<'_>,
+    fluid: &Stokes3EnergyMeasurement,
+    limit: f64,
+    budget: &mut StepBudget,
+    cell_heat: &mut Vec<f64>,
+) -> Result<(EnergyLedger, f64), Error> {
     let energy = |value| finite(value, ArithmeticStage::Energy);
     let timestep = fluid.timestep();
     let circuit =
@@ -70,8 +144,8 @@ pub(crate) fn account(
         limit,
     )?;
 
-    let cell_heat = allocate_heat(grid, solution.currents(), timestep, budget)?;
-    let balance = fluid.energy_balance(&cell_heat, &mut budget.fluid)?;
+    allocate_heat_into(grid, solution.currents(), timestep, budget, cell_heat)?;
+    let balance = fluid.energy_balance(cell_heat, &mut budget.fluid)?;
     budget.check_cancellation()?;
     let ohmic_heat = energy(balance.additional_joules)?;
     check(EnergyCheck::HeatTransfer, ohmic_heat - circuit_heat, limit)?;
@@ -97,26 +171,41 @@ pub(crate) fn account(
         momentum_residual_work: energy(fluid.residual_joules)?,
         balance: balance.joules,
     };
-    Ok((ledger, balance.magnitude_ceiling, cell_heat))
+    Ok((ledger, balance.magnitude_ceiling))
 }
 
-/// Round h/2 times the sum of all six incident face-power words once per cell.
+/// Round h/2 times the sum of all six incident face-power words once per cell into `heat`.
+fn allocate_heat_into(
+    grid: &Grid3,
+    currents: &CurrentState<'_>,
+    timestep: f64,
+    budget: &StepBudget,
+    heat: &mut Vec<f64>,
+) -> Result<(), Error> {
+    // Navier debits each deposited cell while closing the balance. Check the
+    // whole allowance before constructing deposits, without spending it here.
+    let cells = u64::try_from(grid.cells()).map_err(|_| Stokes3Error::Work)?;
+    budget.require_work(cells)?;
+    heat.clear();
+    if heat.capacity() < grid.cells() {
+        heat.try_reserve_exact(grid.cells())
+            .map_err(|_| Error::Allocation)?;
+    }
+    for deposit in cell_deposits(grid, currents.faces(), timestep, budget) {
+        heat.push(deposit?);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 fn allocate_heat(
     grid: &Grid3,
     currents: &CurrentState<'_>,
     timestep: f64,
     budget: &StepBudget,
 ) -> Result<Vec<f64>, Error> {
-    // Navier debits each deposited cell while closing the balance. Check the
-    // whole allowance before constructing deposits, without spending it here.
-    let cells = u64::try_from(grid.cells()).map_err(|_| Stokes3Error::Work)?;
-    budget.require_work(cells)?;
     let mut heat = Vec::new();
-    heat.try_reserve_exact(grid.cells())
-        .map_err(|_| Error::Allocation)?;
-    for deposit in cell_deposits(grid, currents.faces(), timestep, budget) {
-        heat.push(deposit?);
-    }
+    allocate_heat_into(grid, currents, timestep, budget, &mut heat)?;
     Ok(heat)
 }
 
@@ -126,19 +215,34 @@ fn cell_deposits<'a>(
     timestep: f64,
     budget: &'a StepBudget,
 ) -> impl ExactSizeIterator<Item = Result<f64, Error>> + 'a {
-    let h = units(timestep);
-    let one = BigUint::from(1_u8);
-    (0..grid.cells()).map(move |cell| {
+    let (h_mantissa, h_exp) = split(timestep);
+    let [nx, ny, nz] = grid.shape();
+    let cells = grid.cells();
+    let xy = nx * ny;
+    (0..cells).map(move |cell| {
         budget.check_cancellation()?;
-        let mut watts = BigInt::default();
-        for axis in [Axis3::X, Axis3::Y, Axis3::Z] {
-            let offset = axis.index() * grid.cells();
-            let tail = grid.neighbor(cell, axis, false).expect("admitted cell");
-            for index in [offset + cell, offset + tail] {
-                watts += units(faces[index].ohmic_heat());
-            }
+        let x = cell % nx;
+        let yz = cell / nx;
+        let y = yz % ny;
+        let z = yz / ny;
+        let xm = if x == 0 { nx - 1 } else { x - 1 } + (y + z * ny) * nx;
+        let ym = x + (if y == 0 { ny - 1 } else { y - 1 } + z * ny) * nx;
+        let zm = x + y * nx + if z == 0 { nz - 1 } else { z - 1 } * xy;
+        let mut watts = WeightedSum::<6>::new();
+        for index in [
+            cell,
+            xm,
+            cells + cell,
+            cells + ym,
+            2 * cells + cell,
+            2 * cells + zm,
+        ] {
+            watts.add(faces[index].ohmic_heat(), 1);
         }
-        finite(nearest(watts * &h, &one, -2149), ArithmeticStage::Energy)
+        finite(
+            watts.mul_split_round(h_mantissa, h_exp, -2149),
+            ArithmeticStage::Energy,
+        )
     })
 }
 
@@ -208,7 +312,10 @@ mod tests {
             .unwrap();
 
         // The installed shear has 64 y-differences of magnitude 2 in unit cells.
-        assert_eq!(receipt.energy.viscous_dissipation, 5.0 * 2.0_f64.powi(-59));
+        assert_eq!(
+            receipt.energy().viscous_dissipation(),
+            5.0 * 2.0_f64.powi(-59)
+        );
     }
     fn unit_circuit() -> (Grid3, max::Circuit) {
         use max::{Axis, Circuit, Face, Limits, Node};
@@ -322,5 +429,101 @@ mod tests {
         ));
         assert_eq!(deposits.len(), grid.cells() - 2);
         assert_eq!(budget.remaining(), 27);
+    }
+
+    #[test]
+    fn cell_deposits_match_grid_neighbor_bigint_on_non_cubic_grid() {
+        use max::{Axis, Circuit, Face, Limits, Node};
+        use num_bigint::{BigInt, BigUint};
+        use std::collections::BTreeSet;
+
+        use crate::binary64::{nearest, units};
+
+        let shape = [3, 4, 5];
+        let cells = 60;
+        let face_count = 180;
+        let grid = Grid3::new(
+            shape,
+            [3.0, 4.0, 5.0],
+            GridLimits {
+                cells,
+                faces: face_count,
+            },
+        )
+        .unwrap();
+        let faces: Vec<_> = grid
+            .faces()
+            .enumerate()
+            .map(|(i, f)| Face {
+                tail: Node::Cell(f.tail()),
+                head: Node::Cell(f.head()),
+                axis: [Axis::X, Axis::Y, Axis::Z][f.axis().index()],
+                distance: 1.0,
+                area: 1.0,
+                conductivity: 1.0 + 0.03 * (i as f64),
+            })
+            .collect();
+        let circuit = Circuit::new(
+            vec![1.0; cells],
+            0,
+            faces,
+            Limits {
+                cells,
+                electrodes: 0,
+                faces: face_count,
+            },
+        )
+        .unwrap();
+        let velocity: Vec<[f64; 3]> = (0..face_count)
+            .map(|i| {
+                let s = (i as f64) * 0.017;
+                [1.1 + s, -0.7 - 0.5 * s, 0.9 + 0.3 * s]
+            })
+            .collect();
+        let induction: Vec<[f64; 3]> = (0..face_count)
+            .map(|i| {
+                let s = (i as f64) * 0.011;
+                [0.6 + 0.1 * s, 1.3 - 0.2 * s, -0.8 + 0.15 * s]
+            })
+            .collect();
+        let currents = circuit
+            .evaluate(max::Inputs {
+                cell_potential: &vec![0.0; cells],
+                electrode_potential: &[],
+                velocity: &velocity,
+                magnetic_induction: &induction,
+            })
+            .unwrap();
+        let unique_powers: BTreeSet<u64> = currents
+            .faces()
+            .iter()
+            .map(|f| f.ohmic_heat().to_bits())
+            .collect();
+        assert_eq!(unique_powers.len(), face_count);
+
+        let one = BigUint::from(1_u8);
+        let budget = StepBudget::new(10_000);
+        for dt in [0.0625, 0.1, f64::from_bits(3)] {
+            let actual: Vec<f64> = super::cell_deposits(&grid, currents.faces(), dt, &budget)
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert_eq!(actual.len(), grid.cells());
+            let h_units = units(dt);
+            for (cell, &got) in actual.iter().enumerate() {
+                let mut sum = BigInt::ZERO;
+                for axis in [Axis3::X, Axis3::Y, Axis3::Z] {
+                    let base = axis.index() * cells;
+                    let minus = grid.neighbor(cell, axis, false).unwrap();
+                    sum += units(currents.faces()[base + cell].ohmic_heat());
+                    sum += units(currents.faces()[base + minus].ohmic_heat());
+                }
+                let expected = nearest(&h_units * sum, &one, -2149);
+                assert_eq!(
+                    got.to_bits(),
+                    expected.to_bits(),
+                    "cell {cell} dt {dt:e}: got {got:e} != expected {expected:e}"
+                );
+            }
+        }
     }
 }

@@ -4,6 +4,14 @@ The [research synthesis](../docs/research-synthesis.md) tracks the design
 decisions behind these proofs, the evidence for them, and the open checks
 that could change them.
 
+See [exact replay fixtures](REPLAYS.md) for the discrete models, witness
+orders, reference values and corresponding Rust tests. Private replay
+modules compile for library tests and for Charon. The extraction registry
+and native adapters pass `--cfg 'feature="proof-capture"'` directly to the
+compiler. Cargo exposes no feature by that name. Run
+`cargo test --locked --lib replay::` from the checkout root to exercise all
+of these fixtures.
+
 See [arithmetic certificates](ARITHMETIC.md) for the determinant and
 finite-group results and [checking a Lean change](DEVELOPMENT.md) for
 dependency-aware builds. With Python 3.11 or later, run
@@ -67,6 +75,443 @@ commands. Run Lake commands from `proofs/`.
 Lake targets follow file paths. For example, `Max/Heat/CurrentCertificate.lean`
 builds as `Max.Heat.CurrentCertificate`. Its declarations still use the
 namespace `Max.CurrentCertificate`.
+
+## Experiment sampling
+
+Run `merci verify run experiment --repo-root "$PWD" --skip-cache-get`.
+The suite also checks `compact` for the clock and `field-energy`,
+`field-boundary` and `field-frame` for the cavity proof.
+
+[`Clock.lean`](Max/Experiment/Clock.lean) checks the captured selector in
+both profiles. For positive finite durations `dt ≤ period` and absolute
+step `n ≤ 2^53`, observation `k` belongs to the unique window
+
+```text
+(2n - 1) dt < 2k period ≤ (2n + 1) dt.
+```
+
+The proof uses minimum subnormal units, including for the subnormal to
+normal transition. It checks the wide intermediates and narrowing, then
+proves that every target through the last midpoint occurs exactly once.
+Rust validates the durations, step limit and finite display times. The
+printed timestamps do not determine which states are selected.
+
+[`Cavity.lean`](Max/Experiment/Cavity.lean) interprets the captured
+frequency fit over the reals. It gives the exact effect of departures
+from the second-difference recurrence on the fitted coefficient. For a
+single lossless mode, the projected electric updates and two oriented
+magnetic components give that recurrence. A nonzero central sample then
+suffices for the fit to recover the sum of squared modal multipliers.
+The proof assumes the projection. Evaluating the mode shape, recovering
+Hz by the inverse sine and binary64 rounding are outside it.
+
+[`Series.lean`](Max/Experiment/Series.lean) gives the captured RLC step
+and meters their rational interpretation. For positive time step,
+inductance and capacitance and nonnegative resistance, the step satisfies
+the midpoint loop and charge equations. The gain in stored energy plus
+nonnegative heat equals signed source work. With the source off, stored
+energy cannot increase. Exact cancellation of the applied voltage,
+capacitor voltage and inductive history reverses the current without
+work or heat. The binary64 implementation checks the scaled terms and
+cancellation before committing a step. These checks, rounding, the
+sinusoidal drive and the fit are outside the theorems.
+
+[`Coupled.lean`](Max/Experiment/Coupled.lean) interprets the captured
+two-winding factorization, rate solve, current update, induced voltages
+and meters over the rationals. Positive self inductances and determinant
+give positive pivots and nonnegative magnetic energy. For positive
+resistances and time step the midpoint currents obey both loop laws.
+Both expressions for midpoint current agree under the loaded loop law.
+Energy gain plus heat equals electrical work less mechanical output.
+The statements assume the input inequalities. They exclude the binary64
+rounding and the run-time checks on propagated measurement uncertainty.
+
+[`Windings.lean`](Max/Experiment/Windings.lean) gives a four-cell
+realization of these loops. Each winding has two oriented links, each
+with half the resistance and half of every applied voltage. With the
+potentials set to zero the closed-winding publication check accepts
+the captured update. Its receipt agrees with both currents, the work
+and magnetic energy meters and half of each winding's Joule heat on
+each of its two links and cells. This is an exact rational realization.
+For equal windings the sum and difference of the captured currents obey
+scalar midpoint laws with inductances `L + M` and `L - M`. The Rust
+experiment uses the two loop coordinates directly.
+
+## Damped governor
+
+Run `merci verify run governor --repo-root "$PWD" --skip-cache-get`.
+The [freestanding root](../src/governor_no_std.rs) selects the actual
+`Default` and `Governor` implementations in [governor.rs](../src/governor.rs)
+for debug and release capture. The suite also checks the coupled solver.
+
+[Governor.lean](Max/Governor.lean) proves that every step succeeds.
+The three divisions truncate toward zero and the conversions back to
+signed 16-bit counts are exact. An interval containing zero, both modes
+and the input also contains the new modes and action. With no input the
+largest mode magnitude contracts by a factor of at most 3/4 per step.
+After 37 zero samples even the largest admissible state reaches rest.
+
+The reference pair uses equal self inductances 5, mutual inductance 2,
+unit resistances and step 2. The input drives the primary and the
+secondary is shorted. The sum and difference modes have energy
+`(7 * slow² + 3 * fast²) / 4`. The captured circuit supplies the
+unrounded step. The proof accounts for two nonnegative losses, Joule
+heat and storage removed by truncating the modes. Source work uses
+the primary midpoint current. The rounded output is an observation
+and does not enter that work term. No stability property is assumed
+for other implementations or for an external feedback loop.
+
+## Bounded governor
+
+The same suite checks the `bounded-governor` capture of the constructor,
+step and bias observation. [BoundedGovernor.lean](Max/BoundedGovernor.lean)
+proves the admission rule and each signed operation, including the
+negative input extreme, the clamp and the narrowing conversion. Every
+finite input history from a valid state runs successfully.
+
+The stored bias and the action stay within the chosen limit. Further
+demand at the matching rail leaves the state unchanged. Each in-band
+sample silences the action and halves the bias toward zero. Fifteen such
+samples suffice for rest. Demand beyond either edge, sustained for
+`limit + 1` samples, gives an action of that sign even from the opposite
+rail. After `2 * limit` samples both action and bias reach the new rail.
+These bounds count calls to `step` and require no model of the caller.
+
+## Maxwell field solver
+
+From the Max root, run `merci verify run field --repo-root "$PWD" --skip-cache-get`
+with the pinned capture tools and Lake dependencies installed.
+The suite also checks the shared `compact` and `wide` captures. The
+winding proof uses the latter to pack its initial denominator.
+
+[`Frame.lean`](Max/Field/Frame.lean) checks the version 1 component, boundary
+and time step tags, material count and exact byte length, including lengths
+above the file size limit. [`Word.lean`](Max/Field/Word.lean) proves that the
+captured little-endian codec preserves all 64 bits and advances the same
+cumulative CRC on both sides. Its stream model composes three sections
+with their seals, given the header, material and field word counts.
+[`Canonical.lean`](Max/Field/Canonical.lean) proves the converse. Every
+stream accepted by the framing model re-encodes to exactly its original
+bytes. Short or trailing streams are refused. This assumes successful I/O
+of whole words. It says nothing about CRC collisions or physical validity.
+Rust tests cover byte cuts, floating point conversions, damage and restart.
+
+[`Boundary.lean`](Max/Field/Boundary.lean) checks which planes the grid stores,
+the neighbors on each side, and the identification of periodic endpoints.
+It proves summation by parts along an axis and cancellation of tangential
+differences when the axis is closed. The field is taken to be zero on
+omitted conducting walls. For a periodic line the proof maps its last
+upper neighbor to plane zero. The extra index in the finite sum has zero
+weight. The solver stores a copy of plane zero in that ghost slot.
+
+[`Flux.lean`](Max/Field/Flux.lean) checks the predicates used to select
+the flux quantum and reject a forbidden total flux at restart. Omitted
+components have zero curl and each closed cross section has zero net
+change. With the captured axis order, the two differences commute even
+at a periodic seam. The outward flux of every cell is unchanged.
+
+[`Yee.lean`](Max/Field/Yee.lean) connects this cancellation to the padded
+blocks. The `field-yee` capture supplies the entry calculation, forward row
+ranges and periodic edge copy offsets. Each lane reads its two incident
+edges, including across a one-cell seam. A zero stride represents one
+periodic cell. An absent block reads as zero. With the captured upper
+neighbor and axis order, `count_conserved` gives the same outward count
+per cell in `max_net_flux` before and after the sweep.
+
+This assumes complete padded slabs, valid row geometry, slice and copy
+semantics, one signed impulse per edge and exact arithmetic on whole
+quanta. Omitted faces must stay fixed with both tangential differences
+zero. The proof covers individual reads and updates. Rust tests check
+row enumeration, periodic fills, initialization and induction against
+coordinate labels on every box with one to three cells per axis and all
+three kinds of ends. The restart test steps all 216 combinations with
+one or two cells per axis.
+
+[`Quantum.lean`](Max/Field/Quantum.lean) checks the captured shift and
+subtraction in the binary64 round-to-nearest, ties-to-even model. For a
+flux quantum `q`, the shift is `3 * 2^51 * q`. Products of magnitude at most
+`15 * 2^47 * q` round within half a quantum. Opposite products give opposite
+counts, including at ties. The proof assumes the supplied shift and a
+power-of-two quantum of at most `2^2044` minimum subnormal units. It starts
+after the electric field, spacing and time step have been multiplied.
+The Rust test checks ties at all 971 spacings admitted by the square bounds.
+
+[`Restart.lean`](Max/Field/Restart.lean) checks the two edge differences,
+their circulation and the face addition in the same model. The starting
+flux must be a whole number of quanta with magnitude below `2^49` quanta.
+It must be canonical, so zero is positive and negative zero is excluded.
+With these premises all four bounded impulses fit and reversing the
+products restores the original bits. Absent differences contribute zero.
+
+For a saved face the inverse argument starts with a whole, canonical
+flux of magnitude below `2^53` quanta. It uses the observed range at
+the reverse check to prove exactness of that sum. At step zero it also
+undoes the two half sweeps. Sufficient bounds are a checked magnitude
+below `2^51` quanta and a half-sweep change of at most `2^52` quanta.
+These hypotheses and the opposite products are inputs to the proof.
+Rust tests check the actual admission limits and re-encoded bytes.
+
+[`Energy.lean`](Max/Field/Energy.lean) interprets the captured update, energy,
+loss fractions, signed work and ledger operations over the reals. The loaded
+update finds the sum of the old and new fields directly, including where
+they nearly cancel. [`Stencil.lean`](Max/Field/Stencil.lean) proves discrete
+Poynting balance on oriented lines with matching face weights. The same
+lines supply both curls. The two Faraday sweeps straddle the electric
+update, and the magnetic energy pairs consecutive half steps.
+
+[`Backward.lean`](Max/Field/Backward.lean) runs the captured row ranges
+and periodic face copy offsets on the same padded lines. A backward read
+sees the last face across a periodic seam and zero outside an opening.
+Swapping the edge and face axes reverses the sign in the captured curl.
+A collapsed periodic direction contributes zero in both sweeps.
+
+For valid layouts, `transpose` constructs both weighted sums from these
+reads. `poynting` uses the resulting differences to close the energy
+ledger. This assumes complete slabs, the correspondence of stored slots
+to active edges and faces, zero padding, the same geometry and weights
+in both directions, and exact real updates. The tests compare individual
+neighbors, the electric update and both unscaled dot products. The proof
+does not model allocation, loop coverage or binary64 reductions.
+
+[`Port.lean`](Max/Field/Port.lean) folds the captured winding response over
+distinct edges covering the nonzero weights. The same signed density per
+ampere, including the opening share, enters both the drive and the pickup.
+With matching cell areas and lengths the pickup equals the winding line integral.
+The shift from the undriven endpoint also recovers the transferred energy.
+The loaded and uniform updates give the same response in a uniform
+insulator. With positive volume, step and resistance the implicit solve
+has a positive denominator and its unique current satisfies Ohm's law
+for the mean of the old and new fields. Reversing the winding negates
+the current and preserves the field and heat. A disconnected winding
+leaves the ordinary field update unchanged.
+
+The resistor receives the negative of the field work. The captured ledger
+adds this nonnegative heat once and reports zero external work. The joint
+Poynting theorem uses the layout and sweep hypotheses above. These results
+use real arithmetic and assume a valid prepared winding and a preview
+at zero winding current. Rust tests check closure, binary64 cancellation
+and refusal limits.
+
+[`Inductor.lean`](Max/Field/Inductor.lean) uses the same sparse fold
+with the captured series solve, storage and combined report. With a
+positive additional inductance, the midpoint constraint and the series
+voltage law determine one pair of midpoint and endpoint currents. Signed
+field work supplies the change in `L I² / 2` and the resistor heat.
+Adding this storage at both endpoints and the heat once preserves the
+field residual and gives zero external work. The same staggered sweep
+hypotheses then give Poynting balance. Reversing both winding and initial
+current preserves the fields and energy. A disconnected coil loses energy
+from any nonzero current, even on steps that reverse it. Over any finite
+sequence of solves with fixed inductance, each endpoint current must
+feed the next solve. Net work delivered to the field plus cumulative
+resistor heat and final storage then equals initial storage.
+
+[`PortResolution.lean`](Max/Field/PortResolution.lean) bounds the pickup
+error by the sum of absolute projected edge residuals. From rest, a
+measured zero pickup with zero bound implies zero induced current for
+either load. The two-edge counterexample has
+different load quotients within half an ulp of the same binary64 word.
+Using that word gives zero pickup even though the series current lies
+strictly between 1/49 and 1/48 A.
+
+Grouping signed errors before division by a common area and load
+can only lower the bound. At zero injection the area cancels.
+The load groups can then have different decay rates.
+If the signed fractions across all these groups sum to zero and the
+measured pickup vanishes, both loads stay at rest. With nonzero
+current the signed sum keeps both divisors. In the discharge example,
+the same measured voltage can leave either zero or a small live current
+depending on the second stored coefficient.
+
+For a resistor alone, the pickup and voltage checks together bound
+the current error by `2^-25` of the proposed magnitude, including zero.
+A one-edge family approaches this bound arbitrarily closely.
+
+For a series load, the grouped errors and two voltage residuals bound
+the discrepancies in integrated voltage, injected current and final
+current against the unique solution. One residual uses the injected
+current, the other uses the mean of stored currents. The endpoint
+estimate also uses their difference. Even with exact pickup, the
+larger residual magnitude can be 1 while the scaled endpoint error
+is 7/4. The two-axis example shows that a one-ulp difference can
+reverse the work while the second residual vanishes. If the exact error
+bounds meet the relative checks, both currents and the work have their
+correct signs, including zero. These results assume real arithmetic at
+supplied coefficients. The bounds do not certify the floating-point
+implementation of the checks.
+
+[`PortQuotient.lean`](Max/Field/PortQuotient.lean) checks the extracted
+integer reduction for exact cancellation. The remainder
+and in-place division visit all 34 limbs from high to low. Every
+odd divisor gives exact reduction by the greatest common divisor
+found by the Euclidean algorithm. This preserves the sign. Every
+even divisor is refused. With exact scaling and accumulation, four
+reductions keep the common denominator positive and preserve the sum,
+even when area and load share factors. The initial denominator
+represents one. Testing every limb for zero is exact for either sign.
+An unrepresentable intermediate can still refuse a step.
+
+[`PortState.lean`](Max/Field/PortState.lean) checks the extracted joint
+borrow of the field and meter. Every refused plan returns the same error
+and restores both inputs for any writeback. The continuation models the
+infallible step after admission. It runs only on success. Planning may
+reorder private scratch without changing the field or meter. This proof
+covers admission given a plan. Planning and the body of the committed
+step remain outside its scope.
+Restart tests compare checkpoint bytes and readings. The series load
+reconnects from its separately saved endpoint current.
+
+[`Winding.lean`](Max/Field/Winding.lean) folds the extracted opening
+shares and signed updates over the sampled edges. At most three edges
+enter a vertex and three leave it, even across periodic seams. Every
+prefix stays within 786432 quarter turns per vertex. Both writes fit
+`i32`, including when a self-loop updates one slot twice.
+
+The extracted vertex checks all pass exactly when every discrete
+potential gradient gives zero pickup. Adding a potential difference
+to each midpoint edge voltage then leaves the terminal reading unchanged.
+The proof assumes a zeroed buffer, distinct slots for distinct endpoints,
+valid opening counts, one visit per edge and checks covering every
+endpoint. It uses real voltages and leaves row traversal to Rust tests.
+
+[`Media.lean`](Max/Field/Media.lean) applies the captured edge, face and
+sheet operations to the neighbors returned by the captured boundary
+queries. Each cell supplies a quarter of its permittivity and conductivity
+to an edge and half its reluctivity to a face. For each missing opposite
+cell the sheet adds half the local admittance divided by the normal
+spacing. On active stencils with positive permittivity, permeability,
+spacing and step, and nonnegative conductivity, the face weight and edge
+load are positive. The loaded update realizes the electric energy step.
+This uses exact real arithmetic, including the square root. The ordered
+fold models the Rust loops given a material lookup. Allocation, flat
+array addressing and floating point rounding remain outside this proof.
+
+[`Impulse.lean`](Max/Field/Impulse.lean) bounds the contribution of rounding
+the edge products. Each observed change in face flux must equal its
+sweep's rounded circulation. Holding the observed states fixed, replacing
+the two rounded circulations by the evaluated products changes the energy
+residual by at most `4 * q * sum(abs(intensity))`. Each intensity is the
+face weight times the middle flux. If the electric equation, drive and
+products are exact, this also bounds the absolute residual.
+
+The balance assumes the supplied geometry, constitutive coefficients and
+assembly of these lines. Errors in the input products, the electric update
+and the final binary64 reductions remain separate. The Rust tests exercise
+the actual grid and both signs of antenna work at an open, conducting corner.
+
+[`Courant.lean`](Max/Field/Courant.lean) bounds the exact staggered energy
+using the captured product of the old and new flux. In each rectangular
+cell the mean squared curl is at most `4 K` times the mean squared electric
+field, where `K` is the sum of the squared inverse spacings. The mixed
+differences of the twelve edges form a cross product. A transverse
+alternating field attains the bound.
+
+Each cell contributes a quarter of each edge and half of each face.
+Repeated periodic indices count with multiplicity. At openings there
+is no cell outside. With minimum permittivity `e` and maximum reluctivity
+`r`, the energy bounds the full centered magnetic energy plus the electric
+energy computed with permittivity `e - r dt² K`. That coefficient is positive
+below the Courant limit. The proof assumes the material bounds, the
+incidence maps and the exact Faraday update on each shared face.
+
+[`Selection.lean`](Max/Field/Selection.lean) discharges the strict Courant
+inequality in `Mesh.nonnegative`. The `field-courant` capture supplies the
+inverse-square accumulation, speed and lowered limit, fraction cap and
+strict acceptance test used by `Scheme::new` and `TimeStep::seconds`.
+The proof uses two stored spacings in a plane and three in a volume.
+With exact operations, a fixed step is accepted precisely between zero
+and the limit lowered by a fraction `2^-48`, both endpoints excluded.
+
+For the rounded limit, each operation on the successful normal trace,
+including the square root, may have relative error up to `2^-52`. The
+worst-case bound still leaves the electric coefficient strictly positive.
+The final comparison checks the actual candidate, even when the product
+of a fraction and the limit loses precision. The proof takes the material
+extrema, grid spacings and normal-operation error bounds as inputs. It
+does not verify the hardware, field updates or floating point reductions.
+
+## Circuit solver
+
+Run both checks from the Max root.
+
+```sh
+max-proof-extract check steady compact-update accumulator
+merci verify run circuit --repo-root "$PWD" --skip-cache-get
+```
+
+The native extractor checks the `accumulator` profile for `ExactSum` and
+`compact-update` for `sum::add_compact`. The compact update's
+[binary64 model](Max/Generated/CompactUpdateSource/FunsExternal.lean)
+uses `Max.SteadyRow.absoluteWord` from [`SteadyRow.lean`](Max/Heat/SteadyRow.lean).
+That module also proves the all-cell scan against `state::first_unsteady_row`,
+the target of the separate `steady` profile.
+
+The declarative suite checks the loop update, residual and direct
+accumulator kernels in both debug and release builds. Signed subtraction
+keeps its final borrow assertion in both.
+[`subtract_words_execution`](Max/Arithmetic/SignedUpdate.lean) proves it
+succeeds on equal-length, ordered magnitudes.
+
+[`Residual.lean`](Max/Circuit/Residual.lean) checks the cell endpoints,
+inflow signs, conditions for probing one row, and choice between no excess,
+excess confined to gauges and excess on a free row. The comparison uses
+the exact sum of signed binary64 words, including the ideal port. Passing
+all rows permits an accounting attempt. A single row can only refuse.
+
+Given finite input words and storage, a fresh probe and a cleared full
+row both finish with the same exact net current. Each face contributes
+at most one signed word per row. Even with the ideal port, an addressable
+list has at most 2^64 terms. Their absolute sum fits 34 limbs, including
+when cancellation follows an intermediate binary64 overflow. A probe
+whose final total cannot be rounded requests a full measurement.
+
+The proof assumes the same computed face words, the correct incident
+indices and distinct endpoints for each face. It covers compact and wide
+storage. It does not establish convergence of the iteration or rounding
+accuracy of the face law.
+
+### Eddy currents at the midpoint
+
+[`Eddy.lean`](Max/Circuit/Eddy.lean) models one closed resistive interval
+in exact SI units. Each conducting link has a positive conductance in S.
+Insulators carry no current or heat and are omitted. Positive current in A
+runs from tail to head, including across a periodic seam. Its value is
+`G * (phi_tail - phi_head + source + induced + motion)`, where each voltage
+is in V and motion integrates `u × B` along the link with length in m
+and magnetic induction in T. The model omits Hall and displacement currents.
+
+For fixed voltages the physical current exists and is unique. An equivalent
+port solve can use the existing motional law. Restore `G * (source + induced)`
+on each link before measuring power. The artificial ports contribute no
+separate work. A reciprocal, positive semidefinite inductance maps loop
+currents to flux linkages in Wb. The interval lasts `dt` seconds and the flux
+change is minus `dt` times the oriented circulation of induced voltage.
+
+Publication checks that every unit winding closes at every cell, even
+when its current is zero. Matching the midpoint currents then implies
+continuity by linearity. The flux law must also hold before publication.
+Source work in J equals the increase in magnetic energy,
+mechanical work (minus motional electric work), and Joule heat. The conductor
+owns `dt * I² / G` once per link. A consumer such as mhd may use the half
+assigned to each endpoint without adding another loss. These are integrated
+currents and energies, separate from current and power densities.
+
+[`EddyFixture.lean`](Max/Circuit/EddyFixture.lean) and the Rust potential
+test exercise the same two-link periodic loop in both directions. Lean
+also rejects a missing seam, a stale flux, an inconsistent midpoint and
+an open winding at rest.
+
+[`EddyLoop.lean`](Max/Circuit/EddyLoop.lean) interprets the captured
+[`eddy_loop`](../examples/eddy_loop/transition.rs) update over the rationals.
+For positive inductance, series resistance and time step it proves the
+midpoint and flux laws. With constant drive the distance to equilibrium
+strictly decreases unless the current is already steady. The current can
+cross equilibrium on a long step.
+
+For the two-link winding the resulting endpoints, potentials and induced
+voltage pass `publish` for arbitrary signed source and motional voltages.
+The example checks the floating-point circuit solve and its energy
+residual separately. Its tolerances apply only to this benchmark.
 
 ## Current and heat
 
@@ -352,6 +797,24 @@ checks full span, unit charge magnitudes and infinitude.
 The bound concerns only the exceptional subset of equilibria.
 
 Build with `lake build Max.Hypotheses.Electrostatics.Cube`.
+
+### Polynomial Maxwell
+
+The [challenge guide](POLYMAX_CHALLENGE.md) tracks the exact statement,
+the reductions and the exponential gap.
+The [PolyMax proof guide](POLYMAX.md) maps the problem statements,
+reductions, lower bounds, paper arguments and open estimates.
+Import [Basic](Max/Hypotheses/PolyMax/Basic.lean) for the original
+signed question or [Energy.Bounds](Max/Hypotheses/PolyMax/Energy/Bounds.lean)
+for the signed fiber and volume questions. Build
+[Max.Hypotheses.PolyMax](Max/Hypotheses/PolyMax.lean) for all results.
+
+The isolated count has exponential upper bounds from
+[complex degree](Max/Hypotheses/PolyMax/Challenge/Degree.lean)
+and [sign concentration](Max/Hypotheses/PolyMax/Challenge/Concentration.lean)
+with a [cubic lower bound](Max/Hypotheses/PolyMax/Realization/Bounds.lean).
+The latter order persists for [neutral unit charges in any cap](Max/Hypotheses/PolyMax/Realization/Unit/Certificate.lean).
+A polynomial upper bound remains open.
 
 ### Finiteness outside the exceptional set
 
@@ -1319,7 +1782,8 @@ by D−1 for odd D and by zero for even D. In the same module,
 [model determinant sign](Max/Hypotheses/Electrostatics/HarmonicJetSign.lean).
 The [physical index refinement](Max/Hypotheses/Electrostatics/HarmonicJetIndex.lean)
 assumes retention of the selected negative count and the global index
-balance. Positive Coulomb realization remains open in this development.
+balance. Both follow for the positive spherical examples in
+[PolyMax.Realization](Max/Hypotheses/PolyMax/Realization.lean).
 
 Build with `lake build Max.Hypotheses.Electrostatics.NestedJet Max.Hypotheses.Electrostatics.HarmonicJetExamples`.
 
@@ -1801,8 +2265,215 @@ proves that `max_arith::three_layer_strip` decides existence over all
 ordered triples and every degree budget at least eight. On valid inputs
 n/d, the guard 8n ≤ d and the comparison 35n² + 3d² ≥ 30nd select the
 closed feasible interval. Invalid ratios return `StripVerdict::InvalidWidth`.
-The two decisions share the `strip` capture target.
+The `strip` capture target also checks fixed-radius certificates.
+
+[RadialStripCapture](Max/Hypotheses/Electrostatics/RadialStripCapture.lean)
+proves the verdict of `max_arith::radial_strip` for all four input words.
+Validate squared width in [0, 1] first and squared radius q in (0, 1]
+second. [The affine profile](Max/Hypotheses/Electrostatics/KernelJetsRadialBounds.lean)
+covers widths through 1/5 + q/1000. [Half radius](Max/Hypotheses/Electrostatics/KernelJetsHalfBounds.lean)
+covers 1/4 at q = 1/4. A `Safe` verdict gives
+[strict separation and first-jet detection](Max/Hypotheses/Electrostatics/KernelJetsRadial.lean)
+under balance through eight, provided xyF vanishes at every active outer
+site and all sphere zeros of F lie in the strip.
+
+At q = 1/4, widths from 25159/100000 inclusive return `Bad`.
+[Six outer and three inner orbits](Max/Hypotheses/Electrostatics/KernelJetsHalfRule.lean)
+give a [supported rule](Max/Hypotheses/Electrostatics/KernelJetsRadialOrbit.lean)
+through degree eight. [Squaring the latitude product](Max/Hypotheses/Electrostatics/KernelJetsRadialJets.lean)
+realizes vanishing outer values and inner first jets. The degree of F is
+unrestricted. Remaining valid inputs return `Unknown`.
+
+The [five-contact criterion](Max/Hypotheses/Electrostatics/KernelJetsRadialThreshold.lean)
+is independent of the rational witness. Given the
+[sign tests](Max/Hypotheses/Electrostatics/KernelJetsRadialSign.lean),
+a balanced reference with positive edge mass and a
+[nonsingular minor](Max/Hypotheses/Electrostatics/KernelJetsRadialRank.lean),
+[every supported rule must use the edge](Max/Hypotheses/Electrostatics/KernelJetsRadialMass.lean).
+The criterion proves sharpness once the reference also has admissible
+sites and normalized nonnegative weights. Isolating an algebraic solution
+at a specific radius remains outside these proofs.
+
+[Controls](Max/Hypotheses/Electrostatics/KernelJetsRadialControls.lean)
+test prefix exclusion, radius substitution and interior longitudes.
+[The low-moment identity](Max/Hypotheses/Electrostatics/KernelJetsRadialContact.lean)
+characterizes equality in the width bound without dividing by a shell mass.
 See the [certificate](../docs/represented-kernel.typ) for the sign bounds and counterexamples.
+
+### A common polar cap through degree two
+
+For physical radii 1 and 0 < r ≤ 1, let both sets of heights lie in
+[−1,b] with 0 ≤ b ≤ 1. [CommonCap](Max/Hypotheses/Electrostatics/CommonCap.lean)
+characterizes finite projected probabilities annihilating the first two
+Legendre rows with multipliers r and r². With g = r − 2b − 3rb²,
+feasibility is equivalent to g ≤ 0. The construction normalizes weights
+rb, −rg and 1 at the outer south pole, outer equator and inner cutoff.
+At equality only the first and last sites can carry mass. Both have
+negative cubic row, so degree three requires strict inequality.
+
+On the excluded side the test
+(1+rb)s²(1−3x²) − (2(1+rb)+rg)sx has margin rg for every radius
+r ≤ s ≤ 1. The [minimum common absolute residual](Max/Hypotheses/Electrostatics/CommonCapNoise.lean)
+of the two rows with P₁(1) = P₂(1) = 1 is rg / (4(1+rb)+rg).
+The threshold includes equality. At half radius and b = 1/5 it is 1/221.
+
+Use [`is_pd_2x2_i64`](../crates/max-arith/src/quadratic.rs) on (3r, 3rb, r−2b)
+encoded in a single exact positive unit. The determinant is 3rg before
+scaling. The [bridge](Max/Hypotheses/Electrostatics/CommonCapCapture.lean)
+uses the existing `pair-block` capture. In three-dimensional real space,
+project the active unit directions of `TwoRadius` onto a common unit axis
+to obtain the heights x. True excludes such a rule for every D ≥ 2
+when all x ≤ b. False permits the two
+projected rows with a free mass split. A fixed inner distribution has
+additional constraints. [Controls](Max/Hypotheses/Electrostatics/CommonCapControls.lean)
+include separately realizable outer rows with no joint realization.
+
+[Two real samples](Max/Hypotheses/Electrostatics/CommonCapSamples.lean)
+isolate the last step of Poisson reflection. After the analytic estimates,
+the value at h/J must be at least 14/75 of the value at h.
+The pointwise kernel comparison at scale ratio 11 contradicts
+this for the same positive measure. The continuation estimates and the
+kernel comparison are hypotheses.
+
+### Positive completion at half radius
+
+For a common cutoff b in [0,1] and physical radius 1/2,
+[CommonCapHalf](Max/Hypotheses/Electrostatics/CommonCapHalf.lean)
+proves D(1−b) < 2¹⁴³. The constant is loose. `half_radius_bound` applies
+to finite nonnegative Borel measures and `half_radius_projection` to
+three-dimensional spherical rules. Either shell can be empty.
+`Completed.half_angle` gives D arccos(b)² < 2¹⁴²π².
+See the [argument and Lean variants](../docs/common-cap.typ).
+
+[CommonCapLocalization](Max/Hypotheses/Electrostatics/CommonCapLocalization.lean)
+checks the key inequality. The inner moments prescribe a signed outer
+density f through degree D. If L ≥ 0 and A ≤ s on the outer support
+and deg A + deg L ≤ D, then ‖A‖₂² ≤ s² + ‖A−Lf‖₂² for uniform probability
+on [−1,1]. Both tests L and AL use the same outer measure.
+
+[CommonCapInner](Max/Hypotheses/Electrostatics/CommonCapInner.lean)
+uses a sum of reproducing kernels to bound the density somewhere on
+the interval. [Disk bounds](Max/Hypotheses/Electrostatics/CommonCapDisk.lean)
+and [analytic continuation](Max/Hypotheses/Electrostatics/CommonCapAnalytic.lean)
+force a Taylor coefficient at the pole. The [Taylor estimate](Max/Hypotheses/Electrostatics/CommonCapTaylor.lean)
+and [Fejér kernel](Max/Hypotheses/Electrostatics/CommonCapKernel.lean)
+then give incompatible energy bounds if both tests fit the degree budget.
+
+### Coalescing radii
+
+For physical radius r = exp(−τ) with 0 < τ ≤ 1 and D ≥ 1, the
+[uniform argument](../docs/common-cap-uniform.typ) gives
+D(1−b) = O(τ + 1/D) on paper. Lean checks the final polynomial step.
+The [weighted upper bound](Max/Hypotheses/Electrostatics/CommonCapWeighted.lean)
+and [kernel lower bound](Max/Hypotheses/Electrostatics/CommonCapKernel.lean)
+both retain the cap area. In
+[CommonCapScale](Max/Hypotheses/Electrostatics/CommonCapScale.lean),
+`scaled_cap_bound` gives D√(1−b) < 340m under explicit bounds on a
+polynomial density and its Taylor coefficients at scale R. Obtaining
+those hypotheses by Poisson smoothing, reflection and truncation
+remains to be formalized.
+
+### Support from a band of vanishing degrees
+
+[`spectral_gap_node(D, m)`](../crates/max-arith/src/strip.rs) returns
+`None` for m ≥ D. Otherwise it selects the (m+1)th largest Legendre root
+of order N = ⌈(D+m)/2⌉. For a finite probability on the unit two-sphere
+annihilating every harmonic of degrees m+1 through D, every axis has
+an active projection at least this large. [The capture](Max/Hypotheses/Electrostatics/PolarGapCapture.lean)
+proves both word arithmetic and this support theorem. The result is
+symbolic. Use `merci capture check strip` to replay the translation.
+
+[Projection](Max/Hypotheses/Electrostatics/PolarProjection.lean) and
+[orthogonality](Max/Hypotheses/Electrostatics/PolarDensity.lean) give a
+signed polynomial density of degree at most m. A [positive Gaussian rule](Max/Hypotheses/Electrostatics/PolarQuadrature.lean)
+on its own [Legendre roots](Max/Hypotheses/Electrostatics/PolarQuadratureRoots.lean)
+integrates the two weighted square tests. With B = 2N − 1 − m the test
+degrees are ⌊B/2⌋ and ⌊(B−1)/2⌋. [Counting nonpositive blocks](Max/Hypotheses/Electrostatics/PolarInertia.lean)
+leaves at most m nodes strictly above the support. The buffered version
+requires separate norm error bounds. [Controls](Max/Hypotheses/Electrostatics/PolarGapControls.lean)
+test sharpness, dropping either square test and arbitrarily small residuals.
+
+For a two-radius rule, [`pooled_gap_iff`](Max/Hypotheses/Electrostatics/PolarGap.lean)
+requires coincident radii or separate vanishing on the band. Under that
+condition, the marked strip satisfies 1 − s ≤ 16(1 − x) for the selected
+root x. General two-shell cancellation alone cannot supply this premise.
+
+### Measured harmonic residuals
+
+Fix an axis and let L be its projected moment functional. Use probability
+area and [Legendre polynomials](Max/Hypotheses/Electrostatics/PolarNormalization.lean)
+normalized by P_d(1) = 1. The signed density W through degree m matches
+the low moments exactly. For m < d ≤ D, charge each row
+(2d+1)|L(P_d)|. [The sum R](Max/Hypotheses/Electrostatics/PolarResidual.lean)
+bounds the error on f² by R times the uniform mean of f² when 2 deg f ≤ D.
+For (b−a)f² multiply that bound by 1+|b| and spend one extra degree.
+A certified reading contributes its absolute value plus its uncertainty
+before weighting. These estimates assume the retained low rows are exact.
+
+With common tolerance ε, [`spectral_residual_weight(D, m)`](../crates/max-arith/src/strip.rs)
+returns the multiplier (D−m)(D+m+2), or `None` for m ≥ D.
+[Word arithmetic](Max/Hypotheses/Electrostatics/PolarWeight.lean) reaches
+the full unsigned 64-bit range. [The capture](Max/Hypotheses/Electrostatics/PolarResidualCapture.lean)
+proves both error bounds with the returned word times ε. The caller
+supplies certified rows. Replay with `merci capture check strip`.
+
+[Residual bounds](Max/Hypotheses/Electrostatics/PolarResidualSupport.lean)
+accept projected measurements, bounds on whole harmonic layers, or
+outer moments bounded by r^d times the physical inner mass.
+
+For the support conclusion, assume m < D, nonnegative weights and a
+cutoff b < 1 with every positive-weight projection at most b. Set
+h = 1−b and let S be the roots of order N = ⌈(D+m)/2⌉. Using
+2h|b−a| ≤ (b−a)²+h² in the localized test gives the
+[midpoint count](Max/Hypotheses/Electrostatics/PolarBuffered.lean).
+For any upper bound R on the weighted residual sum, `projection_edge` proves
+
+```text
+#{a ∈ S : a > b+h/2} ≤ max(m,1) + #{a ∈ S : |W(a)| ≤ 2R}.
+```
+
+[Finite controls](Max/Hypotheses/Electrostatics/PolarResidualControls.lean)
+show why dropping dimension weights, using only the largest weighted row,
+or lowering the global localized multiplier below two can fail.
+
+### Small values of the low density
+
+Let M = L(1) be the total mass. For every positive integer stride q,
+[`small_count`](Max/Hypotheses/Electrostatics/PolarSmall.lean) gives
+
+```text
+binom(2m,m) (32 N²)^m δ < (m!)² M q^(2m)
+    implies #{a ∈ S : |W(a)| ≤ δ} ≤ m q.
+```
+
+The strict comparison matters. At m = 0 and δ = M = 1 every node
+counts. No sign assumption on W is needed. If more than m q nodes
+qualify, sample every q-th one in increasing order.
+[Legendre spacing](Max/Hypotheses/Electrostatics/PolarSpacing.lean)
+gives a span of at least k²/(16 N²) across k gaps.
+[Products of differences](Max/Hypotheses/Electrostatics/PolarProducts.lean)
+retain both factorials in each denominator. Summing the squared binomial
+weights in [Lagrange interpolation](Max/Hypotheses/Electrostatics/PolarInterpolation.lean)
+bounds W on the whole interval, contradicting its mean.
+
+For a probability use M = 1 and δ = 2R. With m < D,
+[`spectral_buffered_node(D, m, q)`](../crates/max-arith/src/strip.rs)
+selects rank max(m,1) + m q + 1 from the right in order N. It returns
+`None` for an empty band, zero stride or a rank beyond N. The
+[captured theorem](Max/Hypotheses/Electrostatics/PolarSmallCapture.lean)
+guarantees an active projection at least **2a − 1** for that root a
+when the strict comparison holds. The caller certifies the row bounds
+and precision inequality. A numerical cutoff also needs a certified
+root comparison. A nonpositive root gives a vacuous bound.
+
+At D = 80 and m = 2, common tolerance 2⁻⁴² gives R ≤ 6552 · 2⁻⁴².
+Stride one fails this sufficient test. Stride two passes and selects
+rank seven of order 41. The [counterexamples](Max/Hypotheses/Electrostatics/PolarSmallControls.lean)
+use (m+1)((1−a)/2)^m to show why a fixed inverse power of N cannot
+control the small count uniformly in m. Adding a small atom at the pole
+makes R = (m+1)/2^m positive while at least half of N = 2(m+1)² nodes
+still have |W| ≤ 2R. This obstructs a stronger count even with the actual
+residual. It gives no empty cap at the pole.
 
 ```sh
 lake build Max.Hypotheses.Electrostatics.AxialResidualCapture \
@@ -1815,7 +2486,17 @@ lake build Max.Hypotheses.Electrostatics.AxialResidualCapture \
   Max.Hypotheses.Electrostatics.KernelJetsOcticLatitude \
   Max.Hypotheses.Electrostatics.KernelJetsOcticStrip \
   Max.Hypotheses.Electrostatics.KernelJetsTripleControls \
-  Max.Hypotheses.Electrostatics.TripleStripCapture
+  Max.Hypotheses.Electrostatics.TripleStripCapture \
+  Max.Hypotheses.Electrostatics.KernelJetsRadialControls \
+  Max.Hypotheses.Electrostatics.KernelJetsRadialContact \
+  Max.Hypotheses.Electrostatics.KernelJetsRadialThreshold \
+  Max.Hypotheses.Electrostatics.RadialStripCapture \
+  Max.Hypotheses.Electrostatics.PolarGapCapture \
+  Max.Hypotheses.Electrostatics.PolarGapControls \
+  Max.Hypotheses.Electrostatics.PolarResidualCapture \
+  Max.Hypotheses.Electrostatics.PolarResidualControls \
+  Max.Hypotheses.Electrostatics.PolarSmallCapture \
+  Max.Hypotheses.Electrostatics.PolarSmallControls
 ```
 
 ### Cost of a common radius
@@ -2067,7 +2748,7 @@ Max.Fracture.CollectiveFractureRetainGeometry`.
 
 ### Native postorder replay
 
-`max::collective_fracture::verify` takes the physical forest and the
+`crate::collective_fracture::verify` takes the physical forest and the
 witness as separate borrowed inputs. The child row identifies its current
 spring. Every parent is later in the same table. A vertex consumes exactly
 one join per physical child in child order. Anchors are exact rational
@@ -2108,12 +2789,12 @@ real displacement. The proof sums local inequalities so every current
 spring contributes its capped energy once.
 
 From the repository root, run `merci capture check collective-fracture`
-with the pinned tools and `cargo test --locked --test collective_fracture`.
+with the pinned tools and `cargo test --locked --lib replay::collective_fracture::`.
 From `proofs/`, run `lake build Max.Fracture.CollectiveFractureNative`.
 
 ### Native load interval
 
-`max::fracture_load_interval::verify` replays both endpoints and checks that
+`crate::fracture_load_interval::verify` replays both endpoints and checks that
 their current springs, stiffnesses, rupture charges, and pin support agree.
 The lift gives a rational increment at every vertex, including free
 vertices. At each pin it must match the endpoint displacement change.
@@ -2134,8 +2815,8 @@ success of both captured public calls. It proves that the returned
 rational bounds every admissible crack and feasible real displacement of
 a forest represented by the physical target rows.
 
-The `collective-fracture` extraction target captures both public calls.
-From the repository root, run `cargo test --locked --test fracture_load_interval`.
+The `collective-fracture` extraction target captures both verification calls.
+From the repository root, run `cargo test --locked --lib replay::fracture_load_interval::`.
 From `proofs/`, run `lake build Max.Fracture.CollectiveFractureNativeLoad`.
 
 ### Exact cover and path composition
@@ -2698,7 +3379,7 @@ the scalar norm $1/3$, which is not a sum of two rational squares.
 Run these checks from the repository root.
 
 ```sh
-cargo test --locked --test two_bath_covariance
+cargo test --locked --lib replay::two_bath_covariance::
 merci capture check two-bath-covariance
 cd proofs
 lake build Max.BackwardEuler.TwoBathCovarianceReplay Max.BackwardEuler.TwoBathCovarianceObstructions
@@ -5815,7 +6496,7 @@ transport-denominator limb and both maximum input widths together.
 
 ```sh
 merci capture check rotation-polygon
-cargo test --test rotation_polygon
+cargo test --locked --lib replay::rotation_polygon::
 cd proofs && lake build Max.Geometry.RotationPolygonSound Max.Geometry.RotationPolygonControls
 ```
 
@@ -5897,7 +6578,7 @@ precision-32 cloud.
 
 ```sh
 merci capture check rotation-polygon
-cargo test --test rotation_polygon
+cargo test --locked --lib replay::rotation_polygon::
 cd proofs && lake build Max.Geometry.RotationPolygonCompileBounds Max.Geometry.RotationPolygonControls
 ```
 
@@ -6165,7 +6846,7 @@ and a free period that strictly lowers the energy.
 the original Whitney masses. Its unit-gain mass adjoint preserves every
 coarse face circulation. The fine midpoint hat gradient has zero old-edge
 traces and coarse inner period `-3/8` after projection. The native control in
-`tests/whitney_remesh_period.rs` checks registration, the zero-excess writer,
+`src/replay/whitney_remesh_period.rs` checks registration, the zero-excess writer,
 and the positive budgets at radii zero and one. At radius one Lean certifies a
 copy-only lift at excess `99924/230603` and excludes every admissible rational
 linear writer that preserves the signed period at that budget. The native
@@ -6201,7 +6882,7 @@ bounded by `1 + 3155771916/1134075733709` for the loop return and
 tests exercise registration and checked word replay. The `whitney-remesh`
 extraction profile covers the scalar write kernels.
 
-The `whitney-annulus` extraction profile captures both public time-edge
+The `whitney-annulus` extraction profile captures both time-edge
 admission methods and both typed `apply` methods. Its checked adapter
 binds the pinned standard-library scalar operations and passes the
 reservation outcome at the requested element type and capacity. The
@@ -9356,8 +10037,8 @@ semidefinite. `pairCertificate_mono` raises the coefficient, and
 `pairCertificate_of_fixed_read` gives the certificate with every coefficient
 $c \ge 0$ when the target fixes the read.
 
-`whitney-diamond-ledger-tables.py` uses no input files. It rebuilds in exact
-rational arithmetic, from the stated geometry, every literal table of
+The former `whitney-diamond-ledger-tables.py` generator used the stated
+geometry and exact rational arithmetic to produce the literal tables of
 `Max.Whitney.WhitneyDiamondLedgerData` for the word $0 \to 1/16 \to 1/8 \to -1/16 \to 0$.
 Mesh $k$ is the diamond fan with vertices $(0,0)$, $(1/2,1/2)$, $(0,1)$,
 $(-1/2,1/2)$ and center $(t_k,1/2)$, $t_k = 0, 1/16, 1/8, -1/16$, with
@@ -9433,13 +10114,12 @@ dependency `Max.Remeshing.RemeshingProjectionLedger` alone peaks at about 3.0 GB
 From `proofs/`, run
 
 ```sh
-python3 -E -S -B whitney-diamond-ledger-tables.py --check-lean
 lake build Max.Remeshing.RemeshingProjectionLedgerForm Max.Whitney.WhitneyDiamondLedger
 ```
 
 #### Remesh step certificate replay
 
-`max::ledger_step::verify` admits one step of a projection word in active
+`crate::ledger_step::verify` admits one step of a projection word in active
 coordinates. It takes the Gram table $G$ of the active fields, the Gram table
 $D$ of their target residuals, the reads $h$ of those residuals, a weight
 $a > 0$, a coefficient $c \ge 0$ and a factor $L$, $d$ with unit
@@ -9481,7 +10161,7 @@ and 2. Their $L$ and $d$ are rounded to multiples of $2^{-24}$
 from the exact factors of a shifted form, by the rule in the docstring of
 `first`: the kernel takes 64-bit denominators, and the exact factors of these
 steps need larger ones. The same integer literals are generated into
-`tests/fixtures/ledger_step_diamond.rs`, which `tests/ledger_step.rs`
+`src/replay/ledger_step/diamond.rs`, which `src/replay/ledger_step.rs`
 includes as a module. `diamond_posSemidef` applies `posSemidef_of_check` to
 the three steps over $\mathbb{Q}$. `first_low_pivot` rejects the generated
 `firstLow`, the first step at $c = 623/5000$ with the factors that the
@@ -9492,8 +10172,8 @@ $1000 \cdot 2^{-24}$, through dominance in row 2. `full_accepted` accepts a
 constructed step of dimension 8, and `full_last_row` rejects it in row 7
 after lowering its last diagonal entry.
 
-The `ledger-step` profile of `max-proof-extract` captures
-`max::ledger_step::verify`, the accessors of `Admitted` and everything they
+The `ledger-step` profile of `max-proof-extract` captures the implementation
+`crate::ledger_step::verify`, the accessors of `Admitted` and everything they
 call into `Max.Generated.LedgerStepSource`, which declares no axioms. The capture binds
 each `NonZeroU64` read to the projection of a `u64` value that carries a proof
 that it is nonzero, after checking the pinned getter, the inner niche layout
@@ -9559,7 +10239,7 @@ From the repository root, run, with the pinned tools for the first command,
 
 ```sh
 max-proof-extract check ledger-step
-cargo test --locked --test ledger_step
+cargo test --locked --lib replay::ledger_step::
 ```
 
 From `proofs/`, run
@@ -9569,31 +10249,17 @@ lake build Max.Arithmetic.LedgerStepReplay Max.Arithmetic.LedgerStepCaptureContr
     Max.Arithmetic.LedgerStepCaptureCertificate Max.Arithmetic.LedgerStepCaptureVerifyCertificate
 ```
 
-`proofs/ledger-step-factors.py` generates two files: the module
-`Max.Arithmetic.LedgerStepReplayData`, which defines `unit`, `first`, `second`, `third`
-and `firstLow` for `Max.Arithmetic.LedgerStepReplay`, and
-`tests/fixtures/ledger_step_diamond.rs`, which defines `UNIT`, `FIRST`,
-`SECOND`, `THIRD` and `FIRST_LOW` for `tests/ledger_step.rs`. It runs
-`proofs/whitney-diamond-ledger-tables.py` from its source text, without a
-bytecode cache, for $G$, $D$, $h$, the weights and the coefficients, writes
-$G$, $D$ and $h$ over reduced common denominators, and writes $L$ and $d$,
-rounded by the rule in the docstring of `first`, over the fixed denominator
-$2^{24}$, not reduced. Before emitting or comparing anything it checks that
-every field fits its `i128`, `u64` or nonzero `u64` type, that every pivot
-of the three steps is nonnegative, and that a replay of the residual in the
-operation order of `src/ledger_step/kernel.rs` stays below $2^{512}$ and is
-dominant. For `firstLow` and `FIRST_LOW`, step 0 at $c = 623/5000$, it
-rounds the exact factors of $W$ without a shift and requires every pivot
-but the last to be positive and the last, exact and rounded, to be
-negative. `--check` compares both files byte for byte with the regenerated
-text and names the first differing line. Apart from the table generator it
-runs, the script reads only these two files, and it proves nothing: the
-replay theorems, the decode theorems and the Rust tests check the steps.
-From the repository root, run
+The checked-in fixtures are [the Lean replay data](Max/Arithmetic/LedgerStepReplayData.lean)
+and [the Rust diamond steps](../src/replay/ledger_step/diamond.rs). Their
+original Python generators are no longer in this checkout. Use the Lean
+build above and the Rust replay tests to check the stored values.
 
-```sh
-python3 -E -S -B proofs/ledger-step-factors.py --check
-```
+The tables $G$, $D$ and $h$ use reduced common denominators. The factors
+$L$ and $d$ use the fixed denominator $2^{24}$. The first three steps use
+a positive shift before rounding. In the negative control `firstLow`
+(`FIRST_LOW`), step 0 at $c = 623/5000$, the unshifted matrix has a
+negative last pivot that stays negative after rounding. The replay tests
+check both admission and refusal.
 
 #### Ledger step completeness
 
@@ -9950,7 +10616,7 @@ with the bound and checks the unit-duration acceptance and refusal
 rows. The original-history theorem takes the decoded Gram and budget
 identities for the assembled fixture as premises, and identifies the
 checked lifted coarse endpoint by midpoint uniqueness. Native tests
-exercise geometry, basis preparation, and public capture and replay.
+exercise geometry, basis preparation, capture and replay.
 
 ```sh
 merci capture check frozen-work ellipsoid-curl whitney-remesh whitney-observation --repo-root ..
@@ -10512,7 +11178,7 @@ For each binding, a successful replay gives `HasTail` at squared gain
 zero and exact correction for every compatible load. The theorem admits
 different ambient dimensions and residual metrics.
 
-`exterior-cancellation` captures the public Rust constructor and verifier
+`exterior-cancellation` captures the Rust constructor and verifier
 in `Max.Generated.ExteriorCancellationSource`. Admission checks the partition of the
 flat original defect entries into row stencils, column order, owner ID
 bounds, and the full target. The decoded factor supplies row IDs and
@@ -10528,7 +11194,7 @@ relate those captured checks to the original rows and cleared integer
 identity. `Max.Whitney.ExteriorCancellationSound` lifts acceptance to the exact
 identity over the reals and to compatible-load correction in the full
 original residual space. The model and witness may have different positive
-denominators. `Max.Whitney.ExteriorCancellationControls` evaluates the two public
+denominators. `Max.Whitney.ExteriorCancellationControls` evaluates the two captured
 entry points on the exact omitted-halo and seam-ownership controls.
 
 Run both commands from the repository root.

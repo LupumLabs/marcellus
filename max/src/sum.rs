@@ -342,7 +342,7 @@ fn subtract_words(left: &mut [u64], right: &[u64]) {
         borrow = borrowed_input || borrowed_word;
         i += 1;
     }
-    debug_assert!(!borrow);
+    assert!(!borrow);
 }
 
 fn round(words: &[u64], negative: bool) -> Option<f64> {
@@ -467,9 +467,331 @@ impl Iterator for WordExpansion {
     }
 }
 
+/// Fixed storage for a small number of totals on allocation-free field steps.
+#[cfg(feature = "field")]
+#[derive(Clone)]
+pub(crate) struct StackSum {
+    words: [u64; WORD_COUNT],
+    negative: bool,
+}
+
+#[cfg(feature = "field")]
+impl StackSum {
+    pub(crate) const ZERO: Self = Self {
+        words: [0; WORD_COUNT],
+        negative: false,
+    };
+
+    pub(crate) fn add(&mut self, value: f64) -> Option<()> {
+        if value == 0.0 {
+            return Some(());
+        }
+        value.is_finite().then_some(())?;
+        add_value(&mut self.words, &mut self.negative, value)
+    }
+
+    /// Include the rounding residual of a product. Leave room for all
+    /// 106 product bits above the smallest subnormal before using FMA.
+    fn product(a: f64, b: f64) -> Option<[f64; 2]> {
+        let high = a * b;
+        if !high.is_finite()
+            || (a != 0.0 && b != 0.0 && high.abs() < f64::MIN_POSITIVE * 2.0_f64.powi(54))
+        {
+            return None;
+        }
+        Some([high, a.mul_add(b, -high)])
+    }
+
+    pub(crate) fn add_product(&mut self, a: f64, b: f64) -> Option<()> {
+        let [high, low] = Self::product(a, b)?;
+        self.add(high)?;
+        self.add(low)
+    }
+
+    pub(crate) fn add_triple(&mut self, a: f64, b: f64, c: f64) -> Option<()> {
+        let [high, low] = Self::product(a, b)?;
+        self.add_product(high, c)?;
+        self.add_product(low, c)
+    }
+
+    /// Scale the whole sum, including the residual below its leading word.
+    pub(crate) fn add_scaled(&mut self, sum: &Self, scale: f64) -> Option<()> {
+        if scale.abs() == 1.0 {
+            return add_signed_words(
+                &mut self.words,
+                &mut self.negative,
+                &sum.words,
+                sum.negative ^ scale.is_sign_negative(),
+            );
+        }
+        for word in sum.expansion()? {
+            self.add_product(word, scale)?;
+        }
+        Some(())
+    }
+
+    fn expansion(&self) -> Option<WordExpansion> {
+        // A finite leading word guarantees every smaller remainder fits.
+        self.total()?;
+        Some(WordExpansion::Wide {
+            magnitude: self.words,
+            negative: self.negative,
+        })
+    }
+
+    // Cancel a positive odd divisor against the exact magnitude.
+    // Powers of two leave its common factors unchanged. Each pass
+    // carries less than one limb into the next pair.
+    fn cancel_odd(mut self, divisor: u64) -> Option<(Self, u64)> {
+        if divisor & 1 == 0 {
+            return None;
+        }
+        if divisor == 1 {
+            return Some((self, 1));
+        }
+        let mut common = u128::from(divisor);
+        let mut remainder = 0;
+        let mut i = WORD_COUNT;
+        while i != 0 {
+            i -= 1;
+            remainder = ((remainder << 64) | u128::from(self.words[i])) % common;
+        }
+        while remainder != 0 {
+            (common, remainder) = (remainder, common % remainder);
+        }
+        if common != 1 {
+            i = WORD_COUNT;
+            while i != 0 {
+                i -= 1;
+                let pair = (remainder << 64) | u128::from(self.words[i]);
+                self.words[i] = (pair / common) as u64;
+                remainder = pair % common;
+            }
+            if remainder != 0 {
+                return None;
+            }
+        }
+        Some((self, divisor / common as u64))
+    }
+
+    fn scaled(self, factor: f64) -> Option<Self> {
+        if factor == 1.0 {
+            return Some(self);
+        }
+        let mut result = Self::ZERO;
+        result.add_scaled(&self, factor)?;
+        Some(result)
+    }
+
+    /// Accumulate `(a - b) * x * y` without rounding the difference first.
+    pub(crate) fn add_change(&mut self, a: f64, b: f64, x: f64, y: f64) -> Option<()> {
+        let (high, low) = two_sum(a, -b)?;
+        self.add_triple(high, x, y)?;
+        if low != 0.0 {
+            self.add_triple(low, x, y)?;
+        }
+        Some(())
+    }
+
+    pub(crate) fn total(&self) -> Option<f64> {
+        round(&self.words, self.negative)
+    }
+}
+
+/// Exact signed sum of edge defects divided by area and load. Only zero
+/// is observable. A common denominator that outgrows the stack refuses.
+#[cfg(feature = "field")]
+pub(crate) struct QuotientSum {
+    numerator: StackSum,
+    /// Positive odd integer, stored in the same units as any other sum.
+    denominator: StackSum,
+}
+
+#[cfg(feature = "field")]
+impl QuotientSum {
+    pub(crate) fn zero() -> Self {
+        Self {
+            numerator: StackSum::ZERO,
+            denominator: StackSum {
+                words: magnitude_words(1.0_f64.to_bits()),
+                negative: false,
+            },
+        }
+    }
+
+    pub(crate) fn is_zero(&self) -> bool {
+        self.numerator.words == [0; WORD_COUNT]
+    }
+
+    // d = odd * 2^k. The odd divisor fits in 53 bits and the multiplier
+    // for the numerator is exactly 2^-k when it fits.
+    fn split(d: f64) -> Option<(u64, f64)> {
+        (d.is_normal() && d > 0.0).then_some(())?;
+        let mantissa = (d.to_bits() & FRACTION) | IMPLICIT_BIT;
+        let odd = mantissa >> mantissa.trailing_zeros();
+        let scale = odd as f64 / d;
+        scale.is_finite().then_some((odd, scale))
+    }
+
+    pub(crate) fn plus(self, defect: StackSum, area: f64, load: f64) -> Option<Self> {
+        let (area, scale_area) = Self::split(area)?;
+        let (load, scale_load) = Self::split(load)?;
+        if defect.words == [0; WORD_COUNT] {
+            return Some(self);
+        }
+
+        // Never round area * load. Reduce each factor separately,
+        // including any repeated prime factors shared between them.
+        let (term, area) = defect.cancel_odd(area)?;
+        let (term, load) = term.cancel_odd(load)?;
+        let term = term.scaled(scale_area)?.scaled(scale_load)?;
+
+        // a/b + c/d = (a * (d/g) + c * (b/g)) / ((b/g) * d),
+        // with d = area * load and g = gcd(b, d).
+        let (multiple, by_area) = self.denominator.cancel_odd(area)?;
+        let (multiple, by_load) = multiple.cancel_odd(load)?;
+        let mut numerator = self
+            .numerator
+            .scaled(by_area as f64)?
+            .scaled(by_load as f64)?;
+        for word in multiple.expansion()? {
+            numerator.add_scaled(&term, word)?;
+        }
+        if numerator.words == [0; WORD_COUNT] {
+            return Some(Self::zero());
+        }
+        let denominator = multiple.scaled(area as f64)?.scaled(load as f64)?;
+        denominator.total()?;
+        Some(Self {
+            numerator,
+            denominator,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "field")]
+    #[test]
+    fn scaling_before_cancellation_keeps_every_residual() {
+        let mut sum = StackSum::ZERO;
+        let tail = 2.0_f64.powi(-180);
+        for term in [1.0, -f64::EPSILON / 4.0, tail] {
+            sum.add(term).unwrap();
+        }
+        assert_eq!(sum.total(), Some(1.0));
+        for scale in [-1.0, 1.0, 0.625, -1.0 / 3.0] {
+            let mut difference = StackSum::ZERO;
+            difference.add_scaled(&sum, scale).unwrap();
+            difference.add(-scale).unwrap();
+            difference.add_product(scale, f64::EPSILON / 4.0).unwrap();
+            assert_eq!(difference.total(), Some(tail * scale));
+        }
+        let mut tiny = StackSum::ZERO;
+        tiny.add(f64::from_bits(1)).unwrap();
+        let mut scaled = StackSum::ZERO;
+        assert_eq!(scaled.add_scaled(&tiny, 0.5), None);
+    }
+
+    #[cfg(feature = "field")]
+    fn contribution(value: f64) -> StackSum {
+        let mut result = StackSum::ZERO;
+        result.add(value).unwrap();
+        result
+    }
+
+    #[cfg(feature = "field")]
+    #[test]
+    fn odd_reduction_preserves_a_signed_multiword_value() {
+        let mut sum = contribution(-3.0);
+        let tail = 2.0_f64.powi(-401);
+        sum.add(3.0 * tail).unwrap();
+        for invalid in [0, 2, u64::MAX - 1] {
+            assert!(sum.clone().cancel_odd(invalid).is_none());
+        }
+        let (mut reduced, divisor) = sum.cancel_odd(15).unwrap();
+        assert_eq!(divisor, 5);
+        reduced.add(1.0).unwrap();
+        assert_eq!(reduced.total(), Some(tail));
+    }
+
+    #[cfg(feature = "field")]
+    #[test]
+    fn unlike_divisors_cancel_only_with_the_entire_numerator() {
+        // 1/3 + 1/5 = 8/15. The low word is invisible in a rounded quotient.
+        for tail in [0.0, 2.0_f64.powi(-360)] {
+            let mut last = contribution(-8.0);
+            last.add(tail).unwrap();
+            let sum = QuotientSum::zero()
+                .plus(contribution(0.25), 1.0, 0.75)
+                .unwrap()
+                .plus(contribution(8.0), 1.0, 40.0)
+                .unwrap()
+                .plus(last, 1.0, 15.0)
+                .unwrap();
+            assert_eq!(sum.is_zero(), tail == 0.0);
+        }
+    }
+
+    #[cfg(feature = "field")]
+    #[test]
+    fn a_zero_defect_still_requires_two_valid_divisors() {
+        for bad in [0.0, -1.0, f64::from_bits(1), f64::INFINITY, f64::NAN] {
+            for (area, load) in [(bad, 1.0), (1.0, bad)] {
+                assert!(
+                    QuotientSum::zero()
+                        .plus(StackSum::ZERO, area, load)
+                        .is_none()
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "field")]
+    #[test]
+    fn an_area_load_product_that_rounds_to_one_is_not_one() {
+        let a = 1.0 + f64::EPSILON;
+        let b = 1.0 - f64::EPSILON;
+        assert_eq!(a * b, 1.0);
+        for (area, load, cancels) in [(1.0, 1.0, false), (b, a, true)] {
+            let sum = QuotientSum::zero()
+                .plus(contribution(1.0), a, b)
+                .unwrap()
+                .plus(contribution(-1.0), area, load)
+                .unwrap();
+            assert_eq!(sum.is_zero(), cancels);
+        }
+    }
+
+    #[cfg(feature = "field")]
+    #[test]
+    fn proportional_loads_do_not_accumulate_spurious_factors() {
+        let mut sum = QuotientSum::zero();
+        for k in 0..1024 {
+            let scale = f64::from(1_000_000_001 + 2 * k);
+            sum = sum.plus(contribution(scale), 1.0, 3.0 * scale).unwrap();
+        }
+        assert!(sum.plus(contribution(-1024.0), 3.0, 1.0).unwrap().is_zero());
+    }
+
+    #[cfg(feature = "field")]
+    #[test]
+    fn crossing_many_divisors_preserves_exact_signs_or_refuses() {
+        let mut sum = QuotientSum::zero();
+        for sign in [1.0, -1.0] {
+            for k in 0..12 {
+                let load = f64::from(1_000_000_001 + 2 * k);
+                sum = sum.plus(contribution(sign), 1.0, load).unwrap();
+            }
+        }
+        assert!(sum.is_zero());
+        let large = (0..64).try_fold(sum, |sum, k| {
+            sum.plus(contribution(1.0), 1.0, f64::from(1_000_000_001 + 2 * k))
+        });
+        assert!(large.is_none());
+    }
 
     fn sum<const N: usize>(words: [f64; N]) -> ExactSum {
         let mut sum = ExactSum::default();

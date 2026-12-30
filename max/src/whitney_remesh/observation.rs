@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{RationalValue, ellipsoid_curl::Rational};
+use crate::ellipsoid_curl::{Rational, RationalValue};
 
 use super::{
     PlanarApplyError, PlanarCoarseField, PlanarFineField, PlanarTimeEdgeError, PlanarVacuumStep,
@@ -12,8 +12,7 @@ mod kernel;
 mod midpoint_word;
 
 pub use midpoint_word::{
-    CapturedPlanarLoopWord, PlanarLoopPrefixEstimate, PlanarLoopWord, PlanarLoopWordError,
-    PlanarLoopWordEstimates, PlanarLoopWordRetention, VerifiedPlanarLoopWord,
+    PlanarLoopWord, PlanarLoopWordError, PlanarLoopWordRetention, VerifiedPlanarLoopWord,
 };
 
 use PlanarLoopObservationError::{Arithmetic, RedundantRead};

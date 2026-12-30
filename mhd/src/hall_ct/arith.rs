@@ -203,21 +203,25 @@ pub(crate) struct ScaledPairErr {
     pub(crate) err: ScaledVal,
 }
 
-/// True when `(hi, lo)` sits on an exact nearest-even half-ulp midpoint of `hi`.
-pub(crate) fn is_exact_half_ulp(hi: ScaledVal, lo: ScaledVal) -> bool {
-    if hi.m == 0.0 || lo.m == 0.0 || (hi.m.to_bits() & 1) != 0 {
+/// True when `hi + lo` is exactly halfway between `hi` and a neighbour, whatever the parity of `hi`.
+fn is_midpoint(hi: ScaledVal, lo: ScaledVal) -> bool {
+    if hi.m == 0.0 || lo.m.abs() != 1.0 {
         return false;
     }
-    let half_up = lo.m.abs() == 1.0
-        && hi.e - lo.e == 53
-        && ((hi.m > 0.0) == (lo.m > 0.0) || hi.m.abs() > 1.0);
-    let half_dn =
-        hi.m.abs() == 1.0 && lo.m.abs() == 1.0 && hi.e - lo.e == 54 && (hi.m > 0.0) != (lo.m > 0.0);
-    half_up || half_dn
+    let outward = (hi.m > 0.0) == (lo.m > 0.0);
+    // Below a power of two the spacing halves.
+    let distance = if hi.m.abs() == 1.0 && !outward {
+        54
+    } else {
+        53
+    };
+    hi.e - lo.e == distance
 }
 
-fn resolve_half_ulp_tie(hi: &mut ScaledVal, lo: &mut ScaledVal, tie: ScaledVal) {
-    if is_exact_half_ulp(*hi, *lo) && tie.m != 0.0 && (tie.m > 0.0) == (lo.m > 0.0) {
+/// Round a midpoint by the sign of its tail, or to even without one.
+fn resolve_midpoint(hi: &mut ScaledVal, lo: &mut ScaledVal, tail_negative: Option<bool>) {
+    let odd = hi.m.to_bits() & 1 == 1;
+    if tail_negative.map_or(odd, |negative| negative == (lo.m < 0.0)) {
         let b = if lo.m > 0.0 {
             hi.m.next_up()
         } else {
@@ -227,12 +231,12 @@ fn resolve_half_ulp_tie(hi: &mut ScaledVal, lo: &mut ScaledVal, tie: ScaledVal) 
     }
 }
 
-fn dominates(x: ScaledPairErr, bound: ScaledVal) -> bool {
-    x.hi.m != 0.0 && (bound.m == 0.0 || x.hi.e >= bound.e + 2)
-}
-
-/// Multi-band exact signed summation across arbitrary exponent spans using 1992-bit bands,
-/// keeping signed remainders when `(hi, lo)` lands on an exact half-ulp midpoint.
+/// Exact signed sum over any exponent span, rounded once to `hi + lo` with `err` above the rest.
+///
+/// `feed_band` replays every term into each band. Bits below the current band stay exact: when
+/// cancellation brings the sum down to them, the accumulator slides instead of rounding. The sign
+/// of the tail therefore always decides a half-ulp midpoint, and `lo` always has the sign of the
+/// rest of the sum. That sign decides a midpoint of a coarser format, such as a subnormal word.
 pub(crate) fn run_banded_sum(
     initial_peak: i32,
     base_err: ScaledVal,
@@ -240,77 +244,64 @@ pub(crate) fn run_banded_sum(
     mut feed_band: impl FnMut(&mut BandAccum),
 ) -> Result<ScaledPairErr, HallCtError> {
     let (mut hi, mut lo, mut err) = (ScaledVal::ZERO, ScaledVal::ZERO, base_err);
-    let (mut carry_hi, mut carry_lo) = (ScaledVal::ZERO, ScaledVal::ZERO);
-    let (mut upper_excl, mut band_peak) = (None, Some(initial_peak));
-    let fold = |e: &mut ScaledVal, a: ScaledVal, b: ScaledVal| *e = e.add_abs_up(a).add_abs_up(b);
-    while let Some(peak_e) = band_peak {
+    let mut band = BandAccum::new(initial_peak);
+    loop {
         on_scan()?;
-        let mut band = BandAccum::new(upper_excl, peak_e);
-        if carry_hi.m != 0.0 {
-            band.add_scaled(carry_hi, false);
-            if carry_lo.m != 0.0 {
-                if carry_lo.e - peak_e >= -1992 {
-                    band.add_scaled(carry_lo, false);
-                } else {
-                    err = err.add_abs_up(carry_lo);
-                }
-            }
-            (carry_hi, carry_lo) = (ScaledVal::ZERO, ScaledVal::ZERO);
-        }
         feed_band(&mut band);
-        upper_excl = Some(peak_e - 1992);
-        let (part, rem) = band.sum.finish_band_with_rem(peak_e - 970);
-        let (next_peak, below_abs) = (band.next_peak, band.below_abs);
-        if part.hi.m == 0.0 {
-            fold(&mut err, part.err, rem.abs_up());
-            band_peak = next_peak;
-            continue;
+        let below = band.below_abs;
+        // Fast path: when no terms fell below this band and we have not yet emitted `hi` or `lo`,
+        // compute the signed difference once and extract `(hi, lo, err)` in-place.
+        if lo.m == 0.0 && hi.m == 0.0 && band.next_peak.is_none() {
+            return Ok(match band.sum.signed_diff_range() {
+                Some((neg, diff, d_lo, d_top)) => {
+                    finish_exact_limbs(diff, d_lo, d_top, neg, band.peak_e - 970, err)
+                }
+                None => ScaledPairErr::new(ScaledVal::ZERO, ScaledVal::ZERO, err),
+            });
         }
-        if let Some(np) = next_peak
-            && part.hi.e - np <= 1992
-        {
-            fold(&mut err, part.err, rem.abs_up());
-            (carry_hi, carry_lo, band_peak) = (part.hi, part.lo, Some(part.hi.e));
-            continue;
-        }
-        if hi.m == 0.0 {
-            (hi, lo, err) = (part.hi, part.lo, err.add_abs_up(part.err));
-            if is_exact_half_ulp(hi, lo) {
-                if rem.hi.m == 0.0 {
-                    err = err.add_abs_up(rem.err);
-                    band_peak = next_peak;
+        // A set `lo` marks a midpoint that waits for the sign of its tail.
+        if lo.m == 0.0 {
+            if let Some(next) = band.next_peak {
+                let top = band.leading().map_or(next, |(_, top)| top);
+                if top - next <= BAND_BITS {
+                    band.slide(top.max(next));
                     continue;
                 }
-                if dominates(rem, below_abs) {
-                    resolve_half_ulp_tie(&mut hi, &mut lo, rem.hi);
-                    fold(&mut err, rem.abs_up(), below_abs);
-                    break;
-                }
-                err = err.add_abs_up(rem.err);
-                (carry_hi, carry_lo) = (rem.hi, rem.lo);
-                band_peak = Some(next_peak.map_or(rem.hi.e, |np| rem.hi.e.max(np)));
-                continue;
             }
-            err = err.add_abs_up(rem.abs_up());
-            if lo.m != 0.0 {
-                err = err.add_abs_up(below_abs);
+            if hi.m != 0.0 {
+                (lo, err) = (band.pop(), err.add_abs_up(below));
+                err = err.add_abs_up(band.abs_up());
                 break;
             }
-            band_peak = next_peak;
-        } else if lo.m == 0.0 {
-            lo = part.hi;
-            let tail = rem.abs_up().add_abs_up(below_abs);
-            fold(&mut err, part.lo.add_abs_up(part.err), tail);
-            break;
-        } else if let Some(np) = next_peak
-            && !dominates(part, below_abs)
-        {
-            fold(&mut err, part.err, rem.abs_up());
-            (carry_hi, carry_lo, band_peak) = (part.hi, part.lo, Some(part.hi.e.max(np)));
-        } else {
-            resolve_half_ulp_tie(&mut hi, &mut lo, part.hi);
-            fold(&mut err, part.abs_up(), rem.abs_up().add_abs_up(below_abs));
-            break;
+            hi = band.pop();
+            // Terms below the band could still outweigh the rest of it.
+            if let Some(next) = band.next_peak {
+                let rest = band.leading().map(|(_, top)| top);
+                if rest.is_none_or(|top| top < below.e + 2) {
+                    band.slide(rest.map_or(next, |top| top.max(next)));
+                    continue;
+                }
+            }
+            lo = band.pop();
+            if !is_midpoint(hi, lo) {
+                err = err.add_abs_up(band.abs_up()).add_abs_up(below);
+                break;
+            }
+        }
+        match (band.leading(), band.next_peak) {
+            (None, None) => {
+                resolve_midpoint(&mut hi, &mut lo, None);
+                break;
+            }
+            (Some((negative, top)), next) if next.is_none() || top >= below.e + 2 => {
+                resolve_midpoint(&mut hi, &mut lo, Some(negative));
+                err = err.add_abs_up(band.abs_up()).add_abs_up(below);
+                break;
+            }
+            (tail, next) => {
+                let peaks = [tail.map(|(_, top)| top), next];
+                band.slide(peaks.into_iter().flatten().max().unwrap_or(band.peak_e));
+            }
         }
     }
     Ok(ScaledPairErr { hi, lo, err })
@@ -359,10 +350,10 @@ impl ScaledPairErr {
         if self.err.m != 0.0 {
             peak_e = peak_e.max(self.err.e);
         }
-        let mut band = BandAccum::new(None, peak_e);
-        band.add_scaled(hi_abs, false);
-        band.add_scaled(lo_abs.neg(), false);
-        band.add_scaled(self.err, false);
+        let mut band = BandAccum::new(peak_e);
+        band.add_scaled(hi_abs);
+        band.add_scaled(lo_abs.neg());
+        band.add_scaled(self.err);
         let res = band
             .sum
             .to_abs_scaled_up_extra(peak_e - 970, band.below_abs.m != 0.0);
@@ -378,12 +369,12 @@ impl ScaledPairErr {
         let Some(peak_e) = terms.iter().filter(|v| v.m != 0.0).map(|v| v.e).max() else {
             return Ok(0.0);
         };
-        let (mut band, mut dropped_neg) = (BandAccum::new(None, peak_e), false);
+        let (mut band, mut dropped_neg) = (BandAccum::new(peak_e), false);
         for v in terms {
-            if v.m != 0.0 && v.e - peak_e < -1992 {
+            if v.m != 0.0 && v.e - peak_e < -BAND_BITS {
                 dropped_neg = v.m < 0.0;
             }
-            band.add_scaled(v, false);
+            band.add_scaled(v);
         }
         if band.below_abs.m != 0.0 {
             let (neg, bit) = if out_bias == 0 {
@@ -393,9 +384,11 @@ impl ScaledPairErr {
             };
             band.sum.add_mantissa_at(neg, 1, bit);
         }
-        match band.sum.signed_diff() {
-            Some((neg, diff)) => wide_to_f64(
+        match band.sum.signed_diff_range() {
+            Some((neg, diff, d_lo, d_top)) => wide_to_f64_range(
                 &diff,
+                d_lo,
+                d_top,
                 peak_e - 2044,
                 neg,
                 false,
@@ -432,12 +425,31 @@ impl ScaledPairErr {
     }
     /// Cluster-exact sum of [`ScaledVal`] terms plus outward error using 1992-bit bands.
     pub(crate) fn sum_exact_vals(vals: &[ScaledVal], err_acc: ScaledVal) -> Self {
-        let Some(peak_e) = vals.iter().filter(|v| v.m != 0.0).map(|v| v.e).max() else {
+        let mut peak_e = i32::MIN;
+        let mut min_e = i32::MAX;
+        let mut count = 0usize;
+        for &v in vals {
+            if v.m != 0.0 {
+                peak_e = peak_e.max(v.e);
+                min_e = min_e.min(v.e);
+                count += 1;
+            }
+        }
+        if count == 0 {
             return Self::new(ScaledVal::ZERO, ScaledVal::ZERO, err_acc);
-        };
+        }
+        // Fast 4-limb stack path when <= 64 nonzero terms span at most 192 exponents:
+        // sum <= 64 * 2^53 * 2^192 < 2^251 < 2^256 (5 guard bits, zero 34-limb overhead).
+        if count <= 64
+            && peak_e.checked_sub(min_e).is_some_and(|span| span <= 192)
+            && let Some(shift_exp) = peak_e.checked_add(830)
+            && peak_e.checked_sub(244).is_some()
+        {
+            return sum_fast_u256(vals, peak_e, shift_exp, err_acc);
+        }
         run_banded_sum(peak_e, err_acc, &mut || Ok(()), |band| {
             for &v in vals {
-                band.add_scaled(v, true);
+                band.add_scaled(v);
             }
         })
         .unwrap_or_else(|_| unreachable!("in-memory scan never fails"))
@@ -562,19 +574,20 @@ enum RoundMode {
     Up,
 }
 
-/// Convert `(-1)^neg * limbs * 2^base_exp` (with optional nonzero `extra_tail` below bit 0)
-/// to binary64 using a single IEEE-754 rounding in nearest-even or outward-up mode.
-fn wide_to_f64<const N: usize>(
+/// Convert `(-1)^neg * limbs[lo_limb..=top_limb] * 2^base_exp` (with `limbs[top_limb] != 0`
+/// and optional nonzero `extra_tail` below bit 0) to binary64 using a single IEEE-754 rounding.
+#[allow(clippy::too_many_arguments)]
+fn wide_to_f64_range<const N: usize>(
     limbs: &[u64; N],
+    lo_limb: usize,
+    top_limb: usize,
     base_exp: i32,
     neg: bool,
     extra_tail: bool,
     mode: RoundMode,
     stage: HallCtStage,
 ) -> Result<f64, HallCtError> {
-    let Some(top_limb) = limbs.iter().rposition(|&x| x != 0) else {
-        return Ok(0.0);
-    };
+    debug_assert!(top_limb < N && limbs[top_limb] != 0);
     let top_bit = top_limb * 64 + (63 - limbs[top_limb].leading_zeros() as usize);
     let msb_exp = base_exp + (top_bit as i32);
     if msb_exp > 1023 {
@@ -606,7 +619,8 @@ fn wide_to_f64<const N: usize>(
         let (bw, bb) = ((shift - 1) / 64, (shift - 1) % 64);
         let hb = ((limbs[bw] >> bb) & 1) != 0;
         let low = bb > 0 && (limbs[bw] & ((1_u64 << bb) - 1)) != 0;
-        (hb, extra_tail || low || limbs[..bw].iter().any(|&l| l != 0))
+        let below = lo_limb < bw && limbs[lo_limb..bw].iter().any(|&l| l != 0);
+        (hb, extra_tail || low || below)
     };
     let round_up = match mode {
         RoundMode::NearestEven => half_bit && (sticky || (sig & 1) != 0),
@@ -632,6 +646,246 @@ fn wide_to_f64<const N: usize>(
     }
 }
 
+fn wide_to_f64<const N: usize>(
+    limbs: &[u64; N],
+    base_exp: i32,
+    neg: bool,
+    extra_tail: bool,
+    mode: RoundMode,
+    stage: HallCtStage,
+) -> Result<f64, HallCtError> {
+    let Some(top_limb) = limbs.iter().rposition(|&x| x != 0) else {
+        return Ok(0.0);
+    };
+    wide_to_f64_range(limbs, 0, top_limb, base_exp, neg, extra_tail, mode, stage)
+}
+
+fn extract_scaled_range<const N: usize>(
+    diff: &[u64; N],
+    lo_limb: usize,
+    top_limb: usize,
+    neg: bool,
+    extra: bool,
+    mode: RoundMode,
+    shift_exp: i32,
+) -> ScaledVal {
+    let top_bit = top_limb * 64 + (63 - diff[top_limb].leading_zeros() as usize);
+    let m = wide_to_f64_range(
+        diff,
+        lo_limb,
+        top_limb,
+        -(top_bit as i32),
+        neg,
+        extra,
+        mode,
+        HallCtStage::Operator,
+    )
+    .unwrap_or(0.0);
+    ScaledVal::normalize(m, shift_exp + (top_bit as i32) - 1074)
+}
+
+/// Subtract popped `v` (same sign as `*neg`) from `diff[*d_lo..=*d_top]` in-place.
+/// Returns `true` when a nonzero remainder survives, updating `*d_lo`, `*d_top`, and `*neg`.
+fn sub_popped_in_place<const N: usize>(
+    diff: &mut [u64; N],
+    d_lo: &mut usize,
+    d_top: &mut usize,
+    neg: &mut bool,
+    v: ScaledVal,
+    shift_exp: i32,
+) -> bool {
+    let mantissa = (v.m.to_bits() & ((1_u64 << 52) - 1)) | (1_u64 << 52);
+    let bit = v.e - shift_exp + 1022;
+    let (w, m_lo, m_hi) = if bit >= 0 {
+        let ubit = bit as usize;
+        let (w, b) = (ubit / 64, ubit % 64);
+        (
+            w,
+            mantissa << b,
+            if b == 0 { 0 } else { mantissa >> (64 - b) },
+        )
+    } else {
+        (0, mantissa >> (-bit), 0)
+    };
+    let m_top = if m_hi != 0 { w + 1 } else { w };
+    let lo_idx = (*d_lo).min(w);
+    let hi_idx = (*d_top).max(m_top);
+    let m_at = |i: usize| {
+        if i == w {
+            m_lo
+        } else if m_hi != 0 && i == w + 1 {
+            m_hi
+        } else {
+            0
+        }
+    };
+
+    let mut cmp = Ordering::Equal;
+    for i in (lo_idx..=hi_idx).rev() {
+        let ord = diff[i].cmp(&m_at(i));
+        if ord != Ordering::Equal {
+            cmp = ord;
+            break;
+        }
+    }
+    match cmp {
+        Ordering::Equal => return false,
+        Ordering::Greater => {
+            let mut borrow = 0_u64;
+            for (i, slot) in diff.iter_mut().enumerate().take(hi_idx + 1).skip(lo_idx) {
+                let (d0, b0) = (*slot).overflowing_sub(m_at(i));
+                let (d1, b1) = d0.overflowing_sub(borrow);
+                *slot = d1;
+                borrow = u64::from(b0) + u64::from(b1);
+            }
+        }
+        Ordering::Less => {
+            let mut borrow = 0_u64;
+            for (i, slot) in diff.iter_mut().enumerate().take(hi_idx + 1).skip(lo_idx) {
+                let (d0, b0) = m_at(i).overflowing_sub(*slot);
+                let (d1, b1) = d0.overflowing_sub(borrow);
+                *slot = d1;
+                borrow = u64::from(b0) + u64::from(b1);
+            }
+            *neg = !*neg;
+        }
+    }
+    let mut new_lo = lo_idx;
+    while new_lo <= hi_idx && diff[new_lo] == 0 {
+        new_lo += 1;
+    }
+    let mut new_top = hi_idx;
+    while new_top > new_lo && diff[new_top] == 0 {
+        new_top -= 1;
+    }
+    *d_lo = new_lo;
+    *d_top = new_top;
+    true
+}
+
+/// Extract `(hi, lo, err)` in-place from a nonzero `N`-limb magnitude with no tail below bit 0.
+fn finish_exact_limbs<const N: usize>(
+    mut diff: [u64; N],
+    mut d_lo: usize,
+    mut d_top: usize,
+    mut neg: bool,
+    shift_exp: i32,
+    base_err: ScaledVal,
+) -> ScaledPairErr {
+    let mut hi = extract_scaled_range(
+        &diff,
+        d_lo,
+        d_top,
+        neg,
+        false,
+        RoundMode::NearestEven,
+        shift_exp,
+    );
+    if !sub_popped_in_place(&mut diff, &mut d_lo, &mut d_top, &mut neg, hi, shift_exp) {
+        return ScaledPairErr::new(hi, ScaledVal::ZERO, base_err);
+    }
+    let mut lo = extract_scaled_range(
+        &diff,
+        d_lo,
+        d_top,
+        neg,
+        false,
+        RoundMode::NearestEven,
+        shift_exp,
+    );
+    let has_rem = sub_popped_in_place(&mut diff, &mut d_lo, &mut d_top, &mut neg, lo, shift_exp);
+    if is_midpoint(hi, lo) {
+        resolve_midpoint(&mut hi, &mut lo, has_rem.then_some(neg));
+    }
+    let err = if has_rem {
+        base_err.add_abs_up(extract_scaled_range(
+            &diff,
+            d_lo,
+            d_top,
+            false,
+            false,
+            RoundMode::Up,
+            shift_exp,
+        ))
+    } else {
+        base_err
+    };
+    ScaledPairErr::new(hi, lo, err)
+}
+
+/// Fast 4-limb (256-bit) exact sum for <= 64 terms spanning at most 192 exponents.
+fn sum_fast_u256(
+    vals: &[ScaledVal],
+    peak_e: i32,
+    shift_exp: i32,
+    err_acc: ScaledVal,
+) -> ScaledPairErr {
+    let (mut pos, mut neg) = ([0_u64; 4], [0_u64; 4]);
+    for &v in vals {
+        if v.m == 0.0 {
+            continue;
+        }
+        let m = (v.m.to_bits() & ((1_u64 << 52) - 1)) | (1_u64 << 52);
+        let shift = (v.e - peak_e + 192) as usize;
+        let (word, bit) = (shift / 64, shift % 64);
+        let lo = m << bit;
+        let hi = if bit == 0 { 0 } else { m >> (64 - bit) };
+        let target = if v.m < 0.0 { &mut neg } else { &mut pos };
+        let (s0, c0) = target[word].overflowing_add(lo);
+        target[word] = s0;
+        let mut carry = u64::from(c0);
+        if word + 1 < 4 {
+            let (s1, c1) = target[word + 1].overflowing_add(hi);
+            let (s1, c2) = s1.overflowing_add(carry);
+            target[word + 1] = s1;
+            carry = u64::from(c1) + u64::from(c2);
+        }
+        let mut idx = word + 2;
+        while carry != 0 && idx < 4 {
+            let (s, c) = target[idx].overflowing_add(carry);
+            target[idx] = s;
+            carry = u64::from(c);
+            idx += 1;
+        }
+    }
+    let mut top_scan = 4;
+    let mut is_neg = false;
+    for i in (0..4).rev() {
+        match pos[i].cmp(&neg[i]) {
+            Ordering::Equal => continue,
+            Ordering::Greater => {
+                top_scan = i;
+                is_neg = false;
+                break;
+            }
+            Ordering::Less => {
+                top_scan = i;
+                is_neg = true;
+                break;
+            }
+        }
+    }
+    if top_scan == 4 {
+        return ScaledPairErr::new(ScaledVal::ZERO, ScaledVal::ZERO, err_acc);
+    }
+    let (big, small) = if is_neg { (&neg, &pos) } else { (&pos, &neg) };
+    let (mut diff, mut borrow) = ([0_u64; 4], 0_u64);
+    let (mut d_lo, mut d_top) = (4usize, 0usize);
+    for i in 0..=top_scan {
+        let (d0, b0) = big[i].overflowing_sub(small[i]);
+        let (d1, b1) = d0.overflowing_sub(borrow);
+        diff[i] = d1;
+        borrow = u64::from(b0) + u64::from(b1);
+        if d1 != 0 {
+            if d_lo == 4 {
+                d_lo = i;
+            }
+            d_top = i;
+        }
+    }
+    finish_exact_limbs(diff, d_lo, d_top, is_neg, shift_exp, err_acc)
+}
+
 fn extract_bits<const N: usize>(limbs: &[u64; N], start: usize, count: usize) -> u64 {
     debug_assert!(count <= 53);
     if count == 0 {
@@ -652,6 +906,9 @@ fn extract_bits<const N: usize>(limbs: &[u64; N], start: usize, count: usize) ->
 pub(crate) struct StackExactSum {
     pos: [u64; 34],
     neg: [u64; 34],
+    // Inclusive lower and exclusive upper bounds of touched limbs across `pos` and `neg`.
+    lo: usize,
+    hi: usize,
 }
 
 impl StackExactSum {
@@ -659,6 +916,8 @@ impl StackExactSum {
         Self {
             pos: [0; 34],
             neg: [0; 34],
+            lo: 34,
+            hi: 0,
         }
     }
     fn add_mantissa_at(&mut self, neg: bool, mantissa: u64, shift: usize) {
@@ -667,6 +926,10 @@ impl StackExactSum {
         }
         let target = if neg { &mut self.neg } else { &mut self.pos };
         let (word, bit) = (shift / 64, shift % 64);
+        if word < self.lo {
+            self.lo = word;
+        }
+        let mut last = word;
         let (lo, hi) = (
             mantissa << bit,
             if bit == 0 { 0 } else { mantissa >> (64 - bit) },
@@ -674,18 +937,23 @@ impl StackExactSum {
         let (s0, c0) = target[word].overflowing_add(lo);
         target[word] = s0;
         let mut carry = u64::from(c0);
-        if word + 1 < 34 {
+        if word + 1 < 34 && (hi != 0 || carry != 0) {
             let (s1, c1) = target[word + 1].overflowing_add(hi);
             let (s1, c2) = s1.overflowing_add(carry);
             target[word + 1] = s1;
             carry = u64::from(c1) + u64::from(c2);
+            last = word + 1;
         }
         let mut idx = word + 2;
         while carry != 0 && idx < 34 {
             let (s, c) = target[idx].overflowing_add(carry);
             target[idx] = s;
             carry = u64::from(c);
+            last = idx;
             idx += 1;
+        }
+        if last + 1 > self.hi {
+            self.hi = last + 1;
         }
     }
     pub(crate) fn add(&mut self, value: f64) {
@@ -703,20 +971,50 @@ impl StackExactSum {
         };
         self.add_mantissa_at((bits >> 63) != 0, mantissa, shift);
     }
-    fn signed_diff(&self) -> Option<(bool, [u64; 34])> {
-        let (big, small, neg) = match self.pos.iter().rev().cmp(self.neg.iter().rev()) {
-            Ordering::Equal => return None,
-            Ordering::Greater => (&self.pos, &self.neg, false),
-            Ordering::Less => (&self.neg, &self.pos, true),
+    fn signed_diff_range(&self) -> Option<(bool, [u64; 34], usize, usize)> {
+        if self.lo >= self.hi {
+            return None;
+        }
+        let mut top_scan = self.hi;
+        let mut neg = false;
+        for i in (self.lo..self.hi).rev() {
+            match self.pos[i].cmp(&self.neg[i]) {
+                Ordering::Equal => continue,
+                Ordering::Greater => {
+                    top_scan = i;
+                    neg = false;
+                    break;
+                }
+                Ordering::Less => {
+                    top_scan = i;
+                    neg = true;
+                    break;
+                }
+            }
+        }
+        if top_scan == self.hi {
+            return None;
+        }
+        let (big, small) = if neg {
+            (&self.neg, &self.pos)
+        } else {
+            (&self.pos, &self.neg)
         };
         let (mut diff, mut borrow) = ([0_u64; 34], 0_u64);
-        for i in 0..34 {
+        let (mut d_lo, mut d_top) = (34usize, 0usize);
+        for i in self.lo..=top_scan {
             let (d0, b0) = big[i].overflowing_sub(small[i]);
             let (d1, b1) = d0.overflowing_sub(borrow);
             diff[i] = d1;
             borrow = u64::from(b0) + u64::from(b1);
+            if d1 != 0 {
+                if d_lo == 34 {
+                    d_lo = i;
+                }
+                d_top = i;
+            }
         }
-        Some((neg, diff))
+        Some((neg, diff, d_lo, d_top))
     }
     /// Compute `exact_sum / divisor` with a single IEEE-754 round-to-nearest-even.
     pub(crate) fn div_u64_to_f64(
@@ -725,36 +1023,16 @@ impl StackExactSum {
         stage: HallCtStage,
     ) -> Result<f64, HallCtError> {
         debug_assert!(divisor > 0);
-        let Some((neg, diff)) = self.signed_diff() else {
+        let Some((neg, diff, _, d_top)) = self.signed_diff_range() else {
             return Ok(0.0);
         };
         let (mut q, mut rem, d) = ([0_u64; 36], 0_u128, u128::from(divisor));
-        for i in (0..36).rev() {
+        for i in (0..=(d_top + 2)).rev() {
             let cur = (rem << 64) | u128::from(if i < 2 { 0 } else { diff[i - 2] });
             q[i] = (cur / d) as u64;
             rem = cur % d;
         }
         wide_to_f64(&q, -1202, neg, rem != 0, RoundMode::NearestEven, stage)
-    }
-    fn extract_scaled(
-        diff: &[u64; 34],
-        neg: bool,
-        extra: bool,
-        mode: RoundMode,
-        shift_exp: i32,
-    ) -> ScaledVal {
-        let top = diff.iter().rposition(|&x| x != 0).unwrap_or(0);
-        let top_bit = top * 64 + (63 - diff[top].leading_zeros() as usize);
-        let m = wide_to_f64(
-            diff,
-            -(top_bit as i32),
-            neg,
-            extra,
-            mode,
-            HallCtStage::Operator,
-        )
-        .unwrap_or(0.0);
-        ScaledVal::normalize(m, shift_exp + (top_bit as i32) - 1074)
     }
     /// Outward-rounded magnitude upper bound `|exact_sum * 2^shift_exp|` in unbounded [`ScaledVal`].
     pub(crate) fn to_abs_scaled_up(&self, shift_exp: i32) -> ScaledVal {
@@ -763,11 +1041,11 @@ impl StackExactSum {
     /// Decompose the exact accumulated sum into non-overlapping [`ScaledVal`] terms with zero error.
     pub(crate) fn exact_terms(&self) -> ([ScaledVal; 68], usize) {
         let mut out = [ScaledVal::ZERO; 68];
-        let Some((neg, diff)) = self.signed_diff() else {
+        let Some((neg, diff, d_lo, d_top)) = self.signed_diff_range() else {
             return (out, 0);
         };
         let mut n = 0usize;
-        for (word_idx, &w) in diff.iter().enumerate() {
+        for (word_idx, &w) in diff.iter().enumerate().take(d_top + 1).skip(d_lo) {
             if w == 0 {
                 continue;
             }
@@ -788,83 +1066,131 @@ impl StackExactSum {
         (out, n)
     }
     fn to_abs_scaled_up_extra(&self, shift_exp: i32, extra: bool) -> ScaledVal {
-        self.signed_diff().map_or(ScaledVal::ZERO, |(_, diff)| {
-            Self::extract_scaled(&diff, false, extra, RoundMode::Up, shift_exp)
-        })
+        self.signed_diff_range()
+            .map_or(ScaledVal::ZERO, |(_, diff, d_lo, d_top)| {
+                extract_scaled_range(&diff, d_lo, d_top, false, extra, RoundMode::Up, shift_exp)
+            })
     }
-    fn pop_scaled_nearest(&mut self, shift_exp: i32) -> (ScaledVal, bool) {
-        let Some((neg, diff)) = self.signed_diff() else {
-            return (ScaledVal::ZERO, false);
+    /// Remove the nearest 53-bit value from the sum and return it. Zero means nothing is left.
+    fn pop_scaled_nearest(&mut self, shift_exp: i32) -> ScaledVal {
+        let Some((neg, diff, d_lo, d_top)) = self.signed_diff_range() else {
+            return ScaledVal::ZERO;
         };
-        let v = Self::extract_scaled(&diff, neg, false, RoundMode::NearestEven, shift_exp);
-        let rel = v.e - shift_exp;
+        let v = extract_scaled_range(
+            &diff,
+            d_lo,
+            d_top,
+            neg,
+            false,
+            RoundMode::NearestEven,
+            shift_exp,
+        );
         let mantissa = (v.m.to_bits() & ((1_u64 << 52) - 1)) | (1_u64 << 52);
-        let bit_pos = rel + 1022;
-        if bit_pos >= 0 && (bit_pos as usize) + 53 <= 34 * 64 {
-            self.add_mantissa_at(v.m > 0.0, mantissa, bit_pos as usize);
-            (v, true)
-        } else if (-1074..-1022).contains(&rel) {
-            self.add_mantissa_at(v.m > 0.0, mantissa >> ((-1022 - rel) as u32), 0);
-            (v, true)
+        // The low mantissa bits are zero when the sum has fewer than 53 bits.
+        let bit = v.e - shift_exp + 1022;
+        if bit >= 0 {
+            self.add_mantissa_at(v.m > 0.0, mantissa, bit as usize);
         } else {
-            (v, false)
+            self.add_mantissa_at(v.m > 0.0, mantissa >> -bit, 0);
         }
+        v
     }
-    fn pop_pair(&mut self, shift_exp: i32) -> (ScaledPairErr, bool) {
-        let hu = |v: ScaledVal| ScaledVal::new(1.0, v.e - 52).scale_exp(0);
-        let (hi, sub1) = self.pop_scaled_nearest(shift_exp);
-        if !sub1 {
-            let err = if hi.m == 0.0 { ScaledVal::ZERO } else { hu(hi) };
-            return (ScaledPairErr::new(hi, ScaledVal::ZERO, err), false);
-        }
-        let (lo, sub2) = self.pop_scaled_nearest(shift_exp);
-        if !sub2 {
-            let err = if lo.m == 0.0 { ScaledVal::ZERO } else { hu(lo) };
-            return (ScaledPairErr::new(hi, lo, err), false);
-        }
-        (ScaledPairErr::new(hi, lo, ScaledVal::ZERO), true)
+    /// Sign and index of the leading bit.
+    fn leading(&self) -> Option<(bool, usize)> {
+        let (neg, diff, _, d_top) = self.signed_diff_range()?;
+        Some((neg, d_top * 64 + 63 - diff[d_top].leading_zeros() as usize))
     }
-    fn finish_band_with_rem(&mut self, shift_exp: i32) -> (ScaledPairErr, ScaledPairErr) {
-        let (part, ok) = self.pop_pair(shift_exp);
-        if !ok {
-            return (part, ScaledPairErr::ZERO);
+    /// Multiply the sum by `2^bits`. The product must fit.
+    fn shift_up(&mut self, bits: usize) {
+        let Some((neg, diff, d_lo, d_top)) = self.signed_diff_range() else {
+            *self = Self::new();
+            return;
+        };
+        let (words, bits) = (bits / 64, bits % 64);
+        let mut out = [0_u64; 34];
+        let mut new_lo = 34usize;
+        let mut new_hi = 0usize;
+        let end = (d_top + words + 1 + usize::from(bits > 0)).min(34);
+        for (i, slot) in out.iter_mut().enumerate().take(end).skip(d_lo + words) {
+            let low = if bits > 0 && i > words {
+                diff[i - words - 1] >> (64 - bits)
+            } else {
+                0
+            };
+            let hi = if i - words <= d_top {
+                diff[i - words] << bits
+            } else {
+                0
+            };
+            let val = hi | low;
+            *slot = val;
+            if val != 0 {
+                if new_lo == 34 {
+                    new_lo = i;
+                }
+                new_hi = i + 1;
+            }
         }
-        let (mut rem, rok) = self.pop_pair(shift_exp);
-        if rok {
-            rem.err = self.to_abs_scaled_up(shift_exp);
-        }
-        (part, rem)
+        *self = Self::new();
+        *(if neg { &mut self.neg } else { &mut self.pos }) = out;
+        self.lo = new_lo;
+        self.hi = new_hi;
     }
 }
 
-/// One 1992-bit exact band `[peak_e - 1992, upper_excl)` inside a multi-band signed sum.
+/// Exponent span of one band. A term whose leading bit lies in the band is added exactly.
+const BAND_BITS: i32 = 1992;
+
+/// Exact band `[peak_e - 1992, upper_excl)` of a signed sum, in units of `2^(peak_e - 2044)`.
 pub(crate) struct BandAccum {
     sum: StackExactSum,
+    /// Terms at or above this exponent are in `sum` already.
     upper_excl: Option<i32>,
     peak_e: i32,
+    /// Largest exponent below the band, with a bound on all such terms.
     next_peak: Option<i32>,
     below_abs: ScaledVal,
 }
 
 impl BandAccum {
-    const fn new(upper_excl: Option<i32>, peak_e: i32) -> Self {
+    const fn new(peak_e: i32) -> Self {
         Self {
             sum: StackExactSum::new(),
-            upper_excl,
+            upper_excl: None,
             peak_e,
             next_peak: None,
             below_abs: ScaledVal::ZERO,
         }
     }
-    fn add_scaled(&mut self, v: ScaledVal, apply_upper: bool) {
-        if v.m == 0.0 || (apply_upper && self.upper_excl.is_some_and(|u| v.e >= u)) {
+    /// Lower the peak and keep the exact sum. `peak_e` is at or above its leading bit.
+    fn slide(&mut self, peak_e: i32) {
+        debug_assert!(peak_e < self.peak_e);
+        debug_assert!(self.leading().is_none_or(|(_, top)| top <= peak_e));
+        self.sum.shift_up((self.peak_e - peak_e) as usize);
+        self.upper_excl = Some(self.peak_e - BAND_BITS);
+        (self.peak_e, self.next_peak, self.below_abs) = (peak_e, None, ScaledVal::ZERO);
+    }
+    /// Sign and exponent of the leading bit of the exact sum.
+    fn leading(&self) -> Option<(bool, i32)> {
+        let (neg, bit) = self.sum.leading()?;
+        Some((neg, bit as i32 + self.peak_e - 2044))
+    }
+    /// Take the nearest 53-bit value out of the sum.
+    fn pop(&mut self) -> ScaledVal {
+        self.sum.pop_scaled_nearest(self.peak_e - 970)
+    }
+    fn abs_up(&self) -> ScaledVal {
+        self.sum.to_abs_scaled_up(self.peak_e - 970)
+    }
+    pub(crate) fn add_scaled(&mut self, v: ScaledVal) {
+        if v.m == 0.0 || self.upper_excl.is_some_and(|u| v.e >= u) {
             return;
         }
         let rel = v.e - self.peak_e;
-        if rel >= -1992 {
+        if rel >= -BAND_BITS {
             let m = (v.m.to_bits() & ((1_u64 << 52) - 1)) | (1_u64 << 52);
             self.sum
-                .add_mantissa_at(v.m < 0.0, m, (rel + 1992) as usize);
+                .add_mantissa_at(v.m < 0.0, m, (rel + BAND_BITS) as usize);
         } else {
             self.next_peak = Some(self.next_peak.map_or(v.e, |p| p.max(v.e)));
             self.below_abs = self.below_abs.add_abs_up(v);
@@ -886,8 +1212,8 @@ impl BandAccum {
                     let (p0, p1) = exact_mul_pair(ui, vj);
                     for p in [p0, p1] {
                         let (q0, q1) = exact_mul_pair(p, wi);
-                        self.add_scaled(q0, true);
-                        self.add_scaled(q1, true);
+                        self.add_scaled(q0);
+                        self.add_scaled(q1);
                     }
                 }
             }

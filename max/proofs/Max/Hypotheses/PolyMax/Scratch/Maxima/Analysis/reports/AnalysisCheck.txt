@@ -1,0 +1,341 @@
+REPORT  --  adversarial verification of max.ivxhYXmf/REPORT.txt (attack on M <= m, angle "analysis")
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.ppAZeYjO      (19 Dec 2026)
+Labels: Paper = complete written proof.  Sketch.  Float = evidence from a Lean 4 Float program
+(program and command
+given).  Conjecture.  Refuted.  Verdicts on the other report's claims: valid / gap / false /
+unchecked.
+
+====================================================================================================
+0. RESULT
+====================================================================================================
+No Paper claim of the report is false.  P1..P10 were re-derived by hand and each identity was
+checked by an
+independent Float program (V.lean, V2.lean; section 3).  Three defects, none fatal:
+ (D1) "GK implies T1 by P6" is not proved as written: (GK) gives (Mon) only with <=, and <= does not
+ give
+      injectivity.  Repaired below (Lemma A, Paper): (GK) on an open K with Hess_u P invertible does
+      imply that F
+      is injective on K.
+ (D2) S1's derivation (Euler count of the fibre minimum on the Klein disc) is not checkable.  But
+ the two
+      relations are exactly (F3 +- the signed balance of Lean)/2, so they hold whenever the planar
+      count F3 holds
+      (Lemma B, Paper modulo F3).
+ (D3) The remark "the bound on a geodesic of H+ through two maxima is 5" in P7 applies the rule on
+ an arc where
+      its hypothesis fails (squared distances to sites off the line ab are not affine on a geodesic
+      of H+); it
+      needs the wall representation and a continuous form of the lemma, which is not written.  The
+      lemma and the
+      arc statement themselves are correct.
+T1 was attacked from three new sides (symmetric configurations, the collinear limit, an independent
+convexity /
+support test with heights down to 10^-3) and survived: no counterexample (section 4).
+A trap of Lean 4.31 for Float programs is recorded in section 6.
+
+====================================================================================================
+1. VERDICTS ON THE PAPER CLAIMS
+====================================================================================================
+P1  valid.  f_y = -sum c_j (y - eta_j)/r_j^3, planar Laplacian of 1/r is 1/r^3, eta_a = eta_b = 0:
+checked.  At a
+    local maximum the Hessian is negative semidefinite, so W <= 0 and m = y W <= 0; m = 0 with all
+    eta_k >= 0
+    forces all eta_k = 0 (collinear, excluded), so a positive charge lies strictly on the other
+    side: the
+    non-collinearity hypothesis is used here and should be in the statement.  (ii), (iii) follow.
+    Lean: Offplane.centre (Offplane/Three.lean:48) is as quoted.  Count.apart
+    (Offplane/Twin/Count/Scale.lean:220)
+    needs every positive site STRICTLY above the level, so P1 (ii) (positives allowed on the line
+    ab) is slightly
+    more than its planar case, not equal to it.
+    Float: V.lean, max relative error of y W + f_y = m by finite differences 7e-6 (mode 0), 4e-5
+    (mode 1).
+    The value m = -0.0148 at a maximum of gadD_m2 (a hand computation) was not reproduced; in that
+    bed both
+    maxima do have the large charge strictly on the other side of ab (my census, section 5).
+P2  valid.  Power-mean Hessian and Cauchy-Schwarz checked; s_a = sigma + 2 xi + 1, s_b = sigma - 2
+xi + 1;
+    D_s is convex; Hess_s y = -(grad xi grad xi^T + grad y grad y^T)/y <= 0; the m(x) coefficient is
+    sum q_k eta_k / r_k^3.  Float: V.lean, formula of (iii) against finite differences 6e-5; Hess_s
+    P >= 0 at all
+    19 338 points with m <= 0 and fails at 10 531 points with m > 0; midpoint concavity of P^-2 on
+    s-segments
+    fails 0 of 15 925 far-side pairs and 9534 of 15 819 two-sided pairs.  Their x2 commands
+    reproduce
+    (43 232 / 0 failures; 120 000 / 0).
+P3  valid.  The three distance formulas, the factor 1/(2 sqrt|eta|), (Lap_H + 1/4) sech(d/2) =
+-(1/4) sech^3 and
+    (Lap_H + 1/4) csch(d/2) = +(1/4) csch^3 (radial Laplacian g'' + coth(d) g'), the constant 1/(2
+    pi) of the
+    Poisson kernel of a half-space of R^3, the hyperbolic form of the wall integral and Stewart's
+    identity (*)
+    were all recomputed.  The displayed sum omits positives ON the line ab; they are Poisson^(1/2)
+    terms, as the
+    third distance formula says.  Float: V.lean hyperbolic form to rounding; V2.lean wall integral
+    1e-6 (8 cases,
+    500 x 500 midpoint rule in the variables c = eta/|w - p|, phi), (*) to rounding.
+P4  valid.  All five identities and the eigenvalues (W +- 3 |sum w_j e^{2 i phi_j}|)/2 checked.  The
+covariance
+    form is right: nu = P (rho_+ - rho_-), the condition is 3 (l_1 - l_2) < l_1 + l_2, i.e. l_1 < 2
+    l_2 for the
+    eigenvalues l_1 >= l_2 of Cov(rho_-) - Cov(rho_+), which forces l_2 > 0.  It needs h >= 0;
+    Twin.plane_pos
+    (Offplane/Twin/Form.lean:186) gives h > 0 with exactly these hypotheses (all charges but two
+    nonnegative,
+    light equilibrium, Hessian negative on a plane of directions).  The identification with the law
+    of
+    Offplane/Three/Lobe is right: Triangle.law is weights * |P_i|^2 / power, with weights = w_i/W
+    and
+    power = sum weights r_i^2 = h/W.  Float: V.lean, criterion against the real Hessian at 31 824
+    points (466
+    maxima for their own charges): 0 mismatches.
+P5  valid.  Every step checked, including: P~ is finite on the quadrant (phi <= max(u_a, u_b)
+because
+    lambda_a + lambda_b = 1); the local maximum is local on the quadrant because the image of H+ is
+    open; the
+    Hessian of Psi and its kernel; the three cases of a negative coefficient.  Float: V2.lean, 1081
+    sources inside
+    Delta: all sampled points in K, concavity on the whole quadrant fails 0; 1730 sources outside: 0
+    points in K.
+    Their commands reproduce (./wall 2 40 5 200 10000 2: 400 000 pairs, Mon fails 0; ./wall 1 30 1
+    240 10000 0:
+    nK = whole grid in 5 cases).
+P6  valid as stated (each implication is correct, and the statement is careful: (GK) => (Mon) with
+<=, strict
+    (Mon) => (Inj)).  But the report then uses "GK implies T1 by P6" (claim GK, summary, section 6):
+    that step
+    is missing.  See Lemma A.
+P7  valid for the Lemma and for the arc statement; gap in the remark on limits (D3).  Lemma: the
+multiplier
+    (t + lambda)^s is positive on the domain because lambda > a_1; the new coefficients c_j (a_j -
+    lambda) lose
+    exactly one sign change.  Arc: for x_1, x_2 in the plane the arc is the half-circle ORTHOGONAL
+    to the plane
+    on the diameter x_1 x_2, so the statement is about V in space, not about f (the report says so).
+    One
+    case is not excluded: after merging sites of equal ratio all coefficients can vanish (two
+    opposite charges
+    and an arc in their bisector plane), and then V = h on the whole arc.  Float: V2.lean, lemma 0
+    violations in
+    3000 trials (equality in 1017); arc statement 0 violations in 3000 trials for V - h and for
+    dV/dt.
+    The one-dimensional example with two maxima is correct (G(w) = 2qP/(P^2 - w) - 2 alpha/(1 - w),
+    w = t^2).
+    Their x1 commands did not finish in ten minutes on the loaded machine and were stopped.
+P8  valid, given the theorem of Gale and Nikaido.  Hess_u P = -4 diag(s^(3/2)) M diag(s^(3/2)), so M
+> 0 is
+    Hess_u P < 0 by congruence.  "F5" in the text should be F4.  Float: V.lean, F_i = -2 s_i^(3/2)
+    P_i to rounding;
+    K against (P_i < 0, M > 0) at 31 824 points: 0 mismatches.
+P9  valid.  The general case is only outlined in the report; I redid it: for a function Psi(E),
+1-homogeneous in
+    E = (E_a, E_b, E_c), the expression is d_c^2 Psi + 3 d_c Psi at E_c = 1, which is 4 S_c^3 d^2
+    Psi / d S_c^2
+    with S_i = E_i^-2; for Psi = sum q_k (L_k(S) - 2 eta_k Y(S))^(-1/2), Y = sqrt of the Heron form
+    (concave on
+    its cone), this is (3/4) sum q_k l_k^(-5/2) (d_c l_k)^2 + m(x) d_c^2 Y.  Float: V.lean, 0
+    negative values at
+    the 15 165 far-side points; in the two-sided run (15 069 points) 0 negative values where m <= 0
+    and 5583
+    where m > 0.
+P10 valid for nondegenerate maxima (points of K).  The Kelvin formula is right (V.lean: to
+rounding).  An
+    inversion centred on the line maps each half-plane to itself, never to the other.  Invariance of
+    K uses
+    h > 0 on K (Twin.plane_pos) in both directions; with it K' = image of K, (GK) is invariant, and
+    the two
+    equivalent forms of T1 follow, T1 being read as "F is injective on K".
+
+Lemma A (repair of D1).
+[Paper]
+ Let K be open in the u-chart, P of class C^2 on K, F = grad_u P, Hess_u P invertible on K, and
+ assume
+ (GK): P(u_2) <= P(u_1) + <F(u_1), u_2 - u_1> for all u_1, u_2 in K.  Then F is injective on K.
+ Proof. Let F(u_1) = F(u_2) = gamma.  By P6 the levels agree: P(u_1) - <gamma, u_1> = P(u_2) -
+ <gamma, u_2>.
+ Put g(u) = P(u) + <F(u), u_2 - u> - P(u_2) on K.  (GK) at (u, u_2) gives g >= 0, and g(u_1) = 0 by
+ the equal
+ levels.  So u_1 is an interior minimum of g and grad g(u_1) = 0.  But grad g(u) = Hess_u P(u) (u_2
+ - u), so
+ Hess_u P(u_1)(u_2 - u_1) = 0 and u_2 = u_1.
+ Note. Injectivity on K bounds the NONDEGENERATE maxima.  A degenerate strict local maximum is not
+ in K; T1 with
+ M counting all strict maxima needs one more argument (the Lean statement three_crest_any for m = 1
+ also counts
+ only points where the planar Hessian is negative definite).
+
+Lemma B (S1 reduced to F3).                                                    [Paper, given F3]
+ Hypotheses: Q > 0, all equilibria of V nondegenerate.  Then (A) and (B) of S1 hold iff F3 holds.
+ Proof. For an equilibrium in the plane, Hess V = Hess f + (-W) in the normal direction, so f is
+ nondegenerate
+ there and W != 0.  Index 1 in space: light saddles, minima of f (W > 0), and both points of an n21
+ pair.
+ Index 2: maxima of f, heavy saddles, and both points of an n12 pair.  Index.signed_balance
+ (Index/Signed.lean:88; the field is -grad V, so index 1 counts +1 and index 2 counts -1) gives
+   (S + mu + 2 n21) - (M + S_h + 2 n12) + (m - 2) = 1.
+ F3 is S + S_h = M + mu + m + 1.  Half the sum is (A), half the difference is (B).
+ Float: my census of gadD_m3 (./census ../max.Img9lYq6/gadD_m3.txt 0 6000 3): M = 3, S = 7, S_h = 0,
+ mu = 0, two
+ off-plane pairs of index 2: (A) 7 = 3 + 2 + 2, (B) 0 = 0 - 2 + 2.
+
+====================================================================================================
+2. VERDICTS ON THE OTHER CLAIMS
+====================================================================================================
+S1  gap (the written derivation), but see Lemma B.  The bookkeeping of the sketch is not spelled
+out: with
+    maxima - saddles + minima = 1 on a closed disc, M + n12 maxima, S + n21 saddles and no minimum,
+    relation (A)
+    needs a boundary term 3, where the sketch says 2.
+T1  unchecked (a conjecture; cannot be verified).  Not refuted: section 4.  Their kept output files
+match the
+    report.  2148 of the 8000 raster configurations have multiplicity 0 (no point of K found), so
+    the raster
+    test is about 5852 configurations with K, not 8000.
+T1plus  Float evidence confirmed independently: section 4, KC.  No proof.
+GK  Float evidence confirmed independently (KC).  "Implies T1 by P6": gap D1, repaired by Lemma A.
+RIMfar  Float; three of the commands re-run and reproduced (./bd 2 40 2 240 0: 33 configurations, 0
+big jumps,
+    3 cusps; ./bd2 3 30 3 120 0: 8326 points, minima 0.370, 0.183, 2.93; ./xi2 3 30 3 200 0: degree
+    in
+    [0.9990, 1.0006]).  Caveat on "generalise verbatim and apply Rim.injOn as is": the Lean files
+    Offplane/Three/Disc/* parametrise the lobe by the barycentric weights of the THREE sites
+    (Triangle.weights x = (1 - x_1 - x_2, x_1, x_2), Disc.point = sum weights p_i).  With m + 2
+    sites the weights
+    are not coordinates of the point; Disc.far_compact, zero_unique, injOn_far, image_lobe need a
+    new chart and
+    new proofs, and Moment.Anti (three atoms, closed forms in e_1, e_3) has no analogue yet.
+H1  unchecked (conjecture).  gadD_m2 does saturate M_+ = m_+ + 1 (my census, section 5).
+R1, R2, R3, R4  refutations reproduced with their commands (75 and 337 lines; 54 of 5681; 863 and
+449 pairs;
+    127 275 of 290 000).  The method of e6 is sound: second differences of the analytic Hessian with
+    a relative
+    threshold far above rounding.  u-nonconvexity of K = H+ is elementary: the u-image of H+ lies
+    below the convex
+    curve 1/u_a + 1/u_b = 2.
+R5  count reproduced (./bd2 2 80 11 120 2: Delta <= 0 at 3, G_- <= 0 at 8 of 5916 points, minima
+-2.64, -51.2).
+    Not verified independently: one small lobe, fold points from bisection on a grid of 120.
+R6  valid, verified independently (section 5).
+
+====================================================================================================
+3. PROGRAMS OF THE IDENTITY CHECKS
+====================================================================================================
+Build (pinned toolchain): lean -c X.c X.lean && leanc -O2 X.c -o x.
+ V.lean   ./v 40 400 1 0   (positives in y < 0; 15 965 points)   ./v 40 400 2 1   (both sides; 15
+ 859 points)
+          P1, P2 (formula, sign, concavity of P^-2), P3 (hyperbolic form), P4 (criterion), P8 (M and
+          K), P9, P10.
+          Points of K with level h <= 0: 0 of 466.
+ V2.lean  ./v2 3000 1      P7 (lemma, arc), P3 (wall integral), P5 (Stewart form, single sources,
+ concavity).
+
+====================================================================================================
+4. ATTACKS ON T1 (far-side theorem) -- none succeeded
+====================================================================================================
+A1. Symmetric configurations.
+[Float]
+ If the positives are symmetric in xi -> -xi and alpha = beta, f is symmetric, so one point of K
+ with xi > 0 and
+ alpha(x) = beta(x) would give two maxima in H+, and an open set of counterexamples near it.  Note
+ that
+ D = alpha - beta >= 0 on K n {xi > 0} is exactly (Mon) for the pair (x, mirror of x).
+ Sym2 (SymLib.lean + SymMain.lean), positives (+-T, -e1) with charge 1 and, for m = 3, (0, -e2) with
+ charge q2;
+ grid of the quadrant, y log-spaced from 10^-3 to 8; e1, e2 log-spaced in [10^-3, 3], q2 in [10^-2,
+ 10^2]:
+   ./sym2 2 200 60 1 1 400 300 2 600      12 000 configurations, 1 423 133 grid points of K: D < 0
+   at 0
+   ./sym2 3 30 14 14 14 200 120 110 500   82 320 configurations (T in [1.1, 5]), 2 373 593 points of
+   K: D < 0 at 0
+   ./sym2 3 24 12 12 12 200 120 5 105     41 472 configurations (T in [0.05, 1.05]), 3 902 682
+   points of K: D < 0 at 0
+A2. The collinear limit.                                                                 [Sketch +
+Float]
+ Sketch. Let the positives tend to the line ab.  Away from the sites, a critical point at height
+ O(delta) has
+ f_xixi = 2 W_0, f_yy = -W_0 to leading order, so it is not a maximum.  A maximum at height O(1) has
+ W = m/y -> 0,
+ so both eigenvalues tend to 0: it converges to a point of the collinear configuration where the
+ (traceless)
+ Hessian of f vanishes for the charges F(x), i.e. DF(x) = 0 (a monkey saddle of f).  A lobe of K is
+ born at each
+ such point.  Two monkey points with the same F would be the candidate for two maxima.
+ A count of conditions allows this for m >= 3 only: on the s-line through two monkey points the
+ derivative of
+ f has two double zeros, and by P7 (all sites on the line ab, so the rule applies on the geodesic)
+ it has at
+ most as many zeros as the charges in the order of the sites have sign changes: at most 3 for m = 2,
+ and 4
+ only for the alternating chain + - + - +.
+ Float. Monkey2 (SymLib.lean + MonkeyHead.lean + Monkey2Main.lean), random collinear configurations,
+ positions in
+ [-5, 5], charges log-uniform over three decades; monkey points of H+ with alpha, beta > 0 found by
+ sign changes
+ of (f_xx, f_xy) on a 160 x 160 log grid and Newton:
+   ./monkey2 1 400 1 160 -> histogram of their number [400, 0, ...]     ./monkey2 2 400 2 160 ->
+   [400, 0, ...]
+   ./monkey2 3 400 3 160 -> [334, 66, 0, ...]                           ./monkey2 5 400 5 160 ->
+   [257, 143, 0, ...]
+ Never two.  Monkey (MonkeyMain.lean), the symmetric chain +1 at -T, -alpha at -1, +q2 at 0, -beta
+ at 1, +1 at T:
+   ./monkey 30 30 200 105 600 -> 900 configurations, no monkey point off the axis of symmetry;
+   ./monkey 8 8 200 105 600 30 100 (middle charge moved by 0.3) -> 41 monkey points in 64
+   configurations, one each.
+ Conjecture (new, the collinear core of T1): for sites on one line, two of them negative, at most
+ one point of
+ the half-plane has DF = 0 with alpha, beta > 0; none for m <= 2.
+A3. Independent test of T1+, (GK), (Mon) with near-collinear heights.
+[Float]
+ KC (SymLib.lean + KCMain.lean): positives at x in [-4, 4], heights log-uniform in [10^-3, 3],
+ charges over three
+ decades; up to 400 points of K per configuration by rejection, random pairs, one interior point of
+ the u-segment
+ and of the s-segment at a random parameter in [0.1, 0.9]:
+   ./kc 1 300 1 200000 3000 -> 229 configurations with K, 634 284 pairs: u-nonconvex 0, s-nonconvex
+   0, GK 0, Mon 0
+   ./kc 2 300 2 200000 3000 -> 267, 771 702 pairs: 0, 0, 0, 0
+   ./kc 3 300 3 200000 3000 -> 277, 800 080 pairs: 0, 0, 0, 0
+   ./kc 5 300 5 200000 3000 -> 285, 819 908 pairs: 0, 0, 0, 0
+What was not tried: m >= 6; positives exactly on the line ab together with one below it (the closed
+half-plane
+of T1); a search driven by Newton on the pair equations F(x_1) = F(x_2).
+
+====================================================================================================
+5. BEDS
+====================================================================================================
+Census.lean is a copy of max.PWmZR56p/Census.lean, compiled here.
+ ./census ../max.Img9lYq6/gadD_m2.txt 0 4000 3: in-plane crests at (-1.754818, 0.911330) and
+ (-1.594700, 0.380558).
+ With a = (-0.13374, 0.92838), b = (0.24286, -0.33961) and the normal n = (1.2680, 0.3766) of ab,
+ n.(p - a) is
+ +0.707 for the large charge, -2.28 for the small charge, -2.06 and -2.06 for the two maxima: both
+ maxima are on
+ the side of the small charge, the large charge alone is on the far side.  So M_+ = 2, m_+ = 1, m_-
+ = 1: R6 is
+ refuted and H1 is saturated, as the report says, and P1 holds there.
+
+====================================================================================================
+6. A TRAP OF LEAN 4.31 FOR FLOAT PROGRAMS
+====================================================================================================
+A Float literal inside a loop body or a recursive function is often compiled to a call of
+Float.ofScientific at
+every evaluation (about 0.5 microsecond each); the compiler does not always hoist it.  A kernel with
+a few
+literals ran at 4.5 microseconds per evaluation; with the literals replaced by top-level constants
+(def k3 : Float := 3.0) and the grids precomputed in FloatArrays it ran at 43 nanoseconds
+(SymLib.lean).  Check
+the generated C for l_Float_ofScientific inside the hot functions.  The programs of max.ivxhYXmf
+have this cost
+(x1 did not finish in ten minutes).
+
+====================================================================================================
+7. FILES
+====================================================================================================
+V.lean, V2.lean                      identity checks (section 3)
+SymLib.lean, SymMain.lean -> Sym2    symmetric search (A1);  Sym.lean is the first, slow version
+MonkeyMain.lean, MonkeyHead.lean, Monkey2Main.lean -> Monkey, Monkey2   collinear limit (A2)
+KCMain.lean -> KC                    convexity, (GK), (Mon) (A3)
+Census.lean                          copy of the scouts' census
+rerun.txt, rerun2.txt                outputs of the other report's commands, run again here
+Bench.lean, BenchMain.lean, B2.lean, B3.lean   timing of the literal trap
+All numerical statements are evidence only.

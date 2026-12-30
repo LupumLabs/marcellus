@@ -13,24 +13,24 @@ use crate::exact_limbs::{
     u512_mul_u64, u512_mul_u128, u512_sub,
 };
 
-/// Inclusive numerator and denominator cap (`1_000_000`) for [`verify_streamed_schur_floor`]
-/// and [`verify_skew_accretive_schur_floor`].
+/// Inclusive numerator and denominator cap (`1_000_000`) for [`verify_streamed_schur_floor`](super::super::verify_streamed_schur_floor)
+/// and [`verify_skew_accretive_schur_floor`](super::super::verify_skew_accretive_schur_floor).
 pub const MAX_SCHUR_PARAM: u64 = 1_000_000;
 
 /// Inclusive numerator and denominator cap (`10_000`) for
-/// [`verify_schur_diagonal_rescaling_contract`].
+/// [`verify_schur_diagonal_rescaling_contract`](super::super::verify_schur_diagonal_rescaling_contract).
 pub const MAX_RESCALE_PARAM: u64 = 10_000;
 
-/// Inclusive 3D periodic grid resolution cap (`512`) for [`verify_streamed_memory_budget`].
+/// Inclusive 3D periodic grid resolution cap (`512`) for [`verify_streamed_memory_budget`](super::super::verify_streamed_memory_budget).
 pub const MAX_STREAMED_GRID_N: u64 = 512;
 
-/// Inclusive low-subspace dimension cap (`16_384`) for [`verify_streamed_memory_budget`].
+/// Inclusive low-subspace dimension cap (`16_384`) for [`verify_streamed_memory_budget`](super::super::verify_streamed_memory_budget).
 pub const MAX_STREAMED_LOW_DIM: u64 = 16_384;
 
-/// Inclusive Neumann expansion order cap (`32`) for [`verify_ideal_separator_neumann_contract`].
+/// Inclusive Neumann expansion order cap (`32`) for [`verify_ideal_separator_neumann_contract`](super::super::verify_ideal_separator_neumann_contract).
 pub const MAX_NEUMANN_ORDER: u32 = 32;
 
-/// Rational bounds passed to [`verify_streamed_schur_floor`].
+/// Rational bounds passed to [`verify_streamed_schur_floor`](super::super::verify_streamed_schur_floor).
 ///
 /// Every numerator and denominator must satisfy `<= MAX_SCHUR_PARAM` (`1_000_000`), with
 /// positive denominators and positive `alpha`, `w`, `sigma`, and `delta < 1`.
@@ -67,7 +67,7 @@ pub struct SchurEnvelopeParams {
     pub sigma_den: u64,
 }
 
-/// Parameters for [`verify_schur_diagonal_rescaling_contract`].
+/// Parameters for [`verify_schur_diagonal_rescaling_contract`](super::super::verify_schur_diagonal_rescaling_contract).
 ///
 /// All numerators and denominators must be `<= MAX_RESCALE_PARAM` (`10_000`), with positive
 /// `g, d, l_low, l_high, r_low, r_high` and nonnegative `b, c`.
@@ -107,7 +107,7 @@ pub struct SchurDiagonalRescaleParams {
     pub r_high_den: u64,
 }
 
-/// Audit summary returned by [`verify_schur_diagonal_rescaling_contract`].
+/// Audit summary returned by [`verify_schur_diagonal_rescaling_contract`](super::super::verify_schur_diagonal_rescaling_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SchurDiagonalRescaleSummary {
     /// `true` iff `L == R` (`l_low == r_low` and `l_high == r_high`), so `A_s = L A L^{-1}` is a
@@ -124,7 +124,7 @@ pub struct SchurDiagonalRescaleSummary {
     pub euclidean_recovered_frobenius_strictly_worse: bool,
 }
 
-/// Parameters for [`verify_skew_accretive_schur_floor`].
+/// Parameters for [`verify_skew_accretive_schur_floor`](super::super::verify_skew_accretive_schur_floor).
 ///
 /// Models a skew-coupled HPD-diagonal system `A = [[A_LL, B], [-B^*, D]]` with
 /// `A_LL = A_LL^* > 0`, `D = D^* >= alpha I`, `||B||_2 <= b`, and Schur-complement lower bound
@@ -151,7 +151,7 @@ pub struct SkewAccretiveSchurParams {
     pub sigma_den: u64,
 }
 
-/// Parameters for [`verify_streamed_memory_budget`].
+/// Parameters for [`verify_streamed_memory_budget`](super::super::verify_streamed_memory_budget).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamedMemoryBudgetParams {
     /// Cubic periodic grid resolution `n` (`1 <= n <= MAX_STREAMED_GRID_N`).
@@ -162,7 +162,7 @@ pub struct StreamedMemoryBudgetParams {
     pub budget_bytes: u64,
 }
 
-/// Exact byte-level payload accounting returned by [`verify_streamed_memory_budget`].
+/// Exact byte-level payload accounting returned by [`verify_streamed_memory_budget`](super::super::verify_streamed_memory_budget).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamedMemorySummary {
     /// Exact streamed payload bytes `3456 * n^3 + 256 * L^2 + 64 * L`.
@@ -174,7 +174,7 @@ pub struct StreamedMemorySummary {
     pub rectangular_storage_exceeds_budget: bool,
 }
 
-/// Patch geometry assumption passed to [`verify_ideal_separator_neumann_contract`].
+/// Patch geometry assumption passed to [`verify_ideal_separator_neumann_contract`](super::super::verify_ideal_separator_neumann_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeparatorPatchGeometry {
     /// Two disjoint coplanar half-planes partitioning a single periodic `n x n` separator plane
@@ -195,7 +195,7 @@ pub enum SeparatorPatchGeometry {
     },
 }
 
-/// Parameters for [`verify_ideal_separator_neumann_contract`].
+/// Parameters for [`verify_ideal_separator_neumann_contract`](super::super::verify_ideal_separator_neumann_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdealSeparatorNeumannParams {
     /// Contraction factor `q = q_num / q_den` in `(0, 1)` (`q_den <= MAX_SCHUR_PARAM`).
@@ -218,7 +218,7 @@ pub struct IdealSeparatorNeumannParams {
     pub patch_geometry: SeparatorPatchGeometry,
 }
 
-/// Summary returned by [`verify_ideal_separator_neumann_contract`].
+/// Summary returned by [`verify_ideal_separator_neumann_contract`](super::super::verify_ideal_separator_neumann_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdealSeparatorSummary {
     /// Exact finite-size crossover `n_* = 2 * R * (m + 2)` (applicable only to

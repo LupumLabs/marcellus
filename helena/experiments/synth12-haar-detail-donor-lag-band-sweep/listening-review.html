@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <title>Haar donor listening review</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.45 system-ui, sans-serif; }
+    body { margin: 0 auto; max-width: 72rem; padding: 2rem; }
+    header, section { margin-bottom: 2rem; }
+    .trial { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+    .candidates { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+    .candidate { border-left: .25rem solid #8888; padding-left: .75rem; }
+    audio { display: block; max-width: 100%; width: 20rem; }
+    label { display: block; margin-top: .5rem; }
+    select, input, textarea, button { font: inherit; }
+    textarea { box-sizing: border-box; width: 100%; }
+    .scale { display: grid; gap: .25rem; grid-template-columns: repeat(5, 1fr); font-size: .85rem; }
+    button { padding: .6rem 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Fixed-lag Haar donor review</h1>
+    <p>Listen to each original reference, then rate its single anonymous candidate for compatibility with the reference carrier. Judge plausible variation, not exact reconstruction. Do not inspect the separate unblinding key before exporting your response.</p>
+    <div class="scale"><span>1 conflicting</span><span>2 distracting</span><span>3 plausible</span><span>4 compatible</span><span>5 no incompatibility</span></div>
+    <label>Listener ID, optional <input id="listener" maxlength="64"></label>
+  </header>
+  <main id="trials"></main>
+  <section>
+    <button id="export" type="button">Validate and export response.json</button>
+  </section>
+  <script>
+    "use strict";
+    const study = __STUDY_JSON__;
+    const root = document.getElementById("trials");
+    for (const trial of study.trials) {
+      const section = document.createElement("section");
+      section.className = "trial";
+      const title = document.createElement("h2");
+      title.textContent = `${trial.trial_id} · ${trial.provenance.distance_seconds}s`;
+      section.append(title);
+      const reference = document.createElement("div");
+      const referenceTitle = document.createElement("strong");
+      referenceTitle.textContent = "Original reference";
+      const referenceAudio = document.createElement("audio");
+      referenceAudio.controls = true;
+      referenceAudio.preload = "none";
+      referenceAudio.src = trial.reference.path;
+      reference.append(referenceTitle, referenceAudio);
+      section.append(reference);
+      const candidates = document.createElement("div");
+      candidates.className = "candidates";
+      const box = document.createElement("div");
+      box.className = "candidate";
+      const heading = document.createElement("strong");
+      heading.textContent = "Anonymous candidate";
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.preload = "none";
+      audio.src = trial.candidate.path;
+      const label = document.createElement("label");
+      label.textContent = "Compatibility ";
+      const select = document.createElement("select");
+      select.dataset.trial = trial.trial_id;
+      select.innerHTML = '<option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>';
+      label.append(select);
+      box.append(heading, audio, label);
+      candidates.append(box);
+      section.append(candidates);
+      const notesLabel = document.createElement("label");
+      notesLabel.textContent = "Optional notes";
+      const notes = document.createElement("textarea");
+      notes.rows = 2;
+      notes.maxLength = 500;
+      notes.dataset.notes = trial.trial_id;
+      notesLabel.append(notes);
+      section.append(notesLabel);
+      root.append(section);
+    }
+    document.getElementById("export").addEventListener("click", () => {
+      const trials = [];
+      for (const trial of study.trials) {
+        const select = document.querySelector(`select[data-trial="${trial.trial_id}"]`);
+        if (!select.value) { alert(`Missing rating for ${trial.trial_id}`); select.focus(); return; }
+        trials.push({trial_id: trial.trial_id, rating: Number(select.value), notes: document.querySelector(`textarea[data-notes="${trial.trial_id}"]`).value});
+      }
+      const listener = document.getElementById("listener").value.trim();
+      const response = {schema_version: 1, study_id: study.study_id, preparation_id: study.preparation_id, listener_id: listener || null, trials};
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(response, null, 2) + "\n"], {type: "application/json"}));
+      link.download = "response.json";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+  </script>
+</body>
+</html>

@@ -1,3 +1,6 @@
+use num_bigint::BigUint;
+use proptest::prelude::*;
+
 use super::{
     AmplificationEnvelope, AugmentedInertiaTransferParams, BlockSchurMajorantParams,
     ChebyshevNormalResidualParams, DecoupledHighKypParams, DriftHighModeParams,
@@ -2487,4 +2490,204 @@ fn factored_augmented_inertia_drift_kyp_and_quantization_gates() {
         }),
         Err(ShadowCertError::Domain)
     );
+}
+
+// `(mu_den + mu_num) * alpha_den` needs 129 bits here. It used to wrap in release builds, so
+// this false margin (about -0.96, claimed 1.0) was accepted.
+#[test]
+fn decoupled_kyp_margin_with_a_65_bit_sum_is_refused() {
+    let params = DecoupledHighKypParams {
+        alpha_num: 1 << 63,
+        alpha_den: (1 << 63) + 1,
+        c_num: 1,
+        c_den: 100,
+        kappa_num: 1,
+        kappa_den: 1,
+        mu_min_num: u64::MAX - 1,
+        mu_min_den: u64::MAX,
+    };
+    assert_eq!(
+        verify_decoupled_high_kyp_margin(params),
+        Err(ShadowCertError::MarginFailed)
+    );
+}
+
+#[test]
+fn factored_inertia_and_drift_high_mode_word_edge_overflow_and_margins() {
+    // 1. Word-edge beta_num/beta_den overflow amp_num in both envelopes without wrapping.
+    let mut ovf_tri = AugmentedInertiaTransferParams {
+        sigma_num: 1,
+        sigma_den: 2,
+        rho_num: 1,
+        rho_den: 100,
+        beta_num: u64::MAX,
+        beta_den: u64::MAX,
+        s2_cap_num: 10,
+        s2_cap_den: 1,
+        envelope: AmplificationEnvelope::TriangleOnePlusBetaSq,
+    };
+    assert_eq!(
+        verify_factored_augmented_inertia_transfer(ovf_tri),
+        Err(ShadowCertError::Overflow)
+    );
+    ovf_tri.envelope = AmplificationEnvelope::SharpBetaSqPlusTwo;
+    assert_eq!(
+        verify_factored_augmented_inertia_transfer(ovf_tri),
+        Err(ShadowCertError::Overflow)
+    );
+    // Sharp envelope checked_add overflow: 2 * (2^63)^2 = 2^127 fits, plus (2^64 - 1)^2 overflows u128.
+    assert_eq!(
+        verify_factored_augmented_inertia_transfer(AugmentedInertiaTransferParams {
+            beta_den: 1_u64 << 63,
+            ..ovf_tri
+        }),
+        Err(ShadowCertError::Overflow)
+    );
+
+    // Near-edge valid scaling (beta = 1 = 2^62 / 2^62): sharp gives amp = 3, triangle gives 4.
+    // With sigma = 1/2, rho = 1/12: sharp margin = 1/2 - 3/12 = 1/4 (S2 = 4), triangle = 1/6 (S2 = 6).
+    let edge_beta = 1_u64 << 62;
+    let near_ok = AugmentedInertiaTransferParams {
+        sigma_num: 1,
+        sigma_den: 2,
+        rho_num: 1,
+        rho_den: 12,
+        beta_num: edge_beta,
+        beta_den: edge_beta,
+        s2_cap_num: 5,
+        s2_cap_den: 1,
+        envelope: AmplificationEnvelope::SharpBetaSqPlusTwo,
+    };
+    verify_factored_augmented_inertia_transfer(near_ok)
+        .expect("sharp 2^62/2^62 beta = 1 certifies S2 = 4 < 5");
+    assert_eq!(
+        verify_factored_augmented_inertia_transfer(AugmentedInertiaTransferParams {
+            s2_cap_num: 4,
+            ..near_ok
+        }),
+        Err(ShadowCertError::MarginFailed)
+    );
+    assert_eq!(
+        verify_factored_augmented_inertia_transfer(AugmentedInertiaTransferParams {
+            envelope: AmplificationEnvelope::TriangleOnePlusBetaSq,
+            ..near_ok
+        }),
+        Err(ShadowCertError::MarginFailed)
+    );
+
+    // 2. Staggered drift high-mode absorption: exact boundary vs MarginFailed vs U512 Overflow.
+    //    s = 1, t = 1, G = 8, B = 1, lam = 100, sqrt_lam = 10 =>
+    //    pure drift: 8 * 1 * 100 = 800 > 93 * 8 = 744;
+    //    coercivity: 1 - 1/10 - 93/100 = -3/100 (fails). With lam = 10000, sqrt_lam = 100:
+    //    1 - 1/100 - 93/10000 = 9807/10000 exact!
+    let drift_exact = DriftHighModeParams {
+        s_num: 1,
+        s_den: 1,
+        t_num: 1,
+        t_den: 1,
+        g_num: 8,
+        g_den: 1,
+        b_num: 1,
+        b_den: 1,
+        lam_num: 10_000,
+        lam_den: 1,
+        sqrt_lam_num: 100,
+        sqrt_lam_den: 1,
+        a_min_num: 9_807,
+        a_min_den: 10_000,
+    };
+    verify_staggered_drift_high_mode_absorption(drift_exact)
+        .expect("exact coercivity equality 9807/10000 passes");
+    assert_eq!(
+        verify_staggered_drift_high_mode_absorption(DriftHighModeParams {
+            a_min_num: 9_808,
+            ..drift_exact
+        }),
+        Err(ShadowCertError::MarginFailed)
+    );
+    // Pure-drift equality 8 * s * lam == 93 * t * G fails closed even with B = 0 and tiny a_min.
+    assert_eq!(
+        verify_staggered_drift_high_mode_absorption(DriftHighModeParams {
+            s_num: 93,
+            s_den: 8,
+            g_num: 10_000,
+            b_num: 0,
+            a_min_num: 1,
+            a_min_den: u64::MAX,
+            ..drift_exact
+        }),
+        Err(ShadowCertError::MarginFailed)
+    );
+    // Word-edge u64::MAX denominators stay strictly within U512 (<= 456 bits) and distinguish
+    // admissible from inadmissible coercivity without overflow or wrapping.
+    let drift_word_edge_ok = DriftHighModeParams {
+        s_num: u64::MAX,
+        s_den: 1,
+        t_num: 1,
+        t_den: u64::MAX,
+        g_num: 1,
+        g_den: u64::MAX,
+        b_num: 1,
+        b_den: u64::MAX,
+        lam_num: u64::MAX,
+        lam_den: 1,
+        sqrt_lam_num: u64::MAX,
+        sqrt_lam_den: u64::MAX,
+        a_min_num: 1,
+        a_min_den: u64::MAX,
+    };
+    verify_staggered_drift_high_mode_absorption(drift_word_edge_ok)
+        .expect("u64::MAX-scale admissible drift inputs evaluate in U512 without overflow");
+    assert_eq!(
+        verify_staggered_drift_high_mode_absorption(DriftHighModeParams {
+            a_min_num: u64::MAX,
+            a_min_den: 1,
+            ..drift_word_edge_ok
+        }),
+        Err(ShadowCertError::MarginFailed)
+    );
+}
+
+fn near_a_word_edge() -> impl Strategy<Value = u64> {
+    prop_oneof![
+        1_u64..8,
+        (0_u64..4).prop_map(|d| (1 << 63) - 2 + d),
+        (0_u64..4).prop_map(|d| u64::MAX - d),
+        1_u64..,
+    ]
+}
+
+proptest! {
+    #[test]
+    fn decoupled_kyp_margin_matches_integer_arithmetic(
+        [alpha_num, alpha_den, c_num, c_den] in prop::array::uniform4(near_a_word_edge()),
+        [kappa_num, kappa_den, mu_min_num, mu_min_den] in prop::array::uniform4(near_a_word_edge()),
+    ) {
+        let big = |x: u64| BigUint::from(x);
+        let (kn2, cd2) = (big(kappa_num).pow(2), big(c_den).pow(2));
+        let (kd2, cn2) = (big(kappa_den).pow(2), big(c_num).pow(2));
+        let lhs = big(4) * alpha_num * c_num * c_den * &kn2 * mu_min_den;
+        let rhs = (big(mu_min_den) + mu_min_num) * alpha_den * cd2 * &kn2
+            + cn2 * &kd2 * alpha_den * mu_min_den;
+        let expected = if rhs <= lhs {
+            let optimal = big(c_num) * alpha_den * kd2 == big(2) * alpha_num * c_den * kn2;
+            Ok(optimal)
+        } else {
+            Err(ShadowCertError::MarginFailed)
+        };
+        let params = DecoupledHighKypParams {
+            alpha_num,
+            alpha_den,
+            c_num,
+            c_den,
+            kappa_num,
+            kappa_den,
+            mu_min_num,
+            mu_min_den,
+        };
+        prop_assert_eq!(
+            verify_decoupled_high_kyp_margin(params).map(|s| s.is_optimal_storage),
+            expected
+        );
+    }
 }

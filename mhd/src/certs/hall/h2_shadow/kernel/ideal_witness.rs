@@ -10,17 +10,17 @@ use super::ShadowCertReject;
 /// Fixed grid side length for the exact `n = 8` ideal Hall-CT negative-energy witness.
 pub const IDEAL_WITNESS_N: usize = 8;
 
-/// Scalar cell count `8^3 = 512` for [`verify_ideal_hall_negative_energy_n8`].
+/// Scalar cell count `8^3 = 512` in the ideal Hall witness.
 pub const IDEAL_WITNESS_CELLS: usize = IDEAL_WITNESS_N * IDEAL_WITNESS_N * IDEAL_WITNESS_N;
 
-/// Face vector length `3 * 8^3 = 1536` for [`verify_ideal_hall_negative_energy_n8`].
+/// Face vector length `3 * 8^3 = 1536` in the ideal Hall witness.
 pub const IDEAL_WITNESS_LEN: usize = 3 * IDEAL_WITNESS_CELLS;
 
 // ---------------------------------------------------------------------------
 // 8. Exact Checked-i128 n = 8 Ideal Hall-CT Negative-Energy Witness
 // ---------------------------------------------------------------------------
 
-/// Verified summary from [`verify_ideal_hall_negative_energy_n8`].
+/// Verified summary of the ideal Hall witness.
 ///
 /// Certifies that the quantized `n = 8` ideal Hall-CT operator `A_V` defined by
 /// `(a_int, k_int)` has a strictly negative Hermitian direction `w = 8 * curl_+(potential_int)`
@@ -38,39 +38,6 @@ pub struct IdealNegativeEnergySummary {
     pub rayleigh_denominator: i128,
     /// Maximum intermediate bit-width observed across all checked `i128` operations.
     pub max_intermediate_bits: u32,
-}
-
-/// Caller-supplied zero-allocation workspace for [`verify_ideal_hall_negative_energy_n8`].
-#[derive(Clone, Debug)]
-pub struct IdealNegativeEnergyScratch {
-    m: [i128; IDEAL_WITNESS_LEN],
-    w: [i128; IDEAL_WITNESS_LEN],
-    v: [i128; IDEAL_WITNESS_LEN],
-    uw: [i128; IDEAL_WITNESS_LEN],
-    ww: [i128; IDEAL_WITNESS_LEN],
-    tmp1: [i128; IDEAL_WITNESS_LEN],
-    tmp2: [i128; IDEAL_WITNESS_LEN],
-}
-
-impl IdealNegativeEnergyScratch {
-    /// Construct a zeroed workspace.
-    pub const fn new() -> Self {
-        Self {
-            m: [0; IDEAL_WITNESS_LEN],
-            w: [0; IDEAL_WITNESS_LEN],
-            v: [0; IDEAL_WITNESS_LEN],
-            uw: [0; IDEAL_WITNESS_LEN],
-            ww: [0; IDEAL_WITNESS_LEN],
-            tmp1: [0; IDEAL_WITNESS_LEN],
-            tmp2: [0; IDEAL_WITNESS_LEN],
-        }
-    }
-}
-
-impl Default for IdealNegativeEnergyScratch {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 const C1: [usize; 3] = [1, 2, 0];
@@ -327,29 +294,6 @@ const fn check_zero_div_8(
 /// independent certified rounding-error bound preserves the strict negative margin. Verifies exact integer `div(m_int) == 0` and `div(w_int) == 0`, computes
 /// `v = k_int * U_int(m_int)`, `uw = U_int(w_int)`, `ww = W_int(w_int)`, and checks `||w_int||^2 > 0`
 /// and `2^65 * ||w_int||^2 + 960 * sum_q <uw, v x ww> < 0`.
-pub const fn verify_ideal_hall_negative_energy_n8(
-    a_int: &[i64; IDEAL_WITNESS_LEN],
-    k_int: &[i64; IDEAL_WITNESS_CELLS],
-    potential_int: &[i64; IDEAL_WITNESS_LEN],
-    scratch: &mut IdealNegativeEnergyScratch,
-) -> Result<IdealNegativeEnergySummary, ShadowCertReject> {
-    verify_ideal_hall_negative_energy_n8_buffers(
-        a_int,
-        k_int,
-        potential_int,
-        &mut scratch.m,
-        &mut scratch.w,
-        &mut scratch.v,
-        &mut scratch.uw,
-        &mut scratch.ww,
-        &mut scratch.tmp1,
-        &mut scratch.tmp2,
-    )
-}
-
-/// Core buffer-based verifier backing [`verify_ideal_hall_negative_energy_n8`] so `std` callers can
-/// allocate each `[i128; IDEAL_WITNESS_LEN]` buffer directly on the heap via `alloc_zeroed` with
-/// zero stack temporary.
 pub(crate) const fn verify_ideal_hall_negative_energy_n8_buffers(
     a_int: &[i64; IDEAL_WITNESS_LEN],
     k_int: &[i64; IDEAL_WITNESS_CELLS],

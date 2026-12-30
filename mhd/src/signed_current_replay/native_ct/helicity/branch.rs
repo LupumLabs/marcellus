@@ -19,11 +19,17 @@ use std::{
     num::{NonZeroU64, NonZeroU128},
 };
 
+mod authoritative;
 mod kernel;
 
 #[cfg(test)]
 mod tests;
 
+pub use authoritative::{
+    AuthoritativeAnchor, AuthoritativeAttachedPointReceipt, AuthoritativeBranchError,
+    AuthoritativeBranchVerifier, AuthoritativeFoldReceipt, AuthoritativeReadout,
+    AuthoritativeSlabReceipt, AuthorityId, PremiseChannel, SealedPremise,
+};
 pub use kernel::{ReadoutInterval, ReadoutSign};
 
 /// Opaque digest or identifier binding all certificates to one immutable physical step family

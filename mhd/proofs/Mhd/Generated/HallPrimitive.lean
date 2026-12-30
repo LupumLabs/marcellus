@@ -15,25 +15,25 @@ set_option maxRecDepth 2048
 namespace Mhd.Generated.HallPrimitive
 
 /-- [mhd::Segment]
-    Source: 'src/certs/hall/primitive/kernel.rs', lines 5:0-8:1 -/
+    Source: 'src/certs/hall/primitive/kernel/mod.rs', lines 5:0-8:1 -/
 structure Segment where
   before : Std.U128
   height : Std.U64
 
 /-- [mhd::construction::Prefix]
-    Source: 'src/certs/hall/primitive/construction.rs', lines 6:0-9:1 -/
+    Source: 'src/certs/hall/primitive/kernel/construction.rs', lines 6:0-9:1 -/
 structure construction.Prefix where
   bins : alloc.vec.Vec Segment
   sum : Std.U128
 
 /-- [mhd::extend]:
-    Source: 'src/certs/hall/primitive/kernel.rs', lines 10:0-12:1 -/
+    Source: 'src/certs/hall/primitive/kernel/mod.rs', lines 10:0-12:1 -/
 def extend (before : Std.U128) (height : Std.U64) : Result Std.U128 := do
   let i ← lift (UScalar.cast .U128 height)
   before + i
 
 /-- [mhd::construction::{mhd::construction::Prefix}::push]:
-    Source: 'src/certs/hall/primitive/construction.rs', lines 12:4-18:5 -/
+    Source: 'src/certs/hall/primitive/kernel/construction.rs', lines 12:4-18:5 -/
 def construction.Prefix.push
   (self : construction.Prefix) (height : Std.U64) :
   Result construction.Prefix
@@ -44,26 +44,26 @@ def construction.Prefix.push
   ok { bins := v, sum := i }
 
 /-- [mhd::Column]
-    Source: 'src/certs/hall/primitive/kernel.rs', lines 31:0-34:1 -/
+    Source: 'src/certs/hall/primitive/kernel/mod.rs', lines 30:0-33:1 -/
 structure Column where
   bins : Slice Segment
   sum : Std.U128
 
 /-- [mhd::construction::column]:
-    Source: 'src/certs/hall/primitive/construction.rs', lines 21:0-26:1 -/
+    Source: 'src/certs/hall/primitive/kernel/construction.rs', lines 21:0-26:1 -/
 def construction.column (prefix1 : construction.Prefix) : Result Column := do
   let s := alloc.vec.Vec.deref prefix1.bins
   ok { bins := s, sum := prefix1.sum }
 
 /-- [mhd::enclosure::Band]
-    Source: 'src/certs/hall/primitive/enclosure.rs', lines 5:0-10:1
+    Source: 'src/certs/hall/primitive/kernel/enclosure.rs', lines 5:0-10:1
     Visibility: public -/
 structure enclosure.Band where
   lower : Std.U64
   upper : Std.U64
 
 /-- [mhd::construction::build]: loop body 0:
-    Source: 'src/certs/hall/primitive/construction.rs', lines 34:4-39:5 -/
+    Source: 'src/certs/hall/primitive/kernel/construction.rs', lines 34:4-39:5 -/
 @[rust_loop_body]
 def construction.build_loop.body
   (bands : Slice enclosure.Band) (lower : construction.Prefix)
@@ -82,7 +82,7 @@ def construction.build_loop.body
   else ok (done (lower, upper))
 
 /-- [mhd::construction::build]: loop 0:
-    Source: 'src/certs/hall/primitive/construction.rs', lines 34:4-39:5 -/
+    Source: 'src/certs/hall/primitive/kernel/construction.rs', lines 34:4-39:5 -/
 @[rust_loop]
 def construction.build_loop
   (bands : Slice enclosure.Band) (lower : construction.Prefix)
@@ -95,7 +95,7 @@ def construction.build_loop
     (lower, upper, i)
 
 /-- [mhd::construction::build]:
-    Source: 'src/certs/hall/primitive/construction.rs', lines 30:0-41:1 -/
+    Source: 'src/certs/hall/primitive/kernel/construction.rs', lines 30:0-41:1 -/
 @[reducible]
 def construction.build
   (bands : Slice enclosure.Band) (low : alloc.vec.Vec Segment)
@@ -106,13 +106,13 @@ def construction.build
     { bins := high, sum := 0#u128 } 0#usize
 
 /-- [mhd::enclosure::Window]
-    Source: 'src/certs/hall/primitive/enclosure.rs', lines 13:0-16:1 -/
+    Source: 'src/certs/hall/primitive/kernel/enclosure.rs', lines 13:0-16:1 -/
 structure enclosure.Window where
   start : Std.U64
   length : Std.U64
 
 /-- [mhd::enclosure::window]:
-    Source: 'src/certs/hall/primitive/enclosure.rs', lines 20:0-27:1 -/
+    Source: 'src/certs/hall/primitive/kernel/enclosure.rs', lines 20:0-27:1 -/
 def enclosure.window
   (n : Std.U32) (bins : Std.U16) (periods : Std.U32) (phase : Std.U64)
   (center : Std.U32) :
@@ -136,7 +136,7 @@ def enclosure.window
   ok { start := i6, length := i10 }
 
 /-- [mhd::enclosure::outward]:
-    Source: 'src/certs/hall/primitive/enclosure.rs', lines 30:0-35:1 -/
+    Source: 'src/certs/hall/primitive/kernel/enclosure.rs', lines 30:0-35:1 -/
 def enclosure.outward
   (low : Std.U128) (high : Std.U128) (length : Std.U64) :
   Result enclosure.Band
@@ -152,7 +152,7 @@ def enclosure.outward
   ok { lower := i2, upper := i7 }
 
 /-- [mhd::enclosure::Drift]
-    Source: 'src/certs/hall/primitive/enclosure.rs', lines 40:0-47:1
+    Source: 'src/certs/hall/primitive/kernel/enclosure.rs', lines 40:0-47:1
     Visibility: public -/
 structure enclosure.Drift where
   lower : Std.I128
@@ -160,7 +160,7 @@ structure enclosure.Drift where
   peak : Std.U128
 
 /-- [mhd::enclosure::magnitude]:
-    Source: 'src/certs/hall/primitive/enclosure.rs', lines 49:0-51:1 -/
+    Source: 'src/certs/hall/primitive/kernel/enclosure.rs', lines 49:0-51:1 -/
 def enclosure.magnitude (x : Std.I128) : Result Std.U128 := do
   if x < 0#i128
   then let i ← -. x
@@ -168,7 +168,7 @@ def enclosure.magnitude (x : Std.I128) : Result Std.U128 := do
   else ok (IScalar.hcast .U128 x)
 
 /-- [mhd::enclosure::push]:
-    Source: 'src/certs/hall/primitive/enclosure.rs', lines 55:0-68:1 -/
+    Source: 'src/certs/hall/primitive/kernel/enclosure.rs', lines 55:0-68:1 -/
 def enclosure.push
   (d : enclosure.Drift) (live : enclosure.Band) (reference : enclosure.Band) :
   Result enclosure.Drift
@@ -191,7 +191,7 @@ def enclosure.push
   else ok { lower, upper, peak }
 
 /-- [mhd::primitive]:
-    Source: 'src/certs/hall/primitive/kernel.rs', lines 15:0-22:1 -/
+    Source: 'src/certs/hall/primitive/kernel/mod.rs', lines 15:0-22:1 -/
 def primitive
   (bins : Slice Segment) (sum : Std.U128) (width : Std.U32) (t : Std.U64) :
   Result Std.U128
@@ -216,7 +216,7 @@ def primitive
   i7 + i11
 
 /-- [mhd::integral]:
-    Source: 'src/certs/hall/primitive/kernel.rs', lines 24:0-26:1 -/
+    Source: 'src/certs/hall/primitive/kernel/mod.rs', lines 24:0-26:1 -/
 def integral
   (bins : Slice Segment) (sum : Std.U128) (width : Std.U32) (start : Std.U64)
   (length : Std.U64) :
@@ -228,7 +228,7 @@ def integral
   i1 - i2
 
 /-- [mhd::integrals]:
-    Source: 'src/certs/hall/primitive/kernel.rs', lines 36:0-49:1 -/
+    Source: 'src/certs/hall/primitive/kernel/mod.rs', lines 35:0-48:1 -/
 def integrals
   (low : Column) (high : Column) (n : Std.U32) (bins : Std.U16)
   (periods : Std.U32) (phase : Std.U64) (center : Std.U32) :
@@ -240,7 +240,7 @@ def integrals
   ok (a, b, w.length)
 
 /-- [mhd::evaluate]:
-    Source: 'src/certs/hall/primitive/kernel.rs', lines 54:0-65:1 -/
+    Source: 'src/certs/hall/primitive/kernel/mod.rs', lines 52:0-63:1 -/
 def evaluate
   (low : Column) (high : Column) (n : Std.U32) (bins : Std.U16)
   (periods : Std.U32) (phase : Std.U64) (center : Std.U32) :

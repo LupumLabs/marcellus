@@ -8,6 +8,8 @@ use super::{
     arith::{ScaledPairErr, ScaledVal, StackExactSum, exact_mul_pair, exact_sum_pair, split_pow2},
 };
 
+#[cfg(any(test, feature = "rlvr"))]
+pub(crate) use diagnostics::magnetic_energy_fluctuation_gap;
 pub(crate) use diagnostics::{
     energy_minus_external_num, external_work, magnetic_energy, magnetic_energy_fluctuation,
     max_abs_scaled, model_volume_exact, ohmic_dissipation_v, ohmic_power_exact,
@@ -314,6 +316,19 @@ fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
 
 type ResTerm = (ScaledPairErr, u128, i32, usize, Option<usize>);
 
+/// Quotients by one length `l` that every scaled term reuses.
+#[derive(Clone, Copy)]
+struct Divisor {
+    l: ScaledPairErr,
+    l2: ScaledPairErr,
+    dt_eta_l2: ScaledPairErr,
+    dt_l: ScaledPairErr,
+    eta_l: ScaledPairErr,
+}
+
+/// One entry for every nonempty set of axes.
+const DIVISORS: usize = 7;
+
 pub(super) struct ResistiveScale {
     pub(super) h: [f64; 3],
     pub(super) h2: [ScaledPairErr; 3],
@@ -321,6 +336,9 @@ pub(super) struct ResistiveScale {
     dt_s: ScaledPairErr,
     eta_s: ScaledPairErr,
     pub(super) dt_eta: ScaledPairErr,
+    divisors: [Option<(ScaledVal, Divisor)>; DIVISORS],
+    /// Entry to replace next.
+    oldest: usize,
 }
 
 impl ResistiveScale {
@@ -337,39 +355,56 @@ impl ResistiveScale {
             dt_s,
             eta_s,
             dt_eta,
+            divisors: [None; DIVISORS],
+            oldest: 0,
         }
     }
 
-    fn scale_sq(&self, v: ScaledPairErr, l: ScaledVal) -> ScaledPairErr {
-        if v == ScaledPairErr::ZERO {
-            return ScaledPairErr::ZERO;
+    fn divisor(&mut self, l: ScaledVal) -> Divisor {
+        if let Some((_, d)) = self.divisors.iter().flatten().find(|(key, _)| *key == l) {
+            return *d;
         }
         let ls = ScaledPairErr::from_scaled(l);
         let l2 = ls.mul_exact(ls);
-        let r = self.dt_eta.div_exact(l2);
-        if r.err.m == 0.0 {
-            return v.mul_exact(r);
+        let d = Divisor {
+            l: ls,
+            l2,
+            dt_eta_l2: self.dt_eta.div_exact(l2),
+            dt_l: self.dt_s.div_exact(ls),
+            eta_l: self.eta_s.div_exact(ls),
+        };
+        self.divisors[self.oldest] = Some((l, d));
+        self.oldest = (self.oldest + 1) % DIVISORS;
+        d
+    }
+
+    fn scale_sq(&mut self, v: ScaledPairErr, l: ScaledVal) -> ScaledPairErr {
+        if v == ScaledPairErr::ZERO {
+            return ScaledPairErr::ZERO;
         }
-        for (a, b) in [(self.dt_s, self.eta_s), (self.eta_s, self.dt_s)] {
-            let q = a.div_exact(ls);
+        let d = self.divisor(l);
+        if d.dt_eta_l2.err.m == 0.0 {
+            return v.mul_exact(d.dt_eta_l2);
+        }
+        for (q, b) in [(d.dt_l, self.eta_s), (d.eta_l, self.dt_s)] {
             if q.err.m == 0.0 {
-                let vl = v.div_exact(ls);
+                let vl = v.div_exact(d.l);
                 return if vl.err.m == 0.0 {
                     vl.mul_exact(q).mul_exact(b)
                 } else {
-                    v.mul_exact(b).div_exact(ls).mul_exact(q)
+                    v.mul_exact(b).div_exact(d.l).mul_exact(q)
                 };
             }
         }
-        let vl2 = v.div_exact(l2);
+        let vl2 = v.div_exact(d.l2);
         if vl2.err.m == 0.0 {
             vl2.mul_exact(self.dt_eta)
         } else {
-            v.mul_exact(self.dt_eta).div_exact(l2)
+            v.mul_exact(self.dt_eta).div_exact(d.l2)
         }
     }
 
-    fn scale_item(&self, (v, d, sh, j, k): ResTerm) -> ScaledPairErr {
+    fn scale_item(&mut self, (v, d, sh, j, k): ResTerm) -> ScaledPairErr {
         if d < (1_u128 << 53) {
             self.scale_sq(v, ScaledVal::normalize(d as f64, sh))
         } else {
@@ -384,7 +419,7 @@ impl ResistiveScale {
             .filter(|&v| v < (1 << 53))
     }
 
-    pub(super) fn combine_terms(&self, terms: &[ResTerm]) -> ScaledPairErr {
+    pub(super) fn combine_terms(&mut self, terms: &[ResTerm]) -> ScaledPairErr {
         if terms.is_empty() {
             return ScaledPairErr::ZERO;
         }
@@ -427,7 +462,7 @@ pub(crate) fn evaluate_resistive_curl_dt(
     timestep: f64,
     out: &mut [[ScaledPairErr; 3]],
 ) {
-    let rs = ResistiveScale::new(model, timestep);
+    let mut rs = ResistiveScale::new(model, timestep);
     let ss = ScaledPairErr::sum_slice;
     for (site, out_row) in out.iter_mut().enumerate() {
         let (plus, minus, c) = (model.plus(site), model.minus(site), midpoint[site]);

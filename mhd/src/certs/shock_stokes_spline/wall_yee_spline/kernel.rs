@@ -55,14 +55,14 @@ pub use wall_stress::{
     verify_yee_slab_consistency_floor, verify_yee_wall_rt0_reaction,
 };
 /// Inclusive cap (`1024`) on the rational evaluation denominator `t_den` in
-/// [`eval_1d_spline_basis_exact`] so `2 * t_den^4 <= 2^41` fits well inside `i128`.
+/// [`eval_1d_spline_basis_exact`](super::eval_1d_spline_basis_exact) so `2 * t_den^4 <= 2^41` fits well inside `i128`.
 pub const MAX_SPLINE_EVAL_DEN: u64 = 1_024;
 
-/// Maximum dyadic scale shift (`128`) accepted by [`verify_interval_quotient_enclosure`] so
+/// Maximum dyadic scale shift (`128`) accepted by [`verify_interval_quotient_enclosure`](super::verify_interval_quotient_enclosure) so
 /// `2^scale_bits * U256` fits cleanly inside `U512` (`<= 384` bits).
 pub const MAX_QUOTIENT_SCALE_BITS: u32 = 128;
 
-/// Fixed-point fractional bits (`64`) for [`enclose_close_biermann_weight`].
+/// Fixed-point fractional bits (`64`) for [`enclose_close_biermann_weight`](super::enclose_close_biermann_weight).
 pub const BIERMANN_Q64_BITS: u32 = 64;
 
 /// Fail-closed rejection reason shared across `wall_yee_spline_cert` Tier-1 kernels.

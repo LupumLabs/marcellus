@@ -9,7 +9,7 @@ use crate::exact_limbs::{
     u512_lt, u512_mul_u64, u512_mul_u128, u512_sub,
 };
 
-/// Input contract for [`verify_4d_fold_krawczyk`].
+/// Input contract for [`verify_4d_fold_krawczyk`](super::super::verify_4d_fold_krawczyk).
 ///
 /// For the 4D augmented fold system `F(x, y, z, mu) = (G(x, y, z, mu), det D_x G(x, y, z, mu))`
 /// on a box `K = prod_{i=0}^3 [c_i - r_i, c_i + r_i]` with nonsingular `4 x 4` preconditioner `M`:
@@ -101,7 +101,7 @@ pub const fn verify_4d_fold_krawczyk(p: FoldKrawczyk4DParams) -> Result<(), Wall
     Ok(())
 }
 
-/// Input contract for [`verify_guide_field_slab_corridor`].
+/// Input contract for [`verify_guide_field_slab_corridor`](super::super::verify_guide_field_slab_corridor).
 ///
 /// All spatial coordinates and drifts share a common positive denominator `coord_den > 0`:
 /// - Entrance box `[ix_lo, ix_hi] x [iy_lo, iy_hi]`,
@@ -227,7 +227,7 @@ pub enum FoldOrientation {
     Annihilation,
 }
 
-/// Input contract for [`verify_4d_fold_cofactor_sign`].
+/// Input contract for [`verify_4d_fold_cofactor_sign`](super::super::verify_4d_fold_cofactor_sign).
 ///
 /// Represents box-wide rational enclosures `[d_lo, d_hi] / d_den`, `[a_lo, a_hi] / a_den`, and
 /// `[b_lo, b_hi] / b_den` for the 4D cofactor-vector fold quantities `(d, a, b)` constructed from
@@ -300,7 +300,7 @@ pub const fn verify_4d_fold_cofactor_sign(
     }
 }
 
-/// Input contract for [`verify_seam_fold_certificate`].
+/// Input contract for [`verify_seam_fold_certificate`](super::super::verify_seam_fold_certificate).
 ///
 /// Couples two incident closed half-boxes (`left`, `right`) of a single seam-spanning parent box
 /// `K = K_left U K_right` across a `C^1` piecewise-polynomial chart face:
@@ -581,7 +581,7 @@ const fn signed_i512_dot2(a: SignedI256, sa: i64, b: SignedI256, sb: i64) -> Opt
 }
 
 /// Exact `2 x 2` affine generator frame `entries / common_den` over [`SignedI256`] / `U256`,
-/// composable across arbitrary multi-slab chains in [`verify_affine_corridor_step`].
+/// composable across arbitrary multi-slab chains in [`verify_affine_corridor_step`](super::super::verify_affine_corridor_step).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AffineCorridorFrame {
     /// Exact `2 x 2` generator matrix numerators in [`SignedI256`].
@@ -612,7 +612,7 @@ impl AffineCorridorFrame {
     }
 }
 
-/// Input contract for [`verify_affine_corridor_step`].
+/// Input contract for [`verify_affine_corridor_step`](super::super::verify_affine_corridor_step).
 ///
 /// Propagates an exact `2 x 2` affine entrance-generator frame `M_k = frame.entries / frame.common_den`
 /// through a slab exit Jacobian/shear matrix `S_k = step / step_den`, cancels the common GCD across
@@ -730,7 +730,7 @@ pub const fn verify_affine_corridor_step(
     })
 }
 
-/// Input contract for [`verify_winding_exclusion`].
+/// Input contract for [`verify_winding_exclusion`](super::super::verify_winding_exclusion).
 ///
 /// On a toroidal slab with physical `y`-period `period_y` and `z`-period `period_z` (in any common
 /// length unit), a closed magnetic field line of winding `(winding_p, winding_q)` advances

@@ -1,0 +1,194 @@
+= Finite-kinetics harmonic closure comparison
+:stem: latexmath
+
+This diagnostic asks how much of the link:moving.adoc[moving reference]
+is lost when the liquid field is replaced by an instantaneous harmonic
+profile. It uses the same equal-density mixture, normalized concentrations,
+surface conventions and controlled outer bath. It does not replace the
+resolved field or select a production material coefficient.
+
+[source,sh]
+----
+python3 -B -m unittest discover -s experiments/radial -p 'test_*.py' -v
+python3 -B experiments/radial/run_quasisteady.py /path/to/new-output-directory
+----
+
+== Surface deficit and rate
+
+For radius `a`, outer radius `B`, bath concentration `theta`, and
+`epsilon=c_sat/C_s`, define
+
+----
+h = 1/[a(1-a/B)]
+d = kappa/h
+z = 1-theta
+delta = 1-u_Gamma.
+----
+
+The intrinsic-transfer law has `j=kappa delta`, `q=(1-epsilon u_Gamma)j`
+and the harmonic relation `q=h(u_Gamma-theta)`. Thus
+
+----
+z = delta [A+d epsilon delta],     A = 1+d(1-epsilon)
+delta = 2z/[A+sqrt(A²+4d epsilon z)].
+----
+
+The rationalized formula includes zero driving without subtraction of
+nearly equal roots. Rates use the deficit directly, including when the
+displayed surface concentration rounds to one. The jump factor is
+evaluated as `1-epsilon+epsilon delta`.
+Concentration and deficit are rounded observations of the same trace;
+reconstructing a small rate from the displayed concentration loses that
+information. Downstream flux calculations use the retained rate or deficit.
+
+For the diffusive-flux convention,
+
+----
+delta = z/(1+d)
+q = kappa delta
+j = q/(1-epsilon+epsilon delta).
+----
+
+Equilibrium has `delta=0` and `j=h z/(1-epsilon)`; impermeability has
+`j=q=0`. These remain explicit surface choices. The normalized radius
+equation is `a'=-epsilon j`. Surface rates are per area; their total
+amount rates are `a²j` and `a²q` in the reference's amount units.
+
+`SurfaceState.kinetic_residual` records the dimensionless deficit equation
+residual, `delta(A+d epsilon delta)-z` or `delta(1+d)-z`. It is not an
+enclosure of the exact residual or an error bound on the trajectory.
+
+== Harmonic inventory and missing storage
+
+The reconstructed concentration is
+
+----
+u(r) = theta+(u_Gamma-theta)(1/r-1/B)/(1/a-1/B).
+----
+
+Its liquid amount is integrated analytically:
+
+----
+M_h(a) = theta(B³-a³)/3 + (u_Gamma-theta) a(B-a)(B+2a)/6.
+----
+
+The excess `u_Gamma-theta` is evaluated as `q/h` so a small positive
+excess is not erased by subtracting rounded concentrations. Its amount
+is retained separately from the bath background. The initial excess
+inventory is reported even if adding it to a large background rounds away.
+
+The quasi-steady construction begins with this harmonic profile at
+`a=1`. The resolved comparison begins with uniform concentration `theta`.
+Both start at the same solid stock and outer concentration; their initial
+liquid fields and inventories differ. The closure's initial excess is
+therefore reported explicitly. A stock discrepancy is an equation-model
+comparison that includes removal of startup history, not a claim about
+two PDE solutions with identical initial fields.
+
+The runner integrates the unmodified harmonic outer gradient flux:
+
+----
+E_gradient(t) = integral_0^t a² q dt
+Q(t) = (1-a³)/(3 epsilon)
+defect(t) = M_h(a(t))-M_h(1)+E_gradient(t)-Q(t).
+----
+
+This defect would vanish for a conservative reconstruction with those
+amounts and exchange. A changing harmonic profile does not generally make
+it vanish. Subtracting the initial harmonic amount isolates the subsequent
+storage inconsistency from the initial excess inventory. The diagnostic
+does not silently correct outer exchange, invent a surface reservoir or
+project back to a constant total.
+Subtracting nearly equal harmonic inventories can lose defects near
+floating resolution; the reported defect is not an enclosure.
+
+The separately integrated relative release gives
+`stock_residual=Q-integral a²j dt`. This measures consistency of the radius
+integration and quadrature; it does not measure omitted liquid storage.
+A small stock residual can coexist with a substantial inventory defect.
+It does not by itself bound error in the integrated outer exchange. The
+matrix therefore refines outer exchange and inventory defect separately,
+and a regression checks exchange by independent quadrature over radius:
+
+----
+E_gradient = (1-epsilon)(1-a³)/(3 epsilon) + integral_a^1 r² delta(r) dr.
+----
+
+== Work, validation and evidence
+
+The fixed-step RK4 comparison admits the existing coefficient and geometry
+ranges, a horizon at most 64, at most 100000 steps and at most 16 readouts.
+It performs exactly four surface evaluations per step, one at initialization
+and one per readout. It refuses any stage or result below radius 0.5,
+unsupported closed baths, invalid counts and non-finite inputs. A floor
+refusal supplies no extinction time. All state is local to the call.
+
+The matrix has six physical settings: both finite laws with `kappa=1`,
+`(epsilon,theta)=(0.05,0),(0.2,0),(0.2,0.5)`, `B=9`, horizon one. Each
+has three quasi-steady time resolutions and three resolved runs separating
+spatial from temporal changes. It records cumulative release and stock
+differences at four positive times, initial excess inventory, storage
+defects, stock integration residuals and work counts. Those counts compare
+different equation models; they do not establish speed at matched accuracy.
+Source hashes are checked before and after execution. A fresh output
+directory preserves failed attempts.
+
+Tests compare the nonlinear root with 90-digit decimal bisection, including
+near-saturation and extreme admitted coefficients. Trajectories have
+independent saturated and diffusive elapsed-time formulas and an intrinsic
+elapsed-time quadrature using the decimal root. Additional tests cover
+harmonic inventory integration, zero-driving fixed points, sub-ulp
+deficits, refinement, storage discrepancies and bounded refusal.
+
+`QuasisteadyKinetics.lean` proves the exact-real rationalized root equation,
+nonnegativity, uniqueness, admissible range, flux identity and a root-error
+bound from an exact residual. It also derives the exterior exchange
+obligation from the Minerva-backed moving ledger. These theorems do not
+certify binary64 evaluation, RK4, PDE error, material fidelity or native
+Aeneas/Charon execution correspondence. The semantic import boundary stays
+separate from extraction and execution proofs.
+
+The link:preparation.adoc[near-field preparation experiment] varies the
+initial spatial distribution at fixed stock and bath concentration, with
+analytically matched liquid amount. That tests which liquid coordinates a
+conservative reduced ODE must retain before choosing a memory approximation.
+
+== Recorded comparison, 2026-09-27
+
+At time one, the finest tested histories give:
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Law |epsilon |theta |Harmonic stock |Resolved stock
+|Intrinsic |0.05 |0 |0.921425787 |0.899854490
+|Diffusive |0.05 |0 |0.920435766 |0.898808602
+|Intrinsic |0.2 |0 |0.698020377 |0.636846616
+|Diffusive |0.2 |0 |0.682612176 |0.622599779
+|Intrinsic |0.2 |0.5 |0.837557858 |0.800253359
+|Diffusive |0.2 |0.5 |0.823089068 |0.781172679
+|===
+
+The last ODE step refinement changes stock by at most `2.45e-15` in this
+matrix, already near floating resolution. The largest resolved spatial
+and temporal changes are `9.38e-5` and `2.66e-5`. Stock discrepancies of
+2.16 to 6.12 percentage points therefore persist beyond these measured
+integration changes. They remain comparisons against a numerical reference,
+not rigorous errors against a continuum solution.
+
+The last step refinements change outer exchange by at most `2.64e-14`
+and inventory defect by at most `2.95e-14`. Independent radius quadratures
+with `B=5`, `epsilon=0.2`, `kappa=1` and bath concentrations zero and 0.4
+for both finite laws agree with the
+outer-exchange integrals within `9.44e-16`. These checks measure numerical
+sensitivity separately from the storage discrepancy; they are not rigorous
+quadrature error bounds.
+
+The final harmonic inventory defects range from `-0.288494` to `-1.274139`
+in normalized amount units, while the finest radius integration residuals
+are below `8.55e-15`. Initial excess harmonic inventory ranges from
+`3.170383` to `6.901961`. Reporting both avoids confusing an instantaneous
+initial reconstruction with the subsequent storage inconsistency.
+
+These cases support investigating retained near-field state. They do not
+establish a universal correction, identify a material law, determine a
+sufficient number of modes or certify behavior outside the tested regimes.

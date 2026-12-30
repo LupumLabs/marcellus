@@ -2,11 +2,12 @@ use super::{
     ARG_CAP, CUT_CAP, LogPrecision, OutwardLogError, PositiveRatio, SubshockCutOutcome,
     SubshockCutQuery,
     kernel::{
-        div_pow2_scaled_round, u256_add, u256_cmp, u256_from_u64, u256_from_u128, u256_le,
-        u256_mul, u256_mul_shr_round, u256_shl_checked,
+        div_pow2_scaled_round, u256_add, u256_cmp, u256_from_u64, u256_from_u128, u256_mul,
+        u256_mul_shr_round, u256_shl_checked,
     },
     log_mean, log_ratio, verify_subshock_cut,
 };
+use crate::exact_limbs::u256_le;
 
 #[test]
 fn static_ln2_table_is_exact_one_ulp_and_encloses_independent_bits128_fixtures() {

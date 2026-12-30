@@ -1,12 +1,12 @@
 //! CPython bindings for `navier-action` exact rational action benchmark certification.
 
+use hce::WorkBudget;
 use navier_action::{
     benchmarks::{
         run_anisotropic_corner, run_forced_jump, run_one_cell_radial, run_two_cell_stopping,
     },
     producer::ProducerError,
 };
-use navier_core::WorkBudget;
 use num_rational::BigRational;
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},

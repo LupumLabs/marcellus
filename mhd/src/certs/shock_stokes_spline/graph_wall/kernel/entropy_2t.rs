@@ -8,7 +8,7 @@ use crate::outward_log::kernel::{LogPrecision, LogRatioOutcome, U256, log_ratio}
 use super::{CertReject, ENTROPY_STATE_CAP, EOS_SIGNED_CAP, I256, MAX_ENTROPY_CELLS};
 
 /// Scale-aligned positive integer 2T monatomic (`gamma = 5/3, Z = 1, R_i = R_e = 1`) cell state
-/// for [`verify_2t_closed_entropy_step`].
+/// for [`verify_2t_closed_entropy_step`](super::super::verify_2t_closed_entropy_step).
 ///
 /// Cross-multiplied monatomic EOS and kinetic-energy identities verified per cell:
 /// - `2 * e_i == 3 * rho * t_i` and `2 * e_e == 3 * rho * t_e`,
@@ -35,7 +35,7 @@ pub struct TwoTempCellState {
     pub momentum: [i64; 3],
 }
 
-/// Three-valued outward-interval verdict for [`verify_2t_closed_entropy_step`].
+/// Three-valued outward-interval verdict for [`verify_2t_closed_entropy_step`](super::super::verify_2t_closed_entropy_step).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntropyStepVerdict {
     /// Strictly certified `Delta S_tot >= 0` (`delta_2s_lo >= 0`).
@@ -46,7 +46,7 @@ pub enum EntropyStepVerdict {
     Inconclusive,
 }
 
-/// Verified diagnostics returned by [`verify_2t_closed_entropy_step`].
+/// Entropy diagnostics from [`TwoTempEntropyReceipt::summary`](super::super::TwoTempEntropyReceipt::summary).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwoTempEntropySummary {
     /// Three-valued total-entropy verdict.
@@ -269,7 +269,7 @@ const fn accumulate_cell_entropy(
 /// Evaluate closed-domain 2T monatomic (`gamma = 5/3, Z = 1, R_i = R_e = 1`) endpoint
 /// positivity, fixed-mesh pairwise volume equality, exact total mass and total energy
 /// conservation, cross-multiplied EOS/kinetic balance, and the outward total-entropy enclosure
-/// using [`crate::outward_log::kernel::log_ratio`] and exact `I256` accumulation.
+/// using [`crate::outward_log::log_ratio`] and exact `I256` accumulation.
 ///
 /// Requires fixed per-cell volumes (`old_cells[i].volume == new_cells[i].volume` for every `i`);
 /// any volume mismatch returns `Err(CertReject::Shape)`. Returns `Ok` for all three entropy

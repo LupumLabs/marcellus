@@ -1,0 +1,53 @@
+= SYNTH-12 long-form Haar donor array
+
+This evaluation-only diagnostic renders one continuous four-second target from
+one authenticated source and evaluation block. It keeps that target's frozen
+carrier and unselected Haar detail bands fixed while applying authenticated
+continuous donor passages from the same evaluation block. The active launcher
+uses exactly one donor passage; earlier evidence used six.
+
+The evaluator has four typed intervention modes. `compatibility` substitutes the
+high and high-mid-plus-high bands near identity. `structural-mismatch` substitutes
+low, low-plus-low-mid, and finally all four bands. Every structural arm therefore
+replaces the low code group that owns most reconstructed residual structure; the
+all-band endpoint is the earlier mismatched-code operation over a continuous
+passage. `target-anchored-innovation` keeps the complete target low-band block
+mean and substitutes only the donor's zero-mean within-block fluctuation at 40,
+80, and 160 ms scales. `continuous-innovation` instead preserves the complete
+target code trajectory and adds one passage-centered donor trajectory at bounded
+5%, 10%, and 20% gains. The target carrier remains fixed in every arm.
+
+The current launcher selects `continuous-innovation` with exactly one target and
+one donor. It exports original, identity, donor controls, and one uninterrupted
+four-second candidate for each gain. The delivered files contain no repetition,
+separator, crossfade, waveform splice, or internal code join. Attribution
+montages remain secondary diagnostic artifacts and are not listening inputs.
+
+`HELENA_DONOR_ARRAY_SOURCE_INDEX` and `HELENA_DONOR_ARRAY_BLOCK_INDEX` select
+one of the authenticated `0..2` source and evaluation-block indices. Both
+default to zero. The output directory records both indices and refuses an
+existing path, so cross-excerpt runs cannot overwrite or masquerade as one
+another.
+
+Every variation report owns target-relative and donor-relative controls with the
+same donor denominator. Each run therefore owns one pair per gain. This prevents
+distance from the target from standing in for novelty. The report separately
+records target-to-donor and target-to-candidate RMS code distances and rejects an
+inert structural intervention. `HaarInnovationGain` admits only positive gains up
+to unity. `CenteredInnovation` preserves the complete target, subtracts one
+passage-wide donor mean, and adds only the bounded centered trajectory. The
+carrier and unselected bands remain target-owned. The carrier-aligned block-size
+and target-block-mean invariants apply only to the retained
+`target-anchored-innovation` diagnostic.
+
+The v4 experiment established that the earlier mismatched-code preview was donor
+identity transport. The current experiment asks a different question: whether
+donor fluctuation can produce audible low-band variation without replacing the
+target's local trajectory. It does not reopen the retrieval atlas or admit a
+runtime donor policy. Every donor uses evaluation detail and remains labeled
+`evaluation_diagnostic`.
+
+Run `run.command` from a clean committed revision. The CPU launcher
+authenticates the accepted carrier, Haar teacher, split, and three source files;
+publishes into a new evidence directory; and validates report structure, source
+intervals, WAV layout, containment, and content digests before completion.

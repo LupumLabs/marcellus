@@ -1,0 +1,71 @@
+CELLS, OSCULATING CONTACT AND COMPARISON
+20 December 2026. Supplement to Cells.txt, sections 4 and 5.
+
+Setting and scope
+
+The same normalized positions as in Section.txt are used for the geometric
+comparison. Sources are labelled and finite. A zero-charge label is allowed
+away from the marks and can further restrict the cell. The local contact
+calculation itself needs only that the sites lie in the plane and that the
+point is a nonsite. The centre x = (x₁,x₂) has x₂ > 0.
+
+C2 and C7, proved in Lean
+
+Contact.physical is the actual Challenge.potential evaluated at (x₁,x₂,0).
+Plane.planar_max_iff equates ordinary local maximality in these coordinates
+to IsLocalMaxOn on the plane. Nondegeneracy uses the ordered-pair iterated
+Fréchet derivative of the restriction. The chart and inverse are C², and
+Plane.hess_comp proves the change of Hessian at a critical point by the
+chain rule with both slots explicit.
+
+For a site P and coefficient d the deformed squared distance at z is
+|z−P|²−d|z−x|². Contact.contact and Contact.hess_model show, at x, unchanged
+value and differential, and an added quadratic form d|v|²/|x−P|³ per unit
+charge. Taking d = P₂/x₂, the sum acquires (Y(x)/x₂)|v|² where
+Y = Σ qᵢ Pᵢ₂/rᵢ³. Contact.vertical gives f_y = Y−y Δf and Contact.lap_eq
+gives Δf = Σ qᵢ/rᵢ³. Thus at a physical critical point the Hessian of h,
+the continued profile, is Hess f + (Δf) I. Contact.osc_iff gives the exact
+test on every nonzero direction and Contact.osculating_maximum proves it
+for every physical nondegenerate maximum. The converse implication to a
+physical maximum is not used, since some saddles also pass the test.
+
+Cell.cell_iff identifies the open domain with the strict hyperbolic cell of
+the centre against all positive-height labels. Cell.strict gives h(z) < f(x)
+at every different cell point with seminegative chart Hessian, when the
+centre is a nondegenerate maximum of h. Cell.unique excludes other local
+maxima of h in the cell of a physical nondegenerate maximum x. The competitor
+is allowed to be degenerate. These results concern the analytic continuation
+over the plane, consistent with Chart.osc_empty.
+
+C4 and C5, proved in Lean
+
+Gap.quantitative identifies the tangent gap with the algebraic expression
+of the three-atom certificate and bounds it by the two kernel pairings.
+In inverse distances write D_f(x→z) for this tangent gap of the physical
+function. Compare.one_way proves
+
+  D_f(x→z) ≥ certificate(x,z) + h_x(z) − f(z).
+
+The certificate in this formula belongs to the profile osculating at x.
+Compare.domination specializes to a stationary x. Compare.tangent proves
+
+  h_x(z) − f(z) ≥ Y(z) |z−x|² / (2x₂).
+
+Compare.offset_eq gives the hyperbolic form. Compare.pair adds the two
+directions for any pair in mutual cells. Compare.pair_critical forces the
+sum of the two corrected bounds to be nonpositive at a stationary pair.
+There is no claim of positivity for this sum. The original numerical
+obstructions to such a claim remain relevant.
+
+Checks and limits
+
+The five new files passed a warning-as-error build and the audit of 72
+additional public theorem closures with only propext, Classical.choice and
+Quot.sound. Cells/README.md gives the commands. CheckCells self 1000 1 and
+hcens records/dep14.txt 60 were also run. The latter found two upper-plane
+maxima, each the single detected maximum of its own continuation, with the
+shifted eigenvalues agreeing numerically. This Float evidence proves no count.
+
+The fixed-point index argument and the global number of branch endpoints
+remain open. None of these identities gives a bound on the number of
+distinct osculating profiles required for one configuration.

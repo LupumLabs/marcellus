@@ -1,0 +1,41 @@
+= SYNTH-12 phase-expanded bounded latent residual arm
+
+This directory defines the matched WGPU arm for the phase-expanded bounded
+latent residual. Relative to the accepted shape-and-level carrier experiment in
+`synth12-carrier-shape-level010-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`,
+the effective configuration changes only experiment identity and
+`vae.decoder.fine_detail_head.type` from `bounded_latent_skip_mlp` to
+`phase_expanded_bounded_latent_skip_mlp`. The new head projects distinct
+fine-detail logits for each ordered decoder output frame instead of repeating
+one latent-rate projection. Carrier, objective, conditioning, optimizer, data,
+seed, 384-window denominator, six-pair evidence set, and 1152-step horizon
+remain fixed.
+
+The arm is accepted only if all 1152 steps complete, active rank remains at
+least `6/16`, mean reconstruction RMS ratio is at most `0.77393x`, mean error
+RMS ratio is below `1.28581x`, spectral tracking is at least `+0.25451`,
+energy tracking remains positive, and fine-detail RMS relative range reaches
+at least `1%` versus the baseline `0.01194%`. A varying residual without joint
+reconstruction and tracking quality is not a win.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-carrier-shape-level010-phase-expanded-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-carrier-shape-level010-phase-expanded-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or still-active runs before taking a persistent atomic claim.
+A failed attempt remains claimed so partial evidence cannot be overwritten
+without deliberate cleanup.
+
+The arm completed but failed the pinned joint acceptance contract. The durable
+metrics, attribution, and decision are recorded in `RESULT.adoc`.

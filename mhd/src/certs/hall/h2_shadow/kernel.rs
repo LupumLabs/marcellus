@@ -36,8 +36,7 @@ pub use factored_inertia_kyp::{
 };
 pub(crate) use ideal_witness::verify_ideal_hall_negative_energy_n8_buffers;
 pub use ideal_witness::{
-    IDEAL_WITNESS_CELLS, IDEAL_WITNESS_LEN, IDEAL_WITNESS_N, IdealNegativeEnergyScratch,
-    IdealNegativeEnergySummary, verify_ideal_hall_negative_energy_n8,
+    IDEAL_WITNESS_CELLS, IDEAL_WITNESS_LEN, IDEAL_WITNESS_N, IdealNegativeEnergySummary,
 };
 pub use mixed_radii::{
     PreconditionedX2RadiiParams, WeightedCommutatorParams, WeightedGramRadiiParams,
@@ -49,7 +48,7 @@ pub use schur_comparison::{
     verify_triangular_m_matrix_comparison, verify_two_weight_block_schur,
 };
 
-/// Inclusive upper bound (`1024`) on periodic grid size `n` in [`verify_hall_discriminant_336_625`].
+/// Inclusive upper bound (`1024`) on periodic grid size `n` in [`verify_hall_discriminant_336_625`](super::verify_hall_discriminant_336_625).
 pub const MAX_SHARP_HALL_GRID_N: u64 = 1_024;
 
 /// Fail-closed rejection reason shared across `hall_h2_shadow_cert` Tier-1 kernels.
@@ -70,7 +69,7 @@ pub enum ShadowCertReject {
 // Family 1: Tightened 336/625 Hall-CT L^2 Energy Discriminant
 // ---------------------------------------------------------------------------
 
-/// Input contract for [`verify_hall_discriminant_336_625`].
+/// Input contract for [`verify_hall_discriminant_336_625`](super::verify_hall_discriminant_336_625).
 ///
 /// For the unpreconditioned periodic unit-torus (`[0, 1]^3`, `h = 1 / n`, `n >= 3`) face-flux
 /// implicit-midpoint equation `F(m) = m - B^- + (tau / 2) * (eta * Delta_h m + Q(m, m)) = 0` on
@@ -203,7 +202,7 @@ pub const fn verify_hall_discriminant_336_625(
 // Family 2: Mesh-Uniform Mixed Inverse, Neumann Preconditioner & X_2
 // ---------------------------------------------------------------------------
 
-/// Input contract for [`verify_h2_mixed_inverse_envelope`].
+/// Input contract for [`verify_h2_mixed_inverse_envelope`](super::verify_h2_mixed_inverse_envelope).
 ///
 /// Represents positive resistive scale `s = tau * eta / 2 = s_num / s_den > 0`, positive linear
 /// `L^2` singular margin `gamma = gamma_num / gamma_den > 0`, half-step `t = t_num / t_den >= 0`,
@@ -369,7 +368,7 @@ pub const fn verify_neumann_right_preconditioner(
     }
 }
 
-/// Input contract for [`verify_x2_radii_short_rational`].
+/// Input contract for [`verify_x2_radii_short_rational`](super::verify_x2_radii_short_rational).
 ///
 /// Represents positive half-step `t = t_num / t_den > 0`, positive quadratic `X_2` constant
 /// `q_2 = q2_num / q2_den`, positive mixed-norm inverse bound `S_2 = s2_num / s2_den`, and
@@ -453,7 +452,7 @@ pub const fn verify_x2_radii_short_rational(p: X2RadiiShortParams) -> Result<(),
 // Family 3: Q64 Radii (241-bit), Staged Schur (U512) & Neutral
 // ---------------------------------------------------------------------------
 
-/// Fixed-point Q64 (`D = 2^64`) scalar radii inputs for [`verify_radii_q64`].
+/// Fixed-point Q64 (`D = 2^64`) scalar radii inputs for [`verify_radii_q64`](super::verify_radii_q64).
 ///
 /// Each little-endian `U256` integer field encodes a decoded real value divided by `2^64`:
 /// `B = b / 2^64`, `E = e / 2^64`, `C = c / 2^64`, `R = r / 2^64`.
@@ -532,7 +531,7 @@ pub const fn verify_radii_q64(x: &RadiiQ64Inputs) -> Result<(), ShadowCertReject
 }
 
 /// Fixed-point Q64 (`D = 2^64`) staged two-block space-time Schur inputs for
-/// [`verify_staged_schur_q64`].
+/// [`verify_staged_schur_q64`](super::verify_staged_schur_q64).
 ///
 /// Each little-endian `U256` integer field encodes a decoded real value divided by `2^64`:
 /// `B_r = b_r / 2^64`, `B_h = b_h / 2^64`, `C_12 = c_12 / 2^64`, `C_21 = c_21 / 2^64`,

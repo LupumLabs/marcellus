@@ -1,0 +1,97 @@
+DESIGN: the bridge from two marked negative sites to the charge map (scratch, round two)
+File: /Volumes/helio-clytie/scratch/max/tmp/max.EqVEivMQ/Chart.lean
+Namespace: Max.Hypotheses.PolyMax.Offplane.Chart
+Imports: Mathlib, Offplane.Hessian, Offplane.Twin.Count.Scale, Offplane.Three.Line.
+Check: cd /Users/alp/max/proofs && lake env lean -DwarningAsError=true <file>. Exit 0,
+no sorry. Axioms of one_sided, hessian_eq, crest_subsingleton, elevated_concave,
+injOn_of_support_pairing, grad_injOn_of_strictConcave: propext, Classical.choice, Quot.sound.
+Every statement drafted for part (2) is now proved. Nothing is left as sorry.
+
+0. Conventions (as in the library)
+  Sites p : Fin n -> Space, charges q : Fin n -> R, plane <v, .> = b with |v| = 1 and
+  level : forall j, <v, p j> = b. Marked indices k, l. Hypotheses: kl : p k != p l,
+  kl' : k != l (redundant: it follows from kl; a polish item), hve : <v, e> = 0,
+  perp : <e, p l - p k> = 0, e0 : e != 0. The vector e picks the side of the line ab.
+
+1. Definitions
+  charges q k l c   = q with -c.1 at k and -c.2 at l (Function.update twice).
+                      The "positive" charges are charges q k l 0.
+  place p k l e z   = (1/2)(p k + p l) + (z.1/2)(p l - p k) + z.2 e. Site k is (-1,0),
+                      site l is (1,0), as in the paper's normalisation a = (-1,0), b = (1,0).
+                      It is the analogue of Triangle.point (parameters in R x R).
+  step, stepL       the linear part of place (a function and a continuous linear map).
+  upper             {z | 0 < z.2}, the half-plane H+ in coordinates.
+  chart p k l e z   = (1/dist(place z, p k), 1/dist(place z, p l)), the chart u.
+  pot p q k l e z   = potential (charges q k l 0) p (place z), the positive potential P.
+  cramerA/B G A B   the coefficients of G in the basis A, B by Cramer's rule with the Gram
+                    matrix of A and B.
+  chargeAt p q k l x = (cramerA G A B * r_k^3, cramerB G A B * r_l^3) with A = x - p k,
+                    B = x - p l, G = field of the positive charges at x.
+  charge p q k l e z = chargeAt at place z: the charge map F of the coordinates.
+  region p q k l e  = {z | 0 < z.2, place z is no site, sum of weights < 0 and fold > 0 for
+                    the charges charges q k l (charge z) at place z}: the region K.
+                    By crest_iff this is "Hess_x f_{F(x)}(x) negative definite on the
+                    plane", the paper's K. (The u-form Hess_u P < 0 is equivalent by (iii)
+                    and J invertible; it is not needed and not formalised.)
+
+2. Statements (all proved) and how
+  Elementary: place_level, place_side (<e, place z - p k> = z.2 |e|^2),
+  place_ne_marked, place_surj (every point of the plane is a place: residual orthogonal to
+  v, d = p l - p k and e vanishes, by coordinates in Offplane.frame), chart_injOn (two
+  circles about a and b meet in at most one point of each side), potential_charges
+  (f_c = P - c.1/r_k - c.2/r_l), field_charges, gram_place (Gram of A, B equals
+  z.2^2 |d|^2 |e|^2), perp_zero, indep, cramer (a vector of v-perp is the Cramer
+  combination of A and B).
+  (i) equilibrium_iff: z in upper, place z no site:
+      place z in equilibria (charges q k l c) p  <->  charge z = c.
+      Proof: field(charges c) = G - (c.1/r_k^3) A - (c.2/r_l^3) B and G = s A + t B
+      (cramer); independence of A, B (Gram > 0) makes the field zero iff s = c.1/r_k^3 and
+      t = c.2/r_l^3.
+  (ii) crest_iff_region: if moreover place z is an equilibrium of charges c, then
+      (forall w perp v, w != 0 -> Hess V_c (place z)[w,w] < 0) <-> z in region.
+      Proof: (i) gives charge z = c; then Offplane.crest_iff.
+  Critical relation pot_fderiv: D pot z w = dot (charge z) (D chart z w).
+      Proof: D pot = -<G, step w>, D chart = (-<A, step w>/r_k^3, -<B, step w>/r_l^3)
+      (fderiv_kelvin_potential for one site), and G = s A + t B.
+  (iii) hessian_eq: iteratedFDeriv 2 (y -> V_{charge z}(place y)) z ![w, w']
+        = dot (D charge z w) (D chart z w')                       (H = J^T DF)
+      Proof: near z, D f_c y = (dotB (charge y - c)) o (D chart y) by the critical relation
+      at y; differentiate this bilinear expression at z; the term with D^2 chart carries the
+      factor charge z - c = 0.
+  hessian_place: the second derivative along coordinates is the Hessian in space along step.
+  (iii') fderiv_charge_injective: on the region D charge z is injective (so bijective):
+      DF w = 0 gives H(w,w) = 0, but H is negative on step w != 0 (crest_iff).
+  differentiableAt, chart_contDiffAt, region_open (continuity of W and fold through the
+      charge map), charges_continuous.
+  (iv) charge_injOn: with (GK) on the region,
+        forall z z' in region, V_{charge z}(place z') <= V_{charge z}(place z),
+      the charge map is injective on the region. Proof: injOn_of_support (Lemma A on R x R
+      with the pairing dot) with region_open, chart_injOn, pot_fderiv,
+      fderiv_charge_injective; the support form follows from potential_charges.
+  crest_subsingleton: with (GK), for every c the set
+      {x in light p (charges q k l c) | <v,x> = b, 0 < <e, x - p k>, Hess < 0 on the plane}
+      is a subsingleton. Proof: place_surj, (i), (ii), (iv).
+  one_sided: positives strictly on the side of -e (<e, p j - p k> < 0 for j != k, l), some
+      j != k, l, c.1, c.2 >= 0, and (GK): the whole crest set
+      {x in light p (charges q k l c) | Hess < 0 on the plane} is a subsingleton,
+      the shape of three_crest_any. Proof: Twin.Count.apart (light points are strictly on
+      the side of e), Twin.Count.apart_side (no light point off the plane), then
+      crest_subsingleton. This is T1 conditional on (GK).
+  support_of_concave: (U) gives (GK). If Q is concave on chart '' region (so that image
+      is convex), Q o chart = pot on the region and DQ(chart z) = dotL (charge z), then
+      (GK) holds. Proof: concave_le_tangent.
+
+3. Abstract lemmas (part 1, all proved)
+  concave_le_tangent, strictConcave_lt_tangent, grad_injOn_of_strictConcave (normed space).
+  injOn_of_support_pairing (Lemma A for a continuous bilinear pairing nondegenerate on the
+  right), injOn_of_support_inner (inner product), injOn_of_support (R x R with Line.dot).
+  mean_le_tangent, mean_eq_tangent, elevated_concave (power mean of order -2 concave).
+
+4. What remains for T1 in Lean
+  (GK) on the region, or (U) with concavity of P o u^{-1} on u(K). support_of_concave
+  reduces (GK) to: a function Q with Q o chart = pot and DQ = F on u(K), concave on u(K).
+  For the wall-source decomposition (B1) the pieces with lam >= 0 are concave by
+  elevated_concave; the obstruction is the pieces with a negative lam, and (U) itself is
+  only Float evidence. Polish: drop kl' (derive from kl); a bridge from Rim.injOn (the
+  fold-based injectivity used for m = 1) to crest_subsingleton is the same last step with
+  charge_injOn replaced by Rim.injOn on region.

@@ -1,0 +1,116 @@
+= Result: smoothness and spectral work dominate steady step time
+
+Run date:: 2026-07-19
+Git revision:: `44f9daefae31e3868c42cec677fa8b35bb2dd261`
+Backend:: WGPU through an optimized release binary
+Plan:: `sha256:8fa2c985a3c1764efb2eda3b1e9cd1365de2ab7d91f948922f97e281d4106159`
+Binary:: `sha256:40df01f228eee4e4c1762c08af9ebaf1cb66f36c5cba609dff9d1a2dcdc941dc`
+
+== Outcome
+
+All five matched cases completed eight optimizer steps over the same sixteen
+250 ms stereo windows, with the first three steps excluded from each steady
+interval. The launcher finished in state `complete`. Its provenance record
+identifies the clean source revision and optimized binary; the summary binds
+the plan hash, three FLAC identities, data shape, complete configs, recipes, and
+measurements. The launcher required summary and provenance plan hashes to agree.
+The summary SHA-256 is
+`sha256:722a45c577d732f81bdc6038077f31f9c997176d241147d88b7bfcbecc97fb76`.
+
+[cols="2,1,1",options="header"]
+|===
+|Case |Steady seconds/step |Speedup vs reference
+
+|`reference` |`0.131507` |`1.000x`
+|`correction_off` |`0.128654` |`1.022x`
+|`fine_detail_off` |`0.125284` |`1.050x`
+|`smoothness_off` |`0.066975` |`1.964x`
+|`smoothness_off_one_stft` |`0.049078` |`2.680x`
+|===
+
+The matched correction removal reduces steady time by `2.17%`. Removing the
+whole fine-detail mechanism reduces it by `4.73%`. Both movements remain within
+the few-percent timing band of the first matrix and do not identify a primary
+bottleneck.
+
+Removing interpolation consistency reduces steady time by `49.07%`, from
+`0.131507s` to `0.066975s`, for a `1.96x` speedup. Starting from that arm,
+retaining only the middle 1024/256 reconstruction STFT resolution reduces time
+another `26.72%`, to `0.049078s`; that is `1.365x` over `smoothness_off` and
+`2.68x` over the reference. These are large matched effects, not ordering within
+the previous noise band.
+
+Cold-step and process-wall values remain startup- and order-sensitive and are
+not used for the decision. The run did not sample hardware counters.
+
+== Decision
+
+Localize the primary steady bottleneck to the smoothness execution path. That
+path performs three additional serial decoder-and-synth forwards, then computes
+three standard three-resolution log-magnitude feature sets. The current matrix
+does not subdivide model, synthesis, transform, backward, or dispatch cost
+inside that path. The remaining three-resolution reconstruction MR-STFT is a
+second material cost center. Correction scoring and the whole fine-detail
+mechanism are not material throughput targets at this scale.
+
+This result explains the observed low aggregate GPU utilization without proving
+one hardware-counter diagnosis. Batch size one, short 250 ms signals, serial
+smoothness decodes, and DFT-basis work across many frames and resolutions create
+many relatively small dependent GPU operations. Wall time can therefore be
+dispatch-, synchronization-, or small-matrix-bound rather than sustained by the
+dense wide arithmetic that would make a WaveNet-like workload visibly saturate
+the GPU.
+
+Do not remove smoothness or reduce reconstruction resolutions on throughput
+evidence alone; both change the training objective. The next implementation
+slice should preserve exact objective semantics while batching the smoothness
+latent triple through one decoder-and-synth call and batching its three
+waveforms through one feature extraction per resolution. Acceptance requires
+matched loss and gradient behavior within explicit floating-point tolerances,
+unchanged seeded draw order and detach boundaries, and a material WGPU timing
+improvement. Only if batching is flat should synchronized subphase timing be
+added inside smoothness. Resolution reduction remains a quality tradeoff, not a
+performance fix.
+
+== Batched smoothness follow-up
+
+Revision `4a1b4905ab9dbd6506b116872fa24d651f5497f2` batches the same detached
+anchor, midpoint, and endpoint through one decoder/synth execution and one
+spectral feature extraction per resolution. The owned perturbation draw remains
+single and in the same sequence position. A focused NdArray autodiff regression
+compares the batched spectral calculation with the former three-call reference:
+loss and every waveform gradient agree within `1e-6`; the focused trainer suite
+preserves seeded reproducibility and encoder-gradient detachment.
+
+The identical five-case WGPU plan reran under a fresh evidence root. Its binary
+SHA-256 is
+`sha256:a8f5801f48479d6c6be01bb47c13aa259db46c11ba6ba63186562dd75fa6be21`
+and summary SHA-256 is
+`sha256:673a9c06d4265ed935310902c039909230144ba379803a7c440046fb872b6a3d`.
+
+[cols="2,1,1,1",options="header"]
+|===
+|Case |Separate seconds/step |Batched seconds/step |Cross-run speedup
+
+|`reference` |`0.131507` |`0.103649` |`1.269x`
+|`correction_off` |`0.128654` |`0.102031` |`1.261x`
+|`fine_detail_off` |`0.125284` |`0.099519` |`1.259x`
+|`smoothness_off` |`0.066975` |`0.067829` |`0.987x`
+|`smoothness_off_one_stft` |`0.049078` |`0.051920` |`0.945x`
+|===
+
+All three smoothness-enabled arms improve `20.57..21.18%`. The no-smoothness
+controls move only `-1.28%` and `-5.79%`, in the opposite direction. Subtracting
+`smoothness_off` from the reference within each run, measured smoothness
+overhead falls from `0.064532` to `0.035820s/step`, a `44.49%` reduction. Accept
+the batching optimization: its gain is material, specific to the changed path,
+and preserves the objective contract within explicit numeric tolerances.
+
+The optimization does not remove the spectral bottleneck. Smoothness still adds
+about `0.0358s/step`, and the one-resolution profiling arm shows that the
+three-resolution reconstruction objective remains material. Further work is no
+longer an obvious orchestration cleanup: Burn's differentiable path currently
+implements the spectral vocabulary as DFT-basis matrix products because its FFT
+operators lack autodiff. A fused or differentiable FFT path is a new kernel and
+backend design boundary. Keep the three-resolution objective until that boundary
+is assessed; do not trade away spectral supervision for utilization metrics.

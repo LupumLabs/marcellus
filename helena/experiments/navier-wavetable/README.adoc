@@ -1,0 +1,125 @@
+= Navier wavetable
+
+Play a Navier surface by scanning diagonally across it at 110 turns per second.
+Its spatial modes (1,0), (0,2), and (1,2) give one, two, and three cycles per turn.
+Surface motion changes each partial's amplitude and phase. The pressure gesture
+uses (1,0); both strokes use shear perpendicular to (1,2).
+
+== Render
+
+Run from the Helena root with Rust 1.98 or later. Place Navier at
+`../navier` and provision its versioned Minerva sibling as described in Navier's
+README. The reference revisions are Navier
+`fbc54d6eabea1e64b9e15188a6dcaee027f518ca` and Minerva
+`2dc23bc282902d39d17b546b6ade786cc97f5647`. Cargo resolves both from local
+paths. Use clean sources at those revisions to reproduce the experiment.
+
+[source,sh]
+----
+cargo test --locked --manifest-path experiments/navier-wavetable/Cargo.toml
+cargo run --locked --manifest-path experiments/navier-wavetable/Cargo.toml -- ./gesture-renders
+----
+
+Use a new destination in an existing directory you own, with no group or other
+write permissions or extended ACLs. The directory publisher supports macOS,
+Linux, and Android. It publishes all nine mono 24-bit PCM WAVs together.
+Each mix is the sample-exact sum of its two solos.
+
+== Listen
+
+* *Press and release.* A 120 ms normal load sounds the fundamental in the
+  height pickup. The transverse-velocity pickup stays silent.
+* *Stroke and release.* An 80 ms sideways stroke from rest leaves height exactly
+  zero. The transverse-velocity pickup sounds the third harmonic.
+* *Stroke during decay.* Repeat the same stroke at 800 ms. Both the scan phase
+  and the fluid state continue through release. Compare the velocity solo to
+  the single stroke on either side of the second attack.
+
+Each clip lasts four seconds at 48 kHz. The fluid advances in 4 ms Radau IIA
+steps. Height uses a gain of 1,000 per metre. Transverse velocity is sampled
+at the top surface along the horizontal direction (-1,+1)/sqrt(2), with a gain
+of 40 per metre per second. Both pickups share a 50 ms fade at the end.
+
+In the reference PCM export, all 192,000 height samples are zero for each
+stroke. The velocity solos peak at 4,688,734 and 5,094,219 counts for the
+single stroke and restrike respectively. The two velocity files first differ
+at zero-based sample 38,401, one sample after the second attack starts.
+
+== Listen for a restrike
+
+[source,sh]
+----
+cargo run --locked --manifest-path experiments/navier-wavetable/Cargo.toml -- --guarded-restrike ./guarded-renders
+----
+
+The first stroke's load reaches zero at 80 ms. From 400 ms through the cell
+ending at 800 ms, the voice measures the signed mean of its 192 finalized velocity
+samples per cell, before WAV quantization. The first mean at or above 0.017
+of full scale authorizes a second stroke at the exclusive end of that window.
+The voice continues its release if every eligible window falls below the
+threshold. Both paths keep the physical state and scan phase at the cut.
+
+The command publishes the aligned mix, height, and velocity WAVs under the
+`guarded-restrike` prefix, then reports the decision, half-open sample window,
+and mean. The renderer validates each full PCM cell before committing its
+prepared physical state. The internal cell operation preserves its owner,
+PCM prefix, and chosen cue on preparation refusal. The retry test holds the
+owner across two paid refusals and resumes from the same cut.
+
+A cell error ends the public render and fails the CLI command. A subsequent
+invocation starts a fresh run. The output directory is published only after
+the complete render succeeds.
+
+In the reference render, the qualifying window is `[19776, 19968)`.
+Its mean is about 0.01858 of full scale and the restrike starts at 416 ms.
+
+link:../../proofs/WavetableCue.lean[The Lean cue model] checks earliest selection
+and retry at the reached cut. Its observations are already-computed readings
+on the declared clock.
+
+== Compare paired stroke directions
+
+[source,sh]
+----
+cargo run --locked --offline --manifest-path experiments/navier-wavetable/Cargo.toml -- --paired-strokes ./paired-renders
+----
+
+The three histories are rest, a positive stroke from time zero, and a negative
+stroke from time zero. Each history has three takes at the same cut, 800 ms
+(cell 200, zero-based sample 38,400). The load either stays at zero or starts
+the canonical 80 ms transverse pulse with its positive or negative sign. Each
+take replays the history from rest and continues the same fluid owner through
+the cut to four seconds, using the same 110 Hz scan, pickups, and gains.
+
+The mode publishes 27 WAVs in one directory. The prefixes are `paired-rest`,
+`paired-prior-positive`, and `paired-prior-negative`. Each combines with
+`release`, `stroke-positive`, or `stroke-negative` and a `mix`, `height`, or
+`velocity` suffix, as in `paired-prior-negative-stroke-positive-velocity.wav`.
+The work is fixed at nine renders of 1,000 cells each. The exporter retains
+one history's three renders at a time and a 3,840-sample contrast reference.
+
+The report measures the pre-quantization velocity trace over `[38400, 42240)`.
+For each edit, let `d` be its velocity minus the release velocity in the same
+history. The fixed reference `r` is that difference for the positive edit
+from rest. The signed projection is `sum(d * r) / sum(r * r)`. Positive and
+negative edits should give values close to +1 and -1 even during a live
+release. Onset is the first sample in the window where the edit velocity and
+release velocity differ.
+
+The exporter requires bitwise equality of both pre-cut pickups in each pair,
+including the sign bit of a zero. It requires exact numeric zero in height
+throughout all nine takes and in velocity throughout the rest release, where
+either zero sign encodes as integer zero. A reference RMS floor of 0.01 of full
+scale keeps the normalization away from silence. Each edit must first differ
+after the cut frame and project within `1e-6` of its expected sign, allowing
+for the rounding of the pickup traces to `f32`. Failed checks discard the
+staged set.
+
+The reference render gives a rest-positive contrast RMS of 0.284128217 of full
+scale. The six projection magnitudes round to 0.999999999 or 1.000000000 with
+the expected signs, and all six onsets occur at sample 38,401. The two prior
+release traces have RMS about 0.03557 of full scale over the stroke window.
+The decoded WAVs have exact polarity reversal in corresponding takes and
+superpose to within one 24-bit count over the full continuation. The regression
+allows up to two counts for rounding across three traces. This calibrates the
+measurement on the linear Navier fixture at the declared cut and pulse magnitude.

@@ -225,7 +225,7 @@ theorem primal_accepts_iff (columns : Usize) (work curl : WorkCurlRows) (v : Sli
 
 private theorem column_dot (columns : Usize) (rows : WorkCurlRows) (w : Slice I64) (j : Usize)
     (valid : RowsValid columns rows) (size : w.length = rows.rhs.length) (hj : j.val < columns.val) :
-    ∃ a, kernel.dot rows.coefficients j columns w = ok a ∧
+    ∃ a, MaxWorkCurlSource.strided.dot rows.coefficients j columns w = ok a ∧
       a.val = colInt columns rows w j.val ∧ a.val.natAbs ≤ 2 ^ 100 := by
   have addresses (r : Nat) (hr : r < w.length) :
       j.val + r * columns.val < rows.coefficients.length := by
@@ -238,7 +238,7 @@ private theorem column_dot (columns : Usize) (rows : WorkCurlRows) (w : Slice I6
 
 private theorem rhs_dot (columns : Usize) (rows : WorkCurlRows) (w : Slice I64)
     (valid : RowsValid columns rows) (size : w.length = rows.rhs.length) :
-    ∃ a, kernel.dot rows.rhs 0#usize 1#usize w = ok a ∧
+    ∃ a, MaxWorkCurlSource.strided.dot rows.rhs 0#usize 1#usize w = ok a ∧
       a.val = rhsInt rows w ∧ a.val.natAbs ≤ 2 ^ 100 := by
   have addresses (r : Nat) (hr : r < w.length) :
       (0#usize : Usize).val + r * (1#usize : Usize).val < rows.rhs.length := by

@@ -44,7 +44,7 @@ impl LogRatioBracket {
     }
 }
 
-/// Outcome of [`log_ratio`].
+/// Kernel outcome used by [`log_ratio`](super::super::log_ratio).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogRatioOutcome {
     /// Outward bracket rigorously enclosing `ln(a / b)`.
@@ -81,7 +81,7 @@ impl LogMeanBracket {
     }
 }
 
-/// Outcome of [`log_mean`].
+/// Kernel outcome used by [`log_mean`](super::super::log_mean).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogMeanOutcome {
     /// Outward bracket rigorously enclosing `L(a, b)`.

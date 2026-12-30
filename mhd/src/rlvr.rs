@@ -1,6 +1,6 @@
-//! Deterministic Reinforcement Learning with Verifiable Rewards (RLVR) environment.
+//! Seeded Reinforcement Learning with Verifiable Rewards (RLVR) environment.
 //!
-//! This module turns `mhd`'s Hall-CT and periodic Stokes-MHD solvers, formal certificates,
+//! This module turns `mhd`'s Hall-CT and periodic Stokes-MHD solvers, numerical certificates,
 //! and exact work-credit metering directly into a self-contained RLVR environment with five
 //! verifiable task families:
 //!
@@ -9,21 +9,38 @@
 //!    and [`crate::hall_ct::PreparedHallStep::certify_frozen`].
 //! 2. [`TaskKind::ResistiveControl`]: closed-loop active resistive Hall control via
 //!    bounded sinusoidal [`CoilDrive`] modes gated pre-commit by
-//!    [`crate::hall_ct::PreparedHallStep::certify_resistive_coercivity`] and an exact
-//!    peak current-density safety envelope.
+//!    [`crate::hall_ct::PreparedHallStep::certify_resistive_coercivity`] and a
+//!    limit on the outward-rounded peak current density. Time accuracy is not certified.
 //! 3. [`TaskKind::BranchWitnessSynthesis`]: continuation slab-partition witness synthesis
 //!    verified by the Tier-1 [`crate::hall_ct::certify::certify_midpoint_branch`] bridge.
 //! 4. [`TaskKind::MaterialWaveDesign`]: periodic layered Hall-coefficient inverse design
 //!    verified by multi-step [`crate::hall_ct::certify::wave::WaveRun`] certificates.
 //! 5. [`TaskKind::StokesShearControl`]: closed-loop 3D periodic Stokes-MHD shear braking
-//!    and Ohmic heating control via per-step 3-axis imposed induction, verified by exact
-//!    coupled `BigInt` [`crate::EnergyLedger`] closure, per-cell thermal hotspot limits,
-//!    and optional Tier-1 [`crate::signed_current_replay::midpoint::MidpointModel`] binding.
+//!    and Ohmic heating control via per-step 3-axis imposed induction, verified by a
+//!    `BigInt` energy balance within the joule limit, a limit on each cell's heat in
+//!    a single step, and optional Tier-1 [`crate::signed_current_replay::midpoint::MidpointModel`] binding.
+//!    The kinetic energy target allows for the time error and solver residual of every step.
+//!
+//! The environment is not extracted or proved in Lean. Its gates trust the native
+//! stencils and outward rounding.
 //!
 //! Soundness and certificate gates ([`GateReport`]) are strictly separated from
-//! continuous task metrics ([`ObjectiveScore`]). Every episode records a canonical
-//! SHA-256 [`Transcript`] that can be serialized and re-verified hermetically via
-//! [`replay_and_verify`].
+//! continuous task metrics ([`ObjectiveScore`]). An episode on a seeded task that was
+//! not cancelled and has finite action values can be exported as a canonical SHA-256
+//! [`Transcript`] and re-verified via [`replay_and_verify`]. Episodes on a custom
+//! [`TaskSpec`] cannot be replayed this way.
+//!
+//! # Replay scope
+//!
+//! The Hall families replay bit for bit on every platform, including observations, feature
+//! vectors, margins, reported error bounds and digests. They use only operations that
+//! IEEE 754 defines exactly. 32-bit x86 without SSE2 rounds twice, so the crate does not
+//! build there.
+//!
+//! [`TaskKind::StokesShearControl`] also depends on the platform sine and on RustFFT
+//! through Navier. Its low bits are not guaranteed to match on another build, operating
+//! system or CPU. [`audit_rollout_dataset_parallel`] compares claimed verdicts without a
+//! tolerance, so audit Stokes records on the platform that wrote them.
 //!
 //! # Example
 //!
@@ -65,6 +82,7 @@ mod reward;
 mod stokes;
 mod suite;
 mod task;
+mod time_error;
 mod transcript;
 mod vec_env;
 mod verdict;
@@ -82,8 +100,9 @@ pub use curriculum::{
     MAX_CURRICULUM_WINDOW,
 };
 pub use dataset::{
-    DATASET_SCHEMA_VERSION, DatasetAuditReport, MAX_DATASET_LINE_BYTES, MAX_DATASET_RECORDS,
-    RolloutRecord, SplitOrigin, audit_and_rank_verified, audit_rollout_dataset_parallel,
+    DATASET_SCHEMA_VERSION, DatasetAuditError, DatasetAuditReport, MAX_DATASET_LINE_BYTES,
+    MAX_DATASET_RECORDS, RolloutRecord, SplitOrigin, audit_and_rank_verified,
+    audit_rollout_dataset_parallel,
 };
 pub use env::{MAX_OBS_MODES, RlvrCancelToken, RlvrEnv};
 pub use features::{
@@ -178,4 +197,15 @@ pub enum RlvrError {
     /// A parallel worker panicked while executing a `VecEnv` batch, `BenchmarkSuite` chunk, or transcript batch.
     #[error("parallel RLVR worker panicked during execution")]
     WorkerPanicked,
+}
+
+/// Maximum worker threads spawned for any parallel RLVR batch operation.
+const MAX_PARALLEL_WORKERS: usize = 64;
+
+/// Clamp caller-requested thread count to available host parallelism and batch size.
+fn effective_worker_count(max_threads: usize, work_items: usize) -> usize {
+    let host_cap = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_PARALLEL_WORKERS);
+    max_threads.clamp(1, work_items.min(host_cap).max(1))
 }

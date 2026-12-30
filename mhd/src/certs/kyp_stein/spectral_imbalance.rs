@@ -2,14 +2,14 @@
 //! rescaled-Schur `4 x 4` SPD checks, general period-4 SDD cyclic Stein certificates, and sparse
 //! nonnormal diagonal-metric / Bloch inverse verifiers.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller-premise contracts. All four entry points are loop-free and overflow-free under
 //! their documented parameter caps, with companion real-analytic theorems in
 //! `Mhd.Frontiers.NonintertwinedKypImbalanceAndIrreducibleSteinFrontiers`.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     GeneralPeriod4SddSteinAudit, GeneralPeriod4SddSteinParams, MAX_DIAG_METRIC_ENTRY,

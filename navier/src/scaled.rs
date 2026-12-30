@@ -376,21 +376,11 @@ impl ExactDyadic {
 
     /// The nearest-even word and the least binary64 upper bound on the magnitude.
     pub(crate) fn round_with_magnitude_ceiling(self) -> (f64, f64) {
-        let sign = self.integer.sign();
-        let nearest = self.clone().nearest_word();
-        let magnitude = nearest.abs();
-        if sign == Sign::NoSign || nearest.is_infinite() {
-            return (nearest, magnitude);
-        }
-        // Exactly when the rounding went toward zero, the adjacent magnitude
-        // is the ceiling. This includes underflow to zero and MAX.next_up().
-        let error = self.sub(Self::word(nearest));
-        let ceiling = if error.integer.sign() == sign {
-            magnitude.next_up()
-        } else {
-            magnitude
-        };
-        (nearest, ceiling)
+        // Both bounds have the sign of the value; the outer one is the ceiling.
+        let (lower, upper) = Divisor::new(&BigUint::from(1_u8))
+            .expect("unit divisor")
+            .bounds(&self.integer, self.exponent);
+        (self.nearest_word(), lower.abs().max(upper.abs()))
     }
 
     pub(crate) fn div_round(self, divisor: Self) -> Result<f64, NumericalError> {

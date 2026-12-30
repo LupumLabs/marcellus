@@ -1,7 +1,8 @@
 //! Trusted exact checkers for `DualArc` lower bounds and `PrimalPath` upper bounds.
 //!
 //! Every univariate polynomial nonnegativity or positivity obligation is
-//! replayed through the Charon/Aeneas-captured `navier_arith::unit_sign` kernel.
+//! replayed through the Charon/Aeneas-captured `navier_arith::unit_sign` kernel,
+//! or equals one that the kernel accepted earlier in the same certificate.
 //!
 //! Module layout by responsibility:
 //! - `sign`: unit-interval sign evidence types, kernel preflight, and replay.

@@ -1,0 +1,220 @@
+= Result: direct physical output does not qualify deterministic continuation
+:revdate: 2026-07-29
+:status: Rejected qualification
+
+== Decision
+
+Reject `direct_physical_haar_mse_v1` as sufficient under the matched one-epoch
+regimen. Removing learned code output, macro correction, and the learned decoder
+from the emitted path does not materially improve local deterministic fidelity
+or closed-loop continuation. The code representation and downstream synthesis
+stack are therefore not the primary bottleneck at this budget.
+
+Do not proceed directly to differentiable rollout. Teacher-forced fidelity did
+not improve enough to select the rollout branch: normalized error remains above
+`0.95`, reconstruction level remains below one third of target, and the changes
+relative to the deployed-path arm are negligible. Next add an oracle per-band
+gain and unit-RMS shape diagnostic to this frozen checkpoint. Train an
+identifiable gain-times-shape output only if that diagnostic shows that scale
+alone can close a material part of the teacher-forced gap.
+
+== Pinned evidence
+
+The WGPU trainer and evaluator ran from clean Git revision
+`c9d5693ce11ababb2b8d2302ec05e58989f5d6bd`. The launcher reauthenticated the
+accepted source VAE, four-channel Haar teacher, macro-attention checkpoint,
+split, and three audio inputs. It retained the nonlinear
+`64 -> 256 -> 1024` location head, 96 training excerpts, 3,072 teacher-forced
+suffix examples, nine held-out source/block cells, a 160-token true prefix, and
+a 32-token deterministic suffix.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Canonical experiment config
+|`sha256:4e8898a98494b77e6d55deb379c3632469696b9946f74916ce3ad8e9538d57ca`
+
+|Prior recipe
+|`sha256:e29c7e5f92120368b3372c2723be740c4b335ebc9e5519a0da5b122d0f15970d`
+
+|Prior weights
+|`sha256:cba424cdfc5e169af4f3761bc6962fc5c1bef3af4864bb53d746f54d2ecbef3d`
+
+|Checkpoint sidecar
+|`sha256:40e24674903b4a978522150e20458901e24291fb7683783b9ccdbc0118ea6697`
+
+|Training report
+|`sha256:a2aeec1af78c6fbd40ffbfd9afea0d215f9f6226aadd0d33ed888c8db19799fa`
+
+|Evaluation report
+|`sha256:c2f9df70d895e4ac1442ce5d3c060cfec4cf073815367a7010f4374d10c43128`
+
+|Qualification report
+|`sha256:3c447b3d4a041729e55741d30cf02863198c4cf08c11b3a5306f3dbad916b00e`
+|===
+
+Corpus freezing completed in `23.92s`; training completed all 3,072 finite
+steps in `1006.4s`. The sole epoch had mean direct physical loss `1.07317`;
+its step-3,072 checkpoint was final and best. The final sampled loss was
+`0.42101`, with scale-weighted physical-band MSE `0.02099` and no code-space
+diagnostic. The clean launcher took `26m35s` including the dedicated release
+build and held-out evaluation.
+
+== Matched qualification
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation
+|Reconstruction/original RMS |Pass
+
+|Teacher-forced direct physical mean
+|`0.97255`
+|`0.17294`
+|`0.31381x`
+|No
+
+|Autoregressive direct physical mean
+|`1.01542`
+|`-0.01038`
+|`0.18050x`
+|No
+|===
+
+Qualification required normalized error below `0.95`, correlation at least
+`0.1`, and reconstruction RMS at least `0.5x` for both controls. Teacher forcing
+passes correlation alone. Autoregression passes none. The identity and
+macro-context controls remain healthy and unchanged: normalized errors are
+`0.09096` and `0.08787`, correlations are `0.99308` and `0.99350`, and levels
+are `0.99655x` and `0.99186x`.
+
+== Representation ablation
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Control and metric |Decoded physical |Deployed path |Direct physical
+|Direct versus deployed
+
+|Teacher-forced normalized error
+|`0.97516`
+|`0.97523`
+|`0.97255`
+|`-0.00268`
+
+|Teacher-forced correlation
+|`0.16904`
+|`0.17151`
+|`0.17294`
+|`+0.00144`
+
+|Teacher-forced reconstruction level
+|`0.30769x`
+|`0.31471x`
+|`0.31381x`
+|`-0.00090x`
+
+|Autoregressive normalized error
+|`1.01689`
+|`1.01544`
+|`1.01542`
+|`-0.00002`
+
+|Autoregressive correlation
+|`-0.01118`
+|`-0.01244`
+|`-0.01038`
+|`+0.00207`
+
+|Autoregressive reconstruction level
+|`0.18765x`
+|`0.16883x`
+|`0.18050x`
+|`+0.01167x`
+|===
+
+None of these deltas is large enough to support a representation-boundary
+effect. Direct teacher-forced physical RMS error across token positions averages
+`0.85909`, falling from `1.06208` at token one to `0.78747` at token 32. The
+autoregressive average is `0.87448` and ends at `0.80091`. The small widening is
+consistent with feedback drift, but local error is already disqualifying.
+
+== Boundary
+
+This arm falsifies the narrow claim that code-token non-identifiability or the
+learned decoder/corrector path is the main cause of deterministic shrinkage. It
+does not distinguish conditional-mean averaging from insufficient frozen
+context or head capacity, and it does not test a mechanically identifiable
+level-shape factorization.
+
+The next slice is diagnostic rather than another training run. On the frozen
+held-out teacher-forced predictions, report the least-squares nonnegative gain
+per band, the score after oracle gain, and complementary oracle-shape versus
+predicted-shape ablations. Keep these target-informed quantities diagnostic
+only. Proceed to a per-band gain multiplied by unit-RMS shape representation
+only if scale correction materially closes the existing level or normalized
+error gap without losing correlation.
+
+The frozen-checkpoint diagnostic completed and selected that factorized
+true-prefix arm. See link:ORACLE-RESULT.adoc[`ORACLE-RESULT.adoc`] for the pinned
+gain, shape, and band evidence.
+
+== Qualified evidence recreation
+
+The direct-physical arm was recreated from clean revision
+`95cafb69c23b798cdc79e1b20850522b12b1342f` after the launcher learned the
+topology-gated oracle-control vocabulary. The first recreation attempt remains
+excluded because its stale four-control validator failed closed after evaluation.
+This fresh run trained from scratch and passed the complete publication gate.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Experiment config
+|`sha256:4e8898a98494b77e6d55deb379c3632469696b9946f74916ce3ad8e9538d57ca`
+
+|Recipe
+|`sha256:e5714cc1764af42583dd69df638936b58b910266846edcf329f3858b39b11cc3`
+
+|Checkpoint sidecar
+|`sha256:223ff9216b4f37563e206c1150e57e51843b0669c0e9c36cc7ff5ebd5246a00b`
+
+|Checkpoint weights
+|`sha256:ff0052333ad187ae207a145b0bb1d434e11ba57aa7778fe6653d9b238ff77c5b`
+
+|Training report
+|`sha256:ed5404ff3a0c4e184c643ee0aea5ece54fcd9d33535373642268ff4927f102dc`
+
+|Training log
+|`sha256:a4fbbe80693fc62f8be41c50ae7f7f5c076080cac5125786960827f217baf9b5`
+
+|Evaluation report
+|`sha256:10977a6e3bde693b43ceb64798e827370ecbe067cf7a628ce5bcd306209ab799`
+
+|Qualification report
+|`sha256:9378a02aeb64c1d812ae054a9a427a9b6843c9ecf9c360e673c97c6601b30fd3`
+|===
+
+Corpus freezing completed in `18.98s`. Training completed all 3,072 finite
+steps in `1325.1s`; epoch-mean direct physical loss was `1.09406`, and the final
+sampled loss was `0.45268`. The launcher completed in `26m55s`, including the
+held-out evaluation and 36 preview WAVs.
+
+The recreated arm fails the joint qualification. Teacher forcing has normalized
+error `0.98128`, correlation `0.14059`, and level `0.28299x`; it passes
+correlation only. Autoregression has normalized error `1.01192`, correlation
+`-0.01725`, and level `0.15347x`; it passes no gate.
+
+Relative to the recreated deployed-path arm, direct teacher-forced normalized
+error changes by `-0.00279`, correlation by `+0.00154`, and level by
+`-0.00631x`. Autoregressive normalized error changes by `+0.00017`, correlation
+by `-0.00013`, and level by `+0.00960x`. Direct teacher-forced physical RMS error
+averages `0.86235` across positions, from `1.06718` at token one to `0.78558` at
+token 32; autoregressive error averages `0.87302` and ends at `0.79807`.
+
+The representation ablation therefore reproduces the rejection: removing the
+learned corrector and decoder does not materially improve local fidelity or
+closed-loop continuation. The report also authenticates all three target-informed
+oracle controls and the exact nine-excerpt, 32-token, four-band denominator. The
+next slice remains the separate frozen-checkpoint oracle publication. Do not
+start factorized training until that idempotent diagnostic records its decision.

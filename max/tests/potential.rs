@@ -180,6 +180,55 @@ fn manufactured_linear_dirichlet_at_four_resolutions() {
 }
 
 #[test]
+fn eddy_midpoint_keeps_the_periodic_seam_and_counts_each_link_once() {
+    use Node::Cell;
+    let c = circuit(
+        2,
+        0,
+        vec![
+            unit_face(Cell(0), Cell(1), Axis::X, 2.0),
+            unit_face(Cell(1), Cell(0), Axis::X, 1.0),
+        ],
+    );
+    let (dt, inductance) = (0.25, 0.25);
+    for sign in [1.0, -1.0] {
+        // Source and induction act on the first link, motion on the seam.
+        let (source, induced, motion) = (5.0 * sign, -sign, -sign);
+        let bias = c.conductances()[0] * (source + induced);
+        let input = PotentialInputs {
+            electrode_potential: &[],
+            velocity: &[[0.0; 3], [0.0, motion, 0.0]],
+            magnetic_induction: &[[0.0, 0.0, 1.0]; 2],
+            boundary_inflow: &[-bias, bias],
+        };
+        let refused = c.solve_potential(input, solve_options(0.0, 0));
+        assert!(matches!(refused, Err(SolveError::Nonconvergence { .. })));
+        let solution = c.solve_potential(input, solve_options(0.0, 1)).unwrap();
+        assert_eq!(solution.cell_potential(), &[0.0, 3.0 * sign]);
+        assert_eq!(solution.continuity_residual(), &[0.0; 2]);
+
+        // The equivalent ports recover the potential only. Restore the
+        // physical current before assigning heat or measuring source work.
+        let faces = solution.currents().faces();
+        let i = [faces[0].current() + bias, faces[1].current()];
+        assert_eq!(i, [2.0 * sign; 2]);
+        let heat = [0, 1].map(|e| dt * i[e] * i[e] / c.conductances()[e]);
+        assert_eq!(heat, [0.5, 1.0]);
+        let joules = heat[0] + heat[1];
+        assert_eq!(0.5 * joules, 0.75);
+
+        let (before, after) = (1.5 * sign, 2.5 * sign);
+        assert_eq!(i[0], 0.5 * (before + after));
+        assert_eq!(inductance * (after - before), -dt * induced);
+        let magnetic = 0.5 * inductance * (after * after - before * before);
+        let mechanical = dt * faces[1].mechanical_power();
+        let supplied = dt * i[0] * source;
+        assert_eq!((supplied, magnetic, mechanical), (2.5, 0.5, 0.5));
+        assert_eq!(supplied, joules + magnetic + mechanical);
+    }
+}
+
+#[test]
 fn manufactured_variable_conductivity_periodic_2d_with_motion() {
     for [nx, ny] in [[3, 3], [8, 6], [16, 12]] {
         let n = nx * ny;
@@ -1383,6 +1432,138 @@ fn intermediate_accounting_failure_preserves_the_conjugate_direction() {
     let refused = c.solve_potential(no_finite_accounting, solve_options(2.0, 4));
     let latest_refusal = SolveError::Evaluation(force_overflow(0));
     assert_eq!(refused.unwrap_err(), latest_refusal);
+}
+
+#[test]
+fn an_overflow_beside_the_row_that_refuses_a_trial_is_reported_only_at_the_end() {
+    // A conductance of 2^-1026 S, from factors that are far from subnormal.
+    let link = |a, b| {
+        face(
+            a,
+            b,
+            Axis::X,
+            2.0_f64.powi(26),
+            2.0_f64.powi(-500),
+            2.0_f64.powi(-500),
+        )
+    };
+    let cells = [Node::Cell(0), Node::Cell(1)];
+    let faces = vec![
+        link(Node::Electrode(0), cells[0]),
+        link(cells[0], cells[1]),
+        link(cells[1], Node::Electrode(1)),
+    ];
+    let c = circuit(2, 2, faces);
+    let volts = [-3.882_812_5 * 2.0_f64.powi(1022), 0.0];
+    let input = static_inputs::<3>(&volts, &[4.007_812_5 / 16.0, 0.093_75 / 16.0]);
+    // The first iterate overflows on one face, but a cell away from it refuses it.
+    let refused = c.solve_potential(input, solve_options(1e-10, 1));
+    assert!(
+        matches!(
+            refused,
+            Err(SolveError::Evaluation(Error::Arithmetic {
+                stage: Stage::Current,
+                ..
+            }))
+        ),
+        "{refused:?}"
+    );
+    let s = c.solve_potential(input, solve_options(1e-10, 2)).unwrap();
+    assert_eq!(s.iterations(), 2);
+}
+
+/// Unit conductances between `n` cells in a row, and one from the last to ground.
+/// A current into the first cell takes one iteration per cell to reach the last.
+fn grounded_chain(n: usize, ground: f64) -> Circuit {
+    let mut faces: Vec<_> = (1..n)
+        .map(|c| unit_face(Node::Cell(c - 1), Node::Cell(c), Axis::X, 1.0))
+        .collect();
+    faces.push(unit_face(
+        Node::Cell(n - 1),
+        Node::Electrode(0),
+        Axis::X,
+        ground,
+    ));
+    circuit(n, 1, faces)
+}
+
+#[test]
+fn parallel_faces_are_no_fill_to_the_factor() {
+    // Two faces of half the conductance between neighbours, so that 33 iterations are
+    // exact with the diagonal and with a factor that has no fill to neglect.
+    let link = |c| unit_face(Node::Cell(c - 1), Node::Cell(c), Axis::X, 0.5);
+    let mut faces: Vec<_> = (1..33).flat_map(|c| [link(c), link(c)]).collect();
+    faces.push(unit_face(Node::Cell(32), Node::Electrode(0), Axis::X, 1.0));
+    let c = circuit(33, 1, faces);
+    let mut inflow = [0.0; 33];
+    inflow[0] = 1.0;
+    let input = static_inputs::<65>(&[0.0], &inflow);
+    let s = c.solve_potential(input, solve_options(1e-9, 33)).unwrap();
+    assert_eq!(s.iterations(), 33);
+}
+
+#[test]
+fn a_restart_at_the_change_of_preconditioner_already_uses_the_factor() {
+    // All 32 cells are reached at the iteration that ends the use of the diagonal.
+    let c = grounded_chain(32, 2.0);
+    let mut inflow = [0.0; 32];
+    inflow[0] = 1.1;
+    let input = static_inputs::<32>(&[0.0], &inflow);
+    let s = c.solve_potential(input, solve_options(5e-15, 33)).unwrap();
+    assert_eq!(s.iterations(), 33);
+}
+
+#[test]
+fn a_potential_that_repeats_across_the_change_of_preconditioner_is_no_stagnation() {
+    let c = grounded_chain(31, 3.0);
+    let mut inflow = [0.0; 31];
+    inflow[0] = 1.0;
+    let input = static_inputs::<31>(&[0.0], &inflow);
+    // The potential of iteration 31 returns at iteration 33, and from there the factor
+    // finds others before one repeats.
+    let refused = c.solve_potential(input, solve_options(5e-16, 1000));
+    assert!(
+        matches!(refused, Err(SolveError::Stagnation { iterations, .. }) if iterations > 33),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn the_factor_solves_a_plate_within_a_budget_that_the_diagonal_exceeds() {
+    // Conductances that change a thousandfold, between two electrodes.
+    let n = 32;
+    let at = |i: usize, j: usize| Node::Cell(i * n + j);
+    let mut faces = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            let g = if (i / 4 + j / 4) % 2 == 0 {
+                1000.0
+            } else {
+                1.0
+            };
+            let ends = [(0, Node::Electrode(0)), (n - 1, Node::Electrode(1))];
+            for (_, end) in ends.into_iter().filter(|&(row, _)| row == i) {
+                faces.push(unit_face(end, at(i, j), Axis::X, g));
+            }
+            if i + 1 < n {
+                faces.push(unit_face(at(i, j), at(i + 1, j), Axis::X, g));
+            }
+            if j + 1 < n {
+                faces.push(unit_face(at(i, j), at(i, j + 1), Axis::Y, g));
+            }
+        }
+    }
+    let still = vec![[0.0; 3]; faces.len()];
+    let c = circuit(n * n, 2, faces);
+    let input = PotentialInputs {
+        electrode_potential: &[1.0, 0.0],
+        velocity: &still,
+        magnetic_induction: &still,
+        boundary_inflow: &vec![0.0; n * n],
+    };
+    // The diagonal alone takes 295 iterations.
+    let s = c.solve_potential(input, solve_options(1e-9, 200)).unwrap();
+    assert!(s.max_residual_amperes() <= 1e-9);
 }
 
 #[test]

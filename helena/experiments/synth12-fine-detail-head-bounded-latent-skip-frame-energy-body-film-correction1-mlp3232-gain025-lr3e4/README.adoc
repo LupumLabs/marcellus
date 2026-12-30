@@ -1,0 +1,65 @@
+= SYNTH-12 post-upsampling frame-energy FiLM arm
+
+This directory defines the matched WGPU arm that moves identity-initialized
+frame-energy FiLM from the decoder input to the post-upsampling body/head
+boundary. Relative to the completed latent-boundary FiLM arm, the effective
+configuration changes only experiment identity and `conditioning.type`
+(`frame_energy_film -> frame_energy_body_film`). The posterior width, decoder,
+bounded latent-skip head, correction objective, optimizer, data, seed,
+384-window denominator, and 1152-step horizon remain fixed.
+
+The body-FiLM projection is zero-initialized. A fresh model is therefore exactly
+the same decoder as the latent-boundary arm before either FiLM projection learns.
+The conditioning projection stays at latent rate; its bounded scale and shift are
+repeated after decoder upsampling and applied to the final body features before
+all output heads.
+
+Acceptance is based on signed alignment, not modulation magnitude. Energy and
+spectral tracking must both improve over the rejected latent-boundary arm and
+remain positive, without material reconstruction, active-rank, SI-SNR, or
+responsiveness collapse against the matched concatenative arm. FiLM total,
+zero-feature, and feature-effect magnitudes are diagnostic evidence only.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bounded-latent-skip-frame-energy-body-film-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-bounded-latent-skip-frame-energy-body-film-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, requires a clean unchanged source revision, builds with
+the lockfile into a run-owned target directory, refuses concurrent or repeated
+runs, and records a failed exit status for incomplete runs. It rechecks source
+state immediately before publishing the final completion marker.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or still-active runs before taking a persistent atomic claim.
+It builds into its own claim-owned target, binds recovery to the source revision
+that created the checkpoint, and rechecks source state before both completion
+markers. Its authoritative completion marker is written last.
+
+After a completed run, `evaluate-signed-film.command` reruns the best checkpoint
+through the signed FiLM diagnostic. It pins checkpoint and train provenance,
+training source revision, checkpoint sidecar and weight digests, input digests,
+WGPU backend, 384-window denominator, batch size two, and six exported pairs.
+Checkpoint bytes are revalidated at each publication boundary. Publication
+requires the tagged
+body-boundary state, populated finite energy and spectral axes for trained,
+identity, and zero-feature waveforms, complete per-pair body attribution, exact
+modulation shapes, and bounded decomposition residuals. The evaluator uses a
+persistent atomic claim and its own locked-build target; its authoritative
+completion marker is written last.
+
+The signed evaluation completed successfully. Its report digest is
+`sha256:b9bfa92573a40dfdda083d87043965b806b5f3763abbe636475d682f48be8d53`.
+Zero conditioning retained weak energy tracking (`+0.392`) but reversed
+spectral tracking (`-0.624`); trained conditioning restored joint positive
+tracking (`+0.710`, `+0.378`). The feature-dependent response, not the dominant
+input-independent magnitude, is therefore responsible for useful alignment.
+The arm remains rejected on its original joint acceptance contract. The next
+conditioning boundary is a variation-aware objective, with the concatenative
+arm retained as baseline.

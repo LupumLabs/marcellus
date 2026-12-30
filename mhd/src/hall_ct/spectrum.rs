@@ -2,13 +2,16 @@
 
 use std::{cmp::Ordering, collections::BinaryHeap};
 
-use rustfft::{FftPlanner, num_complex::Complex64};
+use num_complex::Complex64;
 
 use super::{
     HallCtBudget, HallCtError, HallCtStage, HallCtState,
     arith::{ScaledPairErr, ScaledVal, StackExactSum},
-    check_finite, try_vec_filled,
+    check_finite,
+    fourier::{Direction, Fourier3},
+    try_vec_filled,
 };
+use crate::portable::atan2;
 
 /// Summary of one canonical real Fourier mode of the face-density field `B`.
 ///
@@ -148,8 +151,9 @@ fn eval_mode(
     let phase = if best_mag.m == 0.0 {
         0.0
     } else {
-        let angle = coeffs[best_axis].arg();
-        if angle == 0.0 { 0.0 } else { angle }
+        // A zero of either sign means a real coefficient, so adding zero drops the sign.
+        let Complex64 { re, im } = coeffs[best_axis];
+        atan2(im + 0.0, re)
     };
     (ScaledPairErr::sum_slice(&axis_power), phase)
 }
@@ -275,56 +279,17 @@ pub(super) fn compute_spectrum(
         })
     });
 
-    // Separable 3D forward FFT over active fluctuation axes only.
-    let mut planner = FftPlanner::<f64>::new();
-    let plans = [
-        planner.plan_fft_forward(nx),
-        planner.plan_fft_forward(ny),
-        planner.plan_fft_forward(nz),
-    ];
-    let scratch_len = plans
-        .iter()
-        .map(|p| p.get_inplace_scratch_len())
-        .max()
-        .unwrap_or(0);
-    let mut line = try_vec_filled(nx.max(ny).max(nz), Complex64::ZERO)?;
-    let mut scratch = try_vec_filled(scratch_len, Complex64::ZERO)?;
-
-    let mut stride = 1usize;
-    for (axis_idx, &n) in extents.iter().enumerate() {
-        if n > 1 {
-            let fft = &plans[axis_idx];
-            let levels = u64::from((n - 1).ilog2() + 1);
-            let axis_cost = n_u64
-                .checked_mul(levels)
-                .ok_or(HallCtError::SiteCountOverflow)?;
-            for a in 0..3 {
-                if axis_scale[a].is_none() {
-                    continue;
-                }
-                if let Some(b) = budget.as_deref_mut() {
-                    b.charge(axis_cost)?;
-                }
-                for (slab_idx, slab) in spectrum.chunks_exact_mut(n * stride).enumerate() {
-                    if slab_idx != 0 && slab_idx.is_multiple_of(256) {
-                        poll_cancel(&budget)?;
-                    }
-                    for offset in 0..stride {
-                        for i in 0..n {
-                            line[i] = slab[offset + i * stride][a];
-                        }
-                        fft.process_with_scratch(&mut line[..n], &mut scratch);
-                        for i in 0..n {
-                            let c = line[i];
-                            check_finite(c.re, HallCtStage::Operator)?;
-                            check_finite(c.im, HallCtStage::Operator)?;
-                            slab[offset + i * stride][a] = c;
-                        }
-                    }
-                }
-            }
-        }
-        stride *= n;
+    // Separable 3D forward transform over active fluctuation axes only.
+    let active = axis_scale.map(|scale| scale.is_some());
+    Fourier3::on_demand(extents).transform(
+        Direction::Forward,
+        &mut spectrum,
+        active,
+        budget.as_deref_mut(),
+    )?;
+    for c in spectrum.iter().flatten() {
+        check_finite(c.re, HallCtStage::Operator)?;
+        check_finite(c.im, HallCtStage::Operator)?;
     }
 
     // Pass 4: conjugate-folded power reduction and bounded top-k ranking.

@@ -21,7 +21,7 @@ fn zero_faraday_defect_can_still_miss_the_time_tolerance() {
     let step = state
         .prepare(2.0, HallCtControl::default(), limits, &mut ws, &mut budget)
         .unwrap();
-    assert_eq!(step.receipt().max_faraday_residual, 0.0);
+    assert_eq!(step.receipt().max_faraday_residual(), 0.0);
     let (step, discrete) = step.certify_directional(&mut budget).unwrap();
     assert_eq!(discrete.endpoint_l2_error_tesla, 0.0);
     // Exact grid phase 2 versus the midpoint quarter turn.

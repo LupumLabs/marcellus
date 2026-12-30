@@ -376,6 +376,6 @@ fn coefficient(terms: &[ExteriorStencilTerm], start: usize, end: usize, column: 
 mod positive_path;
 
 pub use positive_path::{
-    ExteriorPathError, ExteriorPathVertex, ExteriorPositivePath, ExteriorPrefixCertificate,
-    ExteriorPrefixError, ExteriorPrefixWitness,
+    ExteriorPathError, ExteriorPathVertex, ExteriorPositivePath, ExteriorPrefixError,
+    ExteriorPrefixWitness,
 };

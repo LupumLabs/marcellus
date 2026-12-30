@@ -15,36 +15,36 @@ use crate::exact_limbs::{
     u512_from_u64, u512_from_u256, u512_le, u512_lt, u512_mul_u64, u512_mul_u128, u512_sub,
 };
 
-/// Inclusive numerator/denominator cap (`100_000`) for [`verify_robust_channel_kyp_closure`].
+/// Inclusive numerator/denominator cap (`100_000`) for [`verify_robust_channel_kyp_closure`](super::super::verify_robust_channel_kyp_closure).
 pub const MAX_CHANNEL_PARAM: u64 = 100_000;
 
-/// Inclusive magnitude/denominator cap (`10_000`) for [`classify_signed_channel_kyp_optimum`]
-/// and [`classify_orthogonal_two_channel_minimax`].
+/// Inclusive magnitude/denominator cap (`10_000`) for [`classify_signed_channel_kyp_optimum`](super::super::classify_signed_channel_kyp_optimum)
+/// and [`classify_orthogonal_two_channel_minimax`](super::super::classify_orthogonal_two_channel_minimax).
 pub const MAX_SIGNED_CHANNEL_PARAM: u64 = 10_000;
 
-/// Inclusive period cap (`10_000`) for [`verify_periodic_amortization_and_temporal_budget`].
+/// Inclusive period cap (`10_000`) for [`verify_periodic_amortization_and_temporal_budget`](super::super::verify_periodic_amortization_and_temporal_budget).
 pub const MAX_PERIOD_M: u64 = 10_000;
 
 /// Inclusive low-block real dimension cap (`16_384`) for temporal storage budgeting.
 pub const MAX_TEMPORAL_DIM: u64 = 16_384;
 
 /// Strict workstation temporal allocation cap (`1 GiB = 2^30` bytes) enforced by
-/// [`verify_periodic_amortization_and_temporal_budget`].
+/// [`verify_periodic_amortization_and_temporal_budget`](super::super::verify_periodic_amortization_and_temporal_budget).
 pub const MAX_TEMPORAL_BUDGET_BYTES: u64 = 1_u64 << 30;
 
-/// Inclusive diagonal-base dimension cap (`8`) for [`verify_haynsworth_signed_inertia_kyp`].
+/// Inclusive diagonal-base dimension cap (`8`) for [`verify_haynsworth_signed_inertia_kyp`](super::super::verify_haynsworth_signed_inertia_kyp).
 pub const MAX_INERTIA_DIM: usize = 8;
 
-/// Inclusive integer magnitude/scale cap (`100`) for [`verify_haynsworth_signed_inertia_kyp`].
+/// Inclusive integer magnitude/scale cap (`100`) for [`verify_haynsworth_signed_inertia_kyp`](super::super::verify_haynsworth_signed_inertia_kyp).
 pub const MAX_INERTIA_PARAM: u64 = 100;
 
-/// Inclusive chain length cap (`32`) for [`verify_chordal_path_spd`].
+/// Inclusive chain length cap (`32`) for [`verify_chordal_path_spd`](super::super::verify_chordal_path_spd).
 pub const MAX_CHORDAL_N: usize = 32;
 
-/// Inclusive numerator/denominator cap (`100`) for [`verify_chordal_path_spd`].
+/// Inclusive numerator/denominator cap (`100`) for [`verify_chordal_path_spd`](super::super::verify_chordal_path_spd).
 pub const MAX_CHORDAL_PARAM: u64 = 100;
 
-/// Parameters for [`verify_robust_channel_kyp_closure`]:
+/// Parameters for [`verify_robust_channel_kyp_closure`](super::super::verify_robust_channel_kyp_closure):
 /// verifies the division-free separate-channel optimum `mu_L * (4 alpha^2 kappa^2 - 1) > (p + 2 alpha d)^2`
 /// attained at `c_* = (2 alpha kappa^2 p + d) / (p + 2 alpha d)` and audits a caller-supplied
 /// candidate storage weight `c = c_num / c_den` for the coupled KYP Schur penalty
@@ -80,7 +80,7 @@ pub struct RobustChannelKypParams {
     pub c_den: u64,
 }
 
-/// Exact audit returned by [`verify_robust_channel_kyp_closure`].
+/// Exact audit returned by [`verify_robust_channel_kyp_closure`](super::super::verify_robust_channel_kyp_closure).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RobustChannelKypSummary {
     /// `true` iff the optimal robust gate `mu_L * mu > (p + 2 alpha d)^2` holds.
@@ -93,7 +93,7 @@ pub struct RobustChannelKypSummary {
     pub candidate_equals_c_star: bool,
 }
 
-/// Parameters for [`classify_signed_channel_kyp_optimum`]:
+/// Parameters for [`classify_signed_channel_kyp_optimum`](super::super::classify_signed_channel_kyp_optimum):
 /// classifies any signed scalar/aligned channel pair `E_p = e_p U`, `E_d = e_d U`
 /// (`||U||_2 = 1`, `(e_p, e_d) != (0, 0)`) across the exact two-regime dichotomy governed by
 /// `Q_sign = kappa^2 e_p^2 + 4 alpha kappa^2 e_p e_d + e_d^2`.
@@ -150,7 +150,7 @@ pub enum SignedChannelRegime {
     },
 }
 
-/// Parameters for [`classify_orthogonal_two_channel_minimax`]:
+/// Parameters for [`classify_orthogonal_two_channel_minimax`](super::super::classify_orthogonal_two_channel_minimax):
 /// classifies the exact matrix minimax `min_{Delta(c) > 0} lambda_max(M(c))` over admissible
 /// storage weights satisfying `Delta(c) = kappa^2 (4 alpha c - 1) - c^2 > 0` for orthogonal
 /// channels `E_p = diag(p, 0)`, `E_d = diag(0, d)` (`p > 0, d > 0`).
@@ -201,7 +201,7 @@ pub enum OrthogonalChannelRegime {
     },
 }
 
-/// Parameters for [`verify_periodic_amortization_and_temporal_budget`].
+/// Parameters for [`verify_periodic_amortization_and_temporal_budget`](super::super::verify_periodic_amortization_and_temporal_budget).
 ///
 /// See [`crate::certs::kyp_stein::hall_weighted::verify_periodic_amortization_and_temporal_budget`] for
 /// full caller premises (including the `T_unit` obstruction family, complex nilpotent index `r`,
@@ -234,7 +234,7 @@ pub struct PeriodicAmortizationParams {
 }
 
 /// Exact audit summary returned by
-/// [`verify_periodic_amortization_and_temporal_budget`].
+/// [`verify_periodic_amortization_and_temporal_budget`](super::super::verify_periodic_amortization_and_temporal_budget).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeriodicAmortizationSummary {
     /// `true` iff `P_max / eps == 1 + ceil(M / s)` exactly (attaining the exact minimax
@@ -250,7 +250,7 @@ pub struct PeriodicAmortizationSummary {
     pub temporal_allocation_bytes: u64,
 }
 
-/// Parameters for [`verify_haynsworth_signed_inertia_kyp`]:
+/// Parameters for [`verify_haynsworth_signed_inertia_kyp`](super::super::verify_haynsworth_signed_inertia_kyp):
 /// computes exact Haynsworth inertia for `K = K_0 + Y H Y^T` where `K_0 = diag(k_num[i] / scale)`
 /// (`1 <= dim <= MAX_INERTIA_DIM`, all `k_num[i] != 0`), `H = diag(h_num[j] / scale)`
 /// (`rank in {1, 2}`, all `h_num[j] != 0`), and `Y_{i, j} = y_num[i][j] / scale`.
@@ -274,7 +274,7 @@ pub struct HaynsworthSignedInertiaParams {
     pub y_num: [[i64; 2]; MAX_INERTIA_DIM],
 }
 
-/// Exact Haynsworth inertia audit returned by [`verify_haynsworth_signed_inertia_kyp`].
+/// Exact Haynsworth inertia audit returned by [`verify_haynsworth_signed_inertia_kyp`](super::super::verify_haynsworth_signed_inertia_kyp).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HaynsworthInertiaAudit {
     /// Positive eigenvalue count of `K_0`.
@@ -299,7 +299,7 @@ pub struct HaynsworthInertiaAudit {
     pub full_is_spd: bool,
 }
 
-/// Exact audit returned by [`verify_chordal_path_spd`] for the `N x N` tridiagonal path
+/// Exact audit returned by [`verify_chordal_path_spd`](super::super::verify_chordal_path_spd) for the `N x N` tridiagonal path
 /// matrix `K_N(a)` with unit diagonal and uniform off-diagonal `|a| = a_num / a_den`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChordalPathAudit {

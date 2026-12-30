@@ -1,0 +1,113 @@
+= SYNTH-12 Haar transient-spectral identity result
+:revdate: 2026-07-27
+:status: Authenticated WGPU run complete; listening pending
+
+== Decision boundary
+
+Cross-excerpt listening closes continuous donor innovation: its 20% candidates
+remain effectively target identity and at most slightly noisier on all four
+heard targets. The representation therefore has not established a useful
+variation axis.
+
+Identity fidelity is content-dependent. Excerpt A is closest to its original.
+Excerpt B blurs events into a reverb-like tail. Excerpt C preserves its main
+motif but substantially attenuates the hi-hat. All three new excerpts retain
+more high-end energy than the earlier v6 target while losing percussive peak
+level. This implicates short-time transient reconstruction rather than a
+uniform Haar low-pass ceiling.
+
+The matched arm changes only the objective. `transient_spectral_v1` retains the
+baseline normalized Haar-band L1 and residual waveform L1, then adds magnitude
+spectral convergence plus log-magnitude L1 at window/hop pairs `64/16`,
+`128/32`, `256/64`, and `512/128`, averaged and weighted by `0.05`. The profile
+is bound into checkpoint metadata and the recipe. The code width remains two
+channels per band.
+
+== Literature basis
+
+The arm follows the short-hop ablation in
+https://arxiv.org/abs/2306.06546[Improved RVQGAN / DAC], which identifies dense
+multiscale reconstruction frames as important for fast transients and high
+frequencies. https://arxiv.org/abs/2210.13438[EnCodec] and
+https://arxiv.org/abs/2405.04752[HILCodec] provide independent codec precedent
+for multiscale spectral terms at quarter-window hops. The first arm uses the
+existing deterministic linear-frequency MR-STFT rather than adding mel filters,
+an adversary, or another dependency.
+
+Direct complex regression is deliberately excluded. The existing waveform L1
+already supplies sample-aligned phase pressure, while an unnormalized DFT loss
+changes scale with window size. If transient peaks improve but B remains blurred,
+the next isolated phase arm should use a unitary complex transform or wrapped
+instantaneous-frequency and group-delay differences. The latter direction has
+recent music-specific support from https://arxiv.org/abs/2509.14912[epsilon-ar
+VAE], but its large adversarial training regime does not justify importing its
+weights or full objective here.
+
+== Run evidence
+
+The authenticated Terminal-launched WGPU run completed from revision
+`6ac134090a8e9d7cccb60cb68a6fb972422986ec` at
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-probe-transient-spectral`. WGPU froze
+all 384 training windows in 29.2 seconds and completed 1,152 steps in 227.0
+seconds. The checkpoint recipe is
+`sha256:a9bacc96ba944b64f057a45e77afcc65527fe658c18a66699cacdd4da582d4d7`;
+the final content-addressed weights digest is
+`sha256:67f473cc83f4dd1ee6f89e92030c0440e3549141e2ed4038297c962c614ab80a`.
+The train report digest is `sha256:8d6ba881...55f485a0`, and the listening
+manifest digest is `sha256:b1f5f583...c2d97`.
+
+All six matched CPU evaluations completed. The baseline and transient arms
+produced byte-identical original controls for each excerpt. The handoff contains
+three stereo 48 kHz files of exactly 576,000 frames each, with no gaps or
+internal joins inside an excerpt:
+
+[cols="1,1,1,1",options="header"]
+|===
+|Time |Excerpt |Source |Block
+
+|`0-4 s` |A |`0` |`1`
+|`4-8 s` |B |`1` |`2`
+|`8-12 s` |C |`2` |`1`
+|===
+
+== Objective evidence
+
+A deterministic audit used the prior 2,048-sample periodic-Hann, 256-sample-hop
+aggregate band measure. The transient measure used a 256-sample Hann window and
+64-sample hop; `P99` is the 99th percentile of short-frame band energy, and
+onset flux is the positive frame-to-frame magnitude change across 3 to 18 kHz.
+All values are identity relative to original in dB.
+
+[cols="1,1,1,1,1,1,1",options="header"]
+|===
+|Excerpt |Arm |3-6 kHz aggregate |18-24 kHz aggregate |6-12 kHz P99 |3-18 kHz onset-flux P99 |Waveform L1
+
+|A |Baseline |`-3.48` |`+11.37` |`-3.38` |`-2.92` |`0.00832`
+|A |Transient |`-1.39` |`+8.49` |`-4.12` |`-3.22` |`0.00950`
+|B |Baseline |`-6.00` |`+21.09` |`-3.65` |`-3.31` |`0.04053`
+|B |Transient |`-5.60` |`+19.29` |`-3.23` |`-2.99` |`0.04388`
+|C |Baseline |`-4.57` |`+7.44` |`-3.66` |`-3.30` |`0.00666`
+|C |Transient |`-3.75` |`+6.11` |`-4.20` |`-4.32` |`0.00730`
+|===
+
+The new objective moves aggregate spectral balance in the intended direction:
+it recovers 0.40 to 2.09 dB from 3 to 6 kHz and removes 1.32 to 2.87 dB of the
+18 to 24 kHz excess on every excerpt. It does not establish transient recovery.
+B improves modestly under both reported short-time measures, but A and C lose
+more 6 to 12 kHz peak energy, and C's broadband onset-flux deficit grows by
+1.03 dB. Waveform L1 also rises by 8 to 14 percent on every excerpt. This is a
+mixed trade, not an objective pass.
+
+Listening remains the decision boundary. Retain this objective only if B's blur
+or C's hi-hat is perceptibly better without hiss or an A regression. If C
+improves while B remains blurred, isolate a normalized phase-derivative arm. If
+listening does not improve, stop adding reconstruction terms and change capacity
+or receptive field instead.
+
+== Verification
+
+The implementation passed focused model, train, infer, and CLI tests; the full
+all-feature workspace suite; strict all-target Clippy; formatting; diff checks;
+and warning-denied workspace rustdoc. One existing WGPU-only test remains
+ignored, and the macOS linker emitted its existing `__eh_frame` warning. Helen
+passed without findings before commit `6ac13409`.

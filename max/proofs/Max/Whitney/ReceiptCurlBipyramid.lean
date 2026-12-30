@@ -186,7 +186,7 @@ private theorem adjoint_score :
   apply image_score <;> decide +kernel
 
 private theorem adjoint_pairing :
-    work_curl.kernel.dot work.rhs 0#usize 1#usize adjoint.work_multipliers = ok 34700277681#i128 := by
+    strided.dot work.rhs 0#usize 1#usize adjoint.work_multipliers = ok 34700277681#i128 := by
   obtain ⟨out, ran, val⟩ := WorkCurlArithmetic.dot_spec work.rhs 0#usize 1#usize
     adjoint.work_multipliers (by decide) (by
       intro i hi

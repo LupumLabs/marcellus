@@ -14,10 +14,10 @@ set_option maxRecDepth 2048
 
 namespace MaxContactHeatSource
 
-/-- [max::work_curl::kernel::dot]: loop body 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop body 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop_body]
-def work_curl.kernel.dot_loop.body
+def strided.dot_loop.body
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result (ControlFlow (Std.I128 × Std.Usize) Std.I128)
@@ -37,28 +37,28 @@ def work_curl.kernel.dot_loop.body
     ok (cont (total1, i8))
   else ok (done total)
 
-/-- [max::work_curl::kernel::dot]: loop 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop]
-def work_curl.kernel.dot_loop
+def strided.dot_loop
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result Std.I128
   := do
   loop
-    (fun (total1, i1) => work_curl.kernel.dot_loop.body coefficients start
-      stride weights total1 i1)
+    (fun (total1, i1) => strided.dot_loop.body coefficients start stride
+      weights total1 i1)
     (total, i)
 
-/-- [max::work_curl::kernel::dot]:
-    Source: 'src/work_curl/kernel.rs', lines 13:0-24:1 -/
+/-- [max::strided::dot]:
+    Source: 'src/strided.rs', lines 1:0-12:1 -/
 @[reducible]
-def work_curl.kernel.dot
+def strided.dot
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) :
   Result Std.I128
   := do
-  work_curl.kernel.dot_loop coefficients start stride weights 0#i128 0#usize
+  strided.dot_loop coefficients start stride weights 0#i128 0#usize
 
 /-- [max::contact_heat::kernel::equation_matches]:
     Source: 'src/contact_heat/kernel.rs', lines 6:0-21:1 -/
@@ -69,8 +69,8 @@ def contact_heat.kernel.equation_matches
   (required : Std.I128) :
   Result Bool
   := do
-  let left ← work_curl.kernel.dot left_laplacian 0#usize 1#usize right_witness
-  let right ← work_curl.kernel.dot right_laplacian 0#usize 1#usize left_witness
+  let left ← strided.dot left_laplacian 0#usize 1#usize right_witness
+  let right ← strided.dot right_laplacian 0#usize 1#usize left_witness
   let i ← lift (UScalar.hcast .I128 right_capacitance)
   let left1 ← left * i
   let i1 ← lift (UScalar.hcast .I128 left_capacitance)

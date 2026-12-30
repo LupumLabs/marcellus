@@ -73,7 +73,7 @@ pub struct FaceInterval {
     pub hi: i128,
 }
 
-/// Verified summary returned by [`verify_miranda_face_degree`].
+/// Verified degree from [`MirandaDegreeReceipt::summary`](super::super::MirandaDegreeReceipt::summary).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MirandaDegreeSummary {
     /// Exact integer determinant `det(P) != 0` of the linear preconditioner `P`.
@@ -410,7 +410,7 @@ pub const fn verify_interval_jacobian_det_sign(
     }
 }
 
-/// Input contract for [`verify_current_persistence_bar_threshold`].
+/// Input contract for [`verify_current_persistence_bar_threshold`](super::super::verify_current_persistence_bar_threshold).
 ///
 /// Represents observed discrete Yee-curl squared-current (`|J|^2`) superlevel bar
 /// `[death_sq, birth_sq]` (`birth_sq_num / bar_den`, `death_sq_num / bar_den`), an independently

@@ -1,0 +1,15 @@
+= SYNTH-12 deterministic macro-prior location qualification
+
+This arm isolates deterministic next-token learning from stochastic uncertainty.
+It retains the accepted macro-attention source, 96 training excerpts, all 32
+teacher-forced suffix targets, the fixed nine-cell holdout, and the 32-token
+autoregressive evaluation extent from `synth12-haar-macro-prior`.
+
+The sole model change is `--learning-contract deterministic-location`. Training
+uses mean squared location error. The checkpoint cannot sample, evaluation accepts
+no sample seeds, and token diagnostics contain location and emitted-token error
+without likelihood or scale fields.
+
+Qualify location only if the teacher-forced position curve improves materially and
+the deterministic rollout escapes the near-silent central-code attractor on the
+unchanged audio controls. This arm makes no stochastic calibration claim.

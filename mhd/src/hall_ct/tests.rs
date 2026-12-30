@@ -63,7 +63,7 @@ fn r1(m: &M, x: &[f64], y: &[f64], l: HallCtLimits) -> StepRes {
 fn ok2(m: &M, x: &[f64], dt: f64, y: &[f64], l: HallCtLimits, e: [f64; 2]) -> R {
     let (s, r) = ry(m, x, dt, y, l).unwrap();
     eq2(&s, e[0], e[1]);
-    assert_eq!((r.max_faraday_residual, r.energy_defect), (0.0, 0.0));
+    assert_eq!((r.max_faraday_residual(), r.energy_defect()), (0.0, 0.0));
     r
 }
 fn o1(m: &M, x: &[f64], y: &[f64], l: HallCtLimits, e: [f64; 2]) -> R {
@@ -114,6 +114,34 @@ fn default_limits() -> HallCtLimits {
 }
 
 #[test]
+fn uniform_flux_receipt_preserves_clock_guide_and_hodge_energy() {
+    let model = u1([1; 3]);
+    let field = [1.0, -2.0, 4.0];
+    let mut ws = ws_for(&model);
+    let mut state = HallCtState::new(model, vec![field], -0.25, 0.0).unwrap();
+    let receipt = state
+        .advance(
+            0.125,
+            HallCtControl::default(),
+            lim(2, 0.0, 0.0),
+            &mut ws,
+            &mut HallCtBudget::new(1_000),
+        )
+        .unwrap();
+    assert_eq!(receipt.source_time(), -0.25);
+    assert_eq!(receipt.duration(), 0.125);
+    assert_eq!(receipt.endpoint_time(), -0.125);
+    assert_eq!(receipt.step(), state.step());
+    assert_eq!(receipt.guide_flux(), field);
+    assert_eq!(receipt.midpoint_norm_inf(), 4.0);
+    assert_eq!(receipt.magnetic_energy_before(), 10.5);
+    assert_eq!(receipt.magnetic_energy_after(), 10.5);
+    assert_eq!(receipt.ohmic_dissipation(), 0.0);
+    assert_eq!(receipt.external_work(), 0.0);
+    assert_eq!(receipt.energy_defect(), 0.0);
+}
+
+#[test]
 fn exact_balance_recovers_wide_work_and_ohmic_cancellation() {
     let a = p2(100) + p2(48);
     let before = vec![[a, 1.0, 0.0], [-a, -1.0, 0.0]];
@@ -133,13 +161,13 @@ fn exact_balance_recovers_wide_work_and_ohmic_cancellation() {
             )
             .unwrap();
             assert_eq!(state.flux(), before.as_slice());
-            assert_eq!(receipt.iterations, 1);
+            assert_eq!(receipt.iterations(), 1);
             assert_eq!(
-                (receipt.max_faraday_residual, receipt.energy_defect),
+                (receipt.max_faraday_residual(), receipt.energy_defect()),
                 (0.0, 0.0)
             );
-            assert_eq!(receipt.external_work, receipt.ohmic_dissipation);
-            assert!(receipt.ohmic_dissipation > 0.0);
+            assert_eq!(receipt.external_work(), receipt.ohmic_dissipation());
+            assert!(receipt.ohmic_dissipation() > 0.0);
         }
         err_e(run(
             &model,
@@ -181,8 +209,8 @@ fn exact_balance_replay_reserves_receipt_credits() {
                 &mut budget,
             )
             .unwrap();
-        assert_eq!(prepared.receipt().energy_defect, 0.0);
-        assert_eq!(prepared.receipt().iterations, 1);
+        assert_eq!(prepared.receipt().energy_defect(), 0.0);
+        assert_eq!(prepared.receipt().iterations(), 1);
         assert_eq!(budget.remaining(), 0);
     }
 }
@@ -251,8 +279,8 @@ fn exact_balance_replay_preserves_retry_budget_when_zero_is_excluded() {
             &mut budget,
         )
         .unwrap();
-    assert_eq!(receipt.iterations, 2);
-    assert_eq!(receipt.energy_defect, 0.0);
+    assert_eq!(receipt.iterations(), 2);
+    assert_eq!(receipt.energy_defect(), 0.0);
     eq2(&state, 0.0, 0.0);
 }
 
@@ -274,7 +302,7 @@ fn exact_balance_replay_preserves_retry_budget_when_zero_is_possible() {
             &mut budget,
         )
         .unwrap();
-    assert_eq!(receipt.iterations, 2);
+    assert_eq!(receipt.iterations(), 2);
     assert_eq!(budget.remaining(), 0);
 }
 
@@ -315,9 +343,9 @@ fn model_validation_whistler_dispersion_and_energy_balance() {
     let (ctrl0, dl) = (HallCtControl::default(), default_limits());
     for step in 1..=20 {
         let r = state.advance(dt, ctrl0, dl, &mut ws, &mut budget).unwrap();
-        assert_eq!(r.step, step);
-        assert!(r.max_divergence <= 1e-14 && r.energy_defect.abs() <= 1e-13);
-        assert!((r.magnetic_energy_after - e0).abs() <= 1e-12);
+        assert_eq!(r.step(), step);
+        assert!(r.max_divergence() <= 1e-14 && r.energy_defect().abs() <= 1e-13);
+        assert!((r.magnetic_energy_after() - e0).abs() <= 1e-12);
     }
     let theta = TAU / (nz as f64);
     let kz = 2.0 * (0.5 * theta).sin() / 0.5;
@@ -346,8 +374,8 @@ fn model_validation_whistler_dispersion_and_energy_balance() {
     let r = s
         .advance(0.02, ctrl, dl, &mut ws_for(&m334), &mut budget)
         .unwrap();
-    assert!(r.ohmic_dissipation > 0.0 && r.external_work.abs() > 0.0);
-    assert!(r.energy_defect.abs() <= 1e-12 && r.max_divergence <= 1e-14);
+    assert!(r.ohmic_dissipation() > 0.0 && r.external_work().abs() > 0.0);
+    assert!(r.energy_defect().abs() <= 1e-12 && r.max_divergence() <= 1e-14);
 }
 
 #[test]
@@ -361,7 +389,7 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
         .prepare(0.02, no_ctrl, dl, &mut ws, &mut budget)
         .unwrap();
     assert_eq!(
-        (prep.receipt().step, state.step(), state.flux()),
+        (prep.receipt().step(), state.step(), state.flux()),
         (1, 0, initial.as_slice())
     );
     assert!(budget.spent() > 0);
@@ -437,7 +465,7 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
     err_e(run(&m311, f311, 1.0, Some(&e311), lim(4, 1.5, 0.0)));
     let d2 = HallCtState::new(u1([2, 1, 1]), fx(&[-p2(-54), 1.0]), 0.0, 1.0);
     assert!(matches!(d2, Err(HallCtError::DivergenceExceeded { actual, .. }) if actual > 1.0));
-    let chk0 = |r: R| assert_eq!((r.max_faraday_residual, r.energy_defect), (0.0, 0.0));
+    let chk0 = |r: R| assert_eq!((r.max_faraday_residual(), r.energy_defect()), (0.0, 0.0));
     let (m_irr, m_ru) = (b2([1.1, 1.2, 1.3], 0.0), b2([o_up, o_up, 1.0], 1.0));
     let (ep_p, ep_n) = ([1.0 + eps, 1.0 - eps], [1.0 + eps, -(1.0 + eps)]);
     let (yf, ef) = ([0.0, -(1.0 - eps)], [p2(-104), -p2(-104)]);
@@ -467,18 +495,18 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
     let (m11, h11) = (b2([1.0, 1.0, 1.1], 1.1), [1.1, -1.1]);
     ok2(&m11, &h11, 1.1, &[-2.0, 2.0], l1, h11);
     dnc(run(&mres, fx(&one), 1.0, None, lim(2, 4.0, 0.0)), 8.0);
-    assert_eq!((r_c.iterations, r_o.iterations), (2, 2));
-    assert_eq!((r_u.ohmic_dissipation, r_u.external_work), (8.0, 8.0));
+    assert_eq!((r_c.iterations(), r_o.iterations()), (2, 2));
+    assert_eq!((r_u.ohmic_dissipation(), r_u.external_work()), (8.0, 8.0));
     let (y_tie, l_tie) = ([-p2(-53), p2(-150)], lim(2, p2(-53), p2(-50)));
     let (s_tie, r_tie) = r1(&m112, &one, &y_tie, l_tie).unwrap();
     eq2(&s_tie, ep_n[0], ep_n[1]);
-    assert!(r_tie.max_faraday_residual <= p2(-53));
+    assert!(r_tie.max_faraday_residual() <= p2(-53));
     let (x5, y5) = ([b511, b511, 1.5, 1.0], [0.0, -b511, 0.0, -1.0]);
     assert_eq!(
         r1(&m4, &x5, &y5, lim(4, b511, 0.75))
             .unwrap()
             .1
-            .external_work,
+            .external_work(),
         -0.5
     );
     let mh = bm([1, 1, 4], [1.0; 3], 1.0, 0.0);
@@ -501,7 +529,11 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
     ] {
         let (s, r) = ry(m, &z2, dt, y, l).unwrap();
         assert_eq!(
-            (r.magnetic_energy_after, r.external_work, r.energy_defect),
+            (
+                r.magnetic_energy_after(),
+                r.external_work(),
+                r.energy_defect()
+            ),
             (exp, exp, 0.0)
         );
         if exp == p2(848) {
@@ -509,7 +541,7 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
         }
     }
     let rmin = run(&m112, fx(&z2), min_f, None, l1).unwrap().1;
-    assert_eq!(rmin.endpoint_time, min_f);
+    assert_eq!(rmin.endpoint_time(), min_f);
     chk0(rmin);
     chk0(run1(&m112, fx(&z2), Some(&[[0.0, 1.0, b1023]; 2]), l1).1);
     let mrel = b2([p2(-536), p2(255), p2(255)], 1.0);
@@ -517,10 +549,10 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
     assert_eq!(srel.flux(), &[[0.0; 3]; 2]);
     let p1k = p2(1000);
     assert_eq!(
-        (rrel.magnetic_energy_before, rrel.ohmic_dissipation),
+        (rrel.magnetic_energy_before(), rrel.ohmic_dissipation()),
         (p1k, p1k)
     );
-    assert_eq!(rrel.energy_defect, 0.0);
+    assert_eq!(rrel.energy_defect(), 0.0);
     let (a500, d530) = (p2(500), p2(-530));
     let e_sep = [
         [0.0; 3],
@@ -536,9 +568,14 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
     chk0(r1(&m113, &[9.0, -9.0], &[-2.0, 2.0], l1).unwrap().1);
     let (x16, y16) = ([b511, 0.0, 0.0, 0.0], [0.0, -b511, 0.0, 0.25]);
     let rw16 = r1(&m4, &x16, &y16, l2).unwrap().1;
-    assert_eq!(rw16.external_work, 0.0625);
+    assert_eq!(rw16.external_work(), 0.0625);
     chk0(rw16);
-    let chk_e = |r: R, v| assert_eq!((r.magnetic_energy_before, r.magnetic_energy_after), (v, v));
+    let chk_e = |r: R, v| {
+        assert_eq!(
+            (r.magnetic_energy_before(), r.magnetic_energy_after()),
+            (v, v)
+        )
+    };
     let m111 = bm([1, 1, 1], [2.0, o_up, 1.0_f64.next_down()], 0.0, 0.0);
     chk_e(run1(&m111, fx(&[p2(512)]), None, l1).1, f64::MAX);
     assert_eq!(
@@ -552,7 +589,7 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
     let mut e_bnd = [[0.0; 3]; 4];
     (e_bnd[0][1], e_bnd[1][2], e_bnd[2][1]) = (p2(-55), -p2(-112), 1.0);
     let r_bnd = run1(&m122, z4, Some(&e_bnd), lim(1, 1.0, 0.0)).1;
-    assert!(r_bnd.max_faraday_residual <= 1.0 && r_bnd.energy_defect == 0.0);
+    assert!(r_bnd.max_faraday_residual() <= 1.0 && r_bnd.energy_defect() == 0.0);
     let (m119, f400) = (bm([1, 1, 9], [1.0, 1.0, 3.0], 0.0, 1.0), p2(400));
     let mut e119 = [[0.0; 3]; 9];
     e119[0][1] = f400;
@@ -584,7 +621,7 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
         .advance(1.0 + eps, no_ctrl, l_z, &mut w_p1, &mut b_p1)
         .unwrap();
     chk0(r_z);
-    assert_eq!(r_z.ohmic_dissipation, 0.0);
+    assert_eq!(r_z.ohmic_dissipation(), 0.0);
     let m222_r = bm([2, 2, 2], [1.0, 5.0, 10.0], 0.0, 1.0);
     let sg = |i| {
         if m222_r.coordinates(i).unwrap().iter().sum::<usize>() % 2 == 0 {
@@ -625,7 +662,7 @@ fn prepare_rollback_cancellation_budget_and_exact_arithmetic_gates() {
         state
             .advance(0.02, no_ctrl, dl, &mut ws, &mut budget)
             .unwrap()
-            .step,
+            .step(),
         1
     );
 }
@@ -731,10 +768,10 @@ fn diagnostics_field_view_evaluate_and_snapshots() {
     assert_eq!(eval.diagnostics, state.diagnostics().unwrap());
     assert_eq!(eval.fields, state.field_view().unwrap());
     assert_eq!(eval.diagnostics.step, 1);
-    assert_eq!(eval.diagnostics.time, receipt.endpoint_time);
+    assert_eq!(eval.diagnostics.time, receipt.endpoint_time());
     assert_eq!(
         eval.diagnostics.magnetic_energy,
-        receipt.magnetic_energy_after
+        receipt.magnetic_energy_after()
     );
     assert!(eval.diagnostics.fluctuation_energy > 0.0);
     assert!(eval.diagnostics.fluctuation_energy < eval.diagnostics.magnetic_energy);
@@ -973,7 +1010,7 @@ fn diagnostics_field_view_evaluate_and_snapshots() {
             &mut term_budget,
         )
         .unwrap();
-    assert_eq!(last_rcpt.step, u64::MAX);
+    assert_eq!(last_rcpt.step(), u64::MAX);
     let term_snap = penult_state.snapshot().unwrap();
     assert_eq!(term_snap.step, u64::MAX);
     let mut restored_term =
@@ -1087,14 +1124,14 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
 
     // Anderson converges in strictly fewer iterations to the same physical endpoint.
     assert!(
-        r_a.iterations < r_p.iterations,
+        r_a.iterations() < r_p.iterations(),
         "expected Anderson ({}) < Picard ({})",
-        r_a.iterations,
-        r_p.iterations
+        r_a.iterations(),
+        r_p.iterations()
     );
-    assert!(r_a.max_faraday_residual <= 1e-13);
-    assert!(r_a.max_divergence <= 1e-13);
-    assert!(r_a.energy_defect.abs() <= 1e-12);
+    assert!(r_a.max_faraday_residual() <= 1e-13);
+    assert!(r_a.max_divergence() <= 1e-13);
+    assert!(r_a.energy_defect().abs() <= 1e-12);
     let diff = s_aa
         .flux()
         .iter()
@@ -1222,8 +1259,8 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
         let r8 = s8
             .advance(0.125, HallCtControl::default(), lim8, &mut ws8, &mut b8)
             .unwrap();
-        assert!(r8.max_faraday_residual <= 1e-12);
-        assert!(r8.energy_defect.abs() <= 1e-12);
+        assert!(r8.max_faraday_residual() <= 1e-12);
+        assert!(r8.energy_defect().abs() <= 1e-12);
     }
 
     // Regression: budget exhaustion inside Anderson MGS2 reorthogonalization bills
@@ -1261,7 +1298,7 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_sr,
         )
         .unwrap();
-    assert!(r_sr.max_faraday_residual <= lim_sr.faraday_residual);
+    assert!(r_sr.max_faraday_residual() <= lim_sr.faraday_residual);
 
     // Extreme-exponent scaling (2^-500) works cleanly with Anderson without underflow.
     let m_ext = bm([1, 1, 4], [1.0; 3], 0.0, 0.2);
@@ -1291,7 +1328,7 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_ext,
         )
         .unwrap();
-    assert!(r_ext.max_faraday_residual <= lim_ext.faraday_residual);
+    assert!(r_ext.max_faraday_residual() <= lim_ext.faraday_residual);
 
     // Regression: Anderson proposal whose f64 rounding under a large guide flux violates
     // limits.divergence falls back cleanly to divergence-free Picard.
@@ -1323,8 +1360,8 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_chk,
         )
         .unwrap();
-    assert_eq!(r_chk.max_divergence, 0.0);
-    assert!(r_chk.max_faraday_residual <= lim_chk.faraday_residual);
+    assert_eq!(r_chk.max_divergence(), 0.0);
+    assert!(r_chk.max_faraday_residual() <= lim_chk.faraday_residual);
 
     // Regression: rounded Anderson proposal repeating the preceding iterate breaks
     // the 2-cycle by resetting Anderson history and falling back to Picard.
@@ -1349,8 +1386,8 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_cyc,
         )
         .unwrap();
-    assert_eq!(r_cyc.max_divergence, 0.0);
-    assert!(r_cyc.max_faraday_residual <= lim_cyc.faraday_residual);
+    assert_eq!(r_cyc.max_divergence(), 0.0);
+    assert!(r_cyc.max_faraday_residual() <= lim_cyc.faraday_residual);
 
     // Regression: Anderson normalization preserves subnormal rounding at shift -1075.
     let m_mix = bm([1, 1, 4], [1.0; 3], 0.0, 1.0);
@@ -1381,7 +1418,7 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_mix,
         )
         .unwrap();
-    assert!(r_mix.max_faraday_residual <= lim_mix.faraday_residual);
+    assert!(r_mix.max_faraday_residual() <= lim_mix.faraday_residual);
 
     // Regression: preserving prev_x across Anderson resets breaks a 2-cycle in the
     // damped Picard fallback by triggering the undamped retry.
@@ -1411,8 +1448,8 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_cyc4,
         )
         .unwrap();
-    assert_eq!(r_cyc4.max_divergence, 0.0);
-    assert!(r_cyc4.max_faraday_residual <= lim_cyc4.faraday_residual);
+    assert_eq!(r_cyc4.max_divergence(), 0.0);
+    assert!(r_cyc4.max_faraday_residual() <= lim_cyc4.faraday_residual);
 
     // Regression: undamped Picard fallback returning to a pre-Anderson iterate resets
     // Anderson history and continues instead of falsely terminating as a Picard 2-cycle.
@@ -1441,8 +1478,8 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_und,
         )
         .unwrap();
-    assert_eq!(r_und.max_divergence, 0.0);
-    assert!(r_und.max_faraday_residual <= lim_und.faraday_residual);
+    assert_eq!(r_und.max_divergence(), 0.0);
+    assert!(r_und.max_faraday_residual() <= lim_und.faraday_residual);
 
     // Regression: preserving compensated residual limbs in Anderson history recovers
     // sub-ulp residual differences under tiny relaxation (2^-60) in one update.
@@ -1469,8 +1506,8 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_sub,
         )
         .unwrap();
-    assert_eq!(r_sub.max_divergence, 0.0);
-    assert!(r_sub.max_faraday_residual <= lim_sub.faraday_residual);
+    assert_eq!(r_sub.max_divergence(), 0.0);
+    assert!(r_sub.max_faraday_residual() <= lim_sub.faraday_residual);
     assert!((s_sub.flux()[0][0] - 0.5).abs() <= 1e-12);
     assert!((s_sub.flux()[1][0] + 0.5).abs() <= 1e-12);
 
@@ -1500,8 +1537,8 @@ fn scaled_anderson_acceleration_converges_faster_and_handles_extremes() {
             &mut b_mix6,
         )
         .unwrap();
-    assert_eq!(r_mix6.max_divergence, 0.0);
-    assert!(r_mix6.max_faraday_residual <= lim_mix6.faraday_residual);
+    assert_eq!(r_mix6.max_divergence(), 0.0);
+    assert!(r_mix6.max_faraday_residual() <= lim_mix6.faraday_residual);
 }
 
 proptest! {
@@ -1542,6 +1579,7 @@ proptest! {
     }
 }
 
+mod arith;
 mod directional;
 mod foundations;
 mod layer;

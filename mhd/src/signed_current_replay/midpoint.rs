@@ -1,4 +1,9 @@
-//! Bounded midpoint heat verification for the signed endpoint of an accepted step.
+//! Bounded midpoint heat verification for a signed current snapshot.
+//!
+//! Snapshots built via [`crate::StepReceipt::midpoint_replay`] are bound directly to a live
+//! accepted quasi-static step. Snapshots built directly via [`MidpointModel::from_exact`]
+//! verify heat bounds conditional on the caller-supplied exact topology, currents, resistances,
+//! and units; linking those operands to a live accepted step is the caller's obligation.
 
 use std::{error::Error, fmt, num::NonZeroU64};
 
@@ -9,6 +14,26 @@ mod kernel;
 pub use kernel::Face as MidpointFace;
 
 impl MidpointFace {
+    /// Construct an exact midpoint face joining two distinct cells with positive resistance.
+    ///
+    /// Returns `None` when `tail == head`.
+    pub const fn new(
+        tail: usize,
+        head: usize,
+        current: i64,
+        resistance: NonZeroU64,
+    ) -> Option<Self> {
+        if tail == head {
+            return None;
+        }
+        Some(Self {
+            tail,
+            head,
+            j: current,
+            r: resistance.get(),
+        })
+    }
+
     /// Tail and head cell in the accepted step's native order.
     pub const fn endpoints(&self) -> (usize, usize) {
         (self.tail, self.head)
@@ -195,7 +220,11 @@ pub(crate) struct FaceInput {
     pub(crate) current: f64,
 }
 
-/// An immutable, bounded snapshot of the accepted signed current, material and duration.
+/// An immutable, bounded exact snapshot of signed face currents, resistances, and duration.
+///
+/// Use [`crate::StepReceipt::midpoint_replay`] to bind a snapshot directly from an accepted
+/// quasi-static step, or [`Self::from_exact`] to construct one from independently supplied
+/// exact integer operands.
 #[derive(Debug)]
 pub struct MidpointModel {
     faces: Vec<MidpointFace>,
@@ -204,6 +233,61 @@ pub struct MidpointModel {
 }
 
 impl MidpointModel {
+    /// Construct a midpoint heat verifier directly from caller-supplied exact integer faces
+    /// and units.
+    ///
+    /// Trust boundary: this Tier-1 constructor performs no floating-point decoding and cannot
+    /// establish that the supplied faces, currents, resistances, or duration match any live
+    /// accepted step. Verification results are conditional on the caller's independent proof
+    /// of correspondence; for live quasi-static steps, prefer
+    /// [`crate::StepReceipt::midpoint_replay`].
+    ///
+    /// Enforces `limits`, valid distinct cell endpoints, positive face resistances, and the
+    /// canonical odd `units.duration_significand` invariant (returning [`MidpointError::Duration`]
+    /// if `units.duration_significand` is even).
+    pub fn from_exact(
+        cells: usize,
+        faces: Vec<MidpointFace>,
+        units: MidpointUnits,
+        limits: ReplayLimits,
+    ) -> Result<Self, MidpointError> {
+        for (dimension, count, limit) in [
+            (ReplayDimension::Faces, faces.len(), limits.faces),
+            (ReplayDimension::Cells, cells, limits.cells),
+            (ReplayDimension::Owners, cells, limits.owners),
+        ] {
+            if count > limit {
+                return Err(ReplayError::LimitExceeded {
+                    dimension,
+                    count,
+                    limit,
+                }
+                .into());
+            }
+        }
+        if units.duration_significand.get().is_multiple_of(2) {
+            return Err(MidpointError::Duration);
+        }
+        for (index, face) in faces.iter().enumerate() {
+            for cell in [face.tail, face.head] {
+                if cell >= cells {
+                    return Err(ReplayError::InvalidCell { face: index, cell }.into());
+                }
+            }
+            if face.tail == face.head {
+                return Err(MidpointError::Topology { face: index });
+            }
+            if face.r == 0 {
+                return Err(MidpointError::ResistanceUnits { face: index });
+            }
+        }
+        Ok(Self {
+            faces,
+            cells,
+            units,
+        })
+    }
+
     pub(crate) fn bind(
         cells: usize,
         source: impl ExactSizeIterator<Item = Result<FaceInput, MidpointError>>,
@@ -298,8 +382,10 @@ impl MidpointModel {
     /// Verify that the minimum-resistance-energy conservation repair yields heat within all bounds.
     ///
     /// Bounds are closed, in the snapshot's heat unit. The midpoint is an enclosure center.
-    /// Replay checks feasibility against the accepted current, the exact gradient equation,
-    /// and containment of the midpoint enclosure. Work is linear in faces and cells.
+    /// Replay checks feasibility against the snapshot's signed current, the exact gradient equation,
+    /// and containment of the midpoint enclosure. For models constructed via [`Self::from_exact`],
+    /// this guarantee is conditional on the caller-supplied operands; live-step correspondence is
+    /// established by [`crate::StepReceipt::midpoint_replay`]. Work is linear in faces and cells.
     ///
     /// # Errors
     ///

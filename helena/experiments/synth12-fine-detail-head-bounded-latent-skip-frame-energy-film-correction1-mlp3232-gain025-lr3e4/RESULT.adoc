@@ -1,0 +1,133 @@
+= Result: latent-boundary FiLM reverses tracking and collapses responsiveness
+
+Run date:: 2026-07-18
+Git revision:: `5ded9c0d2753d9111ada8749070011316e188c70`
+Projection evaluation date:: 2026-07-18
+Projection evaluation revision:: `806591739193c7eabc89206a45b6a8de933f5ff0`
+Backend:: WGPU
+Recipe:: `sha256:78bb3b2cf60216830c7434f732cad626420a4ecd4574f57c161cb6215949be9b`
+Config:: `sha256:8955c6b5be918fc2172deda9b1025b848bd26a9261191069c837f4e9ca95dea3`
+
+== Outcome
+
+Training completed all 1152 steps in `1301.6s` and published the final
+checkpoint as best. Epoch mean loss improved `16.33951 -> 11.48023 ->
+8.94552`; final loss was `5.84464`. Near-silent windows produced finite loss
+spikes up to `297.47` in epoch two and `191.98` in epoch three. Ordinary-window
+loss recovered without intervention and no optimizer step failed closed.
+
+The ordinary fine-detail and uncentered skip-correction L1 metrics remained
+numerically equal at all 12 diagnostic samples, as required by their algebra.
+Their final values were `0.101723` and their means were `0.04038783`.
+Frame-centered correction remained exactly disabled. The final KL was
+`71.15365` at beta `0.0001`.
+
+The provenance-pinned evaluator reran the step-1152 best checkpoint against the
+same three input digests, 384-window denominator, and six exported pairs. Its
+schema and denominator publication gate passed, both completion markers exist,
+and no failure marker was written. The published projection report digest is
+`sha256:d8c6f7fc824de0750e89e3f561c595d0c597317bbdb1eb9beaf993c4a9965d78`.
+
+== Matched reconstruction
+
+Active rank remained `6/16` over 144,000 observations. Compared with the
+concatenative `frame_energy` correction arm, mean reconstruction RMS decreased
+`0.02724385 -> 0.02527420`; mean reconstruction-to-original ratio improved
+`3.8680x -> 3.5900x`, and error-to-original ratio improved `4.0192x ->
+3.7337x`, each by about `7%`. Mean SI-SNR improved `-46.33 -> -36.19 dB`.
+
+Those scalar gains did not preserve input response. Mean spectral loss worsened
+`7.20771 -> 7.49749`. Energy tracking reversed from `+0.94864` to `-0.91687`,
+and spectral tracking reversed from `+0.48719` to `-0.57744`. Reconstruction
+RMS range across the six pairs collapsed from `1.0712e-4` (`0.393%` of its
+mean) to `2.2973e-6` (`0.0091%`). The decoder therefore became less responsive
+to the matched inputs despite modest aggregate reconstruction improvements.
+
+== Latent-skip attribution
+
+Surviving fine-detail RMS increased `0.00116839 -> 0.00264113` (`2.26x`). The
+learned skip effect increased `0.000099432 -> 0.000134108` (`1.35x`), while
+its share of surviving fine detail decreased `0.0851x -> 0.0508x`. Learned
+effective gain increased `0.00680423 -> 0.00838378`, from `2.7217%` to
+`3.3535%` of the configured maximum.
+
+The learned effect became effectively input-invariant: relative range fell
+`0.289% -> 0.0090%`, and source-RMS correlation reversed `+0.971 -> -0.921`.
+Additive reconstruction residuals remained below `6.50e-10` RMS, so this is not
+an attribution decomposition error.
+
+== Projection counterfactual and decomposition
+
+Positive maximum gain produced mean effect RMS `0.00399485`, `1.095x` the
+concatenative arm, but only `0.0090%` relative range versus `0.289%`. The
+weight-only counterfactual grew `0.000804875 -> 0.00156581`; its relative range
+fell `0.466% -> 0.119%` and source-RMS correlation reversed `+0.948 -> -0.955`.
+
+The temporally centered weight-only effect grew `0.000097888 -> 0.000124716`,
+but relative range collapsed `4.169% -> 0.101%` and correlation fell `+0.605
+-> -0.070`. The bias-only counterfactual remained dominant at mean RMS
+`0.00385123`, with effectively zero range. Separating energy through
+latent-boundary FiLM did not make the bounded latent-skip projection more
+specific; it made every measured projection component less responsive.
+
+== Decision
+
+Reject this `frame_energy_film` arm. The approximately `7%` reconstruction-ratio
+improvement, `10.15 dB` SI-SNR improvement, and larger fine-detail signal do not
+offset reversed energy and spectral tracking or the more than `30x` loss of
+relative variation in the forced projection. Do not sweep FiLM width, gain,
+correction weight, learning rate, clipping, bias, or frame centering from this
+result.
+
+This experiment falsifies identity-initialized latent-boundary frame-energy
+FiLM under the matched training recipe. The original report did not establish
+whether the FiLM projection learned a harmful control or was ignored while
+another path collapsed. The same-checkpoint diagnostic below closes that gap.
+
+== FiLM attribution diagnostic
+
+The provenance-pinned `evaluate-film.command` completed from revision
+`3a9a6639` against the original step-1152 checkpoint, recipe, config, three
+input digests, 384-window denominator, and six pairs. Both completion markers
+exist, no failure marker was written, and the published report digest is
+`sha256:3ca0c328072c4102c3b061b7b6a0ffae208fe1dab37e85bfd8f7303bacc7d5cb`.
+The evaluator's exact schema, shape, finiteness, nullable-ratio, source-state,
+and waveform-decomposition gates passed.
+
+The FiLM identity ablation is even flatter than the checkpoint output.
+Without FiLM, waveform RMS had mean `0.02536758` and relative range `0.00377%`,
+versus `0.02527420` and `0.00909%` with trained FiLM. Source-RMS correlation
+was `-0.500` without FiLM and `-0.917` with it. The conditioning features did
+not cause an otherwise responsive decoder to collapse; they add a small amount
+of response to a decoder that is already effectively invariant.
+
+The total FiLM waveform effect had mean RMS `0.000570760`, `2.258%` of final
+waveform RMS, `2.159%` relative range, and `0.976` source-RMS correlation. Its
+zero-feature component had mean RMS `0.000558283`, only `0.0128%` relative
+range, and averaged `97.82%` of the total-effect RMS. The feature-dependent
+remainder had mean RMS only `0.0000163473`, `0.06468%` of final waveform RMS
+and `2.859%` of total-effect RMS, but it had `93.00%` relative range and `0.99974`
+source-RMS correlation. The exact effects telescope with maximum additive
+residual `8.82e-13` RMS.
+
+The latent-space modulation tells the same story. Zero-feature scale-delta RMS
+was `0.0329386`, versus `0.000853931` for the feature-dependent delta
+(`38.6x` larger). Zero-feature shift RMS was `0.00250286`, versus
+`0.000142038` for the feature-dependent shift (`17.6x` larger). Both
+feature-dependent values had about `93.6%` relative range and `0.99999`
+source-RMS correlation, while the zero-feature values were exactly constant
+across pairs.
+
+The diagnostic establishes that the trained feature response is small and
+strongly source-dependent; its RMS magnitude cannot establish beneficial or
+harmful signed alignment. The checkpoint output is more negatively correlated
+with source RMS than the identity ablation, so the current composition remains
+rejected. An input-independent FiLM response dominates a decoder whose base
+output is already invariant. This evidence does not justify abandoning explicit
+frame energy because the matched concatenative arm retained strong energy and
+spectral tracking. The next architecture decision is whether to move the same
+identity-initialized control to the post-upsampling decoder-body/head boundary
+for one matched arm, preserving the conditioning source and training policy so
+boundary placement is the only behavioral lever. That arm must measure signed
+energy and spectral alignment, not infer direction from effect magnitude. Do not
+sweep the current latent-boundary FiLM projection or its optimizer settings.

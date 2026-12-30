@@ -5,16 +5,19 @@
 use std::collections::HashSet;
 use std::fmt::Debug;
 
-use navier::barrier::{Pair, Scalar};
-use navier::residue_sign::{Modulus, Scale, Sign};
-use navier_arith::unit_sign::{UNIT_SIGN_COEFFICIENTS, UnitPoint};
-use navier_core::{CanonicalId, OwnerCounters, Verdict, WorkBudget, WorkUsage};
+use hce::{CanonicalId, OwnerCounters, Verdict, WorkBudget, WorkUsage};
 use navier_env::*;
-use num_rational::BigRational;
-use num_traits::Signed;
 use proptest::collection::vec;
 use proptest::prelude::{Just, Strategy, prop_oneof};
 use proptest::test_runner::{Config, TestRunner};
+#[cfg(feature = "certificates")]
+use {
+    navier::barrier::{Pair, Scalar},
+    navier::residue_sign::{Modulus, Scale, Sign},
+    navier_arith::unit_sign::{UNIT_SIGN_COEFFICIENTS, UnitPoint},
+    num_rational::BigRational,
+    num_traits::Signed,
+};
 
 /// What the laws need to know about one environment.
 trait Domain {
@@ -369,7 +372,7 @@ fn interleaving_law<D: Domain>() {
 }
 
 macro_rules! laws {
-    ($($module:ident: $domain:ty),* $(,)?) => {
+    ($task_ids:ident; $($module:ident: $domain:ty),* $(,)?) => {
         $(mod $module {
             use super::*;
 
@@ -400,7 +403,7 @@ macro_rules! laws {
         })*
 
         /// Four task identities from every fixture.
-        fn all_task_ids() -> Vec<CanonicalId> {
+        fn $task_ids() -> Vec<CanonicalId> {
             let mut ids = Vec::new();
             $(for seed in 0..4 {
                 let task = <$domain>::episode(seed).task;
@@ -412,12 +415,18 @@ macro_rules! laws {
 }
 
 laws! {
+    film_task_ids;
+    film: FilmDomain,
+}
+
+#[cfg(feature = "certificates")]
+laws! {
+    certificate_task_ids;
     unit_sign_proof: UnitSignProof,
     unit_sign_refutation: UnitSignRefutation,
     action: ActionDomain,
     action_medium: ActionDomain<1>,
     action_hard: ActionDomain<2>,
-    film: FilmDomain,
     residue_sign: ResidueSignDomain,
     observation: ObservationDomain,
     observation_medium: ObservationDomain<1>,
@@ -451,21 +460,29 @@ where
 #[test]
 fn identities_and_receipts_do_not_cross_domains() {
     run_on_worker_stack(|| {
-        let ids = all_task_ids();
-        let distinct: std::collections::HashSet<_> = ids.iter().collect();
+        let ids = film_task_ids();
+        #[cfg(feature = "certificates")]
+        let ids = [ids, certificate_task_ids()].concat();
+        let distinct: HashSet<_> = ids.iter().collect();
         assert_eq!(distinct.len(), ids.len());
 
+        #[cfg(feature = "certificates")]
         only_own_id_pays::<UnitSignProof, _, _, _, _>(&ids);
+        #[cfg(feature = "certificates")]
         only_own_id_pays::<UnitSignRefutation, _, _, _, _>(&ids);
         only_own_id_pays::<FilmDomain, _, _, _, _>(&ids);
+        #[cfg(feature = "certificates")]
         only_own_id_pays::<ResidueSignDomain, _, _, _, _>(&ids);
+        #[cfg(feature = "certificates")]
         only_own_id_pays::<ObservationDomain, _, _, _, _>(&ids);
+        #[cfg(feature = "certificates")]
         only_own_id_pays::<BarrierDomain, _, _, _, _>(&ids);
     })
     .unwrap();
 }
 
 /// One batch item is one step of a fresh environment under the item's budget.
+#[cfg(feature = "certificates")]
 fn batch_is_one_step<D: Domain>(
     batch: impl Fn(Task<D>, Action<D>, WorkBudget) -> StepOutcome<View<D>, Outcome<D>>,
 ) {
@@ -476,6 +493,7 @@ fn batch_is_one_step<D: Domain>(
     }
 }
 
+#[cfg(feature = "certificates")]
 #[test]
 fn single_step_batches_match_stepping() {
     run_on_worker_stack(|| {
@@ -586,6 +604,7 @@ macro_rules! binary_domain {
     };
 }
 
+#[cfg(feature = "certificates")]
 fn unit_sign_env(task: UnitSignTask, budget: WorkBudget) -> UnitSignEnv {
     let config = UnitSignEnvConfig {
         budget,
@@ -594,6 +613,7 @@ fn unit_sign_env(task: UnitSignTask, budget: WorkBudget) -> UnitSignEnv {
     UnitSignEnv::new(task, config)
 }
 
+#[cfg(feature = "certificates")]
 fn unit_sign_hostile(task: &UnitSignTask) -> Vec<UnitSignAction> {
     let point = |numerator, denominator| UnitPoint {
         numerator,
@@ -635,8 +655,10 @@ fn unit_sign_hostile(task: &UnitSignTask) -> Vec<UnitSignAction> {
     ]
 }
 
+#[cfg(feature = "certificates")]
 struct UnitSignProof;
 
+#[cfg(feature = "certificates")]
 impl Domain for UnitSignProof {
     binary_domain!(
         UnitSignEnv,
@@ -671,8 +693,10 @@ impl Domain for UnitSignProof {
     }
 }
 
+#[cfg(feature = "certificates")]
 struct UnitSignRefutation;
 
+#[cfg(feature = "certificates")]
 impl Domain for UnitSignRefutation {
     binary_domain!(
         UnitSignEnv,
@@ -737,8 +761,10 @@ impl Domain for FilmDomain {
     }
 }
 
+#[cfg(feature = "certificates")]
 struct ResidueSignDomain;
 
+#[cfg(feature = "certificates")]
 impl Domain for ResidueSignDomain {
     binary_domain!(
         ResidueSignEnv,
@@ -785,8 +811,10 @@ impl Domain for ResidueSignDomain {
 }
 
 /// The domain at difficulty `TIERS[TIER]`.
+#[cfg(feature = "certificates")]
 struct ObservationDomain<const TIER: usize = 0>;
 
+#[cfg(feature = "certificates")]
 impl<const TIER: usize> Domain for ObservationDomain<TIER> {
     binary_domain!(
         ObservationEnv,
@@ -819,8 +847,10 @@ impl<const TIER: usize> Domain for ObservationDomain<TIER> {
     }
 }
 
+#[cfg(feature = "certificates")]
 struct BarrierDomain;
 
+#[cfg(feature = "certificates")]
 impl Domain for BarrierDomain {
     type Env = BarrierEnv;
     const TAG: &'static str = BARRIER_TASK_ID_TAG;
@@ -887,8 +917,10 @@ impl Domain for BarrierDomain {
 }
 
 /// The domain at difficulty `TIERS[TIER]`.
+#[cfg(feature = "certificates")]
 struct ActionDomain<const TIER: usize = 0>;
 
+#[cfg(feature = "certificates")]
 impl<const TIER: usize> Domain for ActionDomain<TIER> {
     type Env = ActionEnv;
     const TAG: &'static str = ACTION_TASK_ID_TAG;
@@ -951,6 +983,7 @@ impl<const TIER: usize> Domain for ActionDomain<TIER> {
     }
 }
 
+#[cfg(feature = "certificates")]
 #[test]
 fn unit_sign_references_settle_every_family() {
     run_on_worker_stack(|| {
@@ -1007,10 +1040,12 @@ fn published_identities_do_not_move() {
         };
     }
     run_on_worker_stack(|| {
+        #[cfg(feature = "certificates")]
         assert_eq!(
             tiers!(generate_unit_sign_task),
             [0x19a21accf0acc7ea, 0xa4a3bd1d58d0da1e, 0x89868cc8638fed0f]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             tiers!(generate_action_task),
             [0x8cfd0bc5678f3e80, 0x82fc0433fef9c5fe, 0xe5428d98c227ff34]
@@ -1019,14 +1054,17 @@ fn published_identities_do_not_move() {
             tiers!(generate_film_task),
             [0xea296ce4930daa99, 0x538e625c9049cc79, 0xe15403c2a495b992]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             tiers!(generate_residue_sign_task),
             [0xc06ea37a5e0c83ae, 0x4edaa0e0b8237d05, 0x351ed8b37955f840]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             tiers!(generate_observation_task),
             [0xf0b454dddb123491, 0xd536df2fb6878d6f, 0x5205fb79fe832958]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             tiers!(generate_barrier_task),
             [0xfe5043c98638522e, 0x07f34edc06821e5e, 0xd6b1fa7486a50e43]
@@ -1038,14 +1076,17 @@ fn published_identities_do_not_move() {
 #[test]
 fn published_prices_do_not_move() {
     run_on_worker_stack(|| {
+        #[cfg(feature = "certificates")]
         assert_eq!(
             prices::<UnitSignProof>(),
             [(40, 6), (12, 1), (29, 1), (0, 0), (29, 2), (5, 61)]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             prices::<UnitSignRefutation>(),
             [(8, 1), (8, 1), (21, 1), (0, 0), (0, 0), (5, 61)]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             prices::<ActionDomain>(),
             [
@@ -1061,10 +1102,12 @@ fn published_prices_do_not_move() {
             prices::<FilmDomain>(),
             [(182, 15456), (0, 0), (20, 2208), (0, 0), (20, 2208)]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             prices::<ResidueSignDomain>(),
             [(32, 1), (32, 1), (2, 0), (2, 0), (22, 0), (14, 0)]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             prices::<ObservationDomain>(),
             [
@@ -1078,6 +1121,7 @@ fn published_prices_do_not_move() {
                 (88, 3)
             ]
         );
+        #[cfg(feature = "certificates")]
         assert_eq!(
             prices::<BarrierDomain>(),
             [(1480, 12), (0, 0), (186, 3), (54, 0), (0, 0), (0, 0)]

@@ -52,8 +52,9 @@ theorem flat_pushforward (h : ℝ) (hh : 0<h) (Z : Point → Tensor) (x : Point)
 theorem flat_corrected (h : ℝ) (hh : 0<h) (Z : Point → Tensor) (x : Point) :
     corrected (constantChart h hh 0) Z x=Z x := by
   have hj : jacobian (constantChart h hh 0) x≠0 := by simp [constant_jacobian]
-  rw [corrected,constant_correction,add_zero,←flat_phi h hh x,
-    uncorrected_representation _ Z x hj,flat_pushforward]
+  have flat := uncorrected_representation _ Z x hj
+  rw [flat_phi, flat_pushforward] at flat
+  rw [corrected, constant_correction, add_zero, flat]
 
 theorem constant_horizontal_block (h : ℝ) (hh : 0<h) (c : ℝ)
     (Z : Point → Tensor) (x : Point) (i j : Fin 2) :
@@ -72,8 +73,7 @@ theorem constant_cross_block (h : ℝ) (hh : 0<h) (c : ℝ)
     (∑ k, (∑ a, A (constantChart h hh c) x i.castSucc a*Z x a k)*
       A (constantChart h hh c) x 2 k)=_
   fin_cases i <;> simp [A,constantChart,jacobian,Fin.sum_univ_succ]
-  all_goals field_simp [hj]
-  all_goals ring
+  all_goals rw [mul_comm _ (1 + c / h), inv_mul_cancel_left₀ hj]
 
 theorem constant_vertical_block (h : ℝ) (hh : 0<h) (c : ℝ)
     (Z : Point → Tensor) (x : Point) (hj : 1+c/h≠0) :
@@ -82,8 +82,7 @@ theorem constant_vertical_block (h : ℝ) (hh : 0<h) (c : ℝ)
     (∑ k, (∑ a, A (constantChart h hh c) x 2 a*Z x a k)*
       A (constantChart h hh c) x 2 k)=_
   simp [A,constantChart,jacobian,Fin.sum_univ_succ]
-  field_simp [hj]
-  ring
+  rw [mul_comm _ (1 + c / h), inv_mul_cancel_left₀ hj]
 
 def affineChart (h : ℝ) (hh : 0<h) (c a b : ℝ) : Chart where
   depth := h
@@ -108,13 +107,14 @@ theorem tilted_depth_positive : 0<jacobian tilted origin := by
 theorem tilted_mixed_hessian : mapHessian tilted origin 0 2=1 ∧
     mapHessian tilted origin 2 0=1 := by
   norm_num [mapHessian,tilted,affineChart]
+  exact ⟨rfl, rfl⟩
 
 theorem mixedSeed_symmetric (x : Point) : (mixedSeed x).transpose=mixedSeed x := by
   ext i j
   fin_cases i <;> fin_cases j <;> rfl
 
 theorem mixedSeed_derivative (x : Point) (i j : Fin 3) :
-    HasFDerivAt (fun y => mixedSeed y i j) 0 x := by
+    HasFDerivAt (𝕜 := ℝ) (fun y => mixedSeed y i j) 0 x := by
   simpa only [mixedSeed] using! hasFDerivAt_const ((mixedSeed x) i j) x
 
 theorem mixedSeed_divergence (x : Point) : tensorDivergence mixedSeed x=0 := by

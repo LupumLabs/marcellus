@@ -90,4 +90,129 @@ def strip.three_layer_strip
         then ok strip.StripVerdict.Feasible
         else ok strip.StripVerdict.Excluded
 
+/-- [max_arith::strip::RadialVerdict]
+    Source: 'crates/max-arith/src/strip.rs', lines 84:0-95:1
+    Visibility: public -/
+@[discriminant isize]
+inductive strip.RadialVerdict where
+| InvalidWidth : strip.RadialVerdict
+| InvalidRadius : strip.RadialVerdict
+| Safe : strip.RadialVerdict
+| Unknown : strip.RadialVerdict
+| Bad : strip.RadialVerdict
+
+/-- [max_arith::strip::radial_strip]:
+    Source: 'crates/max-arith/src/strip.rs', lines 114:0-134:1
+    Visibility: public -/
+def strip.radial_strip
+  (width_num : Std.U32) (width_den : Std.U32) (q_num : Std.U32)
+  (q_den : Std.U32) :
+  Result strip.RadialVerdict
+  := do
+  if width_den = 0#u32
+  then ok strip.RadialVerdict.InvalidWidth
+  else
+    if width_num > width_den
+    then ok strip.RadialVerdict.InvalidWidth
+    else
+      if q_num = 0#u32
+      then ok strip.RadialVerdict.InvalidRadius
+      else
+        if q_num > q_den
+        then ok strip.RadialVerdict.InvalidRadius
+        else
+          let n ← lift (core.convert.num.FromU128U32.from width_num)
+          let d ← lift (core.convert.num.FromU128U32.from width_den)
+          let a ← lift (core.convert.num.FromU128U32.from q_num)
+          let b ← lift (core.convert.num.FromU128U32.from q_den)
+          let i ← 4#u128 * a
+          let i1 ← 1000#u128 * n
+          let i2 ← i1 * b
+          let i3 ← 200#u128 * b
+          let i4 ← i3 + a
+          let i5 ← i4 * d
+          if i2 <= i5
+          then ok strip.RadialVerdict.Safe
+          else
+            if i = b
+            then
+              let i6 ← 4#u128 * n
+              if i6 <= d
+              then ok strip.RadialVerdict.Safe
+              else
+                let i7 ← 100000#u128 * n
+                let i8 ← 25159#u128 * d
+                if i7 >= i8
+                then ok strip.RadialVerdict.Bad
+                else ok strip.RadialVerdict.Unknown
+            else ok strip.RadialVerdict.Unknown
+
+/-- [max_arith::strip::LegendreNode]
+    Source: 'crates/max-arith/src/strip.rs', lines 138:0-141:1
+    Visibility: public -/
+structure strip.LegendreNode where
+  order : Std.U32
+  rank_from_right : Std.U32
+
+/-- [max_arith::strip::spectral_gap_node]:
+    Source: 'crates/max-arith/src/strip.rs', lines 171:0-180:1
+    Visibility: public -/
+def strip.spectral_gap_node
+  (degree : Std.U32) (free_through : Std.U32) :
+  Result (Option strip.LegendreNode)
+  := do
+  if free_through >= degree
+  then ok none
+  else
+    let i ← degree - free_through
+    let i1 ← i / 2#u32
+    let i2 ← degree - i1
+    let i3 ← free_through + 1#u32
+    ok (some { order := i2, rank_from_right := i3 })
+
+/-- [max_arith::strip::spectral_residual_weight]:
+    Source: 'crates/max-arith/src/strip.rs', lines 200:0-208:1
+    Visibility: public -/
+def strip.spectral_residual_weight
+  (degree : Std.U32) (free_through : Std.U32) : Result (Option Std.U64) := do
+  if free_through >= degree
+  then ok none
+  else
+    let d ← lift (core.convert.num.FromU64U32.from degree)
+    let m ← lift (core.convert.num.FromU64U32.from free_through)
+    let i ← d - m
+    let i1 ← d + m
+    let i2 ← i1 + 2#u64
+    let i3 ← i * i2
+    ok (some i3)
+
+/-- [max_arith::strip::spectral_buffered_node]:
+    Source: 'crates/max-arith/src/strip.rs', lines 235:0-255:1
+    Visibility: public -/
+def strip.spectral_buffered_node
+  (degree : Std.U32) (free_through : Std.U32) (stride : Std.U32) :
+  Result (Option strip.LegendreNode)
+  := do
+  if stride = 0#u32
+  then ok none
+  else
+    let o ← strip.spectral_gap_node degree free_through
+    let o1 ← lift (U32.checked_mul free_through stride)
+    match o with
+    | none => ok none
+    | some node =>
+      match o1 with
+      | none => ok none
+      | some skipped =>
+        let extra ← if free_through = 0#u32
+                    then ok 1#u32
+                    else ok skipped
+        let o2 ← lift (U32.checked_add node.rank_from_right extra)
+        match o2 with
+        | none => ok none
+        | some rank_from_right =>
+          if rank_from_right <= node.order
+          then ok (some { node with rank_from_right })
+          else ok none
+
 end MaxStripSource

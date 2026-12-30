@@ -1,23 +1,17 @@
-//! Core ownership, resource-budget, verdict, and canonical framing primitives.
-//!
-//! This crate defines the cross-domain protocol shared by Navier checkers and
-//! owned workflows with zero external dependencies and `no_std` support.
-#![forbid(unsafe_code)]
+#![doc = include_str!("../README.md")]
 #![no_std]
+#![forbid(unsafe_code)]
 
-#[cfg(feature = "alloc")]
 extern crate alloc;
-#[cfg(test)]
-extern crate std;
 
-pub mod budget;
-pub mod frame;
-pub mod owner;
-pub mod verdict;
+mod grid;
+mod projection;
+pub mod staggered;
 
-pub use budget::{BudgetExceeded, WorkBudget, WorkCharge, WorkMeter, WorkResource, WorkUsage};
-#[cfg(feature = "alloc")]
-pub use frame::{CanonicalId, FrameWriter};
-pub use frame::{FixedCanonicalId, FixedFrameWriter, FrameError, FrameReader};
-pub use owner::{CancelReceipt, CommitReceipt, Owner, OwnerCounters, PrepareError, Prepared};
-pub use verdict::{Checked, Verdict};
+pub use grid::{Axis, Boundary, Face, Grid2, GridError, GridLimits};
+pub use projection::{
+    CellDivergence, CertifiedGradientDefect, FaceGradient, FaceVelocity, GradientDefectClaim,
+    GradientDefectError, GradientDefectWitness, GradientWalkStep, PreparedProjection,
+    PressurePotential, Projection2, ProjectionBudget, ProjectionError, ProjectionLimits,
+    ProjectionOutcome, ProjectionReceipt, ProjectionStage,
+};

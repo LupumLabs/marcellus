@@ -92,8 +92,13 @@ private theorem excluded_sound {m : RankOneKypSparseLift.Block} {r : ℝ} {l g :
       norm_num [mul_val hn, mul_val h2, bottomSum, factor, weight]
       ring
     have hf := (factor_pos hp.pos).le
-    exact minor_sound (hx.limit hu hd.1 (mul_le_mul_of_nonneg_left hm.top hf) hx')
-      (hy.limit hv' hd.2.1 (mul_le_mul_of_nonneg_left hm.bottom hf) hy') hz hd h
+    have X := hx.limit hu hd.1 (mul_le_mul_of_nonneg_left hm.top hf) hx'
+    have Y := hy.limit hv' hd.2.1 (mul_le_mul_of_nonneg_left hm.bottom hf) hy'
+    split at h
+    · exact X.nonempty (by assumption)
+    split at h
+    · exact Y.nonempty (by assumption)
+    exact minor_sound X Y hz hd h
   · exact minor_sound hx hy hz hd h
 
 theorem block14_sound (hp : Candidate rules.cap.val s a b ρ) (hi : Inside c s a b ρ)

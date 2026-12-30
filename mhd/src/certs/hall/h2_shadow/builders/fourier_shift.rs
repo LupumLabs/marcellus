@@ -2,7 +2,7 @@
 //! with explicit `P`-`Pi` commutation, subspace invariance, and sparse two-weight `U256`/`U832`
 //! Schur contraction verification.
 
-use crate::certs::shock_stokes_spline::graph_wall::kernel::I256;
+use crate::certs::shock_stokes_spline::graph_wall::I256;
 use crate::exact_limbs::{
     U256, U512, u256_add, u256_bit_len, u256_from_u128, u256_is_zero, u256_le, u256_mul_u64,
     u256_mul_wide, u256_shl_checked, u256_sub, u512_add, u512_from_u256, u512_lt, u512_mul_u64,
@@ -599,6 +599,8 @@ pub fn verify_fourier_shift_contract(
             let k_minus_b = (k + dim - b_shift) % dim;
             let a_pi = mat3_mul_i256(a_blk, pi_red[k_minus_b])?;
             for i in 0..3 {
+                // j selects the column of the product entry (i, j).
+                #[allow(clippy::needless_range_loop)]
                 for j in 0..3 {
                     let mut lhs = I256::ZERO;
                     for r in 0..3 {
@@ -668,7 +670,7 @@ pub fn verify_fourier_shift_contract(
     let mut entry_gcd = common_den;
     let mut nonzero_blocks: Vec<(usize, usize, U512)> = Vec::new();
 
-    for k in 0..dim {
+    for (k, pi_k) in pi_red.iter().enumerate() {
         row_prod.fill([[I256::ZERO; 3]; 3]);
         for &(ai, mi, b_shift, slot) in &term_pairs {
             let a_blk = div_mat3_exact(a.terms[ai].1[k], g_a);
@@ -687,7 +689,7 @@ pub fn verify_fourier_shift_contract(
                         .checked_mul_u128(am_scale as u128)
                         .ok_or(ShadowBuilderError::Overflow)?;
                     let target = if nu == 0 {
-                        I256::from_i128(pi_red[k][i][j] as i128)
+                        I256::from_i128(pi_k[i][j] as i128)
                             .checked_mul_u128(pi_scale)
                             .ok_or(ShadowBuilderError::Overflow)?
                     } else {

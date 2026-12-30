@@ -1,0 +1,316 @@
+REPORT  --  T1 through the Lean machine Rim.injOn, for one-sided sums
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.NIYItRdl      (19 Dec 2026, session 15, round two)
+
+Labels: Paper = complete written proof below.  Sketch = argument with a named gap.  Float = evidence from a
+Lean 4 Float program (program and command given).  Lean = checked by `lake env lean`.  Refuted = counterexample.
+Nothing under /Users/alp/max was changed.  All programs are Lean 4 Float programs built by ./build.sh.
+
+=====================================================================================================
+0. OUTCOME IN SHORT
+=====================================================================================================
+(1) REFUTED.  The hypothesis `turns` of Rim.injOn is FALSE for one-sided sums with m = 3 positive charges.
+    Explicit configuration (a = (-1,0), b = (1,0)):
+        positives  (0, -1.7320508; q 3.4641),  (0.9322, -0.01; q 2.1146),  (-0.9322, -0.01; q 2.1146).
+    On the frontier loop of the lobe the kernel direction of Hess_u P (the cokernel of DF) turns BACKWARDS on an
+    arc around x = (0, 1.72627); total backward turning 8.09e-4 rad, so the direction n = (1,1) is met three times.
+    Two independent computations agree (the turning polynomial, and finite differences of the image F(x(psi))
+    that use no formula).  A second configuration has a backward turning of 2.6e-2 rad (section 3).
+    It is an exact phenomenon: for the limiting configuration with the two shallow charges ON the segment the
+    turning polynomial is  -(15/4 + (5/4)(2s-1)) (1/4 - (5/4)(2s-1)) < 0  for 1/2 < s < 3/5  (section 3, B1).
+    So T1 for m >= 3 cannot be obtained from Rim.injOn as it stands, and RIMfar (ii) / "ENV" of round one is false.
+    Random tests miss it: it needs one positive charge just inside each end of the segment ab, close to the line.
+(2) What survives in every test (Float): exactly one lobe (one zero of Xi, det DXi < 0 on the closed lobe),
+    exactly three cusps, sharp cusps with a uniform margin (observed gc >= 0.43 * 3 f122^2 at cusps), alpha, beta, level > 0
+    on the loop, the image of the frontier is a simple closed curve (T1 holds numerically, also where `turns`
+    fails).  For m = 2 no failure of `turns` was found (random families, the endpoint family, adversarial search).
+(3) Two repairs of the route.
+    (a) Inside the existing machine: `Rims.card_le` (already in the library) needs `turns` only for ONE normal n
+        per image point P, the normal of the line through P and the image of a cusp.  This weaker hypothesis holds
+        in every example, but it is a statement about pairs (point, cusp), not a pointwise inequality.
+    (b) NEW, much shorter: F = grad_u P, so F(x1) != F(x2) as soon as P is concave along the straight chord of the
+        chart u = (1/r_a, 1/r_b) from x1 to x2.  The implication is Lean-checked (ChordInj.lean, 60 lines, standard
+        axioms only).  "Chord concavity" (CC) held on every loop tested: 2396 loops, m = 1 to 8, about 100 million
+        chord samples, including the families where `turns` fails.  The lobe is convex in the x-plane in every
+        test, and convex in the u-chart except in a few m = 1, 2, 3 cases where CC still holds.
+    Neither (a) nor (b) is proved for general m.  Both are two-point statements.
+(4) Moment.Anti is a three-atom theory: `Anti.complete` (every function on three atoms is Eg - (3/2)E[gX]X -
+    3E[gY]Y) is used in Lobe.linear_frame, Lobe.tilt_slope and Lobe/Second.  The three moment polynomials Delta,
+    T, G_- are NOT the right quantities for N = m + 2 atoms (relative difference 0.57 for T, 0.21 for Delta on
+    random loops; program bd2 of round one evaluated the three-atom polynomials on the N-atom law).  The right
+    quantities are T_c, G_N, det DXi below.
+
+=====================================================================================================
+1. SETTING AND THE FRAME CALCULUS                                                           [Paper]
+=====================================================================================================
+Sites p_j in the plane = C, charges c_j: q_k > 0 at p_k (k = 1..m), -alpha at a = -1, -beta at b = 1.
+f = P - alpha u_a - beta u_b, P = sum q_k / r_k, u = (u_a, u_b) = (1/r_a, 1/r_b), F(x) = (alpha(x), beta(x)) the
+unique pair with grad f(x) = 0 (x off the line ab).  One-sided: all p_k in H- = {y < 0}; we work at x in H+.
+
+A1 (frame).  Fix x, a unit complex v, and put c_j = v / (x - p_j), m_j = c_j-charge / r_j.  Then for complex d
+    f(x + v d) = sum_j m_j / |1 + d c_j|.
+  Proof: x + v d - p_j = (x - p_j)(1 + d c_j).
+  Since |1 + z|^-1 = 1 - Re z + (3/4) Re z^2 + (1/4)|z|^2 + O(|z|^3):
+    grad f(x) = 0  iff  sum m_j c_j = 0;      Hess f (d,d) = (3/2) Re(d^2 S) + (1/2)|d|^2 N,
+    S = sum m_j c_j^2,  N = sum m_j |c_j|^2 = W.
+  Hence Hess f is negative definite iff N < 0 and 3|S| < -N; with Xi = v^2 conj(S)/N (independent of v):
+    K = {N < 0, |Xi| < 1/3}.  On the frontier |Xi| = 1/3; with v = e^{i psi/2}, psi = arg Xi, S = N/3 is real and
+    f11 = N, f12 = f22 = 0: the kernel of Hess f is the direction d2 (imaginary d).  Write c_j = X_j + i Y_j.
+A2 (jets).  Along d = i t:  |1 + i t c|^-1 = sum_n rho^n P_n(Y/rho) t^n  (Legendre, rho = |c|), so per unit mass
+    f22 : 2Y^2 - X^2,   f222 : 6Y^3 - 9X^2 Y,   f2222 : 3(8Y^4 - 24 X^2 Y^2 + 3X^4),
+  and from (1+z)^-1/2 (1+conj z)^-1/2 by polarisation
+    f11 : 2X^2 - Y^2,  f12 : -3XY,  f122 : 3X^3 - 12 X Y^2,  f112 : 12 X^2 Y - 3 Y^3,  f111 : 9XY^2 - 6X^3.
+  (Program check: ConeVal, 200 random fold points, physical jets against the disc-model symbols, 1e-12.)
+A3 (the chart u).  F = grad_u P, so D_u F = Hess_u P =: H is symmetric, and at x, with J = Du,
+    Hess_x f_{F(x)} (x) = J^T H J.
+  Proof: P = f + (alpha, beta).u with (alpha, beta) frozen at F(x); the second x-derivative of a function of u is
+  J^T (Hess_u) J + sum_i (d/du_i)(D^2 u_i), and d/du_i of P - (alpha,beta).u vanishes at x.
+  So K = {H negative definite}, the frontier is {det H = 0, H <= 0}, the range of DF is (ker H)^perp:
+  THE COKERNEL DIRECTION n OF `turns` IS THE KERNEL DIRECTION k OF H in the chart u, k = J kappa
+  = (Y_a / r_a, Y_b / r_b) for the frame kernel kappa (d/dkappa r_a = - r_a Y_a).
+A4 (third derivatives in the chart).  For x-vectors a, b, c at a point with grad f = 0:
+    D^3_x f (a,b,c) = D^3_u P (Ja, Jb, Jc) + sum_cyc Hess_x f ( sigma(a,b), c ),   sigma(a,b) = J^-1 D^2u(a,b).
+  Proof: chain rule for D^3 (P o u); the term D_uP (D^3 u) is cancelled by the same term of (alpha,beta).u; and
+  Hess_u P (D^2u(a,b), Jc) = Hess_x f (sigma(a,b), c) by A3.
+  At a fold point, frame as in A1 (nu = d1, kappa = d2), let g^ be the combination of u_a, u_b with
+  d_kappa g^ = 0, d_nu g^ = 1 (it exists iff D_ab = X_a Y_b - X_b Y_a != 0, which holds in H+); then the
+  nu-component of sigma(.,.) is the second derivative of g^, and since Hess f (kappa, .) = 0:
+    D^3_u P(k~,k~,k~) = f222,   D^3_u P(k~,k~,n~) = L1 := f122 - f11 g^22,   D^3_u P(k~,n~,n~) = L3 := f112 - 2 f11 g^12,
+  k~ = J kappa, n~ = J nu, H(n~,n~) = f11, H(k~,.) = 0.  Explicitly lambda_a = -Y_b/D_ab, lambda_b = Y_a/D_ab,
+    g^22 = lambda_a (2Y_a^2 - X_a^2) + lambda_b (2Y_b^2 - X_b^2),  g^12 = -3 (lambda_a X_a Y_a + lambda_b X_b Y_b).
+
+=====================================================================================================
+2. THE CORRECT N-ATOM INEQUALITIES (replacement of Moment.Anti)
+=====================================================================================================
+T1c (turns, local form)  [Paper].  Put  T_c = L1^2 - f222 L3.  At a frontier point with f11 < 0:
+  (i)   d(det H) along w equals lambda D^3_uP(k,k,w) (lambda the nonzero eigenvalue), so the frontier is a regular
+        curve with tangent t = P_kkn k - P_kkk n wherever (P_kkk, P_kkn) != 0, in particular where T_c != 0;
+  (ii)  along t the unit kernel k of H turns at the rate theta' = T / |lambda|, T = P_kkn^2 - P_kkk P_knn
+        (unit k, n);  T = T_c times a positive factor;
+  (iii) the image moves by D F t = |lambda| P_kkk n.
+  Proof.  (i) adj(H) = lambda k k^T.  (ii) Differentiate H k = 0 along t: (d_t H) k + H k' = 0; with k' = theta' n
+  the n-component is D^3P(t,k,n) + lambda theta' = 0, and D^3P(t,k,n) = P_kkn^2 - P_kkk P_knn.  The expression
+  C(k,k,n)^2 - C(k,k,k) C(k,n,n) of the cubic form C = D^3_uP is unchanged by n -> n + c k and is multiplied by
+  r^4 s^2 under k -> r k, n -> s n; by A4 its value on (k~, n~) is L1^2 - f222 L3.  (iii) H t = -lambda P_kkk n.
+  Consequence: t is a continuous tangent field of the loop (k -> -k leaves it unchanged), so if T_c takes both
+  signs on the loop, with (P_kkk, P_kkn) != 0 at a change of sign, then theta has a strict local extremum, a
+  direction is met at two parameters of one period and `turns` fails; if T_c > 0 on the whole loop and the total
+  turning is pi then `turns` holds.  (At cusps T_c = L1^2 >= 0; in section 3 T_c > 0 at the cusps, < 0 at psi = 0.)
+  The image F o x has a cusp exactly where f222 = 0, an inflection exactly where T_c changes sign.
+
+G_N (cusps and sharp)  [Sketch + Float].  At a cusp (f222 = 0) put  gc = 3 f122^2 - f11 f2222.  gc > 0 is the
+  positivity of the reduced quartic along the kernel (u-chart: P_kkkk - 3 P_kkn^2/lambda > 0, chart independent),
+  it makes the zero of f222 along the loop simple (so cusps are counted by sign changes of f222) and gives
+  `sharp`.  The kernel field has index -1/2 round the zero of Xi, so there are at least three cusps, and exactly
+  three if the zeros of f222 are simple and the field of kernels is transversal elsewhere (sketch: Poincare-Hopf;
+  gap: a written proof of the count from gc > 0).  For three atoms gc = (3/2) G_- h^2 / sc^6 up to the positive
+  normalisation of Moment.Anti (checked to 1e-13).  f2222 >= 0 at cusps is FALSE (half of the cusps have
+  f2222 < 0); in all tests  f2222 |f11| / (3 f122^2) >= -0.5679 (conjecturally -46/81).
+Delta_N (the chart Xi)  [Float-validated formula].  In the frame v = 1, lambda(d) = (3/2) d S + (1/2) conj(d) N
+  = s c_a + t c_b (s, t real) gives the variation of the charges, and
+    dS = -(5/2) d C3 - (1/2) conj(d) C21 + s c_a^2 + t c_b^2,  dN = -3 Re(d C21) + s |c_a|^2 + t |c_b|^2,
+    dXi = conj(dS)/N - conj(S) dN / N^2,      C3 = sum m c^3, C21 = sum m |c|^2 c.
+  det DXi < 0 on the closed lobe in all tests (orientation reversing).  In the disc model det DXi < 0 iff
+  |A| > |B| (ConeLib.foldData).
+Slot versions  [Sketch].  T_a = T_c - f222 f11 Y_a, T_b = T_c - f222 f11 Y_b are the turning polynomials of the maps
+  that forget alpha (resp. beta) instead of the level; (u_a T_a : u_b T_b : T_c) is the envelope point of the
+  kernel lines.  Not needed below; in the counterexamples T_a, T_b > 0 > T_c, so the envelope point leaves the
+  positive quadrant through infinity.
+Gauge  [Paper + Float].  For Phi_p(alpha,beta) = (alpha^p, beta^p) (p = 0: logarithms) the turning polynomial of
+  Phi_p o F is  T_p = T_c + (1 - p) X,   X = - f11^2 f222 Y_a Y_b (m_a Y_a + m_b Y_b) / (m_a m_b D_ab^2).
+  Proof: for gamma = F o x with gamma' = sigma n, det((Phi gamma)', (Phi gamma)'') = det M sigma^2 (theta' +
+  sigma c(n)), M = D Phi, c(n) = det(n, M^-1 D^2Phi(n,n)) = (1-p) n1 n2 (n1/alpha - n2/beta); insert T1c (ii),(iii)
+  and lambda = f11 |k~|^2/(det J)^2, P_kkk = f222/|k~|^3, T = T_c/((det J)^2 |k~|^2), det J = -D_ab/(r_a r_b).
+  Check: DentVal compares measured ratios of turning rates (finite differences) with the prediction for
+  p = 0, -1, 3 at 2877 loop points: agreement 1e-6 away from cusps (worst 2e-3).
+Disc model  [Paper for the reduction, Float for the symbol table].  zeta(p) = i v (p - conj x)/(p - x) maps H- onto
+  the unit disc, the line ab onto the circle; the level, b, a become boundary atoms z0, z1, z2; e1, e2, e3 their
+  elementary symmetric functions.  A unit atom at zeta, balanced by the three boundary atoms (zero mass, zero first
+  moment), has  S2 = zeta^2 - e1 zeta + e2 - e3 conj zeta,  N2 = -w, w = 1 - |zeta|^2,  S3 = (zeta + e1) S2 - e3 w,
+  S21 = -w zeta,  S4, S31, S22 as in ConeLib.lean.  All jets of A2 are LINEAR in the positive measure rho of the
+  positive atoms, for fixed boundary atoms and fixed frame; the frontier is rho(Im S2) = 0, rho(Re S2 + w/3) = 0,
+  a cusp adds rho(l2) = 0.  T = l1^2 - l2 l3, l1, l2, l3 linear (ConeLib.foldData).
+  Caratheodory (Paper): a point of a convex cone generated by a set in R^n is a positive combination of at most n
+  generators.  Apply it to rho -> (constraints, jets): any value of (l1, l2, l3) on the fold cone is attained
+  with at most 5 atoms, any value of (f122, N, f2222) on the cusp cone with at most 6.  Hence
+      G_N > 0 for every m   iff   G_N > 0 for m <= 6,     T_c > 0 for every m  iff  for m <= 5  (and it fails at 3).
+  Identity (hand expansion):  Re(conj(e3)(zeta - e1) S2) = -(1/2)|S2|^2 - (1/2)(1 - |zeta|^2)|zeta - e1|^2 <= 0.
+
+=====================================================================================================
+3. `turns` IS FALSE FOR m >= 3                                                           [Refuted]
+=====================================================================================================
+B1 (exact, in the closure of the one-sided class).  Equilateral position: x = (0, sqrt 3), boundary atoms at angles
+  pi/6 (b), 5pi/6 (a), 3pi/2 (level): e1 = 0, e2 = 0, e3 = i.  rho = delta_0 + m (delta_{e^{i th}} +
+  delta_{-e^{-i th}}), s = sin th.  Atoms on the circle have w = 0, S2 = zeta^2 - i conj zeta, S3 = zeta^3 - i.
+    rho(S2) = -2m(2s-1)(s+1) (real, negative for s > 1/2),  rho(w) = 1,  fold iff m = 1/(6(2s-1)(s+1));
+    nu(zeta^3) = -i (1 + (2s-1)/3)   (using sin 3th - 1 = -(s+1)(2s-1)^2),   nu(|zeta|^2 zeta) = 0;
+    l1 = 0,  l2 = 15/4 + (5/4)(2s-1),  l3(level) = 1/4 - (5/4)(2s-1),  l3(a) = l3(b) = -5/4 - (5/4)(2s-1);
+    T_c = - l2 l3(level) < 0  for 1/2 < s < 3/5,   T_a = T_b > 0.
+  In the plane: the atom at 0 is the charge at conj x = (0, -sqrt 3) with q = 2 sqrt 3; the atoms on the circle are
+  charges ON the segment at +-sqrt(3) sqrt((1-s)/(1+s)) (= +-0.933 for s = 0.55, q = 2.11; the interval
+  1/2 < s < 3/5 is 0.866 < |p| < 1).  T_c is continuous in the configuration, so T_c < 0 persists for small depth.
+  Check of the interval at depth 0.001 (./foldone 720 720 0 -1.7320508 3.4641 p -0.001 q -p -0.001 q), value of
+  T_c/scale at the frontier point on the axis:  s = 0.52 (p 0.9733, q 5.446): -5.62e-2;  s = 0.58 (0.8930, 1.2848):
+  -1.48e-2;  s = 0.62 (0.8389, 0.8250): +1.73e-2.  The sign changes at s = 3/5 as computed.
+B2 (Float, depth 0.01).  ./foldone 720 24 0 -1.7320508 3.4641 0.9322 -0.01 2.1146 -0.9322 -0.01 2.1146
+     one zero of Xi (grid 200 x 200 and homotopy), loop closes, 3 cusps, T_c/scale = -1.454e-2 at psi = 0,
+     x = (0, 1.72627), F = (2.87262, 2.87262); T_a = T_b = 0.478 there.
+   ./dent one 1440 1 (same charges):  kernel direction (formula): total pi, backward -8.08819e-4;
+     secant direction of the image polygon (no formula, away from cusps): total pi, 97 backward steps, sum
+     -8.08808e-4;  cusp images (2.72244,3.01952), (2.97560,2.97560), (3.01952,2.72244);  self-crossings 0.
+B3 (deeper).  Found by ./conesearch2 5 3 30 4000 23 (adversarial search in the disc model):
+     (0.978502, -0.00107434; 1.50273), (-0.993953, -0.000942934; 3.57462), (2.67189, -23.9017; 36.1289).
+   ./dent one 2880 1 ...: min T_c/scale -0.1326, backward turning 2.611e-2 rad by both methods (349 backward
+     steps), 3 cusps, gc/scale 0.48, 1.0, 0.53, alpha in [3.65, ..], beta in [1.62, ..], self-crossings 0.
+B4 (frequency).  ./dent batch 3 150 1 5 720 (perturbations of B2): 15 of 150 loops have T_c < 0, the same 15 have
+   backward steps without formula.  ./dent2 batch M N S 7 720 (one charge just inside each end): m = 3: 3 of 263,
+   m = 4: 2 of 278, m = 5: 0 of 188, m = 2: 0 of 134.  Random families (fold_runs.txt, 14 runs, m = 2..12, 3168
+   loops): none; ./dent batch 3 400 45 5 720: 40 of 400.  Adversarial search, 2 atoms: minimum of T/scale +5e-3 (./conesearch 3 2 40 4000 7,
+   ./conesearch2 3 2 60 8000 33 10), i.e. no failure for m = 2;  3 atoms: -0.19;  4 atoms: -0.15 (normalisation of ConeLib).
+B5 (variants that also fail).  (i) logarithmic and inverse gauges (T_0, T_-1): they repair B2 (min +0.15, +0.31,
+   no backward step) but fail on B3 (-0.092, -0.059; 302 and 244 backward steps).  (ii) "no tangent line of the
+   image passes through a cusp": the support function k(psi).(F(x(psi)) - C_i) relative to cusp i changes sign
+   once for all three cusps in B2, but [3, 1, 3] times in B3 (it holds for one cusp there).
+   (iii) No linear certificate (a positive combination of the constraints and a fixed PSD matrix) can prove
+   T_c > 0: the boundary analysis forces 2b - i(c - a) = t conj(e3), multipliers -(15/4) t conj(e3) e1, and for
+   e1 = 0 nothing is left; this computation produced B1.
+
+=====================================================================================================
+4. WHAT HOLDS IN EVERY TEST                                                              [Float]
+=====================================================================================================
+Programs: fold (random families, modes 0..3), dent/dent2/dent3 (modes 4..7), convex, chord.  Outputs:
+fold_runs.txt, dent_runs.txt, dent2_runs.txt, chord_runs.txt.
+C1  One lobe: the zeros-of-Xi histogram is [0, n, 0, 0, 0] in every run (grid 100 x 100 plus homotopy from the
+    exact zero of the largest charge); 3 + 3 near-line configurations where the finder found none.
+C2  det DXi < 0 on all loops and radial paths: max of J = 2 det/|D|^2 is -1.3e-2 over 3168 loops x 360 points.
+C3  Exactly three cusps on every loop (about 7000 loops in all families, including all loops with T_c < 0).
+C4  Sharp: min gc/scale = 0.2756 in every family (= 35/127 iff f2222|f11|/(3 f122^2) >= -46/81).
+C5  alpha, beta, level > 0 on every loop (P3 of round one proves alpha, beta >= 0 where H <= 0).
+C6  The image polygon of the frontier never crosses itself (dent programs, 720 points, all pairs): T1 holds
+    numerically also on the 61 loops with T_c < 0 (3842 loops tested for crossings).
+C7  m = 2: T_c > 0 on every loop (1784 loops in seven families) and in the adversarial search.
+C8  The lobe K is convex in the x-plane on every loop (./convex batch, 598 loops, m = 1, 2, 3).
+C9  The lobe is NOT always convex in the chart u: 17 of 198 loops for m = 1 (e.g. charge (-0.976962, -0.164802;
+    4.79896): 1387 of 386640 chord samples outside the closure of K).
+C10 At cusps gc > T_c with margin: min (gc - T_c)/(gc + T_c) = 0.64 (dent3; adversarial 0.50, conesearch3 7).
+    [Sketch] gc > T_c at a cusp is local strict convexity of u(K) there: P_kkkk(u) = f2222 - 6 f122 g^22 +
+    3 f11 g^22^2 (the u-line through x along the kernel has normal acceleration -g^22), the small eigenvalue is
+    H_kk - H_kn^2/H_nn, so the frontier is nu = -(G2/(2 P_kkn)) kappa^2 with -f11 G2 = gc - L1^2.
+
+=====================================================================================================
+5. REPAIR (a): THE EXISTING MACHINE WITH ONE NORMAL PER POINT                     [Sketch, Lean-ready]
+=====================================================================================================
+The proof of Rim.injOn (Rim.lean:448) uses `turns n hn` only for the single n it chooses, the normal of the line
+through P = F z1 and the image of a cusp.  The general count is already in the library:
+  Rims.card_le (Rims.lean): for n != 0 and P, if every frontier point on the line is isolated in the fibre or has
+  injective position, then  2 #{z in K, F z = P} + #{isolated parameters on the line} + #{parameters on the line
+  with n.gamma' = 0}  <=  #{parameters with n.gamma' = 0}.
+Lean-ready corollary (one loop, iota = Unit; uses Rims.card_le, Fold.injOn, Fold.isolated, Rim.crit-type lemma):
+  theorem Rim.injOn_of_lines (rim : Rim K F mu x kappa)
+      (cusps : {psi | psi in Ico 0 (2 pi) /\ fderiv mu (x psi) (kappa psi) = 0}.encard <= 3)
+      (sharp : ... as in Rim.injOn ...)
+      (line : forall z in K, exists n != 0, exists psi in Ico 0 (2 pi), fderiv mu (x psi) (kappa psi) = 0 /\
+          dot n (F (x psi)) = dot n (F z) /\
+          {psi | psi in Ico 0 (2 pi) /\ forall v, dot n (fderiv F (x psi) v) = 0}.Subsingleton) : InjOn F K
+  Proof: the proof of Rim.injOn word for word, with n taken from `line` instead of `turn (F (x psi) - F z1)`.
+  (The helper lemmas of Rim.lean are private, so this is an edit of Rim.lean, 10 lines; Rim.injOn becomes a
+  corollary.)  The count: zeros of n.gamma' are the 3 cusps and 1 tangency, the cusp on the line counts twice,
+  so 2 #P + 2 <= 4.
+Status of the hypothesis `line` for one-sided sums: true in every example (in B2 the line through P and the cusp
+(2.9756, 2.9756) always avoids the 4e-4 rad interval of bad normals; in B3 the middle cusp has no tangent line
+through it), no proof.  It is a condition on pairs (image point, cusp), i.e. global.
+
+=====================================================================================================
+6. REPAIR (b): CONCAVITY ALONG THE CHORDS OF THE CHART u                              [Lean + Float]
+=====================================================================================================
+D1 [Lean, ChordInj.lean; `lake env lean` passes, axioms propext, Classical.choice, Quot.sound]
+  theorem ne_of_chord {F : R x R -> R x R} {H : R x R -> R x R ->L[R] R x R} {u1 u2}
+      (hF : forall t in Icc 0 1, HasFDerivAt F (H (u1 + t (u2 - u1))) (u1 + t (u2 - u1)))
+      (neg : forall t in Ioo 0 1, dot (u2 - u1) (H (u1 + t (u2 - u1)) (u2 - u1)) < 0) : F u1 != F u2
+  theorem injOn_of_chords (hF : forall u in U, HasFDerivAt F (H u) u)
+      (chord : forall u1 in K, forall u2 in K, u1 != u2 -> (forall t in Icc 0 1, u1 + t (u2 - u1) in U) /\
+        forall t in Ioo 0 1, dot (u2 - u1) (H (u1 + t (u2 - u1)) (u2 - u1)) < 0) : InjOn F K
+  (t -> d.F(u1 + t d) is strictly decreasing; uses Line.dot, Line.dotL, strictAntiOn_of_deriv_neg.)
+D2 [Paper]  T1 follows from
+  (CC)  for x1 != x2 in K the segment [u(x1), u(x2)] lies in u(H+) and Hess_u P (d,d) < 0 on its interior,
+        d = u(x2) - u(x1).
+  Proof: u is a diffeomorphism of H+ onto the open set U = u(H+) (r_a, r_b determine x in H+; det J =
+  2y/(r_a^3 r_b^3)); apply D1 to F o u^-1 on U, whose derivative is Hess_u P (A3).  (CC) holds if u(K) is convex; it only
+  needs concavity of P in the one direction of the chord, and that survives where u(K) is not convex.
+D3 [Float]  ./chord batch M N S MODE 60 (1770 chords per loop between frontier points, 24 samples per chord;
+  Hess_u P(d,d) = (1/2)|dx|^2 N + (3/2) Re(dx^2 S), dx = J^-1 d, validated against second differences by chordval):
+     m = 1: 198 + 179 loops, m = 2: 200 + 193, m = 3: 199 (mode 2), 200 (mode 5), 176 (mode 7), 192 (mode 6), m = 4: 184 (mode 7), 193 (mode 6), m = 5: 134 (mode 4),
+     147 (mode 6), m = 8: 100, m = 2 (mode 7): 101; 2396 loops in all (chord_runs.txt): on every loop
+     no chord leaves u(H+) and Hess_u P(d,d) < 0 at every sample (the supremum is 0, at short chords across a cusp).
+     Single runs with 16110 chords: B2 and B3 pass with every sample inside the closure of K.
+  It suffices to test frontier pairs: a chord between two points of K extends to one between frontier points.
+  Adversarial: ./chordadv M NRESTART NITER SEED MODE 24 climbs on the largest value of the normalised Hess_u P(d,d)
+  over the middle part (0.2 < t < 0.8) of the chords between frontier points at least a sixth of the loop apart:
+  m = 3, mode 7: eight restarts of 800 steps end between -3.7e-2 and -2.9e-2; mode 0: between -4.1e-2 and -3.3e-2
+  (adv_runs.txt).  The value never approaches 0.
+D4 [Paper, structure]  Wall form.  For w = (s, 0, z) in the plane through ab orthogonal to the plane of the charges,
+     |x - w|^2 = lambda_a r_a^2 + lambda_b r_b^2 + lambda_0,  lambda = ((1-s)/2, (1+s)/2, s^2 + z^2 - 1)   (expand),
+  and 1/|x - p|, p in H-, is on H+ the potential of the harmonic measure of p on that wall (w -> 1/|x - w| is
+  bounded and harmonic in the half space {y < 0}, which contains p: evaluate its Poisson integral at p).  For Phi = (lambda_a u_a^-2 + lambda_b u_b^-2 +
+  lambda_0)^-1/2:
+     Hess_u Phi (d,d) = -(3/rho^5) sum_{i<j} lambda_i lambda_j r_i^2 r_j^2 (r_i d_i - r_j d_j)^2,
+  slots i in {a, b, 0}, r_0 = 1, d_0 = 0 (direct differentiation; checked at lambda = (1/2,1/2,0), u = (1,1)).
+  So Hess_u P is a sum over the three edges with weights E_ij = int sigma lambda_i lambda_j rho^-5 (this is E1 of
+  round one), a wall source inside the "triangle" {|s| <= 1, s^2 + z^2 >= 1} is concave on the whole quadrant, the
+  others are saddles.  In the disc model at x the weights are int t_i t_j d tau, t the barycentric coordinates of
+  the swept measure tau with respect to z0, z1, z2.  Not enough for (CC): the Poisson density charges the whole wall.
+D5 [Sketch]  Along a hyperbolic geodesic of H+ (a line of (x1, |x|^2)) every source is (affine)^-1/2; total
+  positivity of (s + tau)^-3/2 bounds the critical points of (f - h)/sqrt(y) on a geodesic by 5 (one sign change
+  of the positive part, two for each of a and b).  Two crests on a geodesic need 3.  No contradiction: too weak.
+
+=====================================================================================================
+7. THE OTHER HYPOTHESES OF Rim FOR ONE-SIDED SUMS
+=====================================================================================================
+opn, compact (K open, closure compact in H+ away from a, b, sites): round one, verifier max.9oZCM9Ay (V1: K misses
+  a punctured disc at a and b; needs Q1 = sum q_k eta_k != 0 and no positive site on ab).  Not redone here.
+loc: inverse function theorem, det D_xF = det H det J = det(Hess_x f)/det J != 0 on K.  [Paper, standard]
+rim (one loop), period, smooth, speed: need the chart Xi: Xi is a local diffeomorphism where det DXi != 0, proper
+  onto the closed disc of radius 1/3 by compactness, so a covering, so each component of K is a disc with one
+  zero of Xi; one zero in all by homotopy to m = 1 through one-sided configurations.  [Sketch: gaps are
+  det DXi < 0 on the closed lobe for N atoms (Delta_N) and the uniform compactness along the homotopy.]
+side, mu2, F2, zero, dmu: mu = 1/9 - |Xi|^2, d mu != 0 where DXi is invertible.  kappa0, ker: A1.
+cusps, sharp: G_N (section 2).  turns: FALSE (section 3).
+m = 1 files that generalise verbatim (as read from headers and declaration lists): Rim, Rims, Fold, Line,
+  Line/Card, Line/Crease, Fibre/Card, Phase, Chain, Covering, Lobe/Turn (field_of_turn, turns_of_cross).
+  Sums over sites that generalise with N atoms: Lobe.lean (frame, law_mean, law_size, law_square), Lobe/Kernel
+  (kernel_eq, kernel_ker), Lobe/Tangent, the term-by-term parts of Lobe/Second.
+  Three-site only: Disc/* (barycentric chart, Core.zero_law, Zero, Onto, Far, Proper), Moment/Anti (closed forms,
+  Anti.complete), Lobe/Orient (linear_frame), Lobe/Cross (tilt_slope), Lobe/Second (margin_second), Lobe/Inside
+  (cusp_polar), Lobe/Cusp, Lobe/Wide, Triangle/*.
+
+=====================================================================================================
+8. TRIED AND DISCARDED
+=====================================================================================================
+- Proving T_c > 0 by certificates on the fold cone: impossible, it is false (B1).
+- Slot conditions T_a, T_b, T_c > 0 ("ENV"): false with T_c.
+- A gauge of the target making the image locally convex: power gauges fail on B3.
+- Convexity of u(K): false for some m = 1 lobes (C9), although (CC) holds there.
+- Total positivity along geodesics: bound 5, need 2 (D5).
+- A formula-free detector of backward turning alone gives false alarms on extreme loops (alpha ~ 1e-7); only
+  loops flagged by both the formula and the finite differences are counted in B4.
+- ./conesearch3 7 2 ... (cusp cone with 2 atoms) is meaningless: evalG needs at least 3 atoms.  Runs of
+  conesearch2 with fifth argument 9999 or 99999 put atoms outside the disc (not one-sided) and are void.
+
+=====================================================================================================
+9. PROGRAMS
+=====================================================================================================
+./build.sh NAME BIN parts...   (pinned lean -c, leanc -O2)
+fold      Base Homo FoldMain             ./fold M NCFG SEED MODE NPSI NGRID VERB      (runbatch.sh -> fold_runs.txt)
+foldone   Base Homo FoldOne              ./foldone NPSI NPRINT x y q ...
+coneval   Base ConeLib ConeVal           ./coneval 200 1      (worst relative error 8.9e-13)
+coneval2  Base ConeLib ConeVal2          ./coneval2 200 3     (gauge term and boundary masses, 5.3e-13)
+conesearch  Base ConeLib ConeSearch      ./conesearch MODE NATOMS NRESTART NITER SEED [RMAX*1000]
+conesearch2/3 Base ConeLib ConeSearch2/3 ... SEED (1-RMAX)*1e6 GAUGE*100     modes: 0 T all slots, 3 T level,
+                                          1 G at cusps, 2 det DXi, 5 T with gauge, 7 gc - T_c at cusps
+dent      Base Homo Parse Dent           ./dent one NPSI VERB x y q ... | ./dent batch M NCFG SEED MODE NPSI
+dent2, dent3  (+ Gen.lean: modes 4..7; dent3 adds gc - T_c at cusps)   rundent.sh, rundent2.sh
+dentval   Base Homo Parse WrapHalf DentVal   ./dentval 2880 x y q ...
+convex    Base Homo Parse Convex         ./convex one NPSI x y q ... | ./convex batch M NCFG SEED MODE NPSI
+chord     Base Homo Parse Gen Chord      ./chord one NP x y q ... | ./chord batch M NCFG SEED MODE NP   (runchord.sh)
+chordval  Base ChordVal                  ./chordval
+Lean:     ChordInj.lean                  cd /Users/alp/max/proofs && lake env lean <dir>/ChordInj.lean
+chordadv  Base Homo Parse Gen ChordAdv   ./chordadv M NRESTART NITER SEED MODE NP                        (runadv.sh -> adv_runs.txt)

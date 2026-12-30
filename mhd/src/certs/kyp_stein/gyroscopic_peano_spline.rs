@@ -12,12 +12,12 @@
 //!   compensating bump while beating `||r^{(4)}||_inf = 120` and the degree-8 zero-integral
 //!   polynomial `300`) paired with an exact quartic dual `L^1` lower bound.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     GyroscopicKypAudit, GyroscopicKypParams, GyroscopicKypPeanoSplineReject, MAX_GYRO_KYP_ENTRY,

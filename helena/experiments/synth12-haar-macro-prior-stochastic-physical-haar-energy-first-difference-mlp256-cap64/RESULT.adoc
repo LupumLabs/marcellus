@@ -1,0 +1,115 @@
+= Result: first-difference arm fails both one-step populations
+:revdate: 2026-08-13
+:status: Rejected at one-step gate
+
+== Decision
+
+Reject `physical_haar_energy_first_difference_score_v1` under the fixed cap-64
+arm. The training and held-out populations both pass the physical RMS safety
+cap and the held-out paired energy-score interval, but both fail all three
+predeclared anti-noise checks.
+
+The ordered decision is `one_step_rejected`. The analyzer records
+`feedback = null` and does not read feedback WAVs. Do not tune the thresholds,
+derivative normalization, support, seeds, capacity, corpus, or rollout exposure
+against this result.
+
+== Pinned run
+
+The WGPU launcher completed from clean revision
+`347b61cca95aa0deb4ca7cf753d24e47747628fc`. It reauthenticated the recreated
+source VAE, Haar teacher, macro attention, direct baseline, split, corpus, and
+experiment definition. Training committed all 3,072 finite steps and published
+step 3,072 as final and best. Training and held-out evaluation each retained
+the exact nine-cell population, eight seeds, and 32-token suffix. Both grids
+contain 189 bounded previews.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Source revision
+|`347b61cca95aa0deb4ca7cf753d24e47747628fc`
+
+|Canonical experiment config
+|`sha256:7f51db74d61e9eadd8083a0b3fd5dbeb5cb2cf3876cb98232a553839d4a7b535`
+
+|Prior recipe
+|`sha256:c0b031b41f23984ef193107bc526fbe7b83add97a4c44323b8a948f52d5b8c3f`
+
+|Prior weights
+|`sha256:fe33f4098433b648734809a99edfa1beae3f27f6822a2bbd1c5ad014953a9904`
+
+|Checkpoint sidecar
+|`sha256:c7aeba53fd073f709d499f3805637b9db7e6087600ea92d3a848906a039687d8`
+
+|Training report
+|`sha256:d821f23d73f7b1a04392ca3ac9c95452a7b555686c06ffa07112314572a38c14`
+
+|Held-out evaluation report
+|`sha256:c7eff6561765aee42b787eea08cae6ff9222ae2fa86a07d4faf7d4b94103a6f7`
+
+|Training-population evaluation report
+|`sha256:fd3e9082652e3cdffe769bc644850b2e0fddf3b9b288724e967fe8ba0340e1bd`
+
+|Gate report
+|`sha256:bcde4b61ae79ade7e2ddf710e6f37d3dc89341fb2c4ea20d03a67bb3bd082f30`
+
+|Run log
+|`sha256:a78a3524f14dc33e5809b1d3de7cc809a56306f404d685b595de61c49eaf8f87`
+
+|Completion marker
+|`sha256:14ee15841879ed58fe44dd6c201b574174ecb4bc6ec2db4297ef2acb4fb563fe`
+|===
+
+Corpus freezing completed in `10.1s`. Training committed all steps in
+`1,071.6s`; epoch mean loss was `0.16905`, and the final sampled loss was
+`0.12365`. The complete launcher ran for 53 minutes 20 seconds, including its
+dedicated release build, both evaluations, and the ordered gate.
+
+== One-step evidence
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Population |Flatness ratio |Zero-crossing ratio |Autocorrelation ratio |Maximum RMS
+
+|Training
+|`25.56063x` *fail*
+|`2.45725x` *fail*
+|`0.66769x` *fail*
+|`0.21847` pass
+
+|Held out
+|`33.51441x` *fail*
+|`2.65194x` *fail*
+|`0.57950x` *fail*
+|`0.23309` pass
+|===
+
+The fixed thresholds are flatness `< 20.0x`, zero crossing `< 1.75x`, and
+bounded-lag absolute autocorrelation `> 0.80x`. The RMS cap is `14.28882`.
+
+Held-out physical energy score is `0.15434`, versus `0.20200` for the
+authenticated direct baseline. The paired difference is `-0.04766` with a
+cell-blocked 95% interval of `[-0.05925, -0.03464]`, so the proper-score check
+passes. This repeats the distributional improvement without meeting the
+predeclared waveform-structure contract.
+
+Relative to the recreated cap-64 objective, first differences reduce the
+held-out noise signature: flatness moves from `63.93x` to `33.51x`, zero
+crossing from `4.06x` to `2.65x`, and autocorrelation from `0.33x` to `0.58x`.
+They are materially worse than the recreated variogram arm's `12.36x`,
+`1.82x`, and `0.80x`. The training population likewise regresses from the
+variogram arm's complete pass to three failures.
+
+== Boundary
+
+This result rejects the fixed signed first-difference energy score. It does not
+show that derivative normalization should be tuned, that more steps or capacity
+would repair it, or that feedback exposure is relevant to a failure already
+present under true prefixes.
+
+The objective-only controls retain a clear ordering: the variogram score is the
+strongest tested local-dependence objective, but it misses the strict held-out
+gate. Continue by recreating the already selected local causal innovation arm;
+do not reopen the architecture decision or tune this rejected objective.

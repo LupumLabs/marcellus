@@ -1,0 +1,43 @@
+Paired jets, first slice, 20 December 2026
+
+The coordinates are g and S=(H+tr(H)I)/3, where g is the potential gradient and H
+is the planar Hessian. Thus tr(S)=tr(H)=W, the sum of the inverse-cube weights.
+The ordinary Hessian is 3S−tr(S)I. At a point x the unit source at p contributes
+g=(p−x)/r³ and S=(p−x)(p−x)ᵀ/r⁵. Actual derives the coordinates for finite physical
+configurations using the ambient potential, Challenge.equilibria and iteratedFDeriv.
+Its equivalence uses the fact that the physical field is tangent to the containing
+plane. This handles an affine plane with any unit normal.
+
+Fix distinct test points x,y off the marked sites a,b. A certificate is a nonzero
+linear form L nonnegative on every other physical source away from x,y, with the
+opposite weak sign at a and b. By continuity it vanishes at a,b. Limiting sources
+at either test point give nonnegativity on all rank-one matrices in that slot. If
+a matrix slot vanishes, the gradient in the same slot also vanishes, by considering
+the next scaling along both opposite rays. Thus every certificate acts nontrivially
+on at least one matrix slot.
+
+A nonzero positive test is strictly negative on every negative definite S. This
+excludes simultaneous dominant critical jets and hence simultaneous nondegenerate
+maxima for any finite configuration with all strengths away from a,b nonnegative.
+The remaining hypothesis in Actual.s1 is Exclusion.Separates, which asks for such a
+certificate for each pair straddling the line. That universal existence remains open.
+A private check in BridgeS1.lean confirmed that its conclusion gives the exact S1
+of the Reduction inquiry. No file of either inquiry imports the other.
+
+Mirror supplies an explicit form for reflected pairs. Its value on a unit source
+is (r_y²−r_x²)(r_x⁻³−r_y⁻³), positive off the bisector and zero on it. Thus whenever
+every negative site has the same distance to each of two in-plane crests, the crests
+coincide. This result holds for any number of negative sites.
+
+At the marked zeros the derivative of the tested source along every direction vanishes.
+Dipole proves the two directional jet formulas at each site. Far uses positive charges
+of strength 1/t² at d/t and passes to the limit as t decreases to zero. Uniform fields
+of both signs are annihilated. Rank combines these six equations with the two marked
+zeros. Their space of solutions has dimension at least two, with equality exactly at
+independence of the eight jets. Rank.adjust_iff handles arbitrary dimension. It is a
+statement about real linear combinations, without a claim of physical realizability.
+
+The first nine files and their 77 public theorems were checked in the external run
+directory max.kjP2QqV3. Only propext, Classical.choice and Quot.sound are needed.
+No assertion about a numerical residual or the existence of an optimal separator
+enters the proofs.

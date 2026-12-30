@@ -2,10 +2,8 @@
 
 use std::io::{self, Read, Write};
 
-use max::{
-    Axis, Circuit, Error, Face, HeatCertificateError, Limits, Node, PotentialInputs, SolveError,
-    SolveOptions,
-};
+use max::heat::HeatCertificateError;
+use max::{Axis, Circuit, Error, Face, Limits, Node, PotentialInputs, SolveError, SolveOptions};
 
 struct Tokens<'a>(std::str::SplitWhitespace<'a>);
 

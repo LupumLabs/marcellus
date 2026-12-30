@@ -1,0 +1,19 @@
+= SYNTH-12 Haar macro-attention arm
+
+This first macro-context arm freezes 96 coherent 4.096-second excerpts through
+the accepted carrier VAE and four-channel Haar teacher, then trains only the
+source-bound macro sidecar. Excerpts contain exactly 192 macro tokens and are
+selected at a 2.048-second hop. The authenticated split uses a 196,608-frame
+embargo, one full excerpt on either side of every held-out region.
+
+The explicit 32-token suffix scores 0.683 seconds after 3.413 seconds of causal
+context. This is an experiment hypothesis, not a model constant. The matched
+evaluator uses nine held-out excerpts, one from every source/block cell, and
+scores the identical suffix for the four-channel identity and macro-context
+paths. Full excerpts are exported for listening.
+
+Run only through macOS Terminal so WGPU receives the required GPU capability:
+
+----
+open -a Terminal ./experiments/synth12-haar-macro-attention/run.command
+----

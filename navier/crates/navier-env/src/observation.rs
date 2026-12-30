@@ -3,20 +3,20 @@
 //!
 //! Each episode fixes a validated finite [`StationaryLaw`] together with a
 //! nonzero, zero-mean rational readout residual `r` bound to a canonical
-//! [`navier_core::CanonicalId`]. The policy submits a positive `witness_scale`
+//! [`hce::CanonicalId`]. The policy submits a positive `witness_scale`
 //! along with forward/adjoint Poisson potentials `(primal, dual)` and a conic
 //! block orbit (`BlockWitness`). The residual fed to the kernel is always
 //! derived from the immutable task so a policy cannot forge or perturb `r`.
+//!
+//! Needs the `certificates` feature.
 
 use std::convert::Infallible;
 use std::io;
 use std::sync::Arc;
 
+use hce::{BudgetExceeded, CanonicalId, FrameError, FrameWriter, Verdict, WorkBudget, WorkUsage};
 use navier::observation_certificates::{
     BlockWitness, Edge, PoissonWitness, Refusal as KernelRefusal, StationaryLaw,
-};
-use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, Verdict, WorkBudget, WorkUsage,
 };
 use thiserror::Error;
 

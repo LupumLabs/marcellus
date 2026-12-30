@@ -1,0 +1,40 @@
+= SYNTH-12 shape-and-level carrier arm
+
+This directory defines the first matched WGPU arm for the causal carrier
+shape-and-level factorization. Relative to the retained concatenative
+frame-energy baseline in
+`synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`,
+the effective configuration changes only experiment identity and
+`vae.decoder.carrier`: two output-channel levels are bounded by
+`max_level = 0.1`, while each channel's nonnegative band shape is normalized to
+unit L2 norm. Architecture, objective, conditioning, optimizer, data, seed,
+384-window denominator, six-pair evidence set, and 1152-step horizon remain
+fixed.
+
+The arm is accepted only if all 1152 steps complete, active rank remains at
+least `6/16`, mean reconstruction and error RMS ratios improve on `3.868x` and
+`4.019x`, reconstruction-RMS relative range remains at least `0.3932%`, and
+energy and spectral tracking both remain positive. Failure on any condition
+rejects this parameterization before cap or objective tuning.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-carrier-shape-level010-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-carrier-shape-level010-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or still-active runs before taking a persistent atomic claim.
+A failed attempt remains claimed so partial evidence cannot be overwritten
+without deliberate cleanup.
+
+The arm completed and passed every pinned acceptance criterion. The provenance,
+metrics, tradeoffs, and architecture decision are recorded in `RESULT.adoc`.

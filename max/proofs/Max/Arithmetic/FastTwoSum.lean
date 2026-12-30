@@ -464,6 +464,48 @@ private theorem roundUnits_exact {value : Int} (exact : Representable value) (ze
   | some word =>
     exact ⟨word, rfl, nearest_exact (nearest_spec (roundUnits_nearest rounded)) exact⟩
 
+/-- Below 2^53, any whole multiple of a finite binary64 spacing is exact. -/
+theorem roundUnits_multiple {k : Int} {s : Nat} (hk : k.natAbs < 2 ^ 53)
+    (hs : s ≤ 2045) (neg : Bool) :
+    ∃ w, roundUnits (k * 2 ^ s) neg = some w ∧ valueUnits w = k * 2 ^ s := by
+  apply roundUnits_exact
+  apply representable_of_dvd_bound hs hk (dvd_mul_left _ _)
+  rw [abs_mul, abs_of_pos (by positivity : (0 : Int) < 2^s), Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat,
+    ← Int.abs_eq_natAbs]
+
+/-- On a positive binade, the grid spacing and tie bit are fixed. -/
+theorem binade_index {w : U64} {s : Nat}
+    (lower : (2 : Int)^52 * 2^s ≤ valueUnits w)
+    (upper : valueUnits w < (2 : Int)^53 * 2^s) :
+    ∃ k : Int, valueUnits w = k * 2^s ∧ (magnitudeCode w % 2 = 0 → k % 2 = 0) := by
+  have pos : 0 < valueUnits w := lt_of_lt_of_le (by positivity) lower
+  have mag : valueUnits w = ((significand w * 2 ^ scale w : Nat) : Int) := by
+    rw [← magnitude, ← Int.abs_eq_natAbs, abs_of_pos pos]
+  rw [mag] at lower upper
+  have lo : 2^52 * 2^s ≤ significand w * 2 ^ scale w := by exact_mod_cast lower
+  have hi : significand w * 2 ^ scale w < 2^53 * 2^s := by exact_mod_cast upper
+  have step (n : Nat) : 2^52 * 2^(n+1) = 2^53 * 2^n := by
+    rw [pow_succ' 2 n, ← mul_assoc, ← pow_succ]
+  have same : scale w = s := by
+    rcases lt_trichotomy (scale w) s with lt | eq | gt
+    · have tooSmall : significand w * 2 ^ scale w < 2^52 * 2^s := by
+        calc
+          _ < 2^53 * 2^scale w := Nat.mul_lt_mul_of_pos_right
+            (significand_bound w) (Nat.two_pow_pos _)
+          _ = _ := (step _).symm
+          _ ≤ _ := Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) lt)
+      exact (not_lt_of_ge lo tooSmall).elim
+    · exact eq
+    · have tooLarge : 2^53 * 2^s ≤ significand w * 2 ^ scale w := by
+        rw [← step]
+        exact Nat.mul_le_mul (significand_normal (Nat.zero_lt_of_lt gt))
+          (Nat.pow_le_pow_right (by decide) gt)
+      exact (not_lt_of_ge tooLarge hi).elim
+  refine ⟨significand w, by simpa only [same, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using mag, ?_⟩
+  intro even
+  unfold significand radix
+  split <;> omega
+
 /-- Binary64 addition with round-to-nearest, ties-to-even, on finite operands.
 The absent result represents an infinite rounded value. -/
 def roundedAdd (left right : U64) : Option U64 :=

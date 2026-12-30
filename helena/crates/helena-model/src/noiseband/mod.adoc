@@ -1,0 +1,127 @@
+= `helena-model::noiseband` — the filtered-noise decoder output stage
+
+:icons: font
+
+The decoder output stage of the streaming causal VAE: per-channel, per-band
+amplitude envelopes in, waveform out, `output_c = Σ_b a_{c,b}(t) · n_{c,b}(t)`.
+A fixed bank of band-limited noises `n_{c,b}`, each scaled by a time-varying
+amplitude the decoder predicts, is summed over bands for each output channel. It
+owns the synthesis primitive and nothing else: no encoder, no FiLM conditioning,
+no resampling convolutions, no VAE wiring.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the stage has the shape it
+has*. The module rustdoc (`mod.rs`) is the API-level "what"; the slice history and
+epic context are `todos.adoc` `SYNTH~1` (`SYNTH-4b`); the function class it
+reimplements (from the published method, never from CC-BY-NC weights or code) is
+the NoiseBandNet / DDSP filtered-noise decoder, recorded in
+link:../../../../docs/lit-review/rave-streaming-continuous-latent-control-surface.md[the streaming RAVE-lineage brief]
+(§5, DAFx25 [37] / NoiseBandNet [40]).
+====
+
+== Why filtered noise, not a raw-waveform decoder
+
+The backbone-variant fork resolved to a NoiseBand decoder because *smoothness is
+the product*. The controlled DAFx25 result the brief cites: a learned filtered-noise
+decoder interpolates textures more smoothly than a raw-waveform autoencoder, which
+injects spurious tonal bands as the latent moves. Since helena's deliverable is
+gradual, gestural timbre *morphing*, a decoder that interpolates gracefully is worth
+more than one that maximizes single-frame fidelity. Filtered noise is also the right
+inductive bias for dense, broadband, often-inharmonic texture, where a harmonic DDSP
+prior is a poor fit (the brief relocates classic DDSP to a held-in-reserve residual
+branch, not the primary path).
+
+== Fixed filterbank + seeded noise: a differentiable backend, not a Module
+
+Both halves of the synthesis are *fixed*, and that is load-bearing:
+
+* the *filterbank* is a bank of log-spaced, linear-phase windowed-sinc band-pass
+  FIRs, designed once at construction;
+* the *excitation* is white noise drawn from a seeded RNG per output channel,
+  filtered through the bank into one band-limited noise per channel-band row,
+  normalized to unit RMS.
+
+Neither is learned. Only the upstream amplitudes carry gradients, so this stage is a
+deterministic, differentiable *backend*: it shapes *what* the decoder may emit (the
+per-band spectral envelopes) while leaving the decoder free to learn the per-band
+*levels* for each output channel. It is therefore a plain struct, not a Burn `Module` (the same shape as
+`helena-train`'s MR-STFT loss, which precomputes its DFT bases the same way). Two
+consequences follow:
+
+* It carries no trainable weights and is not a Burn `Module`, so the keyed
+  `weights` format — which serializes a module's trainable float leaves — never
+  has to tolerate a constant buffer.
+* The noise table is *regenerated from the seed* at construction rather than
+  serialized, so a decoder reconstructs an identical synthesizer from its config
+  alone and the gradient-free noise never reaches a checkpoint.
+
+A degenerate band whose filtered RMS underflows is left unnormalized rather than
+amplified, so a pathological config cannot produce ±inf noise.
+
+== Autodiff-safe amplitude upsampling
+
+Amplitudes arrive at the control rate (`[batch, channels · bands, frames]`) and must
+reach the audio rate (`frames · hop` samples) before multiplying the noise. The
+upsample is a
+linear interpolation expressed as a broadcast against a precomputed ramp
+`j / hop`: sample `f · hop + j` is `(1 − j/hop)·a[f] + (j/hop)·a[f+1]`, with the
+final frame held. This is deliberate on two counts:
+
+* *Autodiff-safe.* Every op (`narrow`, `cat`, `mul`, `add`, `reshape`) is
+  autodiff-backed, so gradients reach the amplitudes.
+* *Output-sized.* The cost is one broadcast multiply the size of the output, not a
+  dense `[frames, samples]` interpolation matrix (which would be quadratic in clip
+  length).
+
+The noise table is looped (tiled then sliced) to cover any requested length, so the
+output length is exactly `[batch, channels, frames · hop]` for any frame count.
+
+The optional VAE harmonic fine-detail branch reuses the same interpolation ramp. Its
+inputs are frame-rate envelope logits (`channels · partials` rows), which this stage
+passes through bounded `tanh`, scales by `max_abs / partials`, multiplies by a
+deterministic oscillator bank derived from the synth sample rate, and sums per channel.
+That keeps the source structured and the residual bounded while leaving the trainable
+envelope prediction in the decoder.
+
+== Scope: the output stage only, full-sequence first
+
+This slice is the synthesis primitive in isolation, the way `SYNTH-1` (causal conv)
+and `SYNTH-2` (MR-STFT loss) each landed standalone. It does *not* include the causal
+encoder (`SYNTH-4c`), the strided/transposed resampling convolutions (`SYNTH-4a`),
+the FiLM-conditioned decoder stack or the reparameterized VAE wiring (`SYNTH-4d`).
+The upsample is full-sequence linear interpolation; a *causal* hold / one-hop-lookahead
+variant for block-wise streaming is a follow-up that rides the 20–60 ms morph latency
+budget, not a v1 requirement. The same follow-up subsumes the noise tiling: full-sequence
+synthesis materializes the looped noise table to the full output length, whereas a
+chunked/streaming path would consume it block-wise without the transient buffer (an
+elenchus P2 observation, non-blocking for the full-sequence v1).
+
+== The DSP knobs are starting points, not constants
+
+The defaults (64 log-spaced bands ~20 Hz→Nyquist, 257-tap filters, hop 256 at 16 kHz)
+are the plan's starting point, not tuned values. Band count and filter length trade
+quality against compute and per-band latency, and the brief's standing caveat is to
+*measure the right values on the target textural data* rather than adopt RAVE's
+reported numbers as constants. They are config knobs for exactly that reason. One
+known limitation to measure around: a 257-tap FIR at 16 kHz resolves to ~60 Hz, so
+the narrowest low bands (a few Hz wide) are limited by the filter's transition width,
+not their nominal edges; longer filters or mixed linear/log spacing are the levers if
+low-band isolation proves to matter.
+
+== Boundaries
+
+* Owns the filtered-noise synthesis (filterbank design, seeded excitation,
+  per-channel band-limited noise, amplitude upsample, band sum) and the deterministic
+  oscillator rendering used by the VAE harmonic fine-detail branch. Owns no learned
+  parameters, no conditioning, no resampling convs, no objective.
+* Predicts nothing: it is a synthesis backend, not a model. The causal NoiseBand
+  decoder (`SYNTH-4d`) predicts the per-channel, per-band amplitudes and feeds them
+  here; the differentiable reconstruction objective the whole backbone trains against is
+  link:../../../helena-train/src/mrstft.rs[`helena-train::mrstft`] (`SYNTH-2`).
+
+== References
+
+* link:../../../../docs/lit-review/rave-streaming-continuous-latent-control-surface.md[Streaming RAVE-lineage brief] — §5 (DAFx25 [37] / NoiseBandNet [40]) is the controlled finding that a filtered-noise decoder interpolates textures more smoothly than a raw-waveform AE; §2b "smoothness is the product."
+* `todos.adoc` `SYNTH~1` (`SYNTH-4b` here; the `SYNTH-4` backbone composes this under the `SYNTH-4d` decoder, trained against the `SYNTH-2` MR-STFT loss).
+* Companion primitive: link:../causal/mod.adoc[`helena-model::causal`] is the streaming-equivalent convolution the encoder/decoder stacks are built from.

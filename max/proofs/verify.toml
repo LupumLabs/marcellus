@@ -37,3 +37,74 @@ rustc_tests = [{ source = "verification/mixed_gram.rs" }]
 
 [suite.default.lean]
 dir = "proofs"
+
+[suite.field]
+# PortQuotient imports WidePacking and its CompactBinary64 dependency.
+captures = [
+    "compact", "wide",
+    "field-frame", "field-word", "field-boundary", "field-energy",
+    "field-media", "field-courant", "field-yee", "field-port",
+]
+
+[suite.field.lean]
+dir = "proofs"
+targets = [
+    "Max.Field.Frame",
+    "Max.Field.Word",
+    "Max.Field.Canonical",
+    "Max.Field.Boundary",
+    "Max.Field.Energy",
+    "Max.Field.Courant",
+    "Max.Field.Selection",
+    "Max.Field.Flux",
+    "Max.Field.Yee",
+    "Max.Field.Media",
+    "Max.Field.Quantum",
+    "Max.Field.Stencil",
+    "Max.Field.Backward",
+    "Max.Field.Port",
+    "Max.Field.Inductor",
+    "Max.Field.PortResolution",
+    "Max.Field.PortQuotient",
+    "Max.Field.PortState",
+    "Max.Field.Winding",
+    "Max.Field.Restart",
+    "Max.Field.Impulse",
+]
+
+[suite.circuit]
+# Also run max-proof-extract check steady compact-update accumulator.
+captures = ["compact", "wide", "signed", "round", "circuit-residual", "eddy-loop"]
+
+[suite.circuit.lean]
+dir = "proofs"
+targets = [
+    "Max.Circuit.Residual",
+    "Max.Circuit.Eddy",
+    "Max.Circuit.EddyLoop",
+    "Max.Circuit.EddyFixture",
+]
+
+[suite.experiment]
+# Clock imports CompactBinary64. Cavity uses Energy and its boundary imports.
+captures = [
+    "compact", "field-frame", "field-boundary", "field-energy",
+    "sample-clock", "cavity-fit", "series-rlc", "coupled-loops",
+]
+
+[suite.experiment.lean]
+dir = "proofs"
+targets = [
+    "Max.Experiment.Clock",
+    "Max.Experiment.Cavity",
+    "Max.Experiment.Series",
+    "Max.Experiment.Coupled",
+    "Max.Experiment.Windings",
+]
+
+[suite.governor]
+captures = ["governor", "bounded-governor", "coupled-loops"]
+
+[suite.governor.lean]
+dir = "proofs"
+targets = ["Max.Governor", "Max.BoundedGovernor"]

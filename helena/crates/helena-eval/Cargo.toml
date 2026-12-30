@@ -1,0 +1,21 @@
+[package]
+name = "helena-eval"
+description = "Objective evaluation metrics for helena."
+# Kept unpublished until further testing; only `helena` is released for now.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+helena = { workspace = true }
+# The one spectral vocabulary (A8): framing, windows, the multi-resolution
+# ladder, and the fast `realfft` half. `SpectralDistance`, the reconstruction
+# responsiveness diagnostic, and the fidelity profile all drive dsp's
+# `StftAnalyzer` rather than re-deriving framing/windowing/FFT here.
+helena-dsp = { workspace = true, features = ["fft"] }
+
+[dev-dependencies]
+approx = { workspace = true }
+proptest = { workspace = true }

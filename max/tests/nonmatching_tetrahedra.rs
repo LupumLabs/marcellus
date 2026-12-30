@@ -1,9 +1,10 @@
 //! Certified physical work and heat on two tetrahedral partitions of one solid.
 
-use max::{
-    AffineFieldCounts, Axis, Circuit, Face, Limits, Node, PotentialInputs, SolveOptions, TetraMesh,
-    TetraOverlapPiece, TetraTransfer, TetraTransferError, TickTetrahedron,
+use max::mesh::{
+    AffineFieldCounts, TetraMesh, TetraOverlapPiece, TetraTransfer, TetraTransferError,
+    TickTetrahedron,
 };
+use max::{Axis, Circuit, Face, Limits, Node, PotentialInputs, SolveOptions};
 
 const O: [i16; 3] = [0, 0, 0];
 const B: [i16; 3] = [6, 0, 0];

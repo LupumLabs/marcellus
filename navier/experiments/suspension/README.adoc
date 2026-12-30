@@ -1,0 +1,809 @@
+= Stationary coupled-error replay
+
+This experiment checks actual committed Rust words against one exact
+finite-grid threshold model. It is an offline, conditional integer
+enclosure. It supplies no live commit capability and no Aeneas/Charon
+correspondence theorem. It supplies no accuracy guarantee to the public
+owner API.
+
+== Reproduce
+
+The checker uses only the Python standard library. No NumPy, SciPy, Typst,
+or ignored literature-review artifact is required.
+
+[source,shell]
+----
+python3 -B -m unittest discover -s experiments/suspension -p 'test_*.py' -v
+python3 -B experiments/suspension/run.py .helen/integrations/stationary-replay
+----
+
+The output directory must be new. The runner builds the Rust exporter,
+records the binary and pilot-source hashes, and runs 18 configurations:
+8, 16 and 32 cells; caps of 1/64, 1/128 and 1/256 seconds; and either a
+full or half-length initial step. The latter changes where the event falls
+inside a numerical step. Physical parameters and positions stay fixed.
+Each history has its own 20-million-operation interval account and the
+same declared tolerances: 5 microseconds for event timing and
+5e-7 mol/m³ for the post-alignment cell-concentration bound.
+
+To inspect a single run:
+
+[source,shell]
+----
+cargo run --locked --example suspension_trace -- 8 256 0 > /tmp/suspension.jsonl
+python3 -B experiments/suspension/check.py /tmp/suspension.jsonl
+----
+
+The checker exits zero for `accepted`, two for a valid enclosure that
+cannot certify the requested tolerances, and one for invalid data,
+unestablished premises, or resource exhaustion. A wide upper bound is not
+a proof of inaccuracy. Output reports exact dyadic upper numerators and
+units; floating displays are rounded upward and do not drive decisions.
+
+== Reference and trace boundary
+
+The manifest admits only stationary diffusion-limited grains with these
+exact coefficients:
+
+* Ring length `L = 2^-7 m`, area `A_c = 2^-27 m²`.
+* Axial diffusivity `D_ax = 2^-22 m²/s`; molecular diffusivity
+  `D_m = 2^-30 m²/s`.
+* Molar density `C_s = 8192 mol/m³`, saturation `c_sat = 1 mol/m³`.
+* Residual and amount unit `Q = 2^-40 mol`.
+* Positions `2^-12 m` and `3 * 2^-12 m`; zero carrier and slip velocity.
+* Initial concentration `1/4 mol/m³`; stock words `1.2 Q` and `1.6 Q`.
+
+The exact-real reference uses mathematical pi and cube roots, adjacent-cell
+barycentric weights, and the conservative generator with each neighbor
+rate `D_ax / h²`. Its diagonal is exactly their negative sum. It uses the
+same positive-threshold reset policy as the numerical owner. It is not
+continued physical dissolution or a continuum-limit statement.
+
+In units of Q, let `gamma = Q/(A_c h)` and
+`K = (4 pi D_m/Q) (3 Q/(4 pi C_s))^(1/3)`. The equations are
+
+----
+n' = A n + W R,       s_i' = -R_i,
+R_i = K s_i^(1/3) (1 - gamma w_i^T n)_+.
+----
+
+The exporter records `f64::to_bits()` after each committed one-cap delay,
+then the actual affine event cut, zero-time reset, and a committed delay
+of 1/1024 seconds after the reset. That fixed final time is accepted only
+when it follows the entire certified reference-event window. The checker
+refuses changed identities, positions, coefficients, mode ordering or
+unsupported dimensions. An incomplete export never yields acceptance.
+The bracket in the trace concerns the numerical trajectory only.
+
+== Analytical obligations implemented by the checker
+
+All stocks in the comparison tube lie between 0.9 and 1.7 Q. The reference
+stocks are nonincreasing; initial stock minus 12 seconds of maximum loss
+also proves positive ghost continuation. The survivor's analogous bound
+stays above the guard throughout that horizon.
+
+At common fixed positions, the joint amount Jacobian has zero column sums.
+The checker verifies every off-diagonal dominance inequality
+
+----
+A[j,l] >= gamma sum_i K (1.7)^(1/3) w_i[j] w_i[l], j != l.
+----
+
+This makes that Jacobian Metzler throughout the convex stock tube. The
+joint amount difference is nonexpansive in the one-norm. Saturation is
+Lipschitz and preserves the sign argument; exact trajectories need not
+stay on a differentiable saturation branch.
+
+For each actual source and candidate, independent enclosed endpoint rates
+supply exact dyadic reconstruction coefficients `rho0` and `rho1`.
+They define a quadratic stock path and an exponential affine-source field
+path. The reconstruction has derivative `A n_tilde + W rho(t)`. Its field
+is nonnegative by positivity of the semigroup. The checker encloses its
+endpoint and separately measures every actual endpoint word's discrepancy.
+
+With `z0 = A n0 + W rho0` and `z1 = A z0 + W(rho1-rho0)/dt`, the field
+series through degree 12 has the one-norm remainder bound
+
+----
+||z1||_1 ||A||_1^11 dt^13 / 13! / (1 - ||A||_1 dt/14).
+----
+
+The admitted meshes and durations keep its denominator positive. The bound
+is conservatively applied to each component. A maximum-norm derivative
+bound proves the reconstructed rate samples remain below saturation, so
+the smooth second-derivative residual formula is applicable there.
+
+Let `g_i = rho_i - R_i(n_tilde,s_tilde)` and let `M2_i` enclose the absolute
+second derivative of the reconstructed rate. The integrated stock defect
+is bounded by
+
+----
+d_i = dt/2 (|g_i(0)| + |g_i(dt)|) + dt^3 M2_i/12.
+----
+
+The joint amount defect is at most `2 sum_i d_i`. The reference starts only
+at the original initial state. A signed field correction retains subsequent
+diffusion of actual endpoint discrepancies. Write the reconstruction error as
+
+----
+z - y = (r, 0) + v,     ||v||_1 <= E,
+r' = A r,              r(next) = exp(dt A) r + delta_n.
+----
+
+Here `delta_n` is the signed actual-field endpoint discrepancy, enclosed by
+the independent reconstruction. It is not a numerical-solver error estimate.
+The correction has no stock coordinates. Let `q = z - (r,0)` and
+`kappa = gamma K (1.7)^(1/3)`. Then
+
+----
+q' = F(q) + (W DeltaR, -DeltaR) + reconstruction_defect,
+DeltaR = R(z) - R(q),     |DeltaR_i| <= kappa |w_i^T r|.
+----
+
+The field of `q` may have negative coordinates. The same joint contraction
+argument still holds: the positive-part undersaturation keeps own-stock
+rate derivatives nonnegative for every field, while the off-diagonal
+dominance condition depends only on the stock upper bound. Both compared
+stock vectors must stay in the established tube. This extends the comparison
+domain, not the physical reference or the admitted native-word domain.
+`rate_max = K (1.7)^(1/3)` bounds rates on nonnegative fields. It does not
+bound `R(q)` for negative fields; `kappa` bounds the concentration sensitivity
+there, which is the property used in the comparison.
+
+Commutation with `A` and maximum-norm contraction of the heat semigroup give
+`|d/dt w_i^T exp(tA) r_start| <= ||A r_start||_infinity`. Each stencil has
+unit one-norm. The checker combines this sampled derivative estimate with
+the independent one-norm estimate:
+
+----
+I_i = min(dt ||w_i||_infinity ||r_start||_1,
+          dt |w_i^T r_start| + dt^2/2 ||A r_start||_infinity),
+integral_0^dt |w_i^T exp(tA) r_start| dt <= I_i,
+feedback = 2 kappa sum_i I_i,
+E_cont = E_start + 2 sum_i d_i + feedback,
+E_next = E_cont + sum_i |delta_s,i|.
+----
+
+`E_cont` bounds the remainder throughout the continuous segment, before any
+endpoint jump. The checker requires `stock_floor - E_cont > 0.9`. Since
+the correction contains no stocks, this strict margin closes the first-exit
+argument for the exact reference's stock tube. It separately checks every
+actual endpoint stock minus `E_next`. Cancellation at an endpoint cannot
+repair a missing interior margin. Stock upper bounds follow from the
+nonincreasing exact and reconstructed stocks.
+
+The whole-segment amount error is at most `||r_start||_1 + E_cont`. A separate
+dissipative stock comparison sharpens each guard bound:
+
+----
+E_s,i(next) <= E_s,i + kappa (I_i + dt ||w_i||_infinity E_cont)
+                    + d_i + |delta_s,i|.
+----
+
+Increasing stock at a fixed bath increases its loss rate, so no positive
+own-stock growth term is needed. Each stock bound is capped by `E_next`,
+another valid bound because the correction has no stock coordinates. The
+reported joint amount error is `||r_next||_1 + E_next`. Raw endpoint-jump
+and defect sums remain reported separately. A moving grain would require
+an additional position term and is refused by this pilot.
+
+=== Enclosed heat propagation
+
+For neighbor rate `a`, write `A = 2a(P-I)`, with `P` the stochastic average
+of the two neighbors. Every admitted duration has `x = 2a dt <= 1/8`.
+The implementation encloses
+
+----
+exp(dt A) = exp(-x) sum_(k=0)^16 x^k/k! P^k + tail,
+T = (x^16/16!) (x/17) / (1 - x/18).
+----
+
+The positive exponential series bounds `exp(x)` between its partial sum
+and that sum plus `T`; interval reciprocation bounds `exp(-x)`. The omitted
+operator has nonnegative entries and row mass at most `T`. Acting on a
+signed interval vector, its contribution lies in `[0,T]` times the hull of
+that vector. This encloses arithmetic, truncation and inherited interval
+uncertainty without treating a floating Fourier evaluation as evidence.
+One duration's kernel is cached; a new duration replaces it. Construction
+and every application spend the same interval-operation account.
+
+=== Event and reset comparison
+
+Strictly positive lower stock bounds at each non-event endpoint exclude
+all prior exact crossings, using exact stock monotonicity. A global field
+maximum principle supplies an undersaturation gap. On the verified event
+neighborhood the rate lower bound `m > 0` then gives
+
+----
+|tau_exact - t_native| <= (E_s,0 + |s_native,0 - 1|)/m.
+----
+
+The entire rounded reset destination is compared with `n + s_0 w_0`.
+At a common time after both resets the additional reset-time error is
+bounded by the timing radius times
+
+----
+s_bound (||A w_0||_1 + 2 gamma K (1.7)^(1/3) w_1^T w_0).
+----
+
+Here `s_bound = s_native,0 + E_s,0 + 2 eta rate_max`. The native-clock stock
+bound and the ghost's maximum rate cover the full certified event window;
+its positive-stock margin is checked before using this bridge.
+
+The reset map is nonexpansive in joint amount and leaves a pure field
+correction unchanged. Its actual rounded residual is charged to `E`.
+The post-reset segment is first compared with a virtual reference obtained
+by resetting the full-mode ghost at the native clock. The same signed
+propagation and nonlinear feedback bound apply to this segment. The
+reset-time commutator then bridges to the reference's own reset at the
+common aligned time. With post-segment correction `r_post`, remainder
+`E_post`, timing radius `eta` and commutator bound `C`, the final bounds are
+
+----
+cell_concentration_error <= gamma (||r_post||_infinity + E_post + C eta),
+surviving_stock_error <= E_post + C eta.
+----
+
+The final inactive guard is checked with the surviving-stock bound. The
+global survivor floor also excludes its event throughout either reference
+history. No source-free interval or native-time reset policy is assumed for
+the true reference.
+
+== Resources, evidence and limitations
+
+Input is limited to 16 MiB, 4102 records and 4096 bytes per record. Each
+record's dimensions and exact-word domain are checked. The arithmetic has
+112 fractional bits, 4096-bit endpoint limits, a charged operation ceiling,
+and bounded cube-root iteration. Parsing, fixed-degree series work and
+fixed pi construction have separate finite size bounds. Operation counts
+are not wall-clock or integer-instruction bounds. Exhausted work stays
+charged in that arithmetic account.
+
+The complete replay derivation, Python integer operations, interval code and
+trace provenance remain trusted. The exact-real comparison subset formalized
+below does not establish correspondence to this executable. This is not a hardened hostile-trace
+service, an independently verified interval library, or a live acceptance
+gate. Source and binary hashes identify evidence; they grant no ownership
+authority. A later live checker must consume the same exclusive prepared
+candidate and install matching evidence atomically through the owner.
+
+The signed-propagation matrix accepts all six eight-cell cases and the four
+sixteen-cell cases at caps `1/128` and `1/256 s`. The other eight cases have
+valid bounds that miss a requested tolerance; none has an unresolved earlier
+guard. All 18 native trace hashes match the earlier scalar-bound matrix.
+The largest replay spends 10,568,796 of its 20-million interval operations.
+No work allowance or tolerance was increased.
+
+The concentration sampler subsequently adopted scaled weighted sums and
+volume division to retain representable concentrations from subnormal cell
+amounts. A rebuilt matrix reproduces all 18 trace hashes and the same
+classification and work maximum. Its binary hash and reports are retained
+in `.helen/integrations/navier-scaled-sampling-replay-20260926/summary.json`.
+
+The later exact half-stock admission and subnormal split-order correction
+also reproduces every trace hash and enclosure result, with unchanged
+classification and work. The rebuilt producer is recorded in
+`.helen/integrations/navier-exact-half-replay-20260926/summary.json`.
+
+At phase zero and cap `1/256 s`, the sixteen-cell timing radius is below
+`0.185 µs` and its post-concentration bound below `1.004e-7 mol/m³`, versus
+the initial scalar bound `6.263e-7 mol/m³`. The corresponding thirty-two-cell
+bounds remain below `6.185 µs` and `4.969e-5 mol/m³`, both above the requested
+tolerances. These conditional bounds are distinct from the smaller empirical
+errors reported by the independent diagnostic below.
+
+The small arithmetic tests, exact-conservative inaccurate candidate,
+changed clock/identity/reset traces, and exhausted-work case test distinct
+failure mechanisms. A synthetic one-ulp change to the pre-reset stock with
+an unchanged rounded destination must receive a nonzero reset residual.
+It is distinct from the unmodified native histories. These tests do not
+replace formal proof. The existing
+Aeneas/Charon lanes are untouched, and their proof results are not extended
+to this program by association.
+
+Heat propagation is tested against independent exact-rational signed matrix
+powers with a separate Taylor tail, including negative vectors, the constant
+mode, positivity and total amount. An analytic decay-mode integral checks
+the sampled feedback enclosure. Stock-tube and work-exhaustion regressions
+require the interior premise even when the endpoint margin passes.
+
+== Diagnose mesh-dependent excess
+
+The independent RK4 diagnostic reads the same native histories. It neither
+changes their enclosure results nor grants accuracy acceptance:
+
+[source,shell]
+----
+python3 -B experiments/suspension/diagnose.py \
+  .helen/integrations/stationary-replay \
+  .helen/integrations/stationary-diagnosis
+----
+
+The output directory must be new. The diagnostic uses only the standard
+library and retains input/source hashes. Each reference solve has a
+one-million RHS-evaluation ceiling. At 2, 4 and 8 subdivisions of the native
+cap it integrates from the original initial state, locates the reference
+event independently, resets there and compares at the native alignment
+time. A second comparison forces the reference ghost trajectory's reset
+to the native event clock. This counterfactual separates state error from
+reset-timing effects; it is not another physical reference policy.
+
+Local comparisons restart the independent flow at each actual source word.
+Their signed field discrepancies are also transported to the common event
+clock by a direct Fourier evaluation of the finite-grid heat semigroup.
+This diagnostic deliberately omits rate-feedback propagation. It cannot
+replace the joint error bound. It reports the sum of local norms, the norm
+of their signed sum, and the norm after diffusion separately.
+
+In the 2026-09-26 matrix, phase-zero results at cap `1/256 s` were:
+
+[cols="1,2,2,2,2",options="header"]
+|===
+|Cells |Sum of local field errors (Q) |After signed diffusion (Q)
+|Native event lateness (µs) |Post-reset field error (mol/m³)
+|8  |9.879e-8 |1.970e-8 |0.01845 |7.226e-10
+|16 |8.004e-7 |4.221e-8 |0.07357 |9.643e-9
+|32 |6.656e-5 |6.723e-7 |1.431   |5.602e-6
+|===
+
+These are rounded empirical estimates, not outward-rounded certificates.
+Across all 18 cases, the last reference refinement changed pre-event amount
+by less than `9.36e-14 Q` and post-reset concentration by less than
+`9.22e-13 mol/m³`. Event outputs agreed within the numerical bracket
+resolution. Refinement and the analytic diffusion-mode regression expose
+some implementation errors; neither proves the reference solver accurate.
+The largest level used 168,396 RHS evaluations. Scalar residual accumulation
+and fixed-size Fourier work are bounded separately by trace dimensions.
+
+At 32 cells, retaining signs alone barely reduces the local field error
+sum; subsequent diffusion reduces it by about 99 times. The local joint
+error sum closely matches the interval checker's endpoint-jump sum, so this
+evidence implicates accumulated undamped jumps rather than a loose local
+Taylor remainder. In the same fine case, forcing both resets to the native
+clock leaves about `8.24e-8 mol/m³` of field error. Surviving stock errors
+are reported separately in Q. Changing the reset clock
+adds a field difference around `5.656e-6 mol/m³`. Those vectors can cancel,
+so their norms must not be added as an equality.
+
+These observations motivated the enclosed signed propagation derived above.
+Merely substituting the transported diagnostic norm would omit coupling
+and be unsound. Even a sharper valid bound should still refuse the measured
+32-cell fine case at the current concentration target; its observed timing
+contribution calls for finer temporal resolution or a more accurate
+numerical flow.
+
+The design follows the suspension reconstruction, joint-amount comparison and
+reset-time argument. Standard support for the nonsmooth comparison is
+https://arxiv.org/html/2110.08298v5[Davydov, Proskurnikov and Bullo,
+Theorem 17 and Lemma 35]; the inverse-slope event argument is consistent
+with https://arxiv.org/pdf/2001.11139[Chaudhry et al., Theorem 1]. The
+specializations and executable arithmetic above remain this experiment's
+own obligations.
+
+== Exact-real coupled comparison
+
+`proofs/Navier/Semantics/CoupledAmount.lean` defines the joint field/stock
+vector field with each trajectory sampling its own bath. Fixed normalized
+weights serve both deposition and sampling; inverse cell volume is strictly
+positive. The stock law is nonnegative, bounded and monotone on a declared
+tube. The stagnant diffusion-limited `G(s) = K s^(1/3)` law discharges those
+stock assumptions on any bounded nonnegative stock interval.
+
+Finite secants of the conductance and positive part give an exact difference
+operator. The stated off-diagonal dominance makes this operator Metzler in
+Minerva's existing sense, and every column conserves amount. No derivative
+of the saturation kink or common externally prescribed source is assumed.
+`AmountComparison.lean` converts its small-increment one-norm inequality
+into a continuous-time comparison using right derivatives and their
+first-order remainders. For a reconstruction with residual `u`, it proves
+`||x(t)-y(t)||_1 <= B(t)` when `B(a)` contains the inherited error and
+`B'(t) >= ||u(t)||_1` on the admitted interval. Endpoint discrepancy enters
+through a separate triangle inequality.
+
+The same-time reset preserves total amount and cannot increase the joint
+one-norm difference. Its destination stock type excludes the removed grain.
+A separate theorem adds the complete actual-destination residual once.
+Examples establish a nonempty coupled diffusion-limited domain, rate
+changes with the bath, admissible saturation secants, and failure of the
+Metzler condition without enough diffusion.
+
+`CoupledCorrection.lean` subtracts a signed field correction satisfying
+`r' = A r` from the reconstruction and derives its remaining nonlinear
+defect against the same coupled vector field. Its feedback bound uses each
+grain's sample `|w_i^T r|`, including negative corrected fields. The
+continuous comparison retains the original reconstruction residual and
+inherited error. Separate endpoint and reset theorems put the actual field
+jump into the signed correction, charge stock jumps to the remainder, and
+charge the full reset residual once. The exact exponential field action
+satisfies the correction equation and contracts the amount norm.
+
+`CoupledReset.lean` constructs the surviving-grain model and derives its
+stock tube by restricting the original nonnegative dominance sum. With
+`J_k` the exact reset, it proves
+
+----
+||J_k F_full(x) - F_survivors(J_k x)||_1
+  <= |s_k| (||A w_k||_1 + 2 sum_(i != k) b_i inverseVolume w_i^T w_k).
+----
+
+The removed grain's rate cancels exactly. The remaining terms are transport
+of its deposit and changed survivor rates. Applying the coupled comparison
+to the reset image of the full trajectory and an early-reset trajectory
+bounds their difference throughout the clock window by inherited error
+plus duration times a uniform stock cap times this sensitivity. Subsequent
+common-mode comparison can use the surviving tube's nonexpansivity. The
+window theorem requires both trajectories and their stock bounds throughout
+that window; it does not construct an event-time enclosure.
+
+`FieldSampling.lean` proves constant-field preservation, maximum-norm
+contraction and commutation with the generator for the exact periodic
+field action. For fixed nonnegative weights summing to one, it integrates
+both sampled-error envelopes:
+
+----
+integral_0^h |w_i^T exp(t A) r_0| dt
+  <= min(h ||w_i||_infinity ||r_0||_1,
+         h |w_i^T r_0| + h^2/2 ||A r_0||_infinity).
+----
+
+The affine envelope preserves cancellation in the initial sample.
+`ScalarComparison.lean` derives an absolute-error comparison with a
+nonnegative damping coefficient, without differentiating the absolute
+value at zero. `CoupledStock.lean` uses the actual rate secant to isolate
+that damping in each stock coordinate. If the corrected joint remainder
+is bounded by `E_cont` throughout the segment, its endpoint theorem proves
+
+----
+stock_error_i(h) <= stock_error_i(0)
+  + b_i inverseVolume (I_i + h ||w_i||_infinity E_cont) + defect_i.
+----
+
+Here `defect_i` is a local differentiable budget for the original stock
+residual, starting at zero. The theorem retains the inherited stock error.
+A separate endpoint theorem adds the actual stock jump once and permits
+the complete post-jump joint bound `E_next` as an independent cap. Its
+joint premise uses the post-jump signed field correction and actual state;
+the continuous bound alone cannot discharge it.
+
+`ResidualQuadrature.lean` proves the pointwise absolute-residual envelope
+and its differentiable integral budget. For positive duration `h`,
+
+----
+|g_i(t)| <= (1-t/h)|g_i(0)| + (t/h)|g_i(h)| + M2_i t(h-t)/2,
+budget_i(h) = h(|g_i(0)| + |g_i(h)|)/2 + h^3 M2_i/12.
+----
+
+The nonnegative envelope makes the budget nondecreasing on the whole
+segment. The endpoint formula also covers zero duration. Differentiability
+is required of the residual, not its absolute value.
+
+`CoupledResidual.lean` binds an affine-rate reconstruction to its field
+equation and quadratic stocks, then derives the exact residual `(Wg,-g)`.
+Its curvature evidence refers to rates on that reconstruction, including
+the reconstructed endpoint. Both nonzero endpoint mismatches are retained.
+The joint comparison consumes twice the sum of the local budgets; the
+individual-stock comparison consumes its own original budget. Both retain
+inherited error and continue to require the reference and reconstruction
+to remain in the declared stock tube.
+
+`DissolutionCurvature.lean` derives both rate derivatives and the four-term
+curvature bound. `CoupledCurvature.lean` turns positive stock floors, stock
+and affine-rate upper bounds, and sampled concentration derivatives into
+the evidence consumed by the residual theorem. The normalized gap condition
+`0 <= c_sat-c <= 1` is explicit. This branch condition applies to the
+reconstruction; the comparison still admits the exact reference's saturation
+kink. This generic curvature constructor keeps the sampled derivative
+bounds explicit.
+
+`AffineField.lean` constructs the field for affine forcing without an inverse
+of the conservative generator. With `q(t) = q0 + t qprime`, it proves
+
+----
+v0 = A n0 + q0,  v1 = A v0 + qprime,
+n'(t) = exp(t A) v0 + integral_0^t exp(u A) qprime du,
+n''(t) = exp(t A) v1,
+|C_i'(t)| <= inverseVolume (||v0||_infinity + h ||qprime||_infinity),
+|C_i''(t)| <= inverseVolume ||v1||_infinity,  0 <= t <= h.
+----
+
+The bounds use signed-field contraction and nonnegative normalized sample
+weights. `CoupledAffine.lean` constructs `Reconstruction` from initial field,
+stocks and affine-rate coefficients. Its `Admissible.diffusionBounds`
+derives the concentration derivatives, their bounds, and the affine-rate
+cap from the two endpoint magnitudes. The remaining admission premises are
+the constitutive law, stock bounds and normalized saturation gap. This
+constructs the mathematical witness; coefficient selection and executable
+interval enclosures still need separate binding.
+
+`AffineTail.lean` ties the actual affine field to the checker's polynomial:
+
+----
+P_(m+1)(h) = n0 + h v0 + sum_(k=0)^(m-1) h^(k+2)/(k+2)! A^k v1,
+||n(h) - P_(m+1)(h)||_infinity <= ||A^m v1||_infinity h^(m+2)/(m+2)!.
+----
+
+The proof uses coordinatewise Taylor remainders and signed transport
+contraction. It derives `a = 2 (right+left)` from the actual periodic
+generator, then bounds `||A^m v1||_infinity <= a^m ||v1||_1`. For `m=11`
+and symmetric heat rates this proves the checker's componentwise allowance,
+including its conservative factor `1/(1-a h/14)`. The geometric allowance
+requires `a h/14 < 1`; the stronger contraction bound needs only `h >= 0`.
+This proves the real-arithmetic coordinate enclosure, not the Python
+interval implementation or its choice of coefficients.
+
+`Endpoint/WindowArithmetic.lean` supplies signed exact-rational arithmetic
+for the existing `ObservationWindow`. Ordered lower and upper bounds
+construct a window; addition, negation, scaling and inflation preserve
+containment. `Endpoint/Affine.lean` takes windows for the initial field,
+constant source and source slope, plus exact nonnegative rational transport
+rates. Its `Covers` premise binds those inputs to the actual affine field.
+It computes a degree-12 endpoint window and derives containment using the
+stronger contraction remainder, without a geometric denominator or an
+assumed final enclosure. Zero duration returns the initial window exactly.
+Computed magnitude caps also bound the first and second derivatives and
+their normalized nonnegative samples. Transport matching concerns the two
+generator rates; unused velocity metadata imposes no restriction.
+
+These three endpoint modules carry 34 axiom guards using only `propext`,
+`Classical.choice` and `Quot.sound`. Eight regressions cover asymmetric
+negative bounds, negative scaling, uncertain forcing and derivative caps,
+signed diffusive threshold decisions, zero duration, and containment for
+the actual exact-real trajectories. This is unbounded-precision rational
+arithmetic. It does not establish correspondence to Python's outward-rounded
+interval operations, the native implementation, or a production work bound.
+
+The thirty-five semantic modules carry 246 axiom guards. `UniformBath` also
+constructs the diagonal-weight coupled model, proves the uniform RHS and
+lifts a scalar bath solution into it. Its saturation and inventory results
+support the independent bath regressions; they add no replay certificate.
+`VolterraComparison` adds a near/far kernel split and local scalar stability
+from integrated kernel error under an explicit gain margin.
+`DissolutionKinetics` derives positive-stock diffusion-law constants across
+saturation. `SourceResponse` proves the finite-ring kernel, convolution,
+positivity and inventory identities. `VolterraDiffusion` binds a single-grain
+integral state to its nonlinear history using its actual constitutive
+equation and stock-range evidence. Its finite-grid kernel cap is not
+mesh-uniform. Six examples check the constants, saturation crossing,
+retained bath mode, imposed emission, a saturated coupled history and the
+unbounded nodal zero-lag height under mesh refinement. These results add no
+replay certificate. `SourceDynamics` and `VolterraDynamics` additionally
+prove the single-grain integral/ODE correspondence on closed windows,
+derive history admission from the ODE and stock range, and prove local
+uniqueness under the finite-grid gain condition. Six more examples exercise
+nonconstant two-cell diffusion, the nonlinear bath `s(t)=(1+t)^(-3)` and
+its representation, stock-range admission, local uniqueness and zero time.
+Four cyclic-spectrum modules derive the actual generator's modal evolution
+and inverse character sum, enumerate the frequencies, and bound the
+normalized response by `(gamma/N) sum_k exp(t(a+b)(cos(2 pi k/N)-1))`.
+Its time integral bounds the response integral and improves or matches the
+previous `gamma t` cap. Six regressions retain the one-cell constant mode,
+count both two-cell neighbors, check the asymmetric phase sign and zero
+transport, and establish a sharp two-cell nodal response. The finite sum
+is converted to a mesh-uniform bound by `CyclicDecay` and `CyclicSmoothing`:
+under `d>0`, `a+b>=dN^2` and `gamma<=CN`, positive-lag response is bounded by
+`C(1+sqrt(pi/(8d))/sqrt(t))`, with integrated mass
+`C(T+2sqrt(pi/(8d))sqrt(T))`. The endpoint is handled by interior integral
+comparison, not a false pointwise zero-lag claim. `VolterraSmoothing` uses
+the derived mass in the actual-ODE uniqueness theorem. The existing
+finite-grid theorem retains its signature. Nine regressions exercise a
+nodal family with `a=N^2+vN`, `b=N^2`, `gamma=N`, `v>=0`, shared scaling,
+zero lag and duration, wrapped frequencies, stationary-transport refusal,
+and the mesh-independent window `[0,1/16]` for `K=c_sat=1`, stock range
+`[1,8]`. The actual off-grid deposit/sample pair is now represented in
+`CyclicStencil` and `CyclicResponse`: its collocated modal factor is
+`1-2f(1-f)(1-cos(2 pi k/N))`, independent of the base-cell phase. The
+factor's error from one is bounded by `(2 pi min(k,N-k)/N)^2/4`, and the
+actual response error against a nodal source is bounded by the modal
+decay-weighted sum with normalization `gamma/N`. `CyclicStencilSmoothing`
+bounds this error by
+`C pi^2/(4 d delta N^2) (1+sqrt(pi/(4 d delta)))` for all `t>=delta>0`,
+under the shared diffusive scaling. Nine regressions cover
+constant and nodal factors, one-cell neighbors, midpoint Nyquist suppression,
+periodic seam translation, reflected frequencies, the convexity premise,
+retained bath feedback, and this uniform bound for the actual unit-deposit
+family at arbitrary physical position. This does not certify the floating stencil,
+the continuum oracle or finite-sphere fidelity. The physical transport
+symbol is now compared in `CyclicTransport`, `CyclicConsistency` and
+`CyclicMultiplier`, using the exact-real upwind rates and signed integer
+frequencies. Under `|h omega|<=1` the error cap is
+`5D h^2 omega^4/48 + |v|h omega^2/2 + 7|v|h^2|omega|^3/32`;
+multiplier error on `[0,T]` is at most T times that cap. The formal
+refinement result is uniform convergence of each fixed finite Fourier
+truncation for fixed `D,v,L`. Nine regressions include drift reversal,
+negative modes, pure-advection damping, pure-diffusion error, constant mode,
+zero time, physical scaling and a signed three-mode band. `CyclicCentered`
+and `GaussianSeries` now give centered signed enumeration and summable tails;
+`CyclicTails` applies them uniformly in the mesh for positive diffusion and
+`t>=delta>0`. `CyclicKernelLimit` proves the full nodal self-response limit,
+uniformly on `[delta,T]`, with normalization `1/L`. `CyclicSelfResponseLimit`
+combines it with the interpolation bound for actual collocated deposit/sample
+model families with physical rates and `gamma=N/L`. Eight regressions include
+small meshes, Nyquist aliases, zero-decay exclusion, zero-lag spectral growth
+and a concrete deposited physical family. `ContinuumSelfKernel` proves
+positive-lag reality and nonnegativity, short-lag integrability and the shared
+mass bound. `CyclicIntegratedLimit` proves integrated absolute kernel error
+tends to zero and bounds all shifted time prefixes by the same error. The
+proof uses dominated convergence with twice the shared smoothing envelope;
+it needs no pointwise zero-lag limit and supplies no numerical mesh threshold.
+`VolterraSpatialLimit` applies that limit to admitted diffusion-law histories
+with actual kernels, vanishing initial-stock and uniform background errors,
+and a common strict gain bound. Rates and stocks then converge uniformly.
+Regressions include an admitted saturated zero-rate history on `T=1/16`
+with an explicit gain margin. `VolterraAdmission` now derives stock-range and
+sample-positivity admission from the strict initial depletion budget
+`T Q<s0-floor`, using Minerva's first-contact theorem. `VolterraInitialValue`
+applies it to existing ODE solutions and constitutive continuum histories.
+Normalized uniform initial cell amount `c/gamma` gives background exactly c;
+actual ODE rates and stocks consequently converge under the common depletion
+and gain bounds. A nonzero one-cell solution exercises admission and uniqueness
+without a supplied stock range. A saturated physical mesh family additionally
+instantiates the convergence result with actual ODE trajectories; its rate is
+zero. `VolterraContinuity` handles causal convolution with an integrable kernel;
+`VolterraExistence` constructs the constitutive rate in a closed complete space
+of continuous rates bounded by Q. The `Problem` evidence provides the initial
+stock margin, nonnegative data, integrated kernel mass and contraction gain.
+The fixed point is admitted and unique for the same data. Its rate is clamped
+outside the window, where no constitutive equation is asserted.
+`VolterraLocalSolutions` now constructs both the continuum history and actual
+ODE solutions on every physical mesh for a uniform initial bath. Uniform rate
+and stock refinement follows without an assumed solution-existence premise.
+A separate initially empty-bath regression discharges the bounds on `T=1/16`
+with initial rate 1; zero duration and uniqueness are also checked. This is a
+noncomputable exact-real result. `CyclicModes`, `CyclicReadout` and
+`FourierBackground` now prove uniform background refinement for absolutely
+summable Fourier profiles under nodal concentration-to-amount projection.
+The actual barycentric sample is bounded uniformly in position, including
+the seam and aliased one- and two-cell meshes. A cap of 2 dominates unresolved
+modes while every fixed modal error vanishes. No finite Fourier truncation
+or quantitative mesh threshold is assumed. This nodal quadrature is not an
+exact finite-mesh continuum mass projection. `VolterraFourierSolutions`
+constructs both nonlinear solution families from a nonnegative profile and
+the same local gain/depletion bounds. Its cosine regression retains exact
+initial data, actual ODE provenance and initial rate at least `1/4` for reverse
+drift and arbitrary position. The generalized Lean `fieldProblem` constructor
+replaces `uniformBathProblem`; the uniform-bath theorem remains a specialization.
+`VolterraMemory` and `VolterraContinuation` now construct subsequent local
+windows with the full past-emission convolution in their background.
+Extended-lag kernel evidence is required, while depletion and contraction
+margins are local. The joined rate is continuous, the original data and
+constitutive equation are preserved, and the output can be continued again.
+`VolterraContinuationDynamics` supplies the actual ODE through the join and
+preserves its earlier trajectory. A nonzero bath regression continues beyond
+the one-window gain bound: two local gains of `7/8` cover a whole-window gain
+of `7/4`, with a third window reaching `17/64`. Retained concentration and
+restart rate are positive; zero extension and singular heat-kernel memory
+are checked. Zero-duration construction still requires a strict stock margin.
+Past rate/kernel discrepancies carry a proved `M E + Kerror Q` budget.
+`VolterraContinuationComparison` now carries it through the new local stability
+estimate, retaining the maximum with the prefix rate error. Its joined budget
+vanishes with the original stock, background, kernel and prior rate errors.
+`VolterraContinuedSolutions` constructs two-window physical mesh/continuum
+solutions, and the Fourier consumer supplies the full-horizon background
+approximation. The cosine regression reaches `1/4` with two windows of `1/8`
+even though the corresponding single-window physical gain condition fails.
+It preserves initial data, reverse drift, arbitrary position, positive initial
+rate and actual ODE provenance. Only local contraction gains are required;
+a total depletion bound keeps both windows above the protected stock floor.
+`VolterraPartition` now constructs an entire supplied finite schedule. Each
+window carries its duration, local kernel mass and gain proof. The chain
+preserves original data, chronological memory and every earlier prefix;
+a typed `take` accessor exposes intermediate histories with rate, stock, sample
+and actual-state retention. Its total depletion bound supplies local stock
+margins. A finite error
+recurrence propagates convergence using full-horizon memory bounds and local
+gains. `VolterraPartitionSolutions` and the Fourier consumer return constructed
+physical ODE/continuum solutions; the earlier two-window API delegates to them.
+The cosine regression reaches `5/16` with `[1/8, 0, 1/8, 1/16]`, including a
+zero-duration window after elapsed emissions and failure of the combined
+gain condition. An empty schedule also retains initial data and refinement.
+Schedules are fixed independently of mesh resolution. No quantitative mesh
+threshold or uniform limit with increasing window counts is supplied.
+`VolterraSchedule` now chooses a uniform schedule with gain at most `1/2`
+on every window. Its count is `ceil(T/delta)+1`, for an explicit positive
+step bound derived from the linear and square-root smoothing terms. The
+schedule carries exact horizon coverage and kernel-mass evidence and is
+fixed independently of mesh refinement. At zero horizon its one window has
+zero duration and mass. `VolterraHorizonSolutions` and the Fourier consumer
+therefore require only the total depletion budget, without supplied windows
+or gains. The cosine-profile regression reaches all `T < 7/8`, including
+`T=1/2` beyond the old single-window gain. This exact-real construction is
+not a native adaptive integrator and does not certify the replay arithmetic.
+Its conservative count is not an optimal work estimate.
+
+`VolterraFieldObservation` adds uniform convergence of every fixed Fourier
+amount coefficient for the same constructed ODE family. Source projection
+and uniform multiplier bounds yield `T (rateError + Q kernelError)`; the
+initial contribution adds projection error and transport multiplier error.
+The real initial profile retains both signed modes and coarse-mesh aliases.
+Its limiting amount coefficient is `L (a_k + conjugate(a_-k))/2`.
+Zero-mode inventory, zero horizon, complex amplitudes and a two-cell Nyquist
+alias are checked, together with the positive-rate half-horizon cosine family. A length-two
+sine-profile ODE regression retains positive initial rate, drift, original
+initial data and the literal imaginary amount coefficient `I/4`; this checks
+normalization and signed phase together.
+Dividing by `L` gives normalized concentration coefficients. Thresholds may
+depend on the fixed mode; no all-frequency norm convergence is asserted.
+
+`FourierProbe` bounds a fixed spatial probe by finitely many modal errors
+plus its omitted absolute Fourier tail. The spectral pairing equals the
+nodal weighted-amount sum exactly. A common coefficient cap follows from
+the initial Fourier norm and bounded emission, rather than signed inventory
+alone. `VolterraProbeObservation` consequently supplies uniform-in-time
+convergence of every fixed absolutely summable probe for the same constructed
+family and history. Constant, signed-sine and Gaussian probe regressions
+retain physical normalization, conjugation and an infinite spectral tail;
+an escaping mode checks the necessity of the cap. The nonzero-rate
+length-two sine family also instantiates this consumer. The mesh threshold
+may depend on the probe, and a concentration average needs physical volume
+normalization.
+
+`SourceSpectrum` now controls nonzero emitted modes by
+`Q / (D (2 pi k/L)^2)` for positive diffusion and bounded continuous emission.
+The zero mode remains an accumulated amount. Absolute summability permits a
+continuous periodic spatial profile with coefficients divided by `L`.
+`FourierDensity` and `ContinuumField` identify its actual spatial Fourier
+integrals, restore the initial density and prove the spatial inventory
+identity. Its weighted integral equals the earlier spectral observation.
+`VolterraIntegralObservation` thus carries uniform fixed-probe convergence
+to spatial integrals, using a profile constructed from the same history
+before choosing the probe. Regressions retain nonunit length, opposite sine
+signs, negative modes, the periodic seam, zero-mode accumulation and the
+positive-rate length-two sine trajectory with total inventory two.
+`ContinuumFeedback` now proves that this profile's concentration at the fixed
+source equals `History.sample`. The mode estimates also control the sum of
+time-integrated norms, permitting the infinite sum/integral exchange. The
+zero-lag kernel value is immaterial to that integral; the full near-source
+history remains present. The same horizon witnesses now satisfy the original
+constitutive law using the actual reconstructed spatial value. Signed emission,
+translated sources, zero duration and terminal-value independence supplement
+the positive-rate, nonuniform sine regression.
+`ContinuumWeak` supplies the weak advection-diffusion balance for every
+periodic C4 test, with actual test derivatives and the same emission history.
+`ContinuumContinuity` gives joint time/space continuity through startup,
+supremum-norm continuity over a full period, and qualitative uniform initial
+recovery. A wrapped observation crosses the seam continuously. `FieldPositivity`
+uses positive finite-grid transport and eventual positive stock admission
+to carry nonnegative probe samples to nonnegative continuum probe integrals.
+`FourierPositivity` then excludes any negative spatial value using a smooth
+nonnegative probe of a uniformly close finite Fourier approximation. This
+test-separation argument handles the periodic seam and gives pointwise
+nonnegativity on the same horizon. The same constructor witnesses retain
+all of these properties. A translated negative dip with positive inventory
+checks that conservation alone does not imply the sign conclusion.
+
+Sharp indicator windows, more general initial profiles,
+global existence, field-valued PDE convergence and native execution
+correspondence remain open. Native floating rates, the numerical oracle and
+finite-sphere fidelity retain their separate evidence requirements.
+No classical pointwise PDE or computable continuity modulus is established here.
+Source-point identification does not supply a native execution theorem.
+
+Earlier examples cover negative corrected fields, zero sampled feedback from a nonzero signed correction,
+signed endpoint cancellation, nonuniform reset sensitivity, a conservative
+but nonzero reset residual, and an exact diffusion trajectory over a
+nonzero reset-clock interval. The sampled-error examples exercise a tighter
+integral envelope, zero duration, a retained constant mode, the need for
+weight normalization, scalar damping, nonzero inherited stock error and
+integrated defect, and both branches of the endpoint budget. One endpoint
+example exceeds the continuous stock bound, so omitting its jump is unsafe.
+Eight residual examples additionally cover zero duration, curvature with
+zero endpoint residuals, affine and sign-changing residuals, all four
+curvature terms reinforcing one another, a sharp joint comparison with
+inherited error, an individual-stock comparison retaining inherited error
+and a transported correction, and a diffusion-law constructor with zero
+curvature but nonzero endpoint defect.
+Six affine-field examples cover the conserved constant mode under affine
+forcing, signed forcing with nonzero diffusion, its second derivative and
+sampled caps, a concrete admitted curvature consumer, a decreasing rate
+crossing zero, and a zero-duration admission retaining its initial state.
+Five endpoint examples additionally instantiate the exact degree-12 heat
+allowance, exactness of the quadratic constant mode, signed nonconstant
+forcing, the pilot ratio bound `a h/14 <= 1/56`, and exclusion of the
+zero-denominator boundary.
+
+The reference trajectories must still exist within the declared tube.
+Binding the computed rational windows to checker coefficients and interval
+arithmetic, tube checks and existence bootstrap, first-event radius,
+finite-history composition and source/candidate installation correspondence remain
+separate obligations. The Aeneas/Charon models are unchanged. No offline
+report gains authority to install a candidate.

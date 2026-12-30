@@ -638,6 +638,14 @@ fn two_temp_sonic_obstruction_trichotomy_and_curved_wedge_gate() {
         verify_2t_sonic_obstruction_all_lambda(sonic_s2),
         Ok(SonicObstructionVerdict::ExcludedAllLambdaInteriorMin)
     );
+    // `d` is the full jump 1 - 5/8. Half of it misses the exclusion.
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(SonicObstructionParams {
+            d_den: 16,
+            ..sonic_s2
+        }),
+        Ok(SonicObstructionVerdict::SonicMarginOpen)
+    );
 
     // Sub-threshold s = 6/5 (J = 3/2, d = 1/8) stays open.
     let sonic_s65 = SonicObstructionParams {
@@ -682,6 +690,17 @@ fn two_temp_sonic_obstruction_trichotomy_and_curved_wedge_gate() {
     };
     assert_eq!(
         verify_2t_sonic_obstruction_all_lambda(reg3_collapse),
+        Ok(SonicObstructionVerdict::CollapsedSmallAForAllShocks)
+    );
+    // The collapse does not need Regime 2: a = 1/50, alpha = 7 has a*alpha = 7/50 > 3/22.
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(SonicObstructionParams {
+            a_num: 1,
+            a_den: 50,
+            alpha_num: 7,
+            alpha_den: 1,
+            ..sonic_s2
+        }),
         Ok(SonicObstructionVerdict::CollapsedSmallAForAllShocks)
     );
 
@@ -731,6 +750,125 @@ fn two_temp_sonic_obstruction_trichotomy_and_curved_wedge_gate() {
     assert_eq!(
         verify_2t_sonic_obstruction_all_lambda(bad_zero),
         Err(CertError::Domain)
+    );
+
+    // 5. Exact regime boundary 22 * a * alpha == 3 enters Regime 2 (not Regime 1), while
+    //    exact exclusion equality stays open and exact Regime 3 equality a*(27 + 16*alpha) == 3 collapses.
+    //    At a = 3/22, alpha = 1: 48 * (3/22) * d^2 == (3 - 48/22) * J^2 <=> 144 * d^2 == 18 * J^2 <=> 8 * d^2 == J^2.
+    //    Take d = 1, J = 3 (8 < 9 => open) vs d = 2, J = 5 (32 > 25 => Regime 2 excluded).
+    let reg2_edge = SonicObstructionParams {
+        a_num: 3,
+        a_den: 22,
+        alpha_num: 1,
+        alpha_den: 1,
+        j_num: 5,
+        j_den: 1,
+        d_num: 2,
+        d_den: 1,
+    };
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(reg2_edge),
+        Ok(SonicObstructionVerdict::ExcludedAllLambdaBoundaryMin)
+    );
+    // Exact Regime 2 equality: a = 1/12, alpha = 1 => 48*(1/12)*d^2 == (3 - 4/3)*J^2 <=> 4 d^2 == (5/3) J^2.
+    // Even simpler: a = 3/48 = 1/16, alpha = 1 => 3 d^2 == 2 J^2; or a = 1/16, alpha = 2 => 3 d^2 == 1 J^2;
+    // a = 3/32, alpha = 1 => (9/2) d^2 == (3/2) J^2 <=> 3 d^2 == J^2;
+    // a = 1/24, alpha = 1 => 2 d^2 == (7/3) J^2; a = 1/16, alpha = 3/2 => 3 d^2 == (3/2) J^2;
+    // a = 3/40, alpha = 5/2 => a*alpha = 3/16 > 3/22. Pick a = 3/32, alpha = 1/2 (a*alpha = 3/64 <= 3/22):
+    // 48 * (3/32) * d^2 == (3 - 16 * 3/64) * J^2 <=> (9/2) d^2 == (9/4) J^2 <=> 2 d^2 == J^2.
+    // Pick a = 1/8, alpha = 1 (a*alpha = 1/8 <= 3/22): 6 d^2 == J^2.
+    // Pick a = 3/32, alpha = 4/3 (a*alpha = 1/8 <= 3/22): (9/2) d^2 == J^2 => d = 2, J = 3 => 18 == 9? Wait: 9/2 * 4 = 18.
+    // With a = 1/12, alpha = 3/2 (a*alpha = 1/8 <= 3/22): 48*(1/12)*d^2 = 4*d^2 == (3 - 2)*J^2 = J^2!
+    // At d = 1, J = 2: 4*1 == 4 EXACT EQUALITY (and a*(27 + 24) = 51/12 > 3, so not collapsed).
+    let reg2_eq = SonicObstructionParams {
+        a_num: 1,
+        a_den: 12,
+        alpha_num: 3,
+        alpha_den: 2,
+        j_num: 2,
+        j_den: 1,
+        d_num: 1,
+        d_den: 1,
+    };
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(reg2_eq),
+        Ok(SonicObstructionVerdict::SonicMarginOpen)
+    );
+    // Exact Regime 3 collapse equality: a = 3/43, alpha = 1 => a*(27 + 16) == 3.
+    let reg3_eq = SonicObstructionParams {
+        a_num: 3,
+        a_den: 43,
+        alpha_num: 1,
+        alpha_den: 1,
+        j_num: 10,
+        j_den: 1,
+        d_num: 1,
+        d_den: 1,
+    };
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(reg3_eq),
+        Ok(SonicObstructionVerdict::CollapsedSmallAForAllShocks)
+    );
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(SonicObstructionParams {
+            a_den: 42,
+            ..reg3_eq
+        }),
+        Ok(SonicObstructionVerdict::SonicMarginOpen)
+    );
+
+    // 6. Word-edge u64::MAX parameters stay within U512 (<= 455 bits) and evaluate exact
+    //    verdicts in both Regime 1 and Regime 2 without wrapping or spurious Overflow.
+    let reg1_edge_excl = SonicObstructionParams {
+        a_num: u64::MAX,
+        a_den: 1,
+        alpha_num: u64::MAX,
+        alpha_den: u64::MAX,
+        j_num: u64::MAX,
+        j_den: u64::MAX,
+        d_num: u64::MAX,
+        d_den: u64::MAX,
+    };
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(reg1_edge_excl),
+        Ok(SonicObstructionVerdict::ExcludedAllLambdaInteriorMin)
+    );
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(SonicObstructionParams {
+            d_num: 1,
+            j_den: 1,
+            ..reg1_edge_excl
+        }),
+        Ok(SonicObstructionVerdict::SonicMarginOpen)
+    );
+    let reg2_edge_col = SonicObstructionParams {
+        a_num: 1,
+        a_den: u64::MAX,
+        alpha_num: 1,
+        alpha_den: u64::MAX,
+        j_num: u64::MAX,
+        j_den: u64::MAX,
+        d_num: u64::MAX,
+        d_den: u64::MAX,
+    };
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(reg2_edge_col),
+        Ok(SonicObstructionVerdict::CollapsedSmallAForAllShocks)
+    );
+    // Scaled Regime 2 boundary check near u64::MAX: a = 1/10, alpha = 1, J = 10, d = 6 -> excluded.
+    let k59 = 1_u64 << 59;
+    assert_eq!(
+        verify_2t_sonic_obstruction_all_lambda(SonicObstructionParams {
+            a_num: k59,
+            a_den: 10 * k59,
+            alpha_num: k59,
+            alpha_den: k59,
+            j_num: 10 * k59,
+            j_den: k59,
+            d_num: 6 * k59,
+            d_den: k59,
+        }),
+        Ok(SonicObstructionVerdict::ExcludedAllLambdaBoundaryMin)
     );
 }
 

@@ -5,15 +5,22 @@ formally-backed magnetohydrodynamics engine inside the `marcellus` ecosystem
 (AGPL-3.0-only) and its shared `hce` protocol crate in the `issy` workspace
 (`MIT OR Apache-2.0`).
 
+> **Status.** This is a plan, not a description of a release. The Phase 0 Hall
+> runtime, the RLVR environment and the owned quasi-static state (`OwnedMhdState`,
+> `OwnedStepReceipt`) shipped in `0.2.0`. `mhd` is one published
+> crate, and no split into further published crates is planned. The Phase 1
+> module layout, deprecations and removals have not started, and no release is
+> assigned to Phases 1 to 3.
+
 ## Design Goals
 
 1. **Multi-regime flexibility without a monolithic solver trait.** Support Hall
    constrained-transport (astrophysical and plasma regimes), resistive CT,
    two-fluid/Biermann battery, and quasi-static liquid-metal MHD as concrete
    models sharing discrete geometric operators and a thin stepping protocol.
-2. **Coarse crate boundaries (no n+1 crate explosion).** Separate trusted
+2. **Coarse module boundaries inside one published crate.** Separate trusted
    verification kernels, fast simulation runtimes, and certificate producers
-   cleanly, without creating one Cargo crate per physics domain. Keep witness
+   cleanly, without creating new published packages. Keep witness
    generation untrusted wherever Tier 1 re-verifies the physical equation from
    scratch (such as `verify_midpoint`); where a Tier 1 checker verifies scalar
    inequalities and linkage over producer-supplied physical premises (such as
@@ -21,7 +28,7 @@ formally-backed magnetohydrodynamics engine inside the `marcellus` ecosystem
    those premises and require independent premise validation for an
    authoritative branch claim.
 3. **Closed producer-to-checker loops.** Every Tier-1 exact checker should have
-   a runnable Tier-2 simulator and push-button certificate producer in the root
+   a runnable Tier-2 simulator and push-button certificate producer in the
    `mhd` crate that exercises it end-to-end without hand-built witnesses.
 4. **First-class Bevy CAD (`marcellus` / `marceline`), agentic, and RL ergonomics.**
    Long-lived states and receipts are `'static`, snapshots are cheap and
@@ -79,19 +86,32 @@ accumulation, and simulation entry-point interfaces across engines:
     contiguous read-only `FieldView` descriptors for Bevy GPU upload and RL
     observations, isolated from solver internals and I/O.
 
-### Proposed Coarse Workspace Layout for `mhd` (AGPL-3.0-only)
+### Proposed Module Layout for `mhd` (AGPL-3.0-only)
 
-`mhd` is currently a single-crate Cargo package. Informed by neighboring crate
-boundaries (such as `navier-arith` and `navier-action` in `navier`, and planned
-leaf-kernel extraction in `max`), Phase 1 proposes converting `mhd` into a
-coarse three-tier Cargo workspace rather than creating one crate per physics
-domain or duplicating a standalone `mhd-core` protocol crate:
+`mhd` is a single-crate Cargo package and stays one. Phase 1 proposes three
+tiers of modules inside it. Dependencies point only from a higher tier to a
+lower one:
 
-| Tier | Crate | Responsibility | Dependencies / Constraints |
+| Tier | Module | Responsibility | Constraints |
 | :--- | :--- | :--- | :--- |
-| Tier 0 | `crates/mhd-kernels` | Pure Aeneas-extractable leaf kernels (`transfer_kernel`, arithmetic/exact leaves, replay leaf kernels) | `#![no_std]`, `#![forbid(unsafe_code)]`, zero external dependencies; direct whole-crate Charon/Aeneas extraction under unified `capture.toml` |
-| Tier 1 | `crates/mhd-cert` | Exact domain checkers moved out of `signed_current_replay`, organized by physics domain (`quasi_static`, `wall_circuit`, `ct_induction`, `hall_helicity`), with unified `Shape`/`Grid` and exact rational/interval types | `#![forbid(unsafe_code)]`, depends on `mhd-kernels` (and `hce` once wired), zero `f64`, zero `navier`/`max`; single-fixture harnesses (`restart_observation`, `hall_exchange`) moved out of the public library API |
-| Tier 2 | `mhd` (root) | Fast, deterministic, I/O-free multi-model runtime (`hall_ct`, `periodic` quasi-static, future `resistive_ct` and coupled fluid-Hall) plus push-button certificate producers (untrusted witness generators for self-contained Tier 1 replays, and conditional premise producers where Tier 1 checks scalar inequalities and linkage pending independent premise validation) and binary64 operand binders bridging live runs into `mhd-cert` | Thin local adapter boundary for receipts, cancellation, and opaque IDs ready to adopt `hce` `Owner` / `WorkBudget` / `Verdict` / `CanonicalId` / `SimulationModel` / `CertifiedObserver` / `FlagCancellation`. Because `hce::WorkBudget` caps three independent dimensions (`max_read_words`, `max_rounds`, `max_actions`) rather than a single scalar operation limit, Phase 2 adopts `WorkBudget`/`WorkMeter` with explicit per-dimension charging rules on the `hce::SimulationModel` entry points while keeping existing single-scalar `StepBudget` and `HallCtBudget` admission semantics intact on legacy entry points until retirement. Because `hce::SimulationModel::prepare_step` takes `&self` and `&State` without a `&mut Workspace` parameter, the Phase 2 `hce` model adapter either checks out reusable `HallCtWorkspace` scratch from an adapter-owned pool disjoint from `State` (falling back to fresh allocation under contention, leaving committed `State` and all handles reachable from it untouched) or coordinates an upstream `Workspace` associated-type extension in `issy/hce` before removing local workspace-taking entry points |
+| Tier 0 | `mhd::kernels` | Leaf kernels for Aeneas extraction (`transfer_kernel`, arithmetic and exact leaves, replay leaf kernels) | `core` only, no floats, no dependencies outside the module; captured through `capture.toml` |
+| Tier 1 | `mhd::cert` | Exact domain checkers, starting with those in `signed_current_replay`, grouped by physics (`quasi_static`, `wall_circuit`, `ct_induction`, `hall_helicity`), with unified `Shape`/`Grid` and exact rational and interval types. Placement of `certs`, `replay`, `outward_log` and `simplicial_helicity` is not decided | Uses `mhd::kernels` (and `hce` once wired); no `f64`, `navier` or `max`; single-fixture harnesses (`restart_observation`, `hall_exchange`) moved out of the public API |
+| Tier 2 | The rest of `mhd` | Deterministic, I/O-free runtimes (`hall_ct`, the periodic quasi-static model, future coupled fluid-Hall), certificate producers, binary64 operand binders and `rlvr` | Thin adapters for receipts, cancellation and opaque IDs, ready to adopt `hce` |
+
+Certificate producers in Tier 2 are untrusted witness generators wherever Tier 1
+replays the physical equation. Where Tier 1 checks only scalar inequalities and
+linkage, their receipts stay conditional on the producer's premises.
+
+`hce::WorkBudget` caps three independent dimensions (`max_read_words`,
+`max_rounds`, `max_actions`) rather than one scalar limit. Phase 2 therefore
+adopts it with explicit charging rules on the `hce::SimulationModel` entry
+points and leaves `StepBudget` and `HallCtBudget` unchanged on the existing ones.
+
+`hce::SimulationModel::prepare_step` takes `&self` and `&State` without a
+workspace parameter. The Phase 2 adapter either checks out `HallCtWorkspace`
+scratch from a pool that it owns, disjoint from `State`, falling back to a fresh
+allocation under contention, or coordinates a `Workspace` associated type in
+`hce` before the workspace-taking entry points are retired.
 
 Do **not** create a standalone `mhd-core` protocol crate. Keep `mhd`'s local
 budget, receipt, and ID framing behind a thin adapter boundary so adoption of
@@ -104,25 +124,33 @@ duplicating protocol infrastructure.
 
 ### Rust Modules (`src/`)
 
-| Current Path | Lines | Current Role | Target Tier / Module |
-| :--- | ---: | :--- | :--- |
-| `src/periodic.rs`, `src/periodic/receipt.rs` | 1,279 | Periodic quasi-static Stokes-MHD runtime | Tier 2: `mhd::quasi_static` (evolve to `'static` `Arc<Model>`, workspace reuse, spatially varying `B`, forcing) |
-| `src/energy.rs`, `src/energy/electromagnetic.rs` | 537 | Exact binary64 energy/work closure | Tier 2: conservative float fast-path filter with exact `BigInt` fallback preserving exact post-accumulation timestep scaling and acceptance thresholds (migrating to `hce::ExactSum64` only once `hce` exposes exact scaling or export) |
-| `src/transfer.rs`, `src/transfer_kernel.rs` | 279 | 4-point velocity gather & Lorentz scatter (`TransverseSlots.lean` capture) | `transfer_kernel` -> Tier 0 (`mhd-kernels`); `transfer` -> Tier 2 (`mhd::quasi_static`) |
-| `src/binary64.rs` | 107 | Exact `f64` word decoding, scaling, and nearest-even rational rounding | Retain exact scaling, post-accumulation timestep products, and nearest-even rational rounding; use `hce::ExactSum64` on unscaled sum/dot-product paths |
-| `src/error.rs` | 102 | Top-level `PeriodicMhd3` error enum | Tier 2: per-regime domain errors + thin adapter for `hce` budget/cancellation types |
-| `src/signed_current_replay.rs`, `kernel.rs` | 493 | Basic signed current/heat replay (`SignedCurrentReplay.lean`) | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::quasi_static::current`) |
-| `src/signed_current_replay/midpoint*` | 844 | Accepted-step midpoint heat replay (`MidpointReplay.lean`) | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::quasi_static::midpoint`, exposing a checked exact-integer constructor over `MidpointUnits` and `MidpointFace` words) + Tier 2 binary64 binder preserving `mhd::StepReceipt::midpoint_replay` without introducing `f64` into Tier 1 |
-| `src/signed_current_replay/exterior*` | 2,473 | Sparse exterior-flow regional heat bounds | Tier 1: `mhd-cert::quasi_static::exterior` (exact rational core, retiring `Rational::from_f64` from Tier 1 as an explicit Phase 1 API cleanup and placing binary64 conversion at the Tier 2 boundary) |
-| `src/signed_current_replay/dyadic_obstruction*` | 776 | Modular circulation obstruction (`DyadicObstructionReplay.lean`) | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::wall_circuit::dyadic`) |
-| `src/signed_current_replay/wall_ledger*` | 1,465 | Fluid-wall graph interval electrical ledger | Tier 1: `mhd-cert::wall_circuit::wall_ledger` |
-| `src/signed_current_replay/hall*` | 762 | Collocated periodic Hall tangent (`HallReplay.lean`) | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::ct_induction::collocated_hall`) |
-| `src/signed_current_replay/native_ct.rs`, `kernel.rs` | 779 | Staggered CT tangent and work replay (`NativeCtReplay.lean`) | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::ct_induction::tangent`) |
-| `src/signed_current_replay/native_ct/battery*` | 594 | Biermann electron-pressure battery (`BatteryReplay.lean`) | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::ct_induction::battery`) |
-| `src/signed_current_replay/native_ct/flux_transport*` | 508 | Whole-cell flux-label transport (`FluxTransportReplay.lean`) | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::ct_induction::flux_transport`) |
-| `src/signed_current_replay/native_ct/helicity.rs`, `ledger`, `midpoint`, `remap`, `terminal`, `branch`, `ode_bridge` | ~11,500 | Guide-flux helicity, streaming terminal comparison, anchored midpoint branch continuation, ODE bridge | Tier 0 (`mhd-kernels`) + Tier 1 (`mhd-cert::hall_helicity`) |
-| `src/signed_current_replay/native_ct/hall_exchange*` | 362 | 6-layer hardcoded strip Hall exchange fixture | Non-public test/research harness |
-| `src/signed_current_replay/restart_observation*` | 532 | 3-coordinate analog restart fixture (`RestartObservationReplay.lean`) | Non-public test/research harness |
+| Current Path | Current Role | Target Tier / Module |
+| :--- | :--- | :--- |
+| `src/periodic.rs`, `src/periodic/` | Periodic quasi-static Stokes-MHD runtime, with borrowed and owned (`Arc<PeriodicMhd3>`) states and Anderson coupling | Tier 2: `mhd::quasi_static` (scratch reuse in the owned state, spatially varying `B`, forcing) |
+| `src/energy.rs`, `src/energy/electromagnetic.rs` | Exact binary64 energy/work closure | Tier 2: conservative float fast-path filter with exact `BigInt` fallback preserving exact post-accumulation timestep scaling and acceptance thresholds (migrating to `hce::ExactSum64` only once `hce` exposes exact scaling or export) |
+| `src/transfer.rs`, `src/transfer_kernel.rs` | 4-point velocity gather & Lorentz scatter (`TransverseSlots.lean` capture) | `transfer_kernel` -> Tier 0 (`mhd::kernels`); `transfer` -> Tier 2 (`mhd::quasi_static`) |
+| `src/binary64.rs` | Exact `f64` word decoding, scaling, and nearest-even rational rounding | Retain exact scaling, post-accumulation timestep products, and nearest-even rational rounding; use `hce::ExactSum64` on unscaled sum/dot-product paths |
+| `src/error.rs` | Top-level `PeriodicMhd3` error enum | Tier 2: per-regime domain errors + thin adapter for `hce` budget/cancellation types |
+| `src/signed_current_replay.rs`, `kernel.rs` | Basic signed current/heat replay (`SignedCurrentReplay.lean`) | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::quasi_static::current`) |
+| `src/signed_current_replay/midpoint*` | Accepted-step midpoint heat replay (`MidpointReplay.lean`) | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::quasi_static::midpoint`, exposing a checked exact-integer constructor over `MidpointUnits` and `MidpointFace` words) + Tier 2 binary64 binder preserving `mhd::StepReceipt::midpoint_replay` without introducing `f64` into Tier 1 |
+| `src/signed_current_replay/exterior*` | Sparse exterior-flow regional heat bounds | Tier 1: `mhd::cert::quasi_static::exterior` (exact rational core, retiring `Rational::from_f64` from Tier 1 as an explicit Phase 1 API cleanup and placing binary64 conversion at the Tier 2 boundary) |
+| `src/signed_current_replay/dyadic_obstruction*` | Modular circulation obstruction (`DyadicObstructionReplay.lean`) | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::wall_circuit::dyadic`) |
+| `src/signed_current_replay/wall_ledger*` | Fluid-wall graph interval electrical ledger | Tier 1: `mhd::cert::wall_circuit::wall_ledger` |
+| `src/signed_current_replay/hall*` | Collocated periodic Hall tangent (`HallReplay.lean`) | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::ct_induction::collocated_hall`) |
+| `src/signed_current_replay/native_ct.rs`, `kernel.rs` | Staggered CT tangent and work replay (`NativeCtReplay.lean`) | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::ct_induction::tangent`) |
+| `src/signed_current_replay/native_ct/battery*` | Biermann electron-pressure battery (`BatteryReplay.lean`) | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::ct_induction::battery`) |
+| `src/signed_current_replay/native_ct/flux_transport*` | Whole-cell flux-label transport (`FluxTransportReplay.lean`) | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::ct_induction::flux_transport`) |
+| `src/signed_current_replay/native_ct/helicity.rs`, `ledger`, `midpoint`, `remap`, `terminal`, `branch`, `ode_bridge` | Guide-flux helicity, streaming terminal comparison, anchored midpoint branch continuation, ODE bridge | Tier 0 (`mhd::kernels`) + Tier 1 (`mhd::cert::hall_helicity`) |
+| `src/signed_current_replay/native_ct/hall_exchange*` | 6-layer hardcoded strip Hall exchange fixture | Non-public test/research harness |
+| `src/signed_current_replay/restart_observation*` | 3-coordinate analog restart fixture (`RestartObservationReplay.lean`) | Non-public test/research harness |
+| `src/hall_ct.rs`, `src/hall_ct/` | Implicit Hall and resistive CT runtime, its workspaces and live certificates | Captured leaf kernels (in `energy_replay/`, `certify/square.rs` and `certify/layer/`) -> Tier 0 (`mhd::kernels`); the rest -> Tier 2 |
+| `src/rlvr.rs`, `src/rlvr/`, `src/bin/mhd_rlvr.rs` | Seeded RLVR tasks, transcripts, dataset audit and JSONL server | Tier 2 |
+| `src/certs.rs`, `src/certs/` | Hall, KYP and Stein, and shock and Stokes spline verifiers | Tier 0 kernels + Tier 1 checkers |
+| `src/replay.rs`, `src/replay/` | Accretive-repair, neutral and thermal replay | Tier 0 kernels + Tier 1 wrappers |
+| `src/outward_log.rs`, `src/outward_log/` | Outward-rounded logarithms and subshock entropy cuts | Tier 0 kernel + Tier 1 wrapper |
+| `src/simplicial_helicity.rs`, `src/simplicial_helicity/` | Cubical-to-Kuhn and simplicial helicity replay | Tier 0 kernel + Tier 1 wrapper |
+| `src/exact_limbs.rs` | Fixed-width unsigned limb arithmetic shared by the certificate kernels | Tier 0 (`mhd::kernels`) |
+| `src/sha256.rs`, `src/main.rs` | SHA-256 for model and transcript digests, and the shear benchmark binary | Tier 2 |
 
 ### Lean Proofs (`proofs/`)
 
@@ -141,14 +169,14 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
    `HallGuide*`, `HallJacobi`, `HallPoisson*`, `HallMidpoint*`, etc.
 3. **Consolidation Target (Phase 1):**
    Phase 1 reconciles the split Lake subprojects into tiered Lake targets and
-   retargets the capture manifest to `crates/mhd-kernels`. Preserve the
-   [verification inventory](../proofs/README.md#verify) during the migration.
+   retargets the capture manifest to `mhd::kernels`. Preserve the
+   [verification suites](../proofs/README.md#verify) during the migration.
 
 ---
 
 ## Phased Migration Plan
 
-### Phase 0: Close the Hall-CT Vertical Slice (Additive, Non-Disruptive)
+### Phase 0: Close the Hall-CT Vertical Slice (Shipped in `0.2.0`, except the ODE bridge adapter)
 - Implement `mhd::hall_ct` as a runnable, `'static`, zero-inner-allocation
   periodic staggered Constrained-Transport Hall-MHD simulator using the exact
   skew-symmetric staggered Hall operator verified in Lean (whose exact midpoint
@@ -157,7 +185,7 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
   `MidpointReceipt::emf_numerators`, before multiplication by the timestep in
   the Faraday check).
 - Expose `HallCtSpec`, `Arc<HallCtModel>`, `HallCtState` (with `snapshot` /
-  `restore`), `HallCtWorkspace`, `HallCtBudget` + atomic `CancelToken`, linear
+  `restore_from_snapshot`), `HallCtWorkspace`, `HallCtBudget` + atomic `CancelToken`, linear
   `prepare` / `commit` / drop-rollback (where `prepare` writes only into
   `HallCtWorkspace` and leaves committed `HallCtState` and any shared mutable
   data untouched so dropping `PreparedHallStep` is an exact no-op rollback),
@@ -171,8 +199,7 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
   cutoff, and observing cancellation discards the candidate by dropping
   `PreparedHallStep` while retaining charged work.
 - Implement push-button certification (`mhd::hall_ct::certify`) targeting the
-  existing `mhd::signed_current_replay::native_ct::helicity` entry points (prior
-  to the Phase 1 crate split):
+  existing `mhd::signed_current_replay::native_ct::helicity` entry points:
   - **Floating-point branch certification** via
     `signed_current_replay::native_ct::helicity::branch::BranchVerifier`:
     `BranchVerifier::anchor` accepts caller-supplied scalar anchor bounds and
@@ -182,7 +209,7 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
     establish the physical bounds and within-slab center-curve continuity.
     Phase 0 branch certification admits only unforced pure-Hall steps
     (`resistivity == 0` and absent/zero external EMF in `HallCtControl`),
-    returning a typed `HallCtError` refusal for any resistive model or nonzero
+    returning a typed `CertifyError` refusal for any resistive model or nonzero
     external control that the pure-Hall checker cannot represent. The Phase 0
     Hall-CT producer returns a producer-level receipt that records the
     canonical model, zero-control condition, initial state, timestep, and
@@ -190,7 +217,7 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
     `SubjectId` and `CenterId` as `u64` chain and seam identifiers within that
     receipt, with timestep tracked via slab ticks and requiring exact
     mathematical equality between `final_tick / step_den` and the binary64
-    timestep used by the live solver, returning a typed `HallCtError` refusal
+    timestep used by the live solver, returning a typed `CertifyError` refusal
     whenever that timestep is not exactly representable in `u64 / NonZeroU64`),
     establishes the `h = 0` physical anchor premise directly from the bound
     initial fluctuation `z_0 = initial_state - g` (setting the `h = 0` chart
@@ -241,7 +268,7 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
     physical mismatch to a scaled integer numerator), surfaces the resulting
     certificate explicitly as conditional on those simulator-supplied anchor,
     within-slab center-curve continuity, lift, slab, and (when attached)
-    point-attachment premises, and returns a typed `HallCtError` refusal
+    point-attachment premises, and returns a typed `CertifyError` refusal
     whenever the unforced pure-Hall precondition, exact timestep
     representation, anchor premise, lift bound, slab-wide bounds, endpoint
     binding, contraction margins, or fixed-width integer bounds cannot be
@@ -272,10 +299,11 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
     refusal instead of rounding floating-point state, parameters, or duration
     into an exact receipt.
   - **Continuous ODE bridge** (`signed_current_replay::native_ct::helicity::ode_bridge`):
-    initialized from an independently verified `OdeChainCertification`, then
-    consumes independently verified `SlabCertification` and
-    `EndpointCertification` records once continuous Hermite/Bernstein producers
-    are wired. Whenever any required authoritative premise is unavailable, the
+    the scalar verifier shipped, but `hall_ct::certify` has no adapter for it
+    and no continuous Hermite/Bernstein producer exists. A future adapter must
+    start from an independently verified `OdeChainCertification`, then consume
+    independently verified `SlabCertification` and `EndpointCertification`
+    records. Whenever any required authoritative premise is unavailable, the
     adapter must refuse ODE bridge certification (any uncertified simulator-only
     estimate must use a distinct diagnostic type, never an `OdeExchangeReceipt`).
 - Ship `examples/hall_whistler.rs` demonstrating whistler-wave propagation,
@@ -286,58 +314,33 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
   allowlist to include `examples/hall_whistler.rs` (and any required inputs)
   and verifying inclusion with `cargo package --list`.
 
-### Phase 1: Reconcile Proof Targets and Extract `mhd-kernels` + `mhd-cert`
-- Convert the repository into the proposed three-tier Cargo workspace
-  (`crates/mhd-kernels`, `crates/mhd-cert`, root `mhd`) in the `0.2.0`
-  pre-1.0 breaking release, with an explicit semver and crates.io release
-  contract for downstream crates (including registry users of `mhd = "0.1"`):
-  - **Registry publication order:** declare both workspace `path` and
-    registry-resolvable `version` constraints for `mhd-kernels` and `mhd-cert`,
-    and publish `mhd-kernels` then `mhd-cert` before publishing `mhd` `0.2.0`.
-    Downstream consumers that only verify certificates add `mhd-cert` directly
-    to `Cargo.toml` starting with `0.2.0` (and before upgrading to `mhd`
-    `0.3.0`).
-  - **Deprecated compatibility wrappers (`0.2.0`, removed in `0.3.0`):**
-    retain thin `#[deprecated]` modules under `mhd::signed_current_replay`
-    (root replay, `midpoint` exact-integer checker alongside
-    `mhd::StepReceipt::midpoint_replay` in Tier 2, `exterior` exact rational
-    checker, `dyadic_obstruction`, `wall_ledger`, `hall`, and
-    `native_ct::{battery, flux_transport, helicity}` plus the `native_ct`
-    tangent checker) wrapping the shared `mhd-cert` internals so legacy
-    per-module constructor and error signatures (such as
-    `hall::Shape::new -> Result<_, HallError>` vs
-    `native_ct::Shape::new -> Result<_, NativeCtError>`) remain intact through
-    `0.2.0` (except for the explicit `0.2.0` removals listed below, including
-    `mhd::signed_current_replay::exterior::Rational::from_f64`) while
-    deprecation notices direct callers to add `mhd-cert` directly and migrate
-    to `mhd_cert::{quasi_static, wall_circuit, ct_induction, hall_helicity}`.
-    Remove the deprecated `mhd::signed_current_replay` compatibility layer in
-    the subsequent breaking release (`0.3.0`). The retained Tier 2 accepted-step
-    binder `mhd::StepReceipt::midpoint_replay` remains public in `0.2.0` and
-    `0.3.0`, taking `(current_exponent: i16, limits: mhd_cert::quasi_static::ReplayLimits)`
-    (with `current_exponent` continuing to select the exact current unit
-    `2^current_exponent` amperes) and returning
-    `Result<mhd_cert::quasi_static::midpoint::MidpointModel, mhd_cert::quasi_static::midpoint::MidpointError>`
-    (with `ReplayLimits`, `MidpointModel`, and `MidpointError` defined in
-    `mhd-cert` and re-exported under `mhd::quasi_static::midpoint` so
-    `mhd`-only callers retain stable non-deprecated paths after `0.3.0` removes
-    `mhd::signed_current_replay`).
-  - **Removed in `0.2.0` (breaking cleanups with documented replacements):**
-    - Move single-fixture harnesses (`signed_current_replay::restart_observation`
-      and `signed_current_replay::native_ct::hall_exchange`) out of the public
-      library API into non-public integration test harnesses (no public library
-      replacement; exercised via `cargo test`).
-    - Remove `mhd::signed_current_replay::exterior::Rational::from_f64` in
-      `0.2.0` (not retained on the deprecated `exterior` wrapper, so Tier 1
-      `mhd-cert` and its re-exported `Rational` stay `f64`-free); replace it
-      with the Tier 2 boundary helper `mhd::binary64::rational_from_f64` for
-      callers converting binary64 inputs before calling `mhd-cert`.
-- Organize `mhd-cert` by physics domain (`quasi_static`, `wall_circuit`,
+### Phase 1: Reconcile Proof Targets and Separate `kernels` and `cert`
+
+The [0.3.0 API removals](../CHANGELOG.md#migrating-from-020) are explicit
+breaking changes outside the path moves below. The compatibility wrappers
+in this phase apply to future moves of supported checker APIs.
+
+- Move the extracted leaf kernels into `mhd::kernels` and the exact checkers into
+  `mhd::cert`, both inside the published `mhd` crate. Except for the breaking
+  cleanups below, each public path that moves keeps a thin `#[deprecated]` wrapper
+  module for at least one breaking release. The wrappers share the new types but
+  keep the current constructor and error signatures, such as
+  `hall::Shape::new -> Result<_, HallError>` and
+  `native_ct::Shape::new -> Result<_, NativeCtError>`.
+- Keep the accepted-step binder `mhd::StepReceipt::midpoint_replay` public in
+  Tier 2. It is not deprecated.
+- Breaking cleanups, each with a changelog entry:
+  - Move the single-fixture harnesses
+    (`signed_current_replay::restart_observation` and
+    `signed_current_replay::native_ct::hall_exchange`) out of the public API into
+    integration tests.
+  - Replace `signed_current_replay::exterior::Rational::from_f64` with a Tier 2
+    conversion helper, so Tier 1 stays free of `f64`.
+- Group `mhd::cert` by physics domain (`quasi_static`, `wall_circuit`,
   `ct_induction`, `hall_helicity`), and unify duplicated `Shape`/`Grid` and
   exact rational/interval types.
-- Reconcile the Lake subprojects and prepare `crates/mhd-kernels` for direct
-  whole-crate Charon extraction under the unified `capture.toml` CLI instead of
-  adding more standalone Lake replay scripts.
+- Reconcile the Lake subprojects and capture `mhd::kernels` through the unified
+  `capture.toml` manifest instead of adding more standalone Lake replay projects.
 
 ### Phase 2: Adopt Shared `hce` Protocol & Upgrade `PeriodicMhd3`
 - Wire the published `hce` crate (`../issy/hce`, `MIT OR Apache-2.0`) and adopt
@@ -380,36 +383,37 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
   admission behavior stays unchanged on legacy entry points until those entry
   points are retired in a breaking release.
 - Implement `hce::SimulationModel` and `hce::CertifiedObserver` in Phase 2 for
-  both `HallCt3` and `PeriodicMhd3` (`quasi_static`). Because
+  both `HallCtModel` and `PeriodicMhd3` (`quasi_static`). Because
   `SimulationModel::prepare_step` returns an owned successor `State` while `&State`
   is borrowed and `Prepared::commit` returns the retired `State` in
-  `CommitReceipt`, retain `HallCt3`'s local workspace-taking
-  `prepare`/`advance` entry points, and introduce a separate `'static` owned
-  state and receipt pair (`QuasiStaticState` / `QuasiStaticReceipt` over
-  `Arc<Model>`, with `QuasiStaticReceipt::midpoint_replay` mirroring
+  `CommitReceipt`, retain `hall_ct`'s local workspace-taking
+  `prepare`/`advance` entry points, and build the
+  `hce` state and receipt pair (`QuasiStaticState` / `QuasiStaticReceipt`) on the
+  existing `OwnedMhdState` and `OwnedStepReceipt`, with
+  `QuasiStaticReceipt::midpoint_replay` mirroring
   `StepReceipt::midpoint_replay`'s `(current_exponent: i16, limits: ReplayLimits)`
-  signature) for `PeriodicMhd3`'s `hce` adapter so the borrowed `MhdState<'a>`
+  signature, for `PeriodicMhd3`'s `hce` adapter so the borrowed `MhdState<'a>`
   and `StepReceipt<'a>` types (including `advance(timestep, limits, budget)`,
   `electric() -> &PotentialSolution<'a>`, and
-  `mhd::StepReceipt::midpoint_replay`) remain intact through both `0.2.0` and
-  `0.3.0`. Retiring the legacy borrowed `MhdState<'a>`/`StepReceipt<'a>` types
-  and `HallCt3`'s local workspace-taking entry points is gated on verifying
+  `mhd::StepReceipt::midpoint_replay`) remain intact.
+  Retiring the legacy borrowed `MhdState<'a>`/`StepReceipt<'a>` types
+  and `hall_ct`'s local workspace-taking entry points is gated on verifying
   steady-state allocation-free stepping without placing shared mutable handles
   inside `State` (either via an explicit caller-driven recycle method accepting
   retired `CommitReceipt` states back into an adapter-owned pool disjoint from
   `State`, or via an upstream `issy/hce` workspace and state-buffer lifecycle
   hook; callers that retain receipts or `snapshot` clones intentionally keep
   one buffer per retained copy) without unacceptable lock contention, and is
-  scheduled only for a subsequent breaking release (`0.4.0` or later) once that
+  considered only for a breaking release after that
   criterion is met (leaving `QuasiStaticReceipt::midpoint_replay` as the
   retained public binder thereafter).
-- Evolve `PeriodicMhd3` (`quasi_static`) to `'static` `Arc<Model>` ownership,
+- Extend the owned `PeriodicMhd3` state (`quasi_static`) with a
   reusable scratch workspace, conservative float fast-path energy filtering with
   exact `BigInt` fallback (preserving the exact post-accumulation timestep
   scaling and outward threshold acceptance semantics of `src/energy.rs` by
   default), spatially varying `B`, external forcing, and Schur-complement
   strong-coupling solves.
-- Add fluid coupling to `HallCt3`: start with fixed-guide tangent coupling
+- Add fluid coupling to `hall_ct`: start with fixed-guide tangent coupling
   (matching the motional and Lorentz tangent verified in `NativeCtReplay.lean`),
   then extend to full nonlinear evolving-field motional/Lorentz coupling with
   dedicated discrete conservation and verification work for the evolving-field
@@ -418,9 +422,9 @@ current Lake subprojects (`proofs/`, `proofs/replay-check/`,
 ### Phase 3: `marcellus` / `marceline` CAD, Agentic Harness, and RL Integration
 - Add shared read-only `FieldView` descriptors on top of the Phase 2
   `hce::SimulationModel` and `hce::CertifiedObserver` implementations for
-  `HallCt3` and `PeriodicMhd3` (`quasi_static`), and implement
+  `HallCtModel` and `PeriodicMhd3` (`quasi_static`), and implement
   `hce::SimulationModel` / `hce::CertifiedObserver` for any new regimes
-  introduced in Phase 3 (such as `ResistiveCt3` or coupled fluid-Hall models).
+  introduced in Phase 3 (such as coupled fluid-Hall models).
 - Register `mhd` models as `marceline` plugins in Bevy with non-blocking
   background stepping, live `FlagCancellation` abort, interactive `Control`
   actuation, and deterministic `snapshot`/`restore` rollouts for RL and agentic

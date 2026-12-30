@@ -236,9 +236,15 @@ fn excluded(c: Cell, rules: Rules, r: Interval, g: Interval, block: Block) -> bo
         sub(point(700_000_000_000_000 * rules.cap), rz),
         scale(2, mul(g, mul(t, t))),
     );
+    let top = limit(block.top, top);
+    let bottom = limit(block.bottom, bottom);
+    // An empty range leaves no feasible diagonal.
+    if top.hi < top.lo || bottom.hi < bottom.lo {
+        return true;
+    }
     negative_minor(Block {
-        top: limit(block.top, top),
-        bottom: limit(block.bottom, bottom),
+        top,
+        bottom,
         cross: block.cross,
     })
 }

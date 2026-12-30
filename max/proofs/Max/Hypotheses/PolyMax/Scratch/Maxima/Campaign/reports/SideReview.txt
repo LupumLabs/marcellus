@@ -1,0 +1,104 @@
+T1 interface review, 20 December 2026, before the real proofs
+=============================================================
+
+Examined the inherited declarations at intake 0956be11 plus the untracked Side design.
+Unit (13), Wall (14), Certificate (5), Sweep/Point (6), Sweep/Push (4) and Cloud (4)
+match the design. I read Count and the definition of Lone.light. This first pass audits
+the mathematics of the interfaces. It does not confer proof review on the implementations.
+
+Unit. The library field is minus the gradient. Differentiating the reciprocal distance
+on a line gives minus push, and differentiating push gives minus bend, including the
+zero direction. Cauchy-Schwarz gives the displayed bounds. The Cramer formulas project
+a field onto the span of the displacement vectors when these are independent. The
+coefficients need not represent the whole field for a source outside the plane. Only
+the projection is used, and the unconditional identities still hold with Lean's total
+division when the determinant vanishes. The documentation should qualify this point.
+
+Wall. The three orthogonal scales are |d|/2, |e| and 1. The last scale is only used
+for distance identities. The weaker assumptions of height_le_dist also allow e = 0,
+with total division. Signed atoms are necessary. In atoms_ratio and defect_wall the
+tip can be a marked site. At a zero tip radius, the corresponding term vanishes with
+total division. No cancellation of a tip radius is legitimate. The bound in DERIV 2.6
+also covers diagonal edges, whose numerator can have growth of degree four.
+
+Certificate. At a wall point the projected field is the two affine weights divided by
+D cubed on the two displacements. Subtracting the two balancing fields cancels the
+norm term of the Hessian since the affine weights sum to one. For plane directions
+the resulting quadratic form is 3/D^5 times
+  (sum c_i t_i)^2 - (sum c_i)(sum c_i t_i^2).
+Thus the ordered-pair coefficient is -3/2 as claimed. Orthogonality to v is essential
+in wall_curve. The Gram determinant is positive in the upper half-plane, so the tilt
+differences are onto, including constant triples via the zero direction. Both atom
+sums are positive in wall_certificate and the factor 1/2 counts ordered pairs.
+
+Count. Strict separation and at least one other site force a strictly negative
+weighted first moment in the e direction. Hence an equilibrium with nonpositive
+weight sum has strictly negative sum, lies above the axis and is in the plane. This
+excludes any extra off-plane equilibrium in the actual Lone.light target. The graph
+form argument needs only nonnegativity, not strict positivity, and handles the zero
+direction explicitly. The c entries may vanish. There is no T1 result in these
+statements for a positive site on the axis or when there are no positive sites.
+
+Implemented A1 and Wall, 20 December 2026
+=========================================
+
+Verdict. Passed independent review after corrections. I read the implementations,
+rebuilt them in import order with warnings as errors and checked every public theorem
+using #print axioms. In /Volumes/helio-clytie/scratch/max/tmp/max.IMw1LlKX the audit
+covers Support (3), Place (27), Charge (16), Crest (3), Unit (13) and Wall (14). All
+76 signatures agree with the design declarations. Only propext, Classical.choice and
+Quot.sound occur. The import needed for dotB is explicit. The revised documentation
+distinguishes projection and a full spatial resolution of the field.
+
+Support. Equal values of the charge map at two points force equality of the two
+support inequalities. The gap has an interior extremum. Its derivative pairs the
+derivative of the charge map with the chart difference. Surjectivity and separation
+force the latter to vanish. This argument needs neither a path between the points
+nor strict support. Injectivity of the chart then suffices.
+
+Place. The normal v has unit length. The two coordinate vectors are orthogonal but
+of arbitrary positive lengths. The Gram determinant in charge coordinates is
+z.2^2 times the product of their squared lengths when the full site displacement
+is used. The positive half-plane removes the reflection ambiguity. For surjectivity
+the residual is perpendicular to v and the two independent frame vectors in space.
+
+Charge. The two entries of c are subtracted at the marked sites. Equilibrium is the
+library off-site field condition. Region membership excludes every site and uses the
+strict crest inequalities. The Cramer equations need coplanarity to recover the full
+field. The second derivative in hessian_eq is for fixed charges at the base point.
+The first derivative identity valid in a neighborhood then supplies the derivative
+of the charge map. Pullback through the affine chart gives the actual spatial
+second derivative. Negative definiteness on nonzero tangents gives injectivity.
+
+Crest. The support inequality remains an explicit hypothesis. Strict placement of
+every other site below the line, nonnegative charges there and at least one positive
+charge give the strict moment used to put all relevant equilibria above the line in
+the plane. In particular the orientation change in the application of apart is
+necessary. The argument does not assume all sites to be pairwise distinct.
+
+Unit. The line derivatives have the signs stated in the interface review. The
+linearity argument for the projected field also works for a zero Gram determinant.
+The curvature identity includes off-site assumptions and distinct marked indices.
+
+Wall. The height bound handles e = 0 separately. The inverse ratio is expanded
+before clearing only nonzero base radii. The tip may coincide with a marked site.
+The edge bound uses 1 + sigma.1^2 + sigma.2^2 as a common majorant for the atoms
+and a constant multiple of it as a lower bound for squared distance. This also
+covers the diagonal and yields a uniform bound at infinity without a sign
+restriction on any atom. I found no missing assumptions in these modules.
+
+Implemented Certificate, 20 December 2026
+=========================================
+
+Verdict. Passed independent review. I also rebuilt Kernel, Loewner and Source as
+prerequisites. The 38 additional public theorem signatures match their stubs and
+the audit again found only the three standard axioms. The five Certificate proofs
+use the intended signed edge weights. No wall source is assumed to be in the site
+plane. In balance_wall, projecting against the two marked displacements removes
+the normal component. In wall_curve the tangent assumption removes it instead.
+The intermediate defect formula permits any second point, clearing only nonzero
+base radii. The certificate itself uses two points strictly above the line. It
+supplies both positive sums demanded by source_certificate from Stewart and the
+height bound. The tilt map is onto modulo constants. The Gram solution recovers
+the triple shifted by its last component with positive squared denominators.
+No positivity of the individual atoms or nonzero direction is assumed here.

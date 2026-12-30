@@ -1,0 +1,72 @@
+= Result: frame-energy variation objective reverses signed alignment
+
+Run date:: 2026-07-19
+Git revision:: `abe4d056b3a6689e2adb005ea747cf5c8c8bd458`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:6d104f69b1fae0b3f1d30c9b17da91fdd8f31cf6664ea48056c71a11d0a9539a`
+
+== Outcome
+
+Training completed all 1152 steps in `1536.6s` and published the final
+checkpoint as best, with epoch mean loss `9.15503` over 384 windows and final
+loss `5.70904`. Low-energy windows produced finite loss spikes up to `320.97`
+in epoch two and `146.79` in epoch three. Ordinary-window loss recovered, and
+no optimizer step failed closed.
+
+The final checkpoint had active rank `5/16` over 144,000 observations. Across
+the same six exported reconstruction pairs as the matched no-variation
+baseline, mean original RMS was `0.0080168`, mean reconstruction RMS was
+`0.0288451`, mean per-pair reconstruction-to-original RMS ratio was `4.0972x`,
+and mean per-pair error-to-original RMS ratio was `4.2251x`. Mean SI-SNR was
+`-42.12 dB`.
+
+The three reports agree on recipe, config, checkpoint step 1152, 384 windows,
+and all three input digests. Their SHA-256 digests are:
+
+* train report: `5141a93c4b0fdba3d1f0753e9ed754354bcf6e6cd9bb25bf1df4e921a5fb0e83`
+* active-rank report: `568a3d41952ddc222a482c8b9d1216fee08d89e5d6bdad09934c875ef00c8120`
+* reconstruction report: `7a304f0b2f58d091ac31e9a518c77c5e049e52c9ba9d80b79104796ae4adcb6f`
+
+== Objective behavior
+
+The weighted variation term was numerically active at all 12 diagnostic
+samples. It fell from `0.06127` at step 96 to `0.01609` at step 1152, with mean
+`0.03211`. The arm therefore optimized its added term; rejection is an outcome
+failure, not evidence that the policy was disconnected.
+
+Against the matched baseline, energy tracking reversed from `+0.94864` to
+`-0.16919`, and spectral tracking reversed from `+0.48719` to `-0.73119`.
+Energy response fell from `0.014113` to `0.001665`, an `88.2%` reduction;
+spectral response fell from `0.0005813` to `0.0005375`, a `7.5%` reduction.
+Reconstruction RMS relative range fell from `0.3932%` to `0.0375%`, a `90.5%`
+reduction. The final waveform became more invariant despite direct supervision
+of centered frame-energy variation.
+
+Active rank regressed `6 -> 5`. Mean reconstruction and error ratios worsened
+from `3.8680x` and `4.0192x` to `4.0972x` and `4.2251x`. SI-SNR improved by
+`4.21 dB`, but that isolated gain does not offset the required signed-alignment,
+response, rank, and amplitude regressions.
+
+The added term also changed the fine-detail equilibrium without improving the
+acceptance metrics. Mean fine-detail RMS rose from `0.0011684` to `0.0027104`,
+while its six-pair range stayed effectively unchanged (`4.49e-7` to `4.51e-7`).
+Mean learned skip-effect RMS fell from `0.00009943` to `0.00008978`; its learned
+gain fell from `0.006804` to `0.005300`.
+
+== Decision
+
+Reject this frame-energy-variation objective under the retained concatenative
+frame-energy recipe. Do not sweep its weight or silence floor. The term reduced
+its own loss while driving both signed tracking axes negative and making the
+decoded RMS less responsive, so objective scale is not the missing lever.
+
+No generated-control acceptance rerun was performed for this checkpoint. The
+arm already fails every required reconstruction-side signed-response criterion,
+so that additional WGPU work cannot change the rejection decision and would not
+justify another objective sweep.
+
+Retain the no-variation concatenative frame-energy checkpoint as the evidence
+baseline. Treat the nearly invariant, over-loud carrier-dominated decoder as a
+separate reconstruction defect. The next architecture slice must target that
+base response directly and define a falsifiable amplitude-and-variation contract
+before another training arm.

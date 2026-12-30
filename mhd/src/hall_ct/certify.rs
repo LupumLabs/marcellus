@@ -1,13 +1,17 @@
-//! Push-button Tier-3 certification bridges connecting live `HallCt` runs
-//! to the committed Tier-1 exact verifiers in
-//! [`crate::signed_current_replay::native_ct::helicity`], plus mesh-uniform
-//! resistive Hall midpoint coercivity certification.
+//! Certificates for live `HallCt` runs.
 //!
-//! Producer code in this module uses compensated `ScaledPairErr` arithmetic
-//! and outward-rounded `ScaledVal` operator bounds to synthesize exact
-//! integer witnesses, then submits them to the fail-closed fixed-width Tier-1
-//! verifiers ([`BranchVerifier`](helicity::branch::BranchVerifier) and
-//! [`verify_midpoint`](helicity::verify_midpoint)).
+//! Enabling `cert` adds the integer, material, wave and branch checks.
+//! The branch certificate builds integer evidence from compensated
+//! `ScaledPairErr` arithmetic and outward-rounded `ScaledVal` bounds, then
+//! submits it to the fail-closed fixed-width Tier-1
+//! `BranchVerifier`. The integer midpoint
+//! certificate requires a step whose spacing, Hall coefficients and fluxes are
+//! exact integers and whose duration is an exact ratio, and submits it to
+//! `verify_midpoint`. The material check compares
+//! integer enclosures. The layered check tests integer inputs exactly and
+//! rounds only its error readout outward. The temporal, frozen,
+//! directional, resistive and wave certificates evaluate sufficient conditions
+//! with outward-rounded floating-point bounds.
 //!
 //! ## Trust boundaries
 //!
@@ -15,10 +19,10 @@
 //!   Bounds the difference from the exact grid ODE after one duration.
 //!   Current variation and defect samples use the same trusted native
 //!   stencils and floating enclosures as the directional certificate.
-//! - **Layered material** ([`super::PreparedHallStep::certify_material`]):
+//! - **Layered material** (`super::PreparedHallStep::certify_material`):
 //!   Compares every live layer with outward two-cell reciprocal integrals.
 //!   Profile provenance, registration and live callback wiring remain trusted.
-//! - **Layered inputs** ([`super::PreparedHallStep::certify_layered`]):
+//! - **Layered inputs** (`super::PreparedHallStep::certify_layered`):
 //!   Checks exact physical units and material, the installed flux and a
 //!   componentwise enclosure of the candidate flux. The live buffer selection,
 //!   site traversal, unforced flag and floating error readout are trusted.
@@ -30,41 +34,57 @@
 //!   Checks sufficient inequalities for the real-valued Lean theorems.
 //!   The native current, residual and directed rounding are trusted. This
 //!   independent check does not use the fixed-width replay verifier.
-//! - **Floating-point branch certification** ([`certify_midpoint_branch`]):
-//!   [`BranchVerifier`](helicity::branch::BranchVerifier) verifies fixed-width scalar inequalities and adjacent-slab
+//! - **Resistive coercivity** ([`super::PreparedHallStep::certify_resistive_coercivity`],
+//!   [`certify_resistive_midpoint_coercivity`]):
+//!   Bounds the inverse of the midpoint Jacobian with a sufficient condition.
+//!   Lean covers the underlying real quadratic-form inequality. The native
+//!   current, stencil, outward rounding and the step from that inequality to
+//!   the reported bounds are trusted. It does not certify time accuracy.
+//! - **Wave comparison** (`wave`):
+//!   Compares a multi-step run with a registered layered reference. The caller
+//!   establishes the premises listed in that module. Buffer traversal and
+//!   outward arithmetic are trusted.
+//! - **Floating-point branch certification** (`certify_midpoint_branch`):
+//!   `BranchVerifier` verifies fixed-width scalar inequalities and adjacent-slab
 //!   linkage conditional on the producer-established physical anchor, within-slab
 //!   center-curve continuity, chart-to-physical lift, slab residual/derivative,
 //!   and point-attachment premises. This bridge binds the live model, unforced
 //!   control, initial state, exact binary64 timestep, terminal midpoint, and
 //!   installed endpoint (including the outward-encoded `l2` reconstruction
-//!   mismatch to `2 * m_cert - b_0`) into [`BranchCertification`].
-//! - **Live exact integer midpoint certification** ([`certify_live_integer_midpoint`]):
+//!   mismatch to `2 * m_cert - b_0`) into `BranchCertification`.
+//! - **Live exact integer midpoint certification** (`certify_live_integer_midpoint`):
 //!   Enforces exact mathematical equality (without rounding) between a live
 //!   unforced pure-Hall step and every Tier-1 integer/rational input, and
 //!   anchors `GuideHistory` to zero at `step == 0` or to an immediately
 //!   preceding verified receipt from the same origin-anchored run.
-//! - **Standalone exact integer helpers** ([`compute_exact_hall_emf_numerators`],
-//!   [`verify_exact_integer_midpoint`]): Verify pre-built integer
-//!   [`Checkpoint`](helicity::Checkpoint) pairs directly without live-step or
+//! - **Standalone exact integer helpers** (`compute_exact_hall_emf_numerators`,
+//!   `verify_exact_integer_midpoint`): Verify pre-built integer
+//!   `helicity::Checkpoint` pairs directly without live-step or
 //!   origin-chain binding.
 
+#[cfg(any(test, feature = "cert"))]
 use crate::signed_current_replay::native_ct::helicity::{self, branch::BranchError};
 
 use super::HallCtError;
 
+#[cfg(any(test, feature = "cert"))]
 mod branch;
 mod coercivity;
 mod directional;
 mod frozen;
 mod geometry;
+#[cfg(any(test, feature = "cert"))]
 mod integer_midpoint;
+#[cfg(any(test, feature = "cert"))]
 mod layer;
 mod measure;
 mod scaled_bounds;
 mod square;
 mod temporal;
+#[cfg(any(test, feature = "cert"))]
 pub mod wave;
 
+#[cfg(any(test, feature = "cert"))]
 pub use branch::{
     BranchCertification, BranchCertifyConfig, LiveBranchStep, certify_midpoint_branch,
 };
@@ -74,14 +94,19 @@ pub(super) use directional::check_directional;
 pub use directional::{DirectionalCertificate, DirectionalError};
 pub(super) use frozen::check_frozen;
 pub use frozen::{FrozenCertificate, FrozenCriterion, FrozenError};
+#[cfg(any(test, feature = "cert"))]
 pub use integer_midpoint::{
     IntegerHistoryAnchor, LiveIntegerMidpointCertification, LiveIntegerMidpointStep,
     certify_live_integer_midpoint, compute_exact_hall_emf_numerators,
     verify_exact_integer_midpoint,
 };
+#[cfg(any(test, feature = "cert"))]
 pub(super) use layer::check_layered;
+#[cfg(any(test, feature = "cert"))]
 pub(super) use layer::material::check_material;
+#[cfg(any(test, feature = "cert"))]
 pub use layer::material::{MaterialCertificate, MaterialChains, MaterialError};
+#[cfg(any(test, feature = "cert"))]
 pub use layer::{LayerCertificate, LayerError, LayerWitness};
 pub use temporal::{TemporalCertificate, TemporalError};
 pub(super) use temporal::{TemporalInput, TemporalScratch};
@@ -96,6 +121,7 @@ use scaled_bounds::{
 
 /// Failure while synthesizing or verifying a Hall midpoint certificate.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum CertifyError {
     /// Pure-Hall certification requires `resistivity == 0`.
     #[error("pure-Hall certification requires resistivity == 0")]
@@ -109,15 +135,19 @@ pub enum CertifyError {
     /// Supplied timestep was non-finite or non-positive.
     #[error("timestep must be finite and strictly positive")]
     InvalidTimestep,
+    #[cfg(any(test, feature = "cert"))]
     /// Live binary64 timestep did not equal the declared exact rational step without rounding.
     #[error("live binary64 timestep does not exactly match declared rational step")]
     TimestepMismatch,
+    #[cfg(any(test, feature = "cert"))]
     /// A live model parameter or flux lacked exact correspondence in the Tier-1 integer format.
     #[error("live model or flux value lacks exact integer correspondence")]
     ExactCorrespondence,
+    #[cfg(any(test, feature = "cert"))]
     /// Supplied `HallCtState` has no committed transition (unstepped, cloned, or restored).
     #[error("Hall-CT state has no committed step to certify")]
     UncommittedStep,
+    #[cfg(any(test, feature = "cert"))]
     /// Run-origin or predecessor history chaining did not match the supplied step or checkpoint.
     #[error("guide history origin or predecessor checkpoint binding mismatch")]
     HistoryOriginMismatch,
@@ -132,6 +162,7 @@ pub enum CertifyError {
     /// Supplied field contained a non-finite (`NaN` or infinite) component.
     #[error("input field contains a non-finite component")]
     NonFiniteField,
+    #[cfg(any(test, feature = "cert"))]
     /// The sufficient analytic infinity-norm Picard contraction bound failed to certify `< 1`.
     #[error(
         "analytic Picard contraction bound refused certification at slab {slab} (bound = {bound})"
@@ -143,6 +174,7 @@ pub enum CertifyError {
         bound: f64,
     },
     /// The slab uniqueness radius capped by contraction could not exceed the previous slab's
+    #[cfg(any(test, feature = "cert"))]
     /// endpoint coordinate error to glue the seam.
     #[error(
         "slab radius selection failed at slab {slab} (proposed_radius = {proposed_radius}, previous_endpoint_error = {previous_endpoint_error})"
@@ -174,10 +206,12 @@ pub enum CertifyError {
     /// Runtime solver, budget, cancellation, or workspace check failed.
     #[error("Hall-CT runtime check failed: {0}")]
     Solver(#[from] HallCtError),
-    /// The Tier-1 fixed-width [`BranchVerifier`](helicity::branch::BranchVerifier) rejected the synthesized evidence.
+    #[cfg(any(test, feature = "cert"))]
+    /// The Tier-1 fixed-width `BranchVerifier` rejected the synthesized evidence.
     #[error("Tier-1 branch verifier rejected certificate: {0}")]
     Branch(#[from] BranchError),
-    /// The Tier-1 fixed-width [`verify_midpoint`](helicity::verify_midpoint) checker rejected the integer midpoint step.
+    #[cfg(any(test, feature = "cert"))]
+    /// The Tier-1 fixed-width `verify_midpoint` checker rejected the integer midpoint step.
     #[error("Tier-1 helicity verifier rejected step: {0}")]
     Helicity(#[from] helicity::Error),
 }

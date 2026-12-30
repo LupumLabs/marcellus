@@ -11,12 +11,12 @@
 //!   defects), exact division-free weighted Cauchy-Schwarz clique inequality `(S8)-(S9)`, and
 //!   fixed-exponential `R_n = 4^{3 n}` 2-step continued-fraction contraction + period-2 gap.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     BranchedKypDualAudit, BranchedKypDualParams, CliqueSteinDampingAudit, CliqueSteinDampingParams,

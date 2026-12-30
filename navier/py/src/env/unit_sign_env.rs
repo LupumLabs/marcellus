@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use hce::{Verdict, WorkBudget as RustWorkBudget};
 use navier_arith::unit_sign::{
     UNIT_SIGN_COEFFICIENTS, UNIT_SIGN_MAX_LEAVES, UNIT_SIGN_MAX_TERMS, UnitBracketClaim,
     UnitBracketEnd, UnitBracketOperand, UnitBracketRefusal, UnitBracketStage, UnitMultiplier,
@@ -10,7 +11,6 @@ use navier_arith::unit_sign::{
     UnitSignRefusal, UnitSignShape, UnitSignStage, UnitWeightedOperand, UnitWeightedRefusal,
     UnitWeightedStage, refute_unit_sign_bracket as rust_refute_unit_sign_bracket,
 };
-use navier_core::{Verdict, WorkBudget as RustWorkBudget};
 use navier_env::{
     BinaryVerdictGrader as RustBinaryVerdictGrader, DEFAULT_UNIT_SIGN_BUDGET, Difficulty,
     Environment, UnitSignAction, UnitSignBatchItem, UnitSignEnv as RustUnitSignEnv,

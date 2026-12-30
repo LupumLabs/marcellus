@@ -133,7 +133,7 @@ theorem first_primal_mismatch_spec (columns : Usize) (coefficients rhs : Slice I
         row_address columns coefficients layout hi (targetShape ▸ hj)
     obtain ⟨lhs, lhsRun, lhsVal⟩ :=
       WorkCurlArithmetic.dot_spec coefficients start 1#usize numerators (targetShape ▸ width) addresses
-    have dotRun : work_curl.kernel.dot coefficients start 1#usize numerators = ok lhs := lhsRun
+    have dotRun : strided.dot coefficients start 1#usize numerators = ok lhs := lhsRun
     have lhsExact : lhs.val = rowPairing columns coefficients numerators i.val := by
       simpa only [rowPairing, entry32, entry64, startVal, targetShape,
         show (1#usize : Usize).val = 1 by rfl, Nat.mul_one] using lhsVal
@@ -338,7 +338,7 @@ theorem first_unbalanced_column_spec (columns : Usize)
       exact row_address columns workCoefficients workLayout hi hj
     obtain ⟨work, workRun, workVal⟩ := WorkCurlArithmetic.dot_spec workCoefficients j columns
       multipliers workBound workAddresses
-    have dotRun : work_curl.kernel.dot workCoefficients j columns multipliers = ok work := workRun
+    have dotRun : strided.dot workCoefficients j columns multipliers = ok work := workRun
     have workExact : work.val = columnPairing columns workCoefficients multipliers j.val := by
       simpa only [columnPairing, entry32, entry64, Nat.add_comm j.val] using workVal
     have curlAddresses (i : Nat) (hi : i < weights.length) :

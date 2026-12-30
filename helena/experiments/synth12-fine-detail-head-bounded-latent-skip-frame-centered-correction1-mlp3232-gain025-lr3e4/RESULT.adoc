@@ -1,0 +1,76 @@
+= Result: frame centering does not improve learned skip specificity
+
+Run date:: 2026-07-17
+Git revision:: `ba1bec78c88b80e6d0a7e9965128e61eb2a45acb`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:a6a93d9d725cbc405d07947a7200e5abbad64cbf381f5d42e98d840fd424dbd5`
+
+== Outcome
+
+Training completed all 1152 steps in `967.9s` and published the final
+checkpoint as best, with epoch mean loss `6.87422` over 384 windows and final
+loss `8.09083`. Low-energy windows produced finite loss spikes up to `405.68`
+early in epoch two and `105.31` early in epoch three. The same windows spike in
+the uncentered arm; ordinary-window loss recovered without intervention.
+
+The completed marker exists, no failure marker was written, and the active-rank
+and reconstruction reports share the training recipe, step-1152 checkpoint,
+three input digests, and 384-window denominator. All report scalars are finite,
+all six reconstruction pairs contain the complete projection decomposition,
+and the train report records only the frame-centered correction policy as
+enabled. Report digests are:
+
+* train: `sha256:fe0f4b53ef354612ab6fd2e082291198c40cdf40902a236b30193c1e0d957708`
+* active rank: `sha256:5f8d9b3485961bf8ee30535b0ccb91d0e53d1555c7c7e2a2f40cdcd64792d618`
+* reconstruction: `sha256:244235c8d84cbd845a1df4d037bd34d135f41990fbdaf995bd558821bb97dc08`
+
+The final checkpoint retained active rank `6/16` over 144,000 observations.
+Across six reconstruction pairs, mean reconstruction RMS was `0.0987823`, mean
+reconstruction-to-original RMS ratio was `14.0224x`, and mean
+error-to-original RMS ratio was `14.0594x`. Energy tracking was `0.96956`,
+spectral tracking was `-0.32631`, and mean SI-SNR was `-49.93 dB`.
+
+Relative to the uncentered correction arm, reconstruction RMS and its ratio
+regressed `3.63x`, error ratio regressed `3.50x`, spectral tracking fell
+`0.48719 -> -0.32631`, and mean SI-SNR fell `3.60 dB`. Energy tracking improved
+by `0.02092`, and active rank remained `6`, but these do not offset the
+reconstruction failure.
+
+== Latent-skip attribution
+
+The skip-ablated fine-detail waveform had mean RMS `0.00173181`; the combined
+fine-detail waveform had mean RMS `0.00173126`. The learned skip effect had mean
+RMS `0.000101613`, range `1.2374e-7` (`0.122%` of its mean), source-RMS
+correlation `0.968`, and mean magnitude `0.0587x` surviving fine detail.
+Additive reconstruction residuals stayed below `2.52e-9` RMS.
+
+The learned effective gain was `0.00724067` against maximum absolute gain
+`0.25`, or `2.896%` of the configured range. Against the uncentered arm, gain
+rose `1.064x` and learned-effect magnitude rose `1.022x`, but learned-effect
+relative range fell from `0.289%` to `0.122%`. The trained path therefore became
+less specific at ordinary learned gain.
+
+At positive maximum gain, the complete projection had mean effect RMS
+`0.00350512`, range `4.2760e-6` (`0.122%`), and source-RMS correlation `0.968`.
+Its relative range was `0.422x` the uncentered arm's. The weight-only projection
+had mean `0.00105727`, range `1.4469e-5` (`1.369%`), and source-RMS correlation
+`-0.967`. Its relative range rose `2.94x`, but the sign reversal shows the
+variation did not preserve the prior source relationship.
+
+The temporally centered weight-only projection had mean RMS `0.0000787690`,
+range `3.5821e-6` (`4.548%`), and source-RMS correlation `0.353`. Against the
+uncentered training arm, magnitude fell to `0.805x`, relative range rose only
+`1.091x`, and correlation weakened from `0.605`. The bias-only counterfactual
+remained effectively constant at mean `0.00361557` with relative range below
+`0.000007%`.
+
+== Decision
+
+Reject the frame-centered correction objective as a training intervention for
+this path. Do not sweep its weight or gain cap: the complete learned skip became
+less input-variable, the centered component did not strengthen its source
+relationship, the constant bias remained dominant, and reconstruction
+regressed materially. Keep the opt-in policy and this arm only for reproducible
+negative evidence. The next skip-specificity intervention must change the
+representation or supervision boundary rather than rescaling or centering this
+same post-bound correction target.

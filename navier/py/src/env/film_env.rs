@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use navier_core::{
+use hce::{
     CanonicalId, OwnerCounters as RustOwnerCounters, Verdict, WorkBudget as RustWorkBudget,
     WorkUsage as RustWorkUsage,
 };

@@ -1,0 +1,69 @@
+CELLS, UPPER SECTIONS
+20 December 2026. Supplement to Cells.txt, which is preserved as written.
+
+1. Precise claim
+
+Section.unique and Section.unique_stationary prove C3 of Cells.txt on the open
+upper section. In Euclidean three-space write coordinates as (x,y,z) and fix
+
+  S⁺ = {z > 0, A(x²+y²+z²) + Bx + C − y = 0}.
+
+An arbitrary finite list of sites lies in z = 0 with the two marks at (±1,0,0).
+All charges away from the marks are nonnegative. They can lie on either side
+of the line between the marks. The signs of the two marked charges are free.
+
+For the actual Challenge.potential, a nondegenerate local maximum on S⁺ is the
+only local maximum there. It excludes even a distinct stationary point with
+negative semidefinite constrained Hessian. Section.subsingleton gives the set
+form. There is no assertion on the rim, no comparison of points from opposite
+open halves of the sphere and no counting conclusion across different sections.
+
+The parameters include every sphere with centre (x₀,y₀,0) and y₀ ≠ 0, taking
+A = 1/(2y₀), B = −x₀/y₀ and C = (x₀²+y₀²−R²)/(2y₀). For A = 0 they give
+the planes y = Bx+C. The stated normalization fixes both the unit of length
+and the coordinate frame. No general similarity lemma is assumed or proved.
+
+2. Proof
+
+Chart.coord takes the reciprocal distances u,v to the marks. The inverse has
+x = (u⁻²−v⁻²)/4, w = (u⁻²+v⁻²)/2−1, y = Aw+Bx+C, z = √(w−x²−y²).
+Chart.domain_open, lift_coord, coord_lift, smooth_lift, smooth_coord and
+deriv_leftInverse give a regular C² parametrization on the indicated open set.
+Chart.localMax_iff identifies ordinary local maximality of the pullback with
+Mathlib's IsLocalMaxOn on S⁺. Section.Maximum tests the ordered-pair Hessian of
+this pullback for trivial kernel. This is intrinsic at a constrained critical
+point. It does not require the ambient gradient to vanish.
+
+Signed coefficients can give exactly the three squared-distance atoms in
+the positive chart even when there is no wall interpretation. Wall.lean
+retains the round-three derivative algebra of Support/Wall in this inquiry.
+TwoSided uses the gated Offplane.Side.Source and both kernel pairings. Its
+weak certificate now follows from its quantitative certificate by two
+nonnegative pairings. The old cross-inquiry imports have been removed.
+
+Cone.fderiv_value and Cone.hess_value identify both genuine derivatives,
+including all mixed terms, before applying TwoSided.no_second_maximum.
+The library Local.hess_neg supplies strict negativity at a nondegenerate
+local maximum. Section.profile_eq and Section.germ prove the identity with
+the library potential on an open neighborhood. All source radicands are
+positive because z > 0. No global convexity of the chart domain is used.
+
+3. Boundary and next endpoints
+
+Chart.osc_empty is an important boundary case. The osculating parameters
+of C7 give a zero-radius sphere. Its planar continuation in the cell includes
+the contact point, while the open upper section itself is empty.
+
+The next targets are the planar first and second contact identities, the
+maximum of this continuation at a nondegenerate planar maximum, and the
+change of the maximal value along a one-parameter family of parallel lifted
+planes. These are distinct from S2. A linear count still requires control
+of the endpoints and number of branches, or another mechanism for assigning
+the boundary maxima to positive sites.
+
+4. Checks
+
+Cells/README.md gives the private build and closure audit. The six proof files
+compile with warnings as errors, all 129 public theorem closures with only
+propext, Classical.choice and Quot.sound. The four inherited Float programs
+also pass the compiler check. They provide no premise to the proofs.

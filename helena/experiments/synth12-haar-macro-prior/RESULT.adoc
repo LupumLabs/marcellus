@@ -1,0 +1,302 @@
+= Result: one-epoch causal macro prior is not continuation-calibrated
+:revdate: 2026-07-29
+:status: Rejected pilot
+
+== Decision
+
+Reject this checkpoint as an autonomous macro-token continuation model. The
+deterministic rollout collapses toward silence, while all three explicit-seed
+rollouts are over-energetic and effectively uncorrelated with the held-out
+suffix. Do not increase the 32-token rollout horizon, extend training, or tune
+sampling temperature from this result.
+
+The next slice is a same-checkpoint diagnostic. Measure teacher-forced held-out
+location error and predicted scale calibration separately from autoregressive
+drift, then report rollout quality by generated-token position. That evidence
+can distinguish an underfit one-step distribution from compounding exposure
+bias before another training policy or architecture is selected.
+
+== Pinned evidence
+
+The WGPU trainer and evaluator ran from clean Git revision
+`56c59da608f86a13fd43184e7e7ce0e08b8e872e`. Training froze the same 96
+four-second excerpts as the accepted macro-attention arm and expanded their
+trailing 32 tokens into 3,072 teacher-forced examples. Evaluation used one
+held-out excerpt from every source/block cell, a 160-token true prefix, and a
+32-token autoregressive suffix. Seeded rollouts used exactly `1729`, `2718`,
+and `3141`.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Prior recipe
+|`sha256:c7237065227959a092dc11c1246e7c0c2123b43ed84e3d3d910a69ca951c8cbb`
+
+|Prior weights
+|`sha256:e62f4fd44e3a16ba916f0d4b4aaae2fb195cdc308b32383f50f83051ee8d6d12`
+
+|Checkpoint sidecar
+|`sha256:ec8795e0775fe24d28ce71416fb95b436f8f2276c1eee06f61533bf785a1e797`
+
+|Training report
+|`sha256:3149762d62e580cb8cd080a0772f2a12d181d80882b5cc58cba7febe5aefb026`
+
+|Evaluation report
+|`sha256:d898731068ccc1a4d0811a98b7b953555a56982c511059555a4ecdcbec4f18c1`
+|===
+
+Training completed all 3,072 finite steps in `1070.9s` after a `54.68s`
+corpus freeze. The only epoch had mean NLL `2745.72098`; the final sampled loss
+was `3.78933`. Finite loss spikes reached at least `44548.35`, so completion is
+not evidence of a calibrated Gaussian. The final checkpoint is necessarily the
+best epoch checkpoint because the pilot ran exactly one epoch.
+
+== Held-out continuation
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation
+|Reconstruction/original RMS |Error/original RMS
+
+|True-code four-channel identity
+|`0.09096`
+|`0.99308`
+|`0.99655x`
+|`0.10099x`
+
+|True-code macro context
+|`0.08787`
+|`0.99350`
+|`0.99186x`
+|`0.09786x`
+
+|Prior mean
+|`1.00239`
+|`0.00665`
+|`0.08202x`
+|`1.00390x`
+
+|Seeded rollout mean
+|`2.91109`
+|`0.00147`
+|`3.18432x`
+|`3.35822x`
+|===
+
+The prior mean's residual-fit error is `11.41x` the true-code macro-context
+error and is worse on every held-out excerpt. Its reconstruction carries only
+`8.20%` of original RMS on average. The location path therefore does not
+preserve the conditional suffix even though the preceding frozen macro-context
+model improves identity reconstruction on the same denominator.
+
+The stochastic rollouts vary materially across seeds, but not usefully. Their
+mean residual-fit errors range from `0.60008` to `0.70843`, or
+`30.27x..35.73x` the macro-context error. Mean reconstruction level ranges from
+`2.85263x` to `3.49117x` original RMS, mean zero-lag correlation stays within
+`0.00065..0.00223`, and spectral tracking is negative for every seed
+(`-0.40565..-0.53311`). Every seeded rollout is worse than macro context on
+every held-out excerpt.
+
+== Boundary
+
+This result does not distinguish one-step distribution error from error that
+compounds only under autoregressive rollout. It also does not identify whether
+the broad stochastic outputs come from predicted scale, location drift, or
+their interaction. The current audio-level aggregate report cannot answer
+those questions.
+
+Add typed diagnostic output at the macro-prior boundary before another WGPU
+arm. On the same nine held-out excerpts, score each true-prefix next-token
+distribution against its true token, including location error, NLL, and finite
+scale summaries. Separately score autoregressive location and sampled outputs
+by generated-token position. Keep the accepted 32-token horizon as the
+diagnostic extent; do not treat a shorter rollout as a quality fix.
+
+== Same-checkpoint token diagnostic
+
+The provenance-pinned diagnostic evaluator completed on WGPU from revision
+`6567df631ec5f6436f8974ceaecd8703e48e0cff`. It retained the original
+checkpoint, recipe, split, three input digests, nine source/block cells,
+32-token suffix, and seeds. The report passed its exact schema, identity,
+denominator, finiteness, scale-ordering, and deterministic-prediction gates.
+Both completion markers exist, no failure marker was written, and the report
+digest is
+`sha256:605f45bc9df57a7262b4de03a2a5b1535c01817d405958c8cb71f7c171264a3b`.
+
+The first position rules out exposure bias as the initial defect. Teacher
+forcing and deterministic rollout have the same true 160-token prefix there
+and report identical location RMS error `1.16824`, NLL `3042.36`, standardized
+location RMS error `30.7297`, mean scale `1.52043`, minimum scale `0.0012846`,
+and maximum scale `7.35566`. The one-step distribution is already badly
+miscalibrated before it observes a generated token.
+
+[cols="2,1,1,1",options="header"]
+|===
+|Path |Mean location RMS error |Mean standardized location RMS error |Mean NLL
+
+|Teacher forced
+|`0.93807`
+|`11.40360`
+|`1031.6601`
+
+|Deterministic autoregressive
+|`0.89247`
+|`4.38592`
+|`104.0841`
+
+|Seeded autoregressive mean
+|`1.49475`
+|`291.47843`
+|`71473.8495`
+|===
+
+Teacher-forced scale is heterogeneous and pathological. Mean scale across the
+curve is `1.22310`, while per-position minima fall as low as `0.0009915` and
+maxima reach `7.38902`, close to both configured log-scale limits
+`exp(-7)` and `exp(2)`. Position two alone has mean NLL `17625.85` and
+standardized error `64.40`. Location error is moderate relative to normalized
+code scale, but the diagonal scale assigns extreme confidence unevenly enough
+to dominate likelihood.
+
+Deterministic rollout does not compound location error under this metric. Over
+positions 2 through 32 its mean location RMS error is `0.88358`, `5.1%` below
+the teacher-forced `0.93065`, and it is lower at every generated position. Its
+mean scale contracts to `0.31966` after the first position and mean NLL falls
+to `9.3011`. Read with the audio-level `0.08202x` reconstruction RMS, the
+location path moves into a stable central-code attractor rather than drifting
+progressively away in RMS error. This metric does not make that attractor a
+useful continuation.
+
+Stochastic rollout does compound. Across the three seeds, mean emitted-token
+RMS error is `3.44697..4.05180`, versus mean distribution-location error
+`1.40266..1.57991`. Token-32 emitted error is `1.88x..2.03x` token-one error.
+Mean NLL is `62374..78865` and standardized location error is `254.07..310.53`.
+Every seed reaches a maximum scale within `1%` of `exp(2)` at all 32 positions;
+its minimum reaches within `1%` of `exp(-7)` at 18 to 24 positions. Sampling
+therefore amplifies an already miscalibrated one-step distribution and then
+drives both location and scale into a worse autoregressive regime.
+
+== Diagnostic decision
+
+Do not treat exposure bias as the primary deterministic failure, and do not
+extend training, shorten the rollout, or tune sampling temperature. The next
+model change must choose a better uncertainty contract before another arm:
+retain a fully diagonal conditional scale with explicit calibration controls,
+constrain scale structurally at token/band/channel granularity, or separate
+location qualification from stochastic modeling. That choice changes the
+generative model and objective, so it is an architecture boundary rather than
+an implementation follow-up.
+
+== Location-first qualification arm
+
+The architecture decision is location-first qualification. The new
+`deterministic_location64_v1` topology trains the same causal location head with
+mean squared error and carries no usable uncertainty state. Its legacy scale
+record is frozen only to preserve authenticated `gaussian64_v1` checkpoint
+layout. Sidecar schema v2 owns the affine deterministic vocabulary and schema v1
+migrates only as Gaussian; schema v3 adds the nonlinear location topology without
+retrospectively broadening either legacy vocabulary. Public loading requires an
+independent expected topology, so changing only deterministic metadata cannot
+re-enable the dormant scale head. Model, inference, and CLI boundaries reject
+sampling, omit likelihood and scale diagnostics, and require an empty seed policy.
+
+The tracked `synth12-haar-macro-prior-location` arm retains the same source chain,
+96-excerpt training corpus, 3,072 suffix examples, nine-cell holdout, and 32-token
+rollout. It is ready for a clean committed WGPU run. Qualify the deterministic
+location path before introducing a structurally constrained band or channel-scale
+model. Do not interpret this arm as distribution calibration.
+
+== Location-first qualification result
+
+The matched location-only WGPU arm completed from revision
+`f34738b5de9d09a952fccaf7d1e0339442611bc2`; its evaluation report digest is
+`sha256:7ec206da0f2fbfe77728dbd26dbe5faa308974d34bf2391a1bd6e580d696d22a`.
+Replacing Gaussian NLL with location MSE improved teacher-forced mean location
+RMS error only `0.93807 -> 0.90335` and token-one error
+`1.16824 -> 1.12061`. Deterministic rollout mean location error was effectively
+unchanged at `0.89247 -> 0.89043`.
+
+The decoded continuation remains a central-code attractor. Reconstruction level
+moved `0.08202x -> 0.09942x` original RMS, residual correlation moved
+`0.00665 -> -0.00355`, normalized residual error moved
+`1.00239 -> 1.00428`, and error remained approximately original RMS
+(`1.00544x`). The location-only checkpoint therefore fails qualification as the
+basis for an uncertainty model.
+
+Do not add a constrained scale head or tune the stochastic contract yet. The next
+architecture decision must select one deterministic location lever, such as head
+capacity, effective history, or a representation/objective that preserves decoded
+audio level, and test it against the pinned location-only baseline.
+
+== Nonlinear location-capacity result
+
+The matched `deterministic_location_mlp256_v1` WGPU arm completed from revision
+`1570865d9418604105c514e9fc1910931e559c95`; its evaluation report digest is
+`sha256:37b9782f2ad030f87ac6f354f60c3a80c8f27a4a3581d753e3cee2dd0c84c343`.
+It changed only the affine `64 -> 1024` location projection to a
+`64 -> 256 -> 1024` GELU MLP and retained the same one-epoch denominator,
+history, objective, uncertainty-free contract, and evaluation extent.
+
+The arm misses all predeclared gates. Teacher-forced location RMS improves only
+`0.90335 -> 0.87744`, above the required `0.81302`. Autoregressive location RMS
+worsens `0.89043 -> 0.89372`. Decoded level rises `0.09942x -> 0.19723x`, below
+the required `0.5x`; residual correlation falls `-0.00355 -> -0.01156`, below
+the required `0.1`. Normalized residual error also worsens
+`1.00428 -> 1.01777`.
+
+Reject location-head capacity as sufficient under this regimen. Do not widen or
+deepen the head, add uncertainty, extend training, or change history next. The
+remaining deterministic architecture boundary is a representation or objective
+coupling that preserves decoded audio level.
+
+== Qualified evidence recreation
+
+The rejected Gaussian pilot was recreated from clean revision
+`569987e3226891c3a37d8d4095358313c947f46a` against the recreated teacher and
+macro-attention chain. The WGPU trainer froze 96 excerpts, expanded them into
+3,072 causal examples, and completed the single 3,072-step epoch. The held-out
+evaluation covers all nine source/block cells, a 32-token continuation, and the
+fixed seeds `1729`, `2718`, and `3141`.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Recipe
+|`sha256:dbc815ec5a7af275c20fa6bfc3581731967d082bcf570103efe33bffa056919a`
+
+|Checkpoint sidecar
+|`sha256:011815308c47851dfb9fa2e784bc58a1eaf7d56919fff3515334c199994de166`
+
+|Checkpoint weights
+|`sha256:70a36410907144d15f380c32d187dd0b08332139887821e0a356c3fa86cebde0`
+
+|Training report
+|`sha256:69ad635146e0fda1043c96db4a1d20df0c02a6f9696c5df940c18d701be943b2`
+
+|Training log
+|`sha256:93718f735202f757afb0e04c7c6d0c13e720c1f507ebf6cbc44d99ac5dd8838c`
+
+|Evaluation report
+|`sha256:f4af51b93475b1a1b3ac1869ea4d5dca14ea15a0dbb96403a6db9dee0ce42c74`
+|===
+
+The recreated checkpoint preserves the rejection. The deterministic mean has
+normalized residual error `1.00262`, correlation `0.00321`, and reconstruction
+level `0.08191x` original RMS. Seeded reconstruction levels range from `2.89529x`
+to `3.53044x`, normalized errors range from `2.67065` to `3.17029`, and
+correlation remains within `-0.00079..0.00350`. Every seeded rollout has negative
+spectral tracking.
+
+Calibration also fails before autoregressive exposure. At the first generated
+position, teacher forcing and deterministic rollout share the same true prefix
+and report location RMS error `1.16707` and NLL `4575.36`. Across the 32-token
+teacher-forced curve, mean location RMS error is `0.93646`, standardized error is
+`11.52353`, and mean NLL is `852.60`. The epoch mean NLL is `2736.61`, with
+finite sampled losses reaching at least `33780.49`. Completion therefore does
+not qualify this checkpoint as a continuation model.
+
+This recreation is rejected evidence, not a promoted dependency. Advancing the
+location-first or later macro-prior chain requires a separate architecture-bound
+repin and qualification slice.

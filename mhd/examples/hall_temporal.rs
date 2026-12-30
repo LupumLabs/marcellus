@@ -2,6 +2,8 @@
 //! Each row starts from the same four-site state. The angular frequency
 //! of this mode for the continuous-time grid equation is exactly one.
 
+#![allow(clippy::disallowed_methods)]
+
 use mhd::hall_ct::{
     HallCtBudget, HallCtControl, HallCtGridLimits, HallCtLimits, HallCtSpec, HallCtState,
     HallCtWorkspace,

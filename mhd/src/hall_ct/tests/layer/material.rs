@@ -30,7 +30,7 @@ fn locking_fails_the_spatial_gate_even_with_exact_energy_and_mean() {
     let before = s.flux().to_vec();
     let mut budget = HallCtBudget::new(16);
     let step = prepare(&mut s, &mut w);
-    assert_eq!(step.receipt().energy_defect, 0.0);
+    assert_eq!(step.receipt().energy_defect(), 0.0);
     assert!(matches!(
         step.certify_material(sampling, 5, &mut budget),
         Err(MaterialError::Prefix {

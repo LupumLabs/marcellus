@@ -83,7 +83,8 @@ pub enum CertificateRecord {
         /// Terminal field error upper bound in T sqrt(m).
         field_error: f64,
     },
-    /// Coupled 3D periodic Stokes-MHD exact `BigInt` energy closure and optional midpoint binding.
+    /// Coupled 3D periodic Stokes-MHD `BigInt` energy balance within the joule limit, with optional
+    /// midpoint binding.
     StokesCoupledEnergy {
         /// Number of coupled fluid-electromagnetic trials needed to accept the step.
         coupling_iterations: u32,
@@ -114,7 +115,7 @@ pub struct GateReport {
     pub faraday_ok: bool,
     /// Discrete divergence gate passed (magnetic flux for Hall-CT, velocity for Stokes-MHD).
     pub divergence_ok: bool,
-    /// Exact discrete energy balance gate passed.
+    /// Discrete energy balance was within the configured limit.
     pub energy_ok: bool,
     /// Active mathematical certificate gate passed.
     pub certificate_ok: bool,
@@ -122,7 +123,8 @@ pub struct GateReport {
     pub safety_ok: bool,
     /// Logical operation credit budget was not exceeded.
     pub budget_ok: bool,
-    /// Exact outward bounds from the active verifier when `certificate_ok` is `true`.
+    /// Record from the active verifier when `certificate_ok` is `true`. Its values are outward
+    /// bounds, except for Stokes-MHD, where only the energy balance ceiling is one.
     pub certificate: Option<CertificateRecord>,
 }
 
@@ -264,9 +266,10 @@ pub enum RefusalReason {
         /// Allowed limit in m/s^2.
         limit: f64,
     },
-    /// Per-cell allocated Ohmic heat exceeded the task thermal hotspot limit.
+    /// The Ohmic heat of one cell could exceed the task thermal hotspot limit.
     ThermalHotspotExceeded {
-        /// Maximum single-cell Ohmic heat deposited in J.
+        /// Upper bound in J on the heat that any one cell gets from the exact flow over the step, or
+        /// the largest reported cell heat if that is greater.
         max_cell_heat: f64,
         /// Allowed per-cell thermal ceiling in J.
         limit: f64,
@@ -295,6 +298,8 @@ pub struct ObjectiveScore {
     /// Dimensionless progress toward the task horizon or goal in `[0.0, 1.0]`.
     pub progress: f64,
     /// Nonnegative distance to the target state or band (`0.0` when inside target).
+    /// `StokesShearControl` measures from the kinetic energy farthest outside the band that the
+    /// exact flow could have, and adds the Ohmic heat in J that the exact flow may lack.
     pub target_error: f64,
     /// Nonnegative certificate slack or stability margin (higher is safer/tighter).
     pub certificate_margin: f64,
@@ -456,7 +461,14 @@ pub struct EpisodeVerdict {
     pub total_work_credits: u64,
     /// Terminal objective summary.
     pub terminal_objective: ObjectiveScore,
-    /// Worst (largest) certified error bound observed across accepted steps, or `0.0` if none.
+    /// Largest value over accepted steps of the quantity listed for each task family, or `0.0`
+    /// if none.
+    ///
+    /// `AdaptiveWhistler`: the larger of the time error bound and the midpoint solution error
+    /// bound of a single step, in T. `ResistiveControl`: dimensionless coercivity deficit.
+    /// `BranchWitnessSynthesis`: endpoint error, in Wb. `MaterialWaveDesign`: field error, in
+    /// T sqrt(m). Seeded tasks of that family are decided by the accumulated defect instead.
+    /// `StokesShearControl`: energy balance ceiling, in J.
     pub worst_certified_error: f64,
     /// Canonical SHA-256 digest binding `(task, seed, initial_state, actions)`.
     pub transcript_digest: TranscriptDigest,

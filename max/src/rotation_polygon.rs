@@ -3,7 +3,7 @@ mod error;
 mod replay;
 mod words;
 
-pub use compiler::{CompiledPolygonWitness, PolygonCompileError};
+pub use compiler::PolygonCompileError;
 pub use error::{PolygonRegistrationError, PolygonReplayError, PolygonRowError};
 pub use words::PolygonWord;
 

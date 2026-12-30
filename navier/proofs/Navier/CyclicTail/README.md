@@ -325,7 +325,7 @@ Python replay checks all eight with rational entries and integer residuals.
 It constructs full signed columns and charges each off-diagonal error to
 both rows. Its output is outside the Lean proof.
 
-`FiveData/relaxation.py` samples each signed image on nonnegative sites.
+`FiveData/relaxation.py`, since retired, samples each signed image on nonnegative sites.
 A shared output counts once with its orbit mass. For input u and output v
 check m(v) A[v,u] = m(u) A*[u,v]. The transpose alone misses a factor of
 two at a coordinate plane. The regression compares every entry of the
@@ -477,7 +477,8 @@ in `FiveData/TwoColor.lean` stores the symmetric correction N(M−I) at
 scale 2³², with N the diagonal orbit masses. The eight-bit slot table
 interleaves the two colors. Each row stores a lower triangle of signed
 32-bit words for its color. To regenerate the file from the four sparse
-text proposals, run this command from the checkout root.
+text proposals, run this command from the root of a checkout of `8f140a57^`,
+the last commit that has the script.
 
 ```sh
 python3 -B -m proofs.Navier.CyclicTail.FiveData.two_color "$proposal_dir" > /tmp/TwoColor.lean
@@ -1237,7 +1238,7 @@ of orders 447, 450, 454 and 459. `FiveIndex.lean` checks the proposed
 order against every allowed key. `FiveEntry.lean` reconstructs each entry
 with the larger endpoint multiplicity and rounds only after summing exits.
 
-`FiveData/pack.py` proposes integer Cholesky factors. Only the keys and
+`FiveData/pack.py`, since retired, proposed integer Cholesky factors. Only the keys and
 97 diagonals per factor are stored. `FivePacked.lean` proves that one
 signed convolution coefficient equals the full dot product, including
 when the two bands are disjoint. `FiveGram.lean` checks the lower triangle
@@ -1299,13 +1300,8 @@ detect every change inside definitions referenced by the type.
 ```sh
 cargo test --locked -p navier-arith --lib hom_poly::cyclic
 cargo test --locked -p navier-arith --test fourier_schur
-cargo test --locked -p navier-arith --test fourier_replay -- --ignored
 cargo test --locked -p navier-arith --test cyclic_two_step --test cyclic_rayleigh --test cyclic_schur
 merci capture check cyclic-tail fourier-schur --verify-profiles
-python3 proofs/Navier/CyclicTail/FiveData/pack.py --check
-python3 -m unittest proofs.Navier.CyclicTail.FiveData.test_strong proofs.Navier.CyclicTail.FiveData.test_relaxation
-python3 -m proofs.Navier.CyclicTail.FiveData.strong
-python3 -m proofs.Navier.CyclicTail.FiveData.relaxation --case all
 cd proofs
 lake build Navier.CyclicTail.AnalysisAudit
 lake build Navier.CyclicTail.FrequencySweep Navier.Analysis.MetricControl
@@ -1323,8 +1319,10 @@ lake build Navier.CyclicTail.Return Navier.CyclicTail.LongJump
 lake build Navier.CyclicTail.Envelope
 ```
 
-The checked factors above require only Python’s standard library to
-regenerate. For the older 0.68845 experiment appendix, run `make direct_verify_int128` and
+The Python scripts of `FiveData` that this page names proposed its data and
+replayed the forms outside Lean. They left the tree in commit `8f140a57`, so
+run them from the commit before it. They need only the standard library, and
+no proof depends on them. For the older 0.68845 experiment appendix, run `make direct_verify_int128` and
 `python3 direct_replay.py direct_certificate_q31155.json` in a copy of
 that appendix. At the call to `direct_verify_int128`, each temporary file
 holds little-endian signed 64-bit words. Check the four-word header

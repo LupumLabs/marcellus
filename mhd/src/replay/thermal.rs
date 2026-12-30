@@ -1,13 +1,13 @@
 //! Denominator-free thermal backward-Euler replay and widened `U256` Braginskii tensor
 //! verification.
 //!
-//! All core checks live in [`kernel`], written in a pure safe `#![no_std]` subset
+//! All core checks live in `kernel`, written in a pure safe `#![no_std]` subset
 //! compatible with Charon/Aeneas extraction (explicit `while` loops, zero closures,
 //! zero integer divisions, total overflow rejection). [`ThermalReplayWorkspace`]
 //! owns the reusable `16 * n` byte nodal balance buffer so repeated verification
 //! calls perform zero heap allocations.
 
-pub mod kernel;
+mod kernel;
 
 #[cfg(test)]
 mod tests;

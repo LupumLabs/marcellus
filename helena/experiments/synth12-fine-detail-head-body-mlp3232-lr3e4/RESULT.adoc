@@ -1,0 +1,43 @@
+= Result: stable completion with regressed reconstruction
+
+Run date:: 2026-07-12
+Git revision:: `9965716ec1c537523d23c1ca1cbfd39ea24d5716`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:d8c20077bea7c6d6c74a441a52d31d303df198be8ad18c8dcbf5680a7a7c99b2`
+
+== Outcome
+
+Training completed all 1152 steps and published the final checkpoint as best,
+with epoch mean loss `7.46242` over 384 windows and final loss `8.47836`.
+Low-energy windows still produced finite loss spikes, reaching `440.58` early in
+epoch two and `99.31` early in epoch three; loss recovered without intervention.
+
+The final checkpoint had active rank `2/16` over 144,000 observations. Across
+six exported reconstruction pairs, mean original RMS was `0.0080168`, mean
+reconstruction RMS was `0.132473`, mean per-pair reconstruction-to-original RMS
+ratio was `18.811x`, and mean per-pair error-to-original RMS ratio was `18.837x`.
+The carrier supplied mean RMS `0.132336` (`0.99896x` final waveform RMS). The
+dedicated direct-waveform branch supplied mean RMS `0.00357637`, or `0.02700x`
+final waveform RMS. Energy tracking was `0.96971`; spectral tracking was
+`-0.46192`; mean SI-SNR was `-47.03 dB`.
+
+== Interpretation
+
+The body-feature hypothesis is falsified for this pointwise head. Relative to the
+matched stable `mlp` arm, fine-detail RMS increased (`0.001831 -> 0.003576`) but
+remained effectively input-invariant: its six-pair range was only `1.38e-6`, or
+`0.0386%` of its mean. The additional energy did not encode useful detail.
+
+Quality regressed materially. Active rank fell `6 -> 2`; mean per-pair
+reconstruction-to-original RMS ratio rose `3.350x -> 18.811x`; spectral tracking
+flipped `0.291 -> -0.462`; and mean SI-SNR fell `-45.30 -> -47.03 dB`. Energy
+tracking remained high (`0.970`), but the nearly constant reconstruction RMS and
+negative spectral tracking show that scalar energy correlation alone is not a
+quality signal here.
+
+Do not widen, deepen, or clip this body-feature head as the next arm. Direct body
+features did not restore residual specificity and destabilized the learned
+amplitude balance without causing a non-finite step. The remaining planned
+information-path hypothesis is explicit decoder-latent coupling, which needs a
+separate design decision about additive skip versus bounded modulation before
+another experiment.

@@ -180,11 +180,13 @@ fn check_builtin_len_cap(obj: &Bound<'_, PyAny>, name: &str, max_len: usize) -> 
     Ok(())
 }
 
-pub(crate) fn extract_bounded_any_vec<'py>(
+/// Converts each item as it comes, so that no more than one Python object is held.
+pub(crate) fn extract_bounded_vec<'py, T>(
     obj: &Bound<'py, PyAny>,
     name: &str,
     max_len: usize,
-) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    mut convert: impl FnMut(Bound<'py, PyAny>) -> PyResult<T>,
+) -> PyResult<Vec<T>> {
     reject_non_sequence_iterable(obj, name)?;
     check_builtin_len_cap(obj, name, max_len)?;
     let iter = obj.try_iter()?;
@@ -196,9 +198,17 @@ pub(crate) fn extract_bounded_any_vec<'py>(
                 "{name} length exceeds cap {max_len}"
             )));
         }
-        try_push(&mut out, item, name)?;
+        try_push(&mut out, convert(item)?, name)?;
     }
     Ok(out)
+}
+
+pub(crate) fn extract_bounded_any_vec<'py>(
+    obj: &Bound<'py, PyAny>,
+    name: &str,
+    max_len: usize,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    extract_bounded_vec(obj, name, max_len, Ok)
 }
 
 pub(crate) fn extract_bounded_f64_vec(
@@ -206,18 +216,25 @@ pub(crate) fn extract_bounded_f64_vec(
     name: &str,
     max_len: usize,
 ) -> PyResult<Vec<f64>> {
-    reject_non_sequence_iterable(obj, name)?;
-    check_builtin_len_cap(obj, name, max_len)?;
-    let iter = obj.try_iter()?;
+    extract_bounded_vec(obj, name, max_len, |item| item.extract())
+}
+
+/// The entries that `dict` has now. Converting one can run Python code that changes the
+/// dictionary, which ends an iteration over it in a panic; collecting them runs none.
+pub(crate) fn extract_bounded_entries<'py>(
+    dict: &Bound<'py, PyDict>,
+    name: &str,
+    max_len: usize,
+) -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
+    let len = dict.len();
+    if len > max_len {
+        return Err(PyValueError::new_err(format!(
+            "{name} length {len} exceeds cap {max_len}"
+        )));
+    }
     let mut out = Vec::new();
-    for item in iter {
-        let item = item?;
-        if out.len() >= max_len {
-            return Err(PyValueError::new_err(format!(
-                "{name} length exceeds cap {max_len}"
-            )));
-        }
-        try_push(&mut out, item.extract::<f64>()?, name)?;
+    for entry in dict {
+        try_push(&mut out, entry, name)?;
     }
     Ok(out)
 }

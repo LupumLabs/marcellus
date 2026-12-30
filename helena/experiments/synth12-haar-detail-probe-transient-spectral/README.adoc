@@ -1,0 +1,19 @@
+= SYNTH-12 Haar transient-spectral identity probe
+
+This matched WGPU arm keeps the accepted Haar teacher topology, corpus, split,
+optimizer, seed, and 1,152-step horizon fixed. It adds only the versioned
+`transient_spectral_v1` objective: the existing normalized per-band L1 and
+signed residual waveform L1 plus a `0.05`-weighted magnitude MR-STFT over
+window/hop pairs `64/16`, `128/32`, `256/64`, and `512/128`.
+
+The listening handoff concatenates excerpts A, B, and C without gaps into three
+equal 12-second files: original, accepted baseline identity, and
+transient-spectral identity. A pass requires a perceptual improvement in B's
+blur and C's attenuated hi-hat without new hiss or regression on A. Continuous
+donor innovation remains closed and is not part of this decision.
+
+Run only through macOS Terminal so WGPU receives the required GPU capability:
+
+----
+open -a Terminal ./experiments/synth12-haar-detail-probe-transient-spectral/run.command
+----

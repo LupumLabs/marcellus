@@ -153,6 +153,8 @@ fn symmetric_eigenvalues(mut mat: Vec<Vec<f64>>) -> Vec<f64> {
         mat[q][q] = aqq + t * apq;
         mat[p][q] = 0.0;
         mat[q][p] = 0.0;
+        // Each rotation writes both mat[r][_] and mat[_][r].
+        #[allow(clippy::needless_range_loop)]
         for r in 0..n {
             if r != p && r != q {
                 let arp = mat[r][p];
@@ -165,6 +167,52 @@ fn symmetric_eigenvalues(mut mat: Vec<Vec<f64>>) -> Vec<f64> {
         }
     }
     (0..n).map(|i| mat[i][i]).collect()
+}
+
+// The field hardly moves, so the residual is far below one unit of `coord_den`. The verifier still
+// sees one whole unit. At a contraction bound of 31/32 this needs a radius of at least 32 units, but
+// the coarse scales have no room for more than 18 units at 111/128.
+#[test]
+fn a_steady_field_is_certified_close_to_the_contraction_limit() {
+    let model = build_model([1, 1, 4], [1.0; 3], 0.5, 0.0);
+    let limits = default_solver_limits();
+    let certify = |dt: f64, slabs: u32, scales: Option<[u64; 2]>| {
+        let init = whistler_flux(&model, 0.25, 1e-14, 1);
+        let mut state = HallCtState::new(Arc::clone(&model), init, 0.0, 1e-13).expect("state");
+        let mut ws = HallCtWorkspace::for_model(&model).expect("ws");
+        let mut budget = HallCtBudget::new(10_000_000);
+        state
+            .advance(dt, HallCtControl::default(), limits, &mut ws, &mut budget)
+            .expect("step");
+        let solved_midpoint = ws.midpoint_flux().expect("midpoint").expect("valid");
+        let slabs = NonZeroU32::new(slabs).expect("nonzero");
+        let mut config = BranchCertifyConfig::from_exact_f64(dt, slabs, limits).expect("config");
+        if let Some(scales) = scales {
+            [config.coord_den, config.contraction_den] =
+                scales.map(|den| NonZeroU64::new(den).expect("nonzero"));
+        }
+        let step = LiveBranchStep {
+            live_state: &state,
+            solved_midpoint: &solved_midpoint,
+        };
+        certify_midpoint_branch(step, config, &mut ws, &mut budget)
+    };
+    for slabs in [1, 2, 7, 64] {
+        let cert =
+            certify(31.0 / 128.0, slabs, None).unwrap_or_else(|err| panic!("{slabs}: {err:?}"));
+        assert!(cert.attached_point().is_some());
+        assert!(cert.physical_endpoint_l2_error() < 1e-9);
+    }
+    certify(111.0 / 512.0, 1, Some([1024, 16])).expect("coarse scales");
+    // Here 16 units fail the inclusion check, and the larger radius fails the contraction check.
+    let refused = certify(119.0 / 512.0, 1, Some([2048, 64])).expect_err("no radius fits");
+    assert!(
+        matches!(
+            refused,
+            CertifyError::Branch(BranchError::InclusionMarginFailed)
+        ),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -809,7 +857,7 @@ fn pure_hall_branch_certifies_single_and_multi_slab_preserves_workspace_and_bind
             &mut budget,
         )
         .expect("exact 6-cell dyadic step");
-    assert_eq!(rec_6.max_faraday_residual, 0.0);
+    assert_eq!(rec_6.max_faraday_residual(), 0.0);
     assert_eq!(state_6.flux(), b1_6_expected.as_slice());
 
     // Confirm independently via evaluate_hall_emf_num that <E_Hall(m6_exact), g> == 1 / 4096 exactly.
@@ -1600,7 +1648,7 @@ fn live_and_standalone_exact_integer_midpoint_certification_and_origin_chaining(
             &mut live_budget,
         )
         .expect("step 1");
-    assert_eq!(r0.max_faraday_residual, 0.0);
+    assert_eq!(r0.max_faraday_residual(), 0.0);
     let chain_step0 = certify_live_integer_midpoint(LiveIntegerMidpointStep {
         live_state: &live_state,
         duration: chain_dur,
@@ -1856,7 +1904,7 @@ fn live_and_standalone_exact_integer_midpoint_certification_and_origin_chaining(
             &mut live_budget,
         )
         .expect("nonstationary 6-cell exact step");
-    assert_eq!(nonstat_receipt.max_faraday_residual, 0.0);
+    assert_eq!(nonstat_receipt.max_faraday_residual(), 0.0);
     assert_eq!(nonstat_state.flux(), ns_after_f64.as_slice());
     let nonstat_cert = certify_live_integer_midpoint(LiveIntegerMidpointStep {
         live_state: &nonstat_state,
@@ -2384,4 +2432,165 @@ fn square_boundary_and_overflow() {
     assert_eq!(add_square(0, max, 31), Some(4));
     assert_eq!(add_square(0, max, 32), Some(1));
     assert_eq!(add_square(0, 1 << 52, 0), Some(1 << 62));
+}
+
+#[test]
+fn steady_field_contraction_limit_policy_and_fallback_boundaries() {
+    use crate::signed_current_replay::native_ct::helicity::branch::MarginPolicy;
+
+    let one_cell = build_model([1, 1, 1], [1.0, 1.0, 1.0], 1.0, 0.0);
+    let one_init = vec![[1.0, 0.0, 0.0]];
+    let mut ws = HallCtWorkspace::for_model(&one_cell).expect("ws");
+    let mut budget = HallCtBudget::new(10_000_000);
+
+    // 1. Exact contraction ceiling z0 == 1.0 (dt = 1/32 on 1x1x1 unit grid with k = 1, |b| = 1)
+    //    must fail closed with ContractionBoundFailed under both Strict and Closed policies.
+    let mut at_limit_state =
+        HallCtState::new(Arc::clone(&one_cell), one_init.clone(), 0.0, 1e-13).expect("state");
+    let _ = at_limit_state
+        .advance(
+            1.0 / 32.0,
+            HallCtControl::default(),
+            default_solver_limits(),
+            &mut ws,
+            &mut budget,
+        )
+        .expect("advance at z0 == 1");
+    for policy in [MarginPolicy::Strict, MarginPolicy::Closed] {
+        let cfg = BranchCertifyConfig {
+            policy,
+            ..BranchCertifyConfig::strict_rational(
+                NonZeroU64::new(1).expect("nz"),
+                NonZeroU64::new(32).expect("nz"),
+                NonZeroU32::new(1).expect("nz"),
+                default_solver_limits(),
+            )
+        };
+        assert!(matches!(
+            certify_midpoint_branch(
+                LiveBranchStep {
+                    live_state: &at_limit_state,
+                    solved_midpoint: &one_init,
+                },
+                cfg,
+                &mut ws,
+                &mut budget,
+            ),
+            Err(CertifyError::ContractionBoundFailed { slab: 0, bound }) if bound >= 1.0
+        ));
+    }
+
+    // 2. Just below the contraction ceiling (dt = 1023/32768 -> z0 = 1023/1024 = 0.9990234375):
+    //    both Strict and Closed policies certify and attach the exact steady midpoint.
+    let mut near_state =
+        HallCtState::new(Arc::clone(&one_cell), one_init.clone(), 0.0, 1e-13).expect("state");
+    let _ = near_state
+        .advance(
+            1023.0 / 32768.0,
+            HallCtControl::default(),
+            default_solver_limits(),
+            &mut ws,
+            &mut budget,
+        )
+        .expect("advance near z0");
+    for policy in [MarginPolicy::Strict, MarginPolicy::Closed] {
+        let cfg = BranchCertifyConfig {
+            policy,
+            ..BranchCertifyConfig::strict_rational(
+                NonZeroU64::new(1023).expect("nz"),
+                NonZeroU64::new(32768).expect("nz"),
+                NonZeroU32::new(1).expect("nz"),
+                default_solver_limits(),
+            )
+        };
+        let cert = certify_midpoint_branch(
+            LiveBranchStep {
+                live_state: &near_state,
+                solved_midpoint: &one_init,
+            },
+            cfg,
+            &mut ws,
+            &mut budget,
+        )
+        .expect("z0 = 1023/1024 must certify steady field");
+        assert!(cert.attached_point().is_some());
+        assert_eq!(cert.endpoint_mismatch_num(), 0);
+        assert_eq!(cert.physical_endpoint_l2_error(), 0.0);
+    }
+
+    // 3. Near the contraction limit, a slightly perturbed midpoint attaches with bounded endpoint
+    //    mismatch, while a far-perturbed midpoint falls back cleanly to the verified final slab.
+    let near_cfg = BranchCertifyConfig::strict_rational(
+        NonZeroU64::new(1023).expect("nz"),
+        NonZeroU64::new(32768).expect("nz"),
+        NonZeroU32::new(1).expect("nz"),
+        default_solver_limits(),
+    );
+    let tiny_pert = vec![[1.0 + 1e-8, 0.0, 0.0]];
+    let cert_pert = certify_midpoint_branch(
+        LiveBranchStep {
+            live_state: &near_state,
+            solved_midpoint: &tiny_pert,
+        },
+        near_cfg,
+        &mut ws,
+        &mut budget,
+    )
+    .expect("small perturbation attaches near contraction limit");
+    assert!(cert_pert.attached_point().is_some());
+    assert!(cert_pert.endpoint_mismatch_num() > 0);
+    assert!(cert_pert.physical_endpoint_l2_error() >= 2e-8);
+
+    let far_pert = vec![[3.0, 0.0, 0.0]];
+    let cert_fb = certify_midpoint_branch(
+        LiveBranchStep {
+            live_state: &near_state,
+            solved_midpoint: &far_pert,
+        },
+        near_cfg,
+        &mut ws,
+        &mut budget,
+    )
+    .expect("far perturbation near contraction limit must fall back to final slab");
+    assert!(cert_fb.attached_point().is_none());
+    assert_eq!(cert_fb.midpoint_center(), cert_fb.frontier_center());
+    assert!(cert_fb.matches_certified_midpoint(&one_init));
+    assert_eq!(cert_fb.endpoint_mismatch_num(), 0);
+
+    // 4. Zero-Hall steady field certifies even at large dt = 100 under both policies.
+    let zero_hall = build_model([1, 1, 1], [1.0, 1.0, 1.0], 0.0, 0.0);
+    let mut zero_state =
+        HallCtState::new(Arc::clone(&zero_hall), one_init.clone(), 0.0, 1e-13).expect("zero state");
+    let _ = zero_state
+        .advance(
+            100.0,
+            HallCtControl::default(),
+            default_solver_limits(),
+            &mut ws,
+            &mut budget,
+        )
+        .expect("zero-hall advance");
+    for policy in [MarginPolicy::Strict, MarginPolicy::Closed] {
+        let cfg = BranchCertifyConfig {
+            policy,
+            ..BranchCertifyConfig::strict_rational(
+                NonZeroU64::new(100).expect("nz"),
+                NonZeroU64::new(1).expect("nz"),
+                NonZeroU32::new(1).expect("nz"),
+                default_solver_limits(),
+            )
+        };
+        let cert = certify_midpoint_branch(
+            LiveBranchStep {
+                live_state: &zero_state,
+                solved_midpoint: &one_init,
+            },
+            cfg,
+            &mut ws,
+            &mut budget,
+        )
+        .expect("zero-Hall steady field certifies at large dt");
+        assert!(cert.attached_point().is_some());
+        assert_eq!(cert.physical_endpoint_l2_error(), 0.0);
+    }
 }

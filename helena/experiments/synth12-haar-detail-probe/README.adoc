@@ -1,0 +1,43 @@
+= SYNTH-12 Haar detail probe split
+
+`frame-split.json` is the immutable train/evaluation partition for the first
+band-owned Haar detail probe. It authenticates all three source recordings and
+reserves three 30-second evaluation blocks near the quarter, half, and
+three-quarter positions of each source.
+
+Training is the derived complement of those blocks after a one-second embargo
+on both sides. Windows must be wholly contained in a training or evaluation
+region. With the fixed 0.25-second window and 0.125-second hop, no raw sample can
+occur in both partitions.
+
+The split qualifies reconstruction ownership within the observed recording
+domain. It is not evidence of generalization to unseen recordings. A future
+leave-one-recording-out run is an OOD stress test and must not replace this
+acceptance denominator.
+
+`train-haar-detail-probe` requires this split, all three ordered audio files,
+and a bounded training window count. `evaluate-haar-detail-probe` takes the same
+inputs plus the original training window count, recomputes the checkpoint recipe,
+and selects held-out windows round-robin across sources and evaluation blocks.
+Its fixed control order is identity, zero, temporal mean, same-source cross-block
+mismatch, then low, low-mid, high-mid, and high band ablations. The mismatch map
+is a per-source derangement and is recorded pair by pair in the JSON report.
+
+`run.command` authenticates the accepted source checkpoint, split, and corpus,
+then trains 384 complement windows for 1,152 steps on WGPU. `evaluate.command`
+re-authenticates those inputs and evaluates 18 held-out windows on CPU. That
+denominator contains two windows from every evaluation block in every source.
+Both launchers bind execution to a clean, unchanged Git revision and refuse to
+overwrite an existing run directory.
+
+The authenticated qualification passed. See
+link:RESULT.adoc[`RESULT.adoc`] for the pinned artifacts, held-out control table,
+band ablations, and decision boundary.
+
+Listening artifacts are opt-in. Pass `--preview-out NEW_DIR` to
+`evaluate-haar-detail-probe`; without it, evaluation remains metrics-only and
+the report wire form is unchanged. The exporter refuses an existing directory
+and writes one non-overlapping montage from the first evaluation block of each
+source. Each montage includes original, carrier, identity, zero, temporal-mean,
+mismatch, and four band-ablation WAVs. Use `--max-windows 96` for approximately
+1.25 to 1.5 seconds per montage with the fixed split.

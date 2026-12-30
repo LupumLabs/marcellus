@@ -3,6 +3,10 @@
 
 use std::sync::Arc;
 
+use hce::{
+    CanonicalId, OwnerCounters as RustOwnerCounters, Verdict, WorkBudget as RustWorkBudget,
+    WorkUsage as RustWorkUsage,
+};
 use navier_action::poly::{PolyPair, RatPoly};
 use navier_action::{
     CertifiedBracket, DualArcCertificate, DualArcPiece, DualArcRefusal, Point2, PrimalPathWitness,
@@ -12,10 +16,6 @@ use navier_action::{
 use navier_arith::unit_sign::{
     DyadicLeaf as RustDyadicLeaf, UNIT_SIGN_COEFFICIENTS, UNIT_SIGN_MAX_LEAVES,
     UNIT_SIGN_MAX_TERMS, UnitMultiplier, UnitSquareTerm as RustUnitSquareTerm,
-};
-use navier_core::{
-    CanonicalId, OwnerCounters as RustOwnerCounters, Verdict, WorkBudget as RustWorkBudget,
-    WorkUsage as RustWorkUsage,
 };
 use navier_env::{
     ActionBenchmarkKind, ActionEnv as RustActionEnv, ActionGapGrader as RustActionGapGrader,

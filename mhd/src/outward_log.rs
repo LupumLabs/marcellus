@@ -1,14 +1,14 @@
 //! Exact outward-rounded 256-bit logarithms, Biermann logarithmic means, and
 //! planar conducting-subshock entropy cut verification.
 //!
-//! Wraps the `core`-only Charon/Aeneas-ready [`kernel`] source module (no `std`
+//! Wraps the `core`-only Charon/Aeneas-ready `kernel` source module (no `std`
 //! items, zero heap allocations, zero floats, explicit `while` loops, zero
 //! closures, and zero 128-bit integer division intrinsics) with typed errors
 //! ([`OutwardLogError`]) and ergonomic Rust entry points.
 
 use thiserror::Error;
 
-pub mod kernel;
+pub(crate) mod kernel;
 
 pub use kernel::{
     ARG_CAP, CUT_CAP, LogMeanBracket, LogMeanOutcome, LogPrecision, LogRatioBracket,

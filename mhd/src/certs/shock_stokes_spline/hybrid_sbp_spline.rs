@@ -10,12 +10,12 @@
 //!   optimality, single-piece `C^2`-flux nodal degree-`<= 10` (flux degree `<= 9`) obstruction
 //!   `> 342/25`, and elementary degree-free bulk floor `>= 585/64`.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! sealed receipts borrowing verified slices where applicable.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     CollapseHighMachParams, CollapseHighMachVerdict, ContinuitySign, ElementaryBulkFloorSummary,

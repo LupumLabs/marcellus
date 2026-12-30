@@ -350,7 +350,7 @@ impl<'s> WaveRun<'s> {
         );
         let defects = self.defects.add_abs_up(defect);
         let certificate = WaveCertificate::compose(
-            step.receipt().step,
+            step.receipt().step(),
             spatial(self.line.width(), self.reference, self.eta, time),
             self.initial,
             time,

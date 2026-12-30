@@ -1,0 +1,79 @@
+= Result: tested decoder-head variants share the same steady timing band
+
+Run date:: 2026-07-19
+Git revision:: `b291b615db64884546c5eefed395fa028dccd817`
+Backend:: WGPU through an optimized release binary
+Plan:: `sha256:eb64677c0c92032e068629ce876b789ae6685bc87c284de57b805a65306cae40`
+Binary:: `sha256:3197615eff3a0b85cc13d9e21849849b8de6d13c9b403b58c7bd2c8b902789af`
+
+== Outcome
+
+All nine cases completed eight optimizer steps over the same sixteen 250 ms
+stereo windows. The first three steps of each case were excluded from the
+steady interval. The launcher finished in state `complete`. Its separate
+provenance record identifies the clean source revision and optimized binary,
+and the launcher revalidated the revision around compilation and execution. The
+summary binds the plan hash, three FLAC identities, data shape, configs,
+per-case recipes, and measurements; the launcher required its plan hash to
+match provenance before completion. The summary SHA-256 is
+`sha256:66cf70c498f2e76d71944b8ed0bbd01b54d877ac3f4e6d6f1c87faad214d22ed`.
+
+[cols="2,1,1",options="header"]
+|===
+|Case |Steady seconds/step |Speedup vs reference
+
+|`concat_variation` |`0.126536` |`1.000x`
+|`concat` |`0.127124` |`0.995x`
+|`input_film` |`0.135868` |`0.931x`
+|`body_film` |`0.130979` |`0.966x`
+|`bias_free_skip` |`0.130825` |`0.967x`
+|`identity_skip` |`0.126355` |`1.001x`
+|`latent_skip` |`0.128956` |`0.981x`
+|`body_head` |`0.126496` |`1.000x`
+|`plain_head` |`0.127429` |`0.993x`
+|===
+
+The full range is `0.126355..0.135868s`, or `7.53%` relative to the minimum.
+Excluding the slower input-FiLM arm, eight cases occupy a `3.66%` range with a
+mean of `0.128087s`. Removing the frame-energy variation objective changes
+steady time by less than `0.5%`. The tested combined changes to correction
+losses, bounded skip, and fine-detail-head form also produce no material
+speedup, but those cases are not one-variable ablations.
+
+Cold-step time falls from `7.69s` in the first case to `0.90s` in the last.
+That generally declining, order-dependent movement is compatible with
+process-external shader or pipeline caching and is not an architecture
+comparison. Process wall
+time includes the same startup effect and report publication. Neither metric is
+used for the decision.
+
+== Decision
+
+Reject the frame-energy variation term as a primary explanation for steady
+training time under the matched removal. The tested combined decoder-head,
+skip, and correction variants do not materially change throughput, but they
+cannot independently exclude correction cost, bounded-projection cost, or the
+fine-detail mechanism shared by every arm. Input FiLM is modestly slower, not
+faster; its rejected quality behavior remains the controlling reason not to use
+it. This matrix does not distinguish the encoder, shared decoder body,
+differentiable synth, reconstruction MR-STFT, smoothness objective, backward
+pass, optimizer, or backend dispatch. It also did not sample hardware
+utilization, so the flat result must not be presented as proof of either GPU
+saturation or host idleness.
+
+The next shared-path polysection should use complete matched configs for five
+arms: the retained concatenative reference, correction loss disabled with the
+same head, the entire fine-detail mechanism disabled, smoothness disabled, and
+smoothness disabled with one reconstruction STFT resolution. The correction and
+fine-detail arms close the current confounds. Smoothness is the strongest shared
+cost hypothesis because it performs three additional decoder-and-synth forwards
+and a standard multi-resolution spectral comparison on every step. A large
+smoothness movement localizes repeated decode/synth/spectral work; further
+movement from one reconstruction resolution localizes the remaining MR-STFT.
+If the matched deltas are flat, stop config permutation and add synchronized
+phase timing around the shared forward, objective, backward, and optimizer
+boundaries.
+
+The five-step steady interval is sufficient to reject large head-localized
+effects but not to rank differences of a few percent. Do not tune architecture
+from the ordering within the flat cluster.

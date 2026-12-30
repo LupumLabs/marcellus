@@ -1,0 +1,42 @@
+= SYNTH-12 direct physical Haar macro-prior qualification
+
+This matched WGPU arm retains the frozen raw-code context, nonlinear
+`64 -> 256 -> 1024` GELU head, 160-token minimum true prefix, 32-token
+evaluation rollout, optimizer, seed, corpus, split, and held-out denominator.
+It changes the predicted representation: the prior emits one complete
+normalized physical Haar token instead of a learned code token.
+
+Training uses the exact frozen physical target and the established
+scale-squared per-band quadratic. Teacher-forced evaluation synthesizes direct
+physical means from true raw-code prefixes. Autoregressive evaluation retains
+one source-bound streaming encoder state, re-encodes each emitted physical
+token only for subsequent context, and synthesizes output through authenticated
+denormalization plus exact Haar inverse. Neither emitted path uses the learned
+decoder or macro corrector.
+
+The arm retains the existing qualification contract: both the one-step
+teacher-forced control and the 32-token autoregressive control need normalized
+residual error below `0.95`, residual correlation of at least `0.1`, and
+reconstruction RMS of at least `0.5x` the original. The launcher pins upstream
+artifacts, source revision, learning contract, topology, objective, synthesis
+path, metric vocabulary, denominators, and report structure before recording a
+decision.
+
+The matched arm failed qualification with results effectively unchanged from
+the decoder-mediated controls. The evidence and next diagnostic boundary are
+recorded in link:RESULT.adoc[`RESULT.adoc`].
+
+Run the frozen-checkpoint oracle evaluation from a visible Terminal:
+
+[source,sh]
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior-direct-physical-haar-mlp256/evaluate-oracle.command
+----
+
+The oracle launcher authenticates the immutable training and baseline
+evaluation artifacts, refuses concurrent or repeated publication, and writes a
+separate report plus a predeclared factorization decision. It does not retrain
+or alter the original qualification evidence.
+
+The completed diagnostic and selected next boundary are recorded in
+link:ORACLE-RESULT.adoc[`ORACLE-RESULT.adoc`].

@@ -52,7 +52,7 @@ fn add_limbs_5(a: [u64; 5], b: [u64; 5]) -> Option<[u64; 5]> {
 }
 
 /// Exact upward-rounded `ceil(lhs / den)` into `Q` little-endian `u64` limbs (`R = D + 1`).
-fn ceil_div_limbs<const N: usize, const D: usize, const R: usize, const Q: usize>(
+pub(super) fn ceil_div_limbs<const N: usize, const D: usize, const R: usize, const Q: usize>(
     lhs: [u64; N],
     den: [u64; D],
 ) -> Option<[u64; Q]> {
@@ -62,7 +62,12 @@ fn ceil_div_limbs<const N: usize, const D: usize, const R: usize, const Q: usize
         return None;
     }
     let (mut rem, mut q) = ([0_u64; R], [0_u64; Q]);
-    for bit in (0..64 * N).rev() {
+    // Bits above the top one of `lhs` only shift zeros into a zero remainder.
+    let Some(top) = lhs.iter().rposition(|&x| x != 0) else {
+        return Some(q);
+    };
+    let bits = 64 * (top + 1) - lhs[top].leading_zeros() as usize;
+    for bit in (0..bits).rev() {
         let mut carry = (lhs[bit / 64] >> (bit % 64)) & 1;
         for r in &mut rem {
             let next = *r >> 63;

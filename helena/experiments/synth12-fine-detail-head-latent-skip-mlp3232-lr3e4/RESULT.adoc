@@ -1,0 +1,69 @@
+= Result: input variation without a reconstruction-quality win
+
+Run date:: 2026-07-12
+Git revision:: `8dbd8b07a954f4ebbeb57b7a738cd87481f06876`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:b5518265cadf88ad33028ec61fbe06e7b43fc85095edaf99773cbee2b3f626e3`
+
+== Outcome
+
+Training completed all 1152 steps in `1234.5s` and published the final
+checkpoint as best, with epoch mean loss `6.92247` over 384 windows and final
+loss `5.62970`. Low-energy windows still produced finite loss spikes, reaching
+`656.81` early in epoch two and `104.65` early in epoch three; ordinary-window
+loss recovered without intervention.
+
+The final checkpoint had active rank `7/16` over 144,000 observations. Across
+six exported reconstruction pairs, mean original RMS was `0.0080168`, mean
+reconstruction RMS was `0.0264049`, mean per-pair reconstruction-to-original
+RMS ratio was `3.7498x`, and mean per-pair error-to-original RMS ratio was
+`3.9059x`. The carrier supplied mean RMS `0.0263782` (`0.99899x` final waveform
+RMS). The direct-waveform branch supplied mean RMS `0.00180780`, or `0.06847x`
+final waveform RMS. Energy tracking was `0.93963`; spectral tracking was
+`-0.04003`; mean SI-SNR was `-44.55 dB`.
+
+== Interpretation
+
+The direct-information hypothesis is supported narrowly. Fine-detail RMS ranged
+by `5.12e-5`, or `2.83%` of its mean, across the six inputs. The matched stable
+MLP arm ranged by only `6.46e-8`, so the additive decoder-input skip increased
+this variation by about `792x`. Active rank also moved `6 -> 7`. Unlike the
+body-feature arm, reconstruction amplitude did not collapse.
+
+The variation is not yet useful fine detail. Relative to the stable MLP arm,
+mean fine-detail RMS was essentially unchanged (`0.001831 -> 0.001808`), mean
+reconstruction-to-original RMS ratio worsened (`3.350x -> 3.750x`), energy
+tracking fell (`0.968 -> 0.940`), and spectral tracking crossed zero
+(`0.291 -> -0.040`). Mean SI-SNR improved slightly (`-45.30 -> -44.55 dB`) but
+remained unusable. Across the six pairs, fine-detail RMS correlated `-0.966`
+with original RMS, so the new variation is amplitude-opposed rather than evidence
+of recovered source detail.
+
+Do not reject direct decoder-input access: it solved the specific invariance the
+prior pointwise heads did not. Do not accept the current unrestricted additive
+projection as the final coupling either: it traded away spectral and amplitude
+quality without increasing mean residual contribution. The next boundary is how
+to constrain the skip while preserving its information path, such as a bounded
+mix or an identity-preserving initialization. That choice should precede another
+arm or the broader deferred FiLM surface.
+
+== Latent-skip attribution follow-up
+
+The 2026-07-16 WGPU rerun used the same checkpoint, recipe, three-file corpus,
+384-window denominator, and six exported pairs. It evaluated the post-bound
+fine-detail waveform both with and without the latent projection at revision
+`41c4f43014c232141966da93273ded08f794882d`.
+
+The skip-ablated fine-detail waveform had mean RMS `0.01165089` and varied by
+only `1.60e-8` across inputs (`0.000137%` of its mean). The latent-skip effect had
+mean RMS `0.01130355`, varied by `1.31e-5` (`0.116%`), and correlated `0.965`
+with source RMS. The effect was `0.4281x` final waveform RMS and `6.253x` the
+surviving combined fine-detail RMS on average. The combined branch's previously
+reported source correlation of `-0.966` therefore does not describe the skip
+effect itself: the effect is source-aligned in magnitude but cancels most of a
+larger, nearly constant shared branch after the residual bound.
+
+This directly attributes the material input response to the latent path while
+rejecting unrestricted addition as a well-scaled composition policy. A bounded
+mix is now evidence-backed, but its bound and initialization remain an
+architecture decision rather than an experiment-only tuning parameter.

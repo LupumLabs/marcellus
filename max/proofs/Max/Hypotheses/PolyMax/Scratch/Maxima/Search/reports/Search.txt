@@ -1,0 +1,242 @@
+TRY TO REFUTE M <= m (two negative charges, m positive, all coplanar).  19 December 2026.
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.WlR6PDap  (Lean 4 Float programs only;
+   repository untouched)
+
+ANSWER IN ONE PARAGRAPH
+  No configuration with M > m was found for k = 2 negative charges.  Every k = 2 search topped out
+  at M = m. The searches were: planar census, raster maximum over all (alpha, beta), plateau walks,
+  one-charge add-scans, a distance-to-overlap descent, a Q < 0 search and a far-field family.  Four
+  findings change the picture:
+  (1) k = 1: M = 0 always [Paper, five lines, Lean-ready].
+  (2) k >= 3 breaks the analogue badly.  A regular k-gon of equal negative charges with a positive
+      charge k(1 + eps) at its centre (small eps > 0) has M = k with m = 1 [Float, k = 3..6].  For k
+      = 3 the largest M found is m + 2 for m = 1..5, by three independent mechanisms (far field,
+      pit, walk).  Section C explains why k = 2 is immune to both mechanisms that create the extra
+      maxima.
+  (3) The flow conjecture (F6) is FALSE.  In the gadget records gadD_m2..m4, the ascending branches
+      of ALL m in-plane maxima end at the same positive site, the big charge.  So M <= m cannot come
+      from x* -> k(x*) being injective [Refuted, Float].
+  (4) For k = 2 every mechanism adds at most one maximum per positive charge.  In particular the two
+      lobes of K that one gadget charge creates (one near the saddle, one beyond the charge) never
+      have overlapping images.  A descent on the distance between images stalls at 0.004-0.017 in
+      log(alpha, beta) [Float].  Q < 0 with M >= 1 does exist for k = 2 but is very rare; no Q < 0
+      case exceeded m.
+
+CONVENTIONS.  Sites 0, 1 = the free negative pair (charges -alpha, -beta); further negative sites (k
+  >= 3) come next or last as stated; z = 0 for all sites.  M, S, Sh, mu = planar maxima, light
+  saddles (W < 0), heavy saddles (W > 0), minima of f.  Planar Poincare-Hopf with k negative sites,
+  Q != 0: S + Sh = M + mu + m + k - 1 (checked on every census).  "raster mult" = the largest number
+  of local maxima over all (alpha, beta) > 0 for the sites and fixed charges given, computed from
+  the charge map.
+
+====================================================================================================
+PROGRAMS  (build: ./build.sh NAME BIN part1.lean part2.lean ... ; compiled with the pinned lean 4.31
+   / leanc -O2)
+====================================================================================================
+  Lib.lean        planar jets of f, 2-D damped Newton (step <= 0.3 x distance to nearest site,
+                  converged at |grad f| / sum|q|/r^2 < 1e-14 three times, accepted < 1e-11), census:
+                  starts in a box (+-2 diam), far shells (diam x 10^-0.5..10^3), segments between
+                  site pairs, log-radius shells around every site (1e-9..2 x nearest-site distance),
+                  then 3 reseeding rounds of 60 starts at log radii 1e-7..1 x dmin around every
+                  point found; dedup at 1e-8 dmin; classification by the planar Hessian and W; PH
+                  check.  15-digit output. Lean 4.31 trap found here: Float literals inside
+                  for-loops were compiled to run-time Float.ofScientific calls (the Bool argument
+                  was CSE'd with a comparison).  This made loops 15-20x slower.  Fix: @[noinline]
+                  global constants k0, k1, k3, ... (see Lib.lean head).
+  CenMain         cen FILE IDX STARTS SEED [v]                      planar census
+  RastLib.lean    charge map F(x) = (alpha, beta) (alpha v_a + beta v_b = sum_fixed q v); K =
+                  {alpha, beta > 0, planar Hessian neg. def.}; images of grid triangles (all corners
+                  in K, orientation checked, log-edge <= 0.05) rasterised in (log alpha, log beta);
+                  max pixel count = raster mult; deepest max-level pixel returned; components of K
+                  (4-connectivity) and per-component multiplicity.
+  DeltaLib.lean   delta_T: chamfer distance transforms of the component images; min over pixels of
+                  the T-th smallest distance (log units), two zoom levels.  delta_T = 0 <=> T
+                  component images meet.
+  VerMain.lean    census on a 3x3 jitter grid (factors e^{+-0.003}) of (alpha, beta); every raster
+                  count above the current best is checked this way before it is accepted.
+  Programs: rast, comp (components), info (component images), chk (raster + jitter census), walk
+  (plateau walk on raster mult, census-gated), surv (random survey of #components and delta_{m+1}),
+  gw (descent on delta_T), addscan (one added charge), loc (local quadratic model), loccub (local
+  cubic model), pit (third negative charge at a maximum), gad (planar bump gadget), flow (3-D
+  ascending flow from each maximum), qn (Q < 0 survey), far (k = 2 far-field family), stat (Q and f
+  at maxima), lam (scaling path), setc, census3d (copy of max.PWmZR56p/Census.lean).
+
+====================================================================================================
+CLAIMS
+====================================================================================================
+
+V1 [Float] Validation of the planar census.  The test beds are m4c7, m5c9b, gadA_m2..6, gadB_m2..5,
+   gadC_m2..7, gadD_m2..7 and base1.  Each was run with 10000 starts (seed 1) and 20000 starts (seed
+   2). All 48 runs gave M = m, Sh = mu = 0, S = 2m + 1, PH true, and the two seeds agree
+   (valid.txt). On gadD_m2, gadD_m3 and m3c5 (cen ... v) the planar points coincide to 12+ digits
+   with the in-plane points of the 3-D census reported in max.Img9lYq6/REPORT.txt (C1).  The 3-D
+   census (census3d, 20000 starts) agrees with the planar census on three new configurations:
+   k3m1_M3.txt (3 crests, N = 9, all in plane), k3gad_m2.txt (4 crests, N = 12), tri_0.003.txt (3
+   crests, N = 9); files c3d_*.txt.
+
+C1 [Paper; Lean-ready] k = 1.  Let one negative charge -alpha sit at a and m >= 1 positive charges
+   q_j at p_j, all in the plane, not all on one line.  Then f has no local maximum off the sites,
+   strict or not. Proof.  Let x be a local maximum.  Then grad f(x) = 0 and the planar Hessian H
+   satisfies H <= 0. trace H = sum_j c_j (3 - 2)/r_j^3 = W, so W <= 0.  Let e be the in-plane unit
+   vector orthogonal to x - a. With u_j = (x - p_j)/r_j:  e.H e = sum_j c_j (3 (e.u_j)^2 - 1)/r_j^3
+   = -W + 3 sum_{j positive} q_j (e.u_j)^2/r_j^3, because e.u_a = 0.  Both terms are >= 0, so H <= 0
+   forces W = 0 and e.u_j = 0 for every positive j. Then every p_j lies on the line through x along
+   x - a, i.e. on the line xa, which also contains a. All sites would then be collinear, a
+   contradiction.  QED (This is the planar form of F2 / Lone/Hidden/Marked.lean transverse.)
+
+C2 [Float] k >= 3 has many more maxima: regular polygons.  Take negative charges -1 at the vertices
+   of a regular k-gon of circumradius 1 (rotated by 0.3 rad) and a positive charge k(1 + eps) at the
+   centre.  Then m = 1:
+     k = 3, eps = 0.003: M = 3 (maxima at distance 13.81, f = 4.18e-4, W/sum|w| = -3.6e-3), 3-D
+       census:
+                         3 crests;  eps = 0.03, 0.1, 0.3: M = 0             (files tri_<eps>.txt)
+     k = 4, 5, 6, eps = 0.001 and 0.003: M = 4, 5, 6, PH true            (files poly<k>_<eps>.txt)
+   (cen FILE 0 20000 1; min eig ratio 0.17 for k = 3, 2e-2..2e-5 for k = 4..6: k >= 4 is nearly
+   degenerate.) Mechanism [Sketch]: Q -> 0+ and dipole D = 0.  Invert, w = x/|x|^2.  Then f = |w| (Q
+   + D.w + c(theta)|w|^2 + o_theta |w|^3 + ...), with c(theta) = sum_j c_j |p_j|^2 (3 cos^2(theta -
+   theta_j) - 1)/2.  This c is the quadrupole in the plane, determined by the second-moment tensor T
+   = sum c_j p_j p_j^T.  If c < 0 for every theta, the far critical points sit on the ring |w|^2 =
+   -Q/(3c(theta)).  They are radial maxima, and they are planar maxima where |c(theta)| is angularly
+   smallest.  So the number of far maxima is the number of maxima of the leading anisotropic angular
+   harmonic.  For the k-gon that is cos(k theta): k far maxima. For k = 2 this is impossible.  c < 0
+   for all theta needs T negative definite.  With D = 0 and Q -> 0+ the positive charges give T_+ >=
+   D_- D_-^T / Q_+ (Cauchy-Schwarz).  So T >= -N Cov(negative charges), and Cov of two charges has
+   rank 1.  For Q < 0 the ring points are radial minima.  This explains the k = 2 vs k >= 3
+   difference in the far field.
+
+C3 [Float] k = 3: largest M found = m + 2 for m = 1..5.  Three mechanisms:
+   (a) far field, C2 (m = 1: M = 3);
+   (b) a plateau walk found it directly: walk 3 1 21 1000 200 400 20 -> M = 3 at m = 1 (k3m1_M3.txt,
+       census seeds 1, 2 with 20000/40000 starts, 3-D census 3 crests).  The three maxima surround
+       the small third negative charge (-0.0102), at 120 degrees;
+   (c) "pit": a small third negative charge at a maximum of a k = 2 record (pit FILE): the maximum
+       splits into 2 maxima when anisotropic and into 3 when its Hessian is nearly isotropic (cubic
+       terms).  gadD_m2 + pit: M = 4; gadD_m3: 5; gadD_m4: 6 (k3pit_m<m>.txt; seed 3 rechecks M = 4,
+       5, 6).
+   Bump gadgets (gad, planar version of max.Img9lYq6 C3) on k3m1_M3 give k3gad_m2..m5 with M = 4, 5,
+   6, 7.  All PH true, seeds 1 and 2 (20000 / 40000 starts) agree; k3gad_m2 confirmed by the 3-D
+   census (4 crests). The nested gadget charges go down to 3e-13, so these are numerically delicate
+   but consistent. No k = 3 configuration with M > m + 2 was found: walk k=3 m=1 (14 restarts x 1000
+   steps, best 3), walk k=3 m=2 (7 restarts x 1200 steps, best 3).
+   Why k = 2 is immune to the pit [Sketch]: the pit needs an existing maximum of the remaining
+     charges.  With
+   k = 2 those are one negative charge and the positives, and they have no maximum by C1.  A pit at
+   a light saddle gives two saddles and no maximum: on the critical ring f = -(3/2) eps^(2/3)
+   lambda(theta)^(1/3) is angularly minimal on the descending axis.
+
+C4 [Refuted, Float] Conjecture F6 (x* -> k(x*) injective, where k(x*) is the positive site at the
+   end of the ascending branch).  Program flow follows the 3-D gradient flow with arclength RK4 from
+   x* + (0, 0, h). For gadD_m2 both maxima go to site 2 (q = 1), not to the gadget charge (4.4e-5).
+   For gadD_m3 all 3 go to site 2; for gadD_m4 all 4; for m3c5 all 3.  The result is unchanged for
+   step factors 0.05 and 0.005 and start heights h = 1e-4..1e-8 x dmin.  (Also k3pit_m2: 4 maxima ->
+   site 2; k3m1_M3: 3 maxima -> its only positive site.)  So the positive site at the end of the
+   unstable branch does not separate the maxima. Topological remark [Sketch]: the 3-D basin B_k of a
+   positive site is an open 3-cell, invariant under z -> -z; by Mayer-Vietoris its upper half is
+   connected and acyclic.  Each planar basin D(x*) with k(x*) = k is a wall inside the closure of
+   B_k with B_k on both sides.  This topology does not forbid several such walls, consistent with
+   the data.
+
+C5 [Float] Raster maximum over (alpha, beta), k = 2: no raster count above m was ever confirmed by
+   the census. Every raster count above the best so far was rechecked by the census on a 3x3 (alpha,
+   beta) jitter grid. (Early raster versions gave artefacts up to "15" for k = 3, from huge image
+   triangles near the line ab. The log-edge cap 0.05 removed them: compMult 15 -> 1 on the same
+   configuration.) Searches (files):
+   - random m = 2 (srch rand 2 2 30000 101 160 320, stopped after >= 1093 configurations): raster
+     mult <= 2, M = 2 confirmed (rand_k2m2.txt); earlier run 300 configurations: 0/1 only.
+   - plateau walks on raster mult with census gate (walk K M SEED 1200 200 400 R; moves of
+     positions, |x|, |y| <= 8, and log-charges in [-14, 5]): k=2 m=2: restarts 2/2/0/2
+     (walk_k2m2.txt); k=2 m=3: 1/2/0/0/1/1 (walk_k2m3.txt).  So M = m is already hard to reach by
+     walks for m = 3.
+   - Q < 0 walks (raster restricted to alpha + beta > sum q+): k=2 m=2, no maximum reached
+     (walk_k2m2_qneg.txt).
+   - one added charge on base1 (m = 1 -> 2), addscan: 12 radii 0.02..1.5 x 16 angles x 10 charges
+     1e-4..3 around each centre.  Centres done: negative site a: hist [125, 1789, 6], best M = 2;
+     negative site b: [105, 1813, 2], best M = 2; the positive site: [38, 1878, 4], best M = 2.  The
+     scans around the base maximum, the three light saddles and the max-saddle midpoint were stopped
+     unfinished (machine load) and are NOT covered; add_max.txt holds the part done.
+   - local quadratic model (loc 3000), h = w^T M w/2 + L.w + 1/|w|, trace M = -1: 41 values of
+     mu1 in [-0.5, 3.5] x 60 |L| (1e-4..1e2) x 61 angles.  At most ONE maximum in total.  It occurs
+     for mu1 <= 0.3 (background maximum, or saddle with rho = mu1/(1+mu1) <~ 0.23 on this grid);
+     histogram [143903, 6157, 0, ...] (loc.txt).
+     Exact reduction used [Paper, elementary]: critical points <-> roots t = |w|^-3 of
+     phi(t) = L1^2/(t-mu1)^2 + L2^2/(t-mu2)^2 - t^(-2/3), with det Hess = (mu1-t)(mu2-t)(3/2)
+     t^(5/3) phi'(t) and trace Hess = t - 1.
+   - local cubic model (loccub; quadratic + Re(A z^3) + Re(B z^2 zbar) + unit charge), random
+     samples: at most ONE new maximum (2000 samples seed 1: [1988, 12, 0, ...]; 4000 samples seed 3:
+     [3982, 18, 0, ...], loccub.txt).
+   - descent on delta_3 (gw; moves of the sites 2.. scaled by the nearest-site distance and
+     log-charges). From gadD_m2: 0.0908 -> 0.00436 in 320 steps, then stalled (gw_gadD_m2.txt).
+     From the walk's M = 2 configuration w1.txt: -> 0.0161, stalled.  From the random M = 2
+     configuration: -> 0.0171, stalled. In all three the three components are: the base lobe, the
+     gadget lobe on the saddle side, and the lobe beyond the charge.  The last two are the two
+     orientations of one local mechanism (the saddle on either side of the charge).  The local model
+     forbids them simultaneously, and at finite size their images stay a positive distance apart.
+   - survey of #components of K and delta_{m+1} (surv, random): m = 2: best delta_3 = 0.115 after >=
+     4821 configurations; m = 3: best delta_4 = 0.301 after >= 2431 configurations.  #components > m
+     does occur: gadD_m3 has 5 components (sizes stable from N = 800 to 1600), each mapped
+     injectively (per-component multiplicity 1), but no point is covered by 4 images.
+   - k = 2 far-field family (far m n seed: a, b and positives clustered at the negatives' centre, Q
+     = 0+, D ~ 0): m = 2, 1500 configurations: M histogram [1499, 1, 0, ...] (far_m2.txt); m = 3
+     stopped unfinished.
+   - Q < 0 (qn, random, negatives rescaled to make Q < 0, census at those charges plus raster
+     restricted to Q < 0): m = 1: 1500 configurations, all M = 0, raster 0.  m = 2: 1500, census all
+     0, raster found 1 configuration with M = 1.  m = 3: 1000, all 0.  The m = 2 case is confirmed:
+     qneg_M1_m2.txt, Q = -1.87e-3, M = 1, S = 3, Sh = 1 (a heavy saddle at distance ~75), both
+     seeds; its branch -> site 2. So Q < 0 maxima exist for k = 2, m = 2, but are rare.
+   - stat (random, raster-chosen charges): among 1514 m = 1 configurations with a maximum,
+     min Q/sum|q| = +0.0147 and min f(x*)/(sum|q_j|/r_j) = +0.0055.  No m = 1 maximum with Q <= 0
+     was seen (stat_m1.txt).  m = 2: 1304 of 3000 random configurations have a maximum, min Q/sum|q|
+     = +7.6e-4 (stat_m2.txt).  The raster picks the charges, which is why qn found a Q < 0 case and
+     stat did not.
+
+C6 [Conjecture] k = 2: M <= m (no counterexample; see C5).  Every mechanism found adds at most one
+   maximum per positive charge.  The bump gadget saturates this.  The pit and the far field, which
+   give more for k >= 3, are unavailable for k = 2 (C1, C2, C3).
+   General statement suggested by the data: M(1, m) = 0;  M(2, m) <= m;  for k >= 3, M can reach m +
+   k - 1 (k-gon for m = 1; m + 2 for k = 3).  The correct bound for k >= 3 is open: no configuration
+   above m + k - 1 was seen.
+
+C7 [Float] #components of the in-plane K can exceed m (k = 2): gadD_m3 and m3c5 (m = 3) have 5
+   components, checked at N = 800, 1600 (comp).  Each component is injective under F.  Hence the
+   route "at most m lobes, each injective" fails at its first step.  A proof of M <= m has to
+   control which component images can meet, not how many components there are.
+
+====================================================================================================
+LARGEST M PER (k, m)  (all coplanar; census with two seeds, PH true)
+====================================================================================================
+   k \ m      1     2     3     4     5
+   1          0     0     0     0     0      (C1, theorem)
+   2          1     2     3     4     5      (= m; m = 1 theorem; gadD_m2..m5 / gadA, gadB, gadC;
+     base1)
+   3          3     4     5     6     7      (= m + 2: k3m1_M3 / tri_0.003; k3gad_m2..5;
+   k3pit_m2..4) (k = 4, 5, 6 at m = 1: M = 4, 5, 6 from the k-gon, poly<k>_0.001.txt)
+   No configuration with M > m for k = 2.
+
+RECORD DATA (15 digits; rows "x y z q"; sites 0, 1 = free pair; other negatives as listed)
+   k = 3, m = 1, M = 3 (k3m1_M3.txt):
+     CFG -1.00000000000000e0 0 0 -1.18675251475217e1  1.00000000000000e0 0 0 -2.83363718382600e0
+         5.23950347275315e-1 1.29857395133596e0 0 -1.01863136918325e-2  -1.21033966943136e0
+           -1.89661693531826e0 0 5.00504335543423e1
+   k = 3, m = 1, M = 3 (tri_0.003.txt):  (0, 1, -1), (-0.866025403784439, -0.5, -1),
+     (0.866025403784439, -0.5, -1), (0, 0, +3.009)
+   k = 3, m = 2..5: k3gad_m2.txt .. k3gad_m5.txt (gadgets on k3m1_M3); k3pit_m2..4.txt (pit as last
+     site)
+   k = 2, m = 2..7: max.Img9lYq6/gadD_m<m>.txt (unchanged; re-verified in valid.txt)
+   k = 2, Q < 0, m = 2, M = 1 (qneg_M1_m2.txt):
+     CFG -1 0 0 -1.57103533697260e-1  1 0 0 -1.45113016069131e-2  1.70579045676077e-1
+         -4.51672104396761e-1 0 9.91812941653831e-2 -1.48846503946015e0 1.35138574226352e0 0
+         7.05602533539717e-2
+
+====================================================================================================
+WHAT FAILED / LIMITS
+====================================================================================================
+  - Plateau walks on the raster count are weak for m >= 3 (they rarely reach even M = m).  The
+    gadget maxima live at scales the 200x200 grid cannot see.
+  - The raster box is the site bounding box +- 1 diameter, so it is blind to far-field maxima (C2).
+    Those were found by the census, which has far shells up to 10^3 diam.
+  - The delta_T descents are local; they stalled at a positive distance on all three starts.
+  - Machine load 60-95 throughout: several runs (add-scans, surveys, loccub, far, stat m = 2, 3)
+    were stopped or still running when this was written.  Their files hold what was done; the counts
+    above are lower bounds.
+  - No proof of M <= m.  C1 is the only new theorem.  C4 removes one proposed route (injectivity of
+    the flow targets) and C7 another (counting lobes).

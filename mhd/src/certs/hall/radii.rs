@@ -3,12 +3,12 @@
 //! enclosures, two-endpoint propagation, compatible solenoidal cardinal-spline
 //! Miranda/Krawczyk null certification, and scalar `|J|^2` persistence bar survival.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain
 //! errors and sealed receipts borrowing their verified inputs.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     ALPHA_F32_CAP, CartanSummary, CertReject, DRIFT_F56_CAP, DeterminantSignEnclosure, EPS_F32_CAP,

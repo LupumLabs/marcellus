@@ -54,8 +54,8 @@ impl WhitneyPatchChainCheck {
 /// [`WhitneyPatchGraphError::Patches`] reports them on a graph, whose seam
 /// `j` is the `j`th declared pair.
 ///
-/// [`WhitneyPatchTreeError::Patches`]: crate::WhitneyPatchTreeError::Patches
-/// [`WhitneyPatchGraphError::Patches`]: crate::WhitneyPatchGraphError::Patches
+/// [`WhitneyPatchTreeError::Patches`]: crate::replay::whitney::WhitneyPatchTreeError::Patches
+/// [`WhitneyPatchGraphError::Patches`]: crate::replay::whitney::WhitneyPatchGraphError::Patches
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhitneyPatchChainError {
     /// The overlap or physical assembly failed.

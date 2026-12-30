@@ -7,7 +7,7 @@ import Mathlib.Algebra.Order.Ring.Abs
 namespace Max.WorkCurlArithmetic
 
 open Aeneas Aeneas.Std Result ControlFlow WP
-open MaxWorkCurlSource.work_curl.kernel
+open MaxWorkCurlSource.strided
 
 set_option autoImplicit false
 

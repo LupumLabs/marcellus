@@ -203,9 +203,9 @@ fn cmp_linear_exact(
 
 /// Round exact ratio `num / den` (`den > 0`) to nearest-even `f64`, resolving any
 /// boundary-straddling error interval via exact multi-band numerator comparison.
-pub(crate) fn round_exact_ratio(
+pub(crate) fn round_exact_ratio<const N: usize>(
     approx: ScaledPairErr,
-    num_terms: impl FnOnce() -> ([ScaledVal; 32], usize),
+    num_terms: impl FnOnce() -> ([ScaledVal; N], usize),
     den_terms: &[ScaledVal],
     stage: HallCtStage,
 ) -> Result<f64, HallCtError> {
@@ -221,7 +221,7 @@ pub(crate) fn round_exact_ratio(
         std::cmp::Ordering::Less => true,
         std::cmp::Ordering::Greater => false,
     };
-    let mut abs_num = [ScaledVal::ZERO; 32];
+    let mut abs_num = [ScaledVal::ZERO; N];
     for i in 0..n {
         abs_num[i] = if neg { num[i].neg() } else { num[i] };
     }

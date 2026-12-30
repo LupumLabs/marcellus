@@ -1,0 +1,85 @@
+Spatial sweep interface review, 20 December 2026
+================================================
+
+Point. The measure on coordinate pairs needs the Jacobian |p l - p k|/2. The stub
+contains this factor. The signed depths used in DERIV 5.6 are physical lengths even
+when e is not a unit vector. For arbitrary s below and x above, their heights
+c and h add in the final squared distance. Continuity needs the strict separation
+ne_wall supplies. Integrability is a consequence of the coordinate kernel bound.
+
+Push. DERIV 6 gives the correct majorants 4 |xi| / h^2 and 32 |xi|^2 / h^3 times
+the integrable nonnegative density. The relevant continuity in sigma is for tau
+near zero, not for all tau. A line can hit the wall. A convenient neighborhood is
+the preimage of (h/2,infinity) under the signed height along the line. No explicit
+radius or nonzero xi is then needed. The pinned parametric-integral theorem requires
+both eventual measurability of F and measurability of F' at zero. The local height
+bound ensures both. The minus sign occurs in each differentiated identity, hence
+cancels on comparing with the source derivative. The statements for arbitrary
+spatial xi are mathematically correct.
+
+Cloud. At a marked site it is the zero coefficient that removes the need to apply
+any sweep formula there. For every other site strict separation suffices by linearity
+in the source. Terms with any charge sign are valid in swept_defect, swept_curve and
+swept_edge. Positivity belongs in cloud_nonneg. The bend term remains correct for
+arbitrary xi since no use of wall_curve occurs until Count. In particular, the
+integrability halves of the three statements are sufficient to rule out a spurious
+argument from an integral that is zero by convention. This is an interface review.
+
+Proof review of Point and Push, 20 December 2026
+=================================================
+
+Passed. I rebuilt Gauss, Line, Mix, Plane, Point and Push in a private tree
+under /Volumes/helio-clytie/scratch/max/tmp/max.IMw1LlKX, with warnings as
+errors. All 23 expected signatures match. I audited 25 public declarations,
+including the additional normalization lemmas, with #print axioms. Only
+propext, Classical.choice and Quot.sound occur. This review covers the
+spatial extension and differentiation. The first four files were rebuilt for
+dependency verification.
+
+Point. Write delta = |p l - p k|/2 and c = -<e,s - p k>/|e|. The density
+is delta*c/(2*pi) times the inverse cube of the distance. The first
+coordinate scales by delta and the normal coordinate by one, so the
+integral in wall coordinates is delta*c/(2*pi) times 2*pi/(delta*c).
+Both factors are positive in poisson_mass. The proof of integrability by
+a nonzero integral is legitimate, since Lean assigns zero to an undefined
+Bochner integral. Neither the source nor the evaluation point needs to
+lie in the site plane. In swept_newton the signed heights have opposite
+signs, and the physical distance involves the sum of their magnitudes.
+
+Push. On U the signed height stays above half its value at zero. This both
+keeps the line away from the wall and yields a majorant uniform in the
+wall coordinate after division by the density. The proof uses multiplication
+by the nonnegative density throughout, so it needs no pointwise cancellation.
+Both required measurability assertions, the initial integral and the
+dominating integral are present. The unswept source is distinct from x by
+strict separation. Differentiating the local equality is justified by its
+validity at every point of U, including for directions out of the site
+plane. Both applications give exactly the integrability and equality
+claims with the intended signs. I found no extra hypotheses or omissions.
+
+Proof review of Cloud and Count, 20 December 2026
+=================================================
+
+Passed. With imports of the real modules I rebuilt both files and audited
+the twelve public theorem closures. Only the same three standard axioms
+occur, including at one_sided, crest_any and crest_encard.
+
+The auxiliary Sweeps predicate includes both integrability and equality.
+Balancing coefficients are constant linear combinations of field components
+as the source varies. Thus the proof correctly keeps both properties under
+addition, subtraction and scaling. In cloud_product the two marked labels
+have zero coefficients before integration. The sign hypothesis on the other
+charges is needed for cloud_nonneg but unnecessary for the sweep equalities.
+In particular the name positive potential in swept_defect means pot, the
+background obtained by setting the two marked strengths to zero.
+
+Integrating the certificate uses a nonnegative cloud with no positivity
+assumption on the signed edges. The two graph forms are tested at the base
+and the tip separately. The zero vector case of link_form_nonneg supplies
+the constant triples. A nonzero vector is perpendicular to the plane normal
+by tilt_surj and the actual second derivative is negative by crest_iff.
+The factor -3/2 has the correct sign, and support is evaluated at the fixed
+charges balanced at the base. The endpoint set uses the actual light and
+second derivative tests, with a strict side assumption, distinct marked
+positions and at least one other site. The actual marked charges are allowed
+to be zero. No design premise remains in the endpoint closures.

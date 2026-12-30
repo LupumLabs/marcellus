@@ -244,19 +244,23 @@ theorem finite_escape {p R : ℕ} (x : ℕ → ℝ) (hx : x 0 = 1)
 
 /-- A rational comparison profile. Each step divides by one plus the reciprocal
 recurrence weight. -/
-def comparison (p : ℕ) : ℕ → ℝ
-  | 0 => 1
-  | r + 1 => (2 * (p : ℝ) + 1) / ((2 * p + 1) + (4 * (r : ℝ) + 3)) * comparison p r
+def comparison (p : ℕ) : ℕ → ℝ :=
+  Nat.rec (motive := fun _ => ℝ) 1 fun r previous =>
+    (2 * (p : ℝ) + 1) / ((2 * p + 1) + (4 * (r : ℝ) + 3)) * previous
+
+private theorem comparison_succ (p r : ℕ) :
+    comparison p (r + 1) =
+      (2 * (p : ℝ) + 1) / ((2 * p + 1) + (4 * (r : ℝ) + 3)) * comparison p r := rfl
 
 private theorem comparison_pos (p r : ℕ) : 0 < comparison p r := by
   induction r with
   | zero => norm_num [comparison]
-  | succ r ih => rw [comparison]; positivity
+  | succ r ih => rw [comparison_succ]; positivity
 
 private theorem comparison_antitone (p : ℕ) : Antitone (comparison p) := by
   apply antitone_nat_of_succ_le
   intro i
-  rw [comparison]
+  rw [comparison_succ]
   apply mul_le_of_le_one_left (comparison_pos p i).le
   rw [div_le_one (by positivity)]
   linarith [show 0 ≤ (i : ℝ) by positivity]
@@ -264,7 +268,7 @@ private theorem comparison_antitone (p : ℕ) : Antitone (comparison p) := by
 private theorem comparison_step (p r : ℕ) :
     (2 * (p : ℝ) + 1) * (comparison p r - comparison p (r + 1)) =
       (4 * (r : ℝ) + 3) * comparison p (r + 1) := by
-  rw [comparison]
+  rw [comparison_succ]
   field_simp
   ring
 
@@ -327,7 +331,7 @@ private theorem comparison_unweighted_sum {p k n : ℕ} (hk : k ≤ n) :
   have hhead : ∑ i ∈ range k, comparison p (i + 1) ^ 2 ≤ k := by
     calc
       _ ≤ ∑ _i ∈ range k, (1 : ℝ) := sum_le_sum fun i _ =>
-        by simpa [comparison] using
+        by simpa [show comparison p 0 = 1 by rfl] using
           (pow_le_pow_left₀ (comparison_pos p (i+1)).le
             (comparison_antitone p (Nat.zero_le (i+1))) 2)
       _ = _ := by simp

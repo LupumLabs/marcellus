@@ -1,0 +1,84 @@
+Two fresh maximum arcs on the same regular ridge
+
+Status. Lean proved. Sides C3 asks if at most one A arc is active. This
+example gives at least two. Probe 4.5 suggests a staircase of disjoint
+charge intervals on a ridge. Two distinct A arcs on one connected ridge
+have overlapping intervals, even with zero excluded from their closures.
+Whether the two arcs are consecutive by radius requires a separate argument.
+The one-near count in S2 allows two maxima. No third is proved here.
+
+Global count. RidgeFar.Single keeps the plane, two distinct negative marks,
+injective sites, one strictly positive pole on the chosen open side, and
+all other positive sites in the closed opposite half-plane. On replacing
+the pole by a zero charge, Defect.empty_near still applies. Thus there is
+at most one B arc in total. At a positive charge the exact budget is at
+most two active A arcs and, if any B arc is active, at most one active A
+arc. In this configuration any simultaneous active B arc would give a
+third maximum by RidgeExample.three_of_old. Its premise remains open.
+
+Construction. Work in the horizontal plane with normal (0,0,1). Take
+δ = 1/32768, left = (−δ,0), right = (δ,0). For each of the following
+(K,t) pairs the site is
+  (a,c) = δ (K²+t², (K²−1)t) / (K(1+t²)).
+The six pairs, in label order, are
+  (102001,−2), (66001,1/10), (−50749,−7/11),
+  (133801,−1/2), (642001,−7/10), (644001,−2/3).
+The first two sites have negative charge. Take the open left side of
+their oriented line. The third site, label 2, is the unique positive
+pole on that side. The other three are strictly on the opposite side.
+Both candidate points belong to the chosen side.
+
+The ratio of distances to left and right is (K+1)/(K−1). Prescribe the
+six left inverse-cube weights wᵢ and set qᵢ = wᵢ dist(left,pᵢ)³. The right
+weights are rational multiples of the left weights by the cubed ratios.
+This reduces both candidate jets to rational arithmetic. To find the
+weights, solve the six linear equations of zero field at both points,
+equal horizontal second derivatives and ∑ wᵢ = −1. The actual certificate
+lists exact integers, proves the distance ratios, then checks the fields,
+negative first Hessian entries and positive determinants directly.
+Search used a nearly degenerate horizontal maximum followed by this exact
+two-point prescription. Neither numerical accuracy nor existence of the
+limiting degeneracy enters the proof.
+
+Connection. The rectangle [−δ,3/8] × [−3/32,3/32] stays inside the open
+side and contains no site. Set d = (x,y) − p₂, Z = (−d₂,d₁). Write F₀ for
+the physical field of the five other charges and F for the full field.
+The angular equation is B = ⟨F₀,Z⟩ = 0. Differentiate the rotating tangent
+as well as the field. Then
+  D_Z B = ⟨D F₀ Z,Z⟩ − ⟨F₀,d⟩.
+At a zero of B this is the negative second variation on the circle. The
+first coordinate d₁ is positive. Hence a negative horizontal field at a
+tested charge forces the recovered equilibrium charge Q to be higher.
+
+Integer intervals of denominator 2³⁰ enclose all six configurations of
+coordinates and charges. The charge bounds follow from signs and rational
+bounds on squared charges. Products and reciprocals round outward. Square
+roots use integer floor roots. Every tested squared distance is positive
+and every subrectangle covers its split boundary. The kernel checks
+B_y > 0, D_Z B > 0, F₀x < 0, B negative along the bottom and positive at
+the top, and F_x < 0 at angular zeros of the right edge. Each test is
+proved sound for all real inputs in the corresponding box. The depth cap
+is twenty. No sampling or floating point computation occurs in the proof.
+
+The zero set is compact. The intermediate value theorem and strict
+vertical monotonicity make projection a continuous bijection to the
+horizontal interval and hence a homeomorphism. Its image in space is
+a compact connected piece of the regular ridge, with positive Q throughout.
+It contains both candidate maxima. At its right edge the squared radius
+exceeds 2, the two candidate squared radii are below 2, and Q exceeds q₂.
+
+Freshness. Work with the entire open side. The regular ridge has injective
+radius on each connected component. On a maximum arc charge is strictly
+decreasing with radius. Any point of such an arc with charge below its
+candidate's must have radius before that of the high right-edge point.
+Otherwise the arc would hit that point, contradicting strict decrease.
+Every intermediate radius occurs in the compact piece, so all lower
+charges on the full arc have a uniform positive lower bound. This rules
+out approach to zero even at a boundary exit. The two equal-charge peaks
+must lie on different arcs. Both charge intervals are open around q₂.
+
+Reproduction. RidgeOverlap.md gives build, warning and endpoint checks.
+All 104 public theorems were checked by #print axioms. A recursive audit
+of 343 declarations including private and generated proofs found no axioms
+outside propext, Classical.choice and Quot.sound. The two original numerical
+reports remain unchanged.

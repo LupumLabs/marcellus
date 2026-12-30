@@ -1,4 +1,4 @@
-use crate::work_curl::kernel::dot;
+use crate::strided::dot;
 
 pub(super) fn first_mismatch(
     columns: usize,

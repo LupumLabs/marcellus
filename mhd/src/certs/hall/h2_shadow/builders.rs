@@ -9,7 +9,7 @@
 //!    exact grouped modulo-`n` `3 x 3` Fourier-shift residual contract `(C1)-(C2)` with explicit
 //!    `P`-`Pi` commutation, subspace invariance, and sparse two-weight `U256` Schur contraction checks.
 //! 3. [`verify_ideal_hall_negative_energy_n8_boxed`]:
-//!    heap-backed wrapper around Tier-1 [`crate::certs::hall::h2_shadow::kernel::verify_ideal_hall_negative_energy_n8`].
+//!    check the ideal Hall witness with heap-backed storage.
 
 mod fourier_shift;
 mod q2_upper;
@@ -132,8 +132,6 @@ fn alloc_zeroed_witness_buf() -> Result<Box<[i128; IDEAL_WITNESS_LEN]>, ShadowBu
         .map_err(|_| ShadowBuilderError::Allocation)
 }
 
-/// Heap-backed wrapper around Tier-1 [`crate::certs::hall::h2_shadow::kernel::verify_ideal_hall_negative_energy_n8`].
-///
 /// Certifies the exact `n = 8` unit-torus (`h = 1/8`) quantized ideal Hall-CT benchmark at
 /// half-step factor `t = tau / 2 = 15` (full implicit-midpoint timestep `tau = 30`, giving
 /// `t * n^2 = 960` and common denominator `2^65`).

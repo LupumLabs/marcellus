@@ -2,8 +2,8 @@
 
 use core::convert::Infallible;
 
+use hce::{BudgetExceeded, CanonicalId, Checked, Verdict, WorkBudget, WorkMeter};
 use navier_arith::unit_sign::UnitSignClaim;
-use navier_core::{BudgetExceeded, CanonicalId, Checked, Verdict, WorkBudget, WorkMeter};
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 use thiserror::Error;
@@ -14,7 +14,9 @@ use crate::poly::{
     eq_canonical_rational, eq_rational_safe, rational_gcd_work, rational_words, validate_rational,
 };
 
-use super::sign::{SignEvidence, SignRefusal, replay_sign_reserved, reserve_replay_round};
+use super::sign::{
+    AcceptedSigns, SignEvidence, SignRefusal, replay_sign_reserved, reserve_replay_round,
+};
 use super::work::{
     eq_const_canonical, eval_pair_one_metered, eval_pair_zero, hull_construction_work,
     pair_const_words, point_words, poly_words, preflight_input_poly, reserve_model_arithmetic,
@@ -104,7 +106,7 @@ impl CertifiedUpperBound {
         &self.contact_point
     }
 
-    /// Number of polynomial sign obligations replayed by `unit_sign`.
+    /// Number of polynomial sign obligations discharged, equal ones included.
     pub fn sign_checks(&self) -> usize {
         self.sign_checks
     }
@@ -413,6 +415,7 @@ fn verify_primal_path_inner(
     }
 
     let mut sign_checks = 0usize;
+    let mut accepted = AcceptedSigns::default();
     let mut total_action = BigRational::zero();
 
     for (j, piece) in witness.pieces.iter().enumerate() {
@@ -443,6 +446,7 @@ fn verify_primal_path_inner(
                 .map_err(PrimalRefusal::Budget)?;
             match replay_sign_reserved(
                 meter,
+                &mut accepted,
                 UnitSignClaim::Nonnegative,
                 dr_coord,
                 &piece.rate_evidence[coord],
@@ -486,6 +490,7 @@ fn verify_primal_path_inner(
                 .map_err(PrimalRefusal::Budget)?;
             match replay_sign_reserved(
                 meter,
+                &mut accepted,
                 UnitSignClaim::Nonnegative,
                 &slack,
                 &piece.hull_evidence[h_idx],
@@ -536,6 +541,7 @@ fn verify_primal_path_inner(
                 .map_err(PrimalRefusal::Budget)?;
             match replay_sign_reserved(
                 meter,
+                &mut accepted,
                 UnitSignClaim::Positive,
                 &mass_poly,
                 &piece.mass_pos_evidence[t_idx],
@@ -596,6 +602,7 @@ fn verify_primal_path_inner(
                 .map_err(PrimalRefusal::Budget)?;
             match replay_sign_reserved(
                 meter,
+                &mut accepted,
                 UnitSignClaim::Nonnegative,
                 &upper_gap,
                 &piece.upper_evidence[t_idx],

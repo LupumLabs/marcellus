@@ -1,6 +1,6 @@
 use crate::scaled::Scaled;
 
-use super::grid::GridLimits;
+use super::GridLimits;
 
 mod layout;
 pub(super) mod stencil;

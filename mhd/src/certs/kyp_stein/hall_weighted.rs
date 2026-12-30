@@ -13,12 +13,12 @@
 //!   Haynsworth signed-inertia indefinite-base KYP verification, and chordal-path Sylvester minor
 //!   collapse.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller-premise contracts.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     BeltramiContourGateParams, BeltramiContourSummary, BeltramiHMinus2Params,

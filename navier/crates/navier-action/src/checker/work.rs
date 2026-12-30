@@ -1,7 +1,7 @@
 //! Shared work-metering, canonical-comparison, and input-preflight helpers
 //! used by both dual-arc and primal-path certificate checkers.
 
-use navier_core::{BudgetExceeded, WorkMeter};
+use hce::{BudgetExceeded, WorkMeter};
 use num_rational::BigRational;
 use num_traits::Zero;
 

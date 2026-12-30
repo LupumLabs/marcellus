@@ -1,0 +1,80 @@
+CELLS, SPHERES ABOUT A PLANAR MAXIMUM
+20 December 2026. Supplement to Sections 5 and 8 of Cells.txt.
+
+Statement
+
+Let x = (a,b), b > 0, be a nondegenerate local maximum of the planar
+potential f, away from all sites. Use Section.txt's normalization with
+the marks at (±1,0,0). All charges away from the two marks are
+nonnegative. V is the actual potential in space. On a sphere of radius
+r centred at (a,b,0), keep only the open upper hemisphere z > 0.
+
+There is a unique finite R > 0 such that every sphere of radius 0 < r < R
+has a nondegenerate local maximum X(r) in the upper hemisphere, and the
+sphere of radius R has none. For r < R the maximum excludes every other
+local maximum in the open hemisphere, including degenerate competitors.
+Here and below uniqueness always refers to local maxima in this open set.
+
+Write ηᵢ for the ordinate of the planar source Pᵢ and put
+
+  Y(X) = Σ qᵢ ηᵢ / |X−Pᵢ|³,      M = −Y(x) = −b Δf(x) > 0,
+  W = Σ max(−qᵢ ηᵢ, 0).
+
+At every radius 0 < r < R,
+
+  Y(X(r)) < −M,
+  V(X(r)) > f(x) − Δf(x) r²/2,
+
+and some positive source Pᵢ with ηᵢ < 0 satisfies
+
+  M |r − |Pᵢ−x||³ ≤ M |X(r)−Pᵢ|³ < W.
+
+In particular W > 0. Any gap in the union of these explicit open shells
+forces a missing nondegenerate maximum by the radius of that gap.
+
+Proof and Lean endpoints
+
+Birth.sphere identifies the exact intercept t = C(x) − r²/(2b) for the
+concentric family with fixed A = 1/(2b) and B = −a/b. The r = 0 sphere
+has empty open hemisphere. The planar maximum supplies a nondegenerate
+maximum of the regular profile at t = C(x), so Sweep.branch applies.
+Along any differentiable chart path through this point, squared height
+has derivative −2b with respect to t. The squared horizontal displacement
+contributes zero to first order. Thus the continued branch lifts to real
+space on a left neighbourhood. Birth.small proves existence and uniqueness
+on all sufficiently small upper hemispheres.
+
+Growth.Run requires only existence on all positive radii through a given r.
+Growth.selection uses the physical maxima there and the osculating profile
+maximum at radius zero. The intercept interval then has a regular profile
+maximum everywhere. The signed moment at the planar point is b Δf(x) < 0,
+so there is automatically a positive source off the axis on the far side.
+Sweep.strict_slope applies. The mean value theorem gives the strict tangent
+bound in Growth.tangent. Substituting the two intercepts gives Growth.growth
+in physical coordinates. The strict inequality works even for f(x) ≤ 0.
+
+For the shell test, multiply Y(X) < −M by W. Some term is strictly less
+than its counterpart in −M Σ max(−qᵢ ηᵢ, 0). In particular qᵢ ηᵢ < 0.
+This gives the strict bound in Shell.close. The reverse triangle inequality
+yields Shell.shell. The union of shells is bounded because there are only
+finitely many sites. Shell.bounded suffices without choosing any cube root.
+
+Exit.near proves persistence for any genuine upper maximum, using regular
+continuation and strictly positive squared height. The supremum of the
+positive radii with an uninterrupted family is then positive and finite.
+If its sphere admitted a nondegenerate upper maximum, persistence would
+extend the uninterrupted family past the supremum. Exit.exists_first
+proves the stated theorem and Exit.run_iff characterizes the interval.
+
+Scope
+
+No assertion is made about degenerate maxima at R or about larger radii.
+The near sources have not been assigned to planar maxima. The shell union
+uses positive far sources and gives no count of the number of centres.
+The original Cells.txt and numerical records are unchanged.
+
+Checks
+
+Birth, Growth, Shell and Exit pass a warning-as-error build. Their 30
+public theorem closures use only propext, Classical.choice and Quot.sound.
+The private build and audit command is in Cells/README.md.

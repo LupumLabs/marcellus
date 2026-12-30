@@ -10,29 +10,29 @@
 use super::StretchedShockSplineReject;
 use crate::exact_limbs::{U256, u256_add, u256_le, u256_mul_u128, u256_mul_u128_exact};
 
-/// Inclusive panel-count cap (`16`) for [`verify_two_pattern_primal_ceiling_below_target`].
+/// Inclusive panel-count cap (`16`) for [`verify_two_pattern_primal_ceiling_below_target`](super::super::verify_two_pattern_primal_ceiling_below_target).
 pub const MAX_PRIMAL_PANELS: u64 = 16;
 
 /// Inclusive rational numerator/denominator cap (`100_000`) for primal spline ceiling targets.
 pub const MAX_PRIMAL_TARGET_PARAM: u64 = 100_000;
 
-/// Inclusive shared knot denominator cap (`100`) for [`verify_endpoint_c3_repair_regularity_bracket`].
+/// Inclusive shared knot denominator cap (`100`) for [`verify_endpoint_c3_repair_regularity_bracket`](super::super::verify_endpoint_c3_repair_regularity_bracket).
 pub const MAX_REPAIR_KNOT_DEN: u64 = 100;
 
-/// Inclusive slope numerator magnitude cap (`100_000`) for [`verify_endpoint_c3_repair_regularity_bracket`].
+/// Inclusive slope numerator magnitude cap (`100_000`) for [`verify_endpoint_c3_repair_regularity_bracket`](super::super::verify_endpoint_c3_repair_regularity_bracket).
 pub const MAX_REPAIR_SLOPE_NUM_ABS: u64 = 100_000;
 
-/// Inclusive slope denominator cap (`10_000`) for [`verify_endpoint_c3_repair_regularity_bracket`].
+/// Inclusive slope denominator cap (`10_000`) for [`verify_endpoint_c3_repair_regularity_bracket`](super::super::verify_endpoint_c3_repair_regularity_bracket).
 pub const MAX_REPAIR_SLOPE_DEN: u64 = 10_000;
 
 /// Maximum number of odd-power `Q(z)` coefficients (`8`, covering up to nodal degree 21) in
-/// [`verify_c2_flux_single_piece_jet_and_wall`].
+/// [`verify_c2_flux_single_piece_jet_and_wall`](super::super::verify_c2_flux_single_piece_jet_and_wall).
 pub const MAX_BULK_ETA_COEFFS: usize = 8;
 
 /// Inclusive numerator/denominator cap (`10_000`) for bulk/wall jet coefficients.
 pub const MAX_JET_PARAM: u64 = 10_000;
 
-/// audit returned by [`verify_two_pattern_primal_ceiling_below_target`].
+/// audit returned by [`verify_two_pattern_primal_ceiling_below_target`](super::super::verify_two_pattern_primal_ceiling_below_target).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwoPatternPrimalCeilingSummary {
     /// Number of equal subintervals `N` on `[0, 1]` used in the concave-tangent 4-corner cover.
@@ -44,7 +44,7 @@ pub struct TwoPatternPrimalCeilingSummary {
     pub strictly_below_ten: bool,
 }
 
-/// Parameters for [`verify_endpoint_c3_repair_regularity_bracket`]:
+/// Parameters for [`verify_endpoint_c3_repair_regularity_bracket`](super::super::verify_endpoint_c3_repair_regularity_bracket):
 /// verifies a 4-piece `C^3` quartic endpoint repair on `[0, 1]` with interior knots
 /// `0 < k1/knot_den < k2/knot_den < k3/knot_den < 1` and piecewise-constant fourth derivative
 /// `h'(u) = m_num[j] / m_den[j]` on piece `j in 0..4`.
@@ -60,7 +60,7 @@ pub struct EndpointRepairQuarticParams {
     pub slope_dens: [u64; 4],
 }
 
-/// Exact audit returned by [`verify_endpoint_c3_repair_regularity_bracket`].
+/// Exact audit returned by [`verify_endpoint_c3_repair_regularity_bracket`](super::super::verify_endpoint_c3_repair_regularity_bracket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EndpointRepairRegularityAudit {
     /// Exact maximum fourth-derivative multiplier numerator `max_j |m_j| = max_slope_num / max_slope_den`.
@@ -77,7 +77,7 @@ pub struct EndpointRepairRegularityAudit {
     pub at_or_below_reference_4piece_cap: bool,
 }
 
-/// Parameters for [`verify_c2_flux_single_piece_jet_and_wall`]:
+/// Parameters for [`verify_c2_flux_single_piece_jet_and_wall`](super::super::verify_c2_flux_single_piece_jet_and_wall):
 /// verifies that an odd-power bulk bubble `Q(z) = sum_{r < coeff_count} (eta_nums[r] / eta_den) z^(2r+1)`
 /// satisfies the exact `C^2`-flux third-jet condition `sum eta_r == -3/2` and that a degree-`<= 3`
 /// wall correction `P(t) = sum_{j=0}^3 (wall_nums[j] / wall_den) t^j` satisfies `P(0) = 0`,

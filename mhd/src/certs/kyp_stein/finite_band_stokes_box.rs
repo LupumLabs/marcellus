@@ -2,14 +2,14 @@
 //! Stokes bounds, period-4 Gram-anchored cyclic Stein witnesses, and conducting-box Peano /
 //! two-temperature shock radii-polynomial extractors.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller-premise contracts. All four entry points are loop-free and structured for
 //! Lean 4 extraction, with companion real-analytic theorems in
 //! `Mhd.Frontiers.FiniteBandKypCornerStokesBoxFrontiers`.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     ConductingBoxPeanoRadiiAudit, ConductingBoxPeanoRadiiParams, FiniteBandKypAudit,

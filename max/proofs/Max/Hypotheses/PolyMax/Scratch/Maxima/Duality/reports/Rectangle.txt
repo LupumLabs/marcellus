@@ -1,0 +1,57 @@
+An exact rectangle family, 20 December 2026
+
+Rectangle.no_opposite_crest is a physical S1 exclusion theorem. The two marked
+positions are endpoints of one diagonal of a rectangle. The two observations are
+endpoints of the other diagonal. The hypotheses use equal diagonal lengths and a
+common midpoint together with strict straddling. Only labels outside the marked pair
+must have nonnegative charge. In a nonsquare rectangle the two distances from each
+observation to the marks are unequal and so are those from each mark to the observations.
+For instance x = (0,0), y = (1,0), a = (1/5,2/5), b = (4/5,−2/5) gives distance ratios
+1/2 and 2. Neither the Mirror nor the Bisector certificate covers this pair.
+Rectangle.no_dominant_pair gives the stronger exclusion in the planar S coordinates.
+
+Schur and Angular also give a general certificate method. Write a quadratic on
+unit directions as the form on (u,v,1) of a symmetric three by three block B.
+One can add a multiple of u²+v²−1 and clear any positive denominator. Let c be the
+bottom-right entry and τ = c(B₁₁+B₂₂)−B₁₃²−B₂₃². If c>0, τ>0 and det B≥0 then
+completing the square and applying the binary determinant criterion proves B is
+positive semidefinite. On the positive ray of ratios, with continuous c and τ and
+det B≥0, it suffices to check c,τ strictly positive at the roots of the determinant
+and at one reference point. Indeed min(c,τ) can reach zero only at such a root.
+Angular.from_factor implements this for one rational multiplier. The rectangle uses
+the same Schur argument with a different multiplier.
+
+Take d = y−x. The two components u,v of θ on the inverted ray are its dot products
+with d and the quarter-turn of d. Thus u²+v²=1. The two marks have u=0 by the
+right angle condition. Their v coordinates are opposite by the common midpoint
+condition, and their ratios are reciprocal. Order the marks with v=1 first. Let
+R be the first ratio. The case R=1 follows from Mirror. Otherwise put r=(R−1)/(R+1),
+h=r² and, at an arbitrary test ratio t>0, k=(t−1)/(t+1). Thus 0<h<1 and 0≤k²<1.
+Central symmetry suggests identical matrix coefficients at both observations.
+
+The half-gradient coefficients m,n of the first observation and common matrix entries
+a,b,c are the explicit polynomials in RectBlock.weights. The second half-gradient
+is −(m,n). With A=1+10k²+5k⁴, B=k(5+10k²+k⁴), C=(1+3k²)(1−k²), D=k(3+k²)(1−k²),
+the radial test scaled by 16/(t+1)⁵ becomes
+
+ A(au²+cv²) + 2B b u v − 2C(m+a)u − 2D(n+b)v + (2m+a)(1−k²)².
+
+Add −(1−h)³(1+h)(3+2hk²+3k⁴) times u²+v²−1. The resulting matrix has determinant
+
+ 8 k² (k²−h)² (1−h)³ (1+h)² P(h,k²).
+
+RectPoly.bernstein_eq certifies the bidegree (8,4) remainder with 44 positive
+coefficients and one zero on the Bernstein basis. Its constant corner coefficient
+675 guarantees strict positivity throughout the required half-open square.
+RectBlock.good_anchor and good_contact certify both strict pivots at all determinant
+roots. RectRay.evaluated and RectRay.positive transfer the certificate to the original
+unbounded ratio ray for every direction. The evaluations at (k,u,v)=(r,0,1),
+(−r,0,−1) are exactly zero. Reflection of the angular directions and reciprocal
+distance ratios, including both label orders, are proved in Rectangle.
+
+The general S1 problem remains open. The contact formulas here require the midpoint
+and equal-diagonal hypotheses. Experiments with lower degree multipliers before
+the polynomial above gave incorrect signs near r²=1, so those attempts are not
+used in the proof. The six modules add 37 public theorem closures.
+All 164 public theorem closures through this slice were checked with warnings
+as errors and only propext, Classical.choice and Quot.sound.

@@ -81,7 +81,7 @@ pub struct UniversalRmsKypParams {
     pub t_den: u32,
 }
 
-/// Exact audit outcome for [`verify_universal_rms_kyp_barrier`].
+/// Exact audit outcome for [`verify_universal_rms_kyp_barrier`](super::verify_universal_rms_kyp_barrier).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UniversalRmsKypAudit {
     /// Whether `128 * (||M||_F^2 / m) * W^2 <= 147`, refuting KYP feasibility at `W` for all
@@ -186,7 +186,7 @@ pub struct SkewEigenweightParams {
     pub lam_den: u32,
 }
 
-/// Exact audit outcome for [`verify_skew_eigenweight_kyp_refutation`].
+/// Exact audit outcome for [`verify_skew_eigenweight_kyp_refutation`](super::verify_skew_eigenweight_kyp_refutation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkewEigenweightAudit {
     /// Exact integer value `||P_1 a||^2 + ||P_1 b||^2`.
@@ -340,7 +340,7 @@ pub struct ParabolicCornerOctreeFortinParams {
     pub fortin_den: u64,
 }
 
-/// Exact audit outcome for [`verify_parabolic_corner_and_sharpened_octree_fortin`].
+/// Exact audit outcome for [`verify_parabolic_corner_and_sharpened_octree_fortin`](super::verify_parabolic_corner_and_sharpened_octree_fortin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParabolicCornerOctreeFortinAudit {
     /// Whether `0 < a <= b^2` and `b <= 1 / 2`, certifying 2D parabolic `beta_h >= 1/69` and
@@ -455,7 +455,7 @@ pub struct SonicAndBoxMask12Params {
     pub mask_dens: [u64; 6],
 }
 
-/// Exact audit outcome for [`verify_sonic_monotone_and_box_mask12`].
+/// Exact audit outcome for [`verify_sonic_monotone_and_box_mask12`](super::verify_sonic_monotone_and_box_mask12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SonicAndBoxMask12Audit {
     /// Exact strictly positive numerator `3 * (k_num * (t_den - t_num)^2 + k_num * t_den^2 + 7 * k_den * t_num^2)`.
@@ -627,7 +627,7 @@ pub struct DyadicRescaledPeriod5Stein2Params {
     pub mantissas: [SymMat2; 5],
 }
 
-/// Exact audit outcome for [`verify_dyadic_rescaled_period5_stein2`].
+/// Exact audit outcome for [`verify_dyadic_rescaled_period5_stein2`](super::verify_dyadic_rescaled_period5_stein2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DyadicRescaledPeriod5Stein2Audit {
     /// Exact determinants `det(M_j) > 0` for `j = 0..4`.

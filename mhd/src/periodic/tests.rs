@@ -130,17 +130,17 @@ fn density_scales_work_before_projecting_a_subnormal_native_force() {
     )
     .unwrap();
     assert_eq!(balance_ceiling, 0.0);
-    assert_eq!(ledger.native_force_work, -exact);
-    assert_eq!(ledger.lorentz_work, -exact);
-    assert_eq!(ledger.kinetic_before, 2.25 * exact);
-    assert_eq!(ledger.kinetic_after, exact);
-    assert_eq!(ledger.temporal_dissipation, 0.25 * exact);
-    assert_eq!(ledger.ohmic_heat, exact);
+    assert_eq!(ledger.native_force_work(), -exact);
+    assert_eq!(ledger.lorentz_work(), -exact);
+    assert_eq!(ledger.kinetic_before(), 2.25 * exact);
+    assert_eq!(ledger.kinetic_after(), exact);
+    assert_eq!(ledger.temporal_dissipation(), 0.25 * exact);
+    assert_eq!(ledger.ohmic_heat(), exact);
     assert!(heat.iter().all(|q| *q == exact / 64.0));
-    assert_eq!(ledger.viscous_dissipation, 0.0);
-    assert_eq!(ledger.momentum_residual_work, 0.0);
-    assert_eq!(ledger.pressure_work, 0.0);
-    assert_eq!(ledger.balance, 0.0);
+    assert_eq!(ledger.viscous_dissipation(), 0.0);
+    assert_eq!(ledger.momentum_residual_work(), 0.0);
+    assert_eq!(ledger.pressure_work(), 0.0);
+    assert_eq!(ledger.balance(), 0.0);
 }
 fn uniform_magnetic_model(density: f64, induction: f64) -> PeriodicMhd3 {
     let grid = Grid3::new(
@@ -358,13 +358,13 @@ fn two_half_subnormal_face_deposits_make_one_cell_quantum() {
         energy::account(model.grid(), &endpoint.solution, &native, 0.0, &mut budget).unwrap();
     assert_eq!(balance_ceiling, 0.0);
     assert_eq!(heat, vec![f64::from_bits(1); 64]);
-    assert_eq!(ledger.kinetic_before, f64::from_bits(200));
-    assert_eq!(ledger.kinetic_after, f64::from_bits(128));
-    assert_eq!(ledger.temporal_dissipation, f64::from_bits(8));
-    assert_eq!(ledger.ohmic_heat, f64::from_bits(64));
-    assert_eq!(ledger.circuit_heat, f64::from_bits(64));
-    assert_eq!(ledger.lorentz_work, -f64::from_bits(64));
-    assert_eq!(ledger.balance, 0.0);
+    assert_eq!(ledger.kinetic_before(), f64::from_bits(200));
+    assert_eq!(ledger.kinetic_after(), f64::from_bits(128));
+    assert_eq!(ledger.temporal_dissipation(), f64::from_bits(8));
+    assert_eq!(ledger.ohmic_heat(), f64::from_bits(64));
+    assert_eq!(ledger.circuit_heat(), f64::from_bits(64));
+    assert_eq!(ledger.lorentz_work(), -f64::from_bits(64));
+    assert_eq!(ledger.balance(), 0.0);
 }
 #[test]
 fn force_and_native_work_use_the_same_unrounded_subnormal_mass() {
@@ -422,11 +422,11 @@ fn force_and_native_work_use_the_same_unrounded_subnormal_mass() {
     let (ledger, balance_ceiling, heat) =
         energy::account(model.grid(), &endpoint.solution, &native, 0.0, &mut budget).unwrap();
     assert_eq!(balance_ceiling, 0.0);
-    assert_eq!(ledger.native_force_work, -384.0 * q);
-    assert_eq!(ledger.lorentz_work, -384.0 * q);
-    assert_eq!(ledger.circuit_heat, 384.0 * q);
+    assert_eq!(ledger.native_force_work(), -384.0 * q);
+    assert_eq!(ledger.lorentz_work(), -384.0 * q);
+    assert_eq!(ledger.circuit_heat(), 384.0 * q);
     assert_eq!(heat, vec![6.0 * q; 64]);
-    assert_eq!(ledger.balance, 0.0);
+    assert_eq!(ledger.balance(), 0.0);
 }
 
 #[test]
@@ -501,11 +501,11 @@ fn circuit_work_integrates_face_powers_before_rounding_each_channel() {
             .enumerate()
             .all(|(c, &q)| q == dt * rates[grid.coordinates(c).unwrap()[1]])
     );
-    assert_eq!(ledger.lorentz_work, -projected);
-    assert_eq!(ledger.native_force_work, -projected);
-    assert_eq!(ledger.circuit_heat, projected);
-    assert_eq!(ledger.ohmic_heat, projected);
-    assert_eq!(ledger.balance, 0.0);
+    assert_eq!(ledger.lorentz_work(), -projected);
+    assert_eq!(ledger.native_force_work(), -projected);
+    assert_eq!(ledger.circuit_heat(), projected);
+    assert_eq!(ledger.ohmic_heat(), projected);
+    assert_eq!(ledger.balance(), 0.0);
 }
 #[test]
 fn electric_phases_require_minimum_native_work_before_solving() {
@@ -559,7 +559,7 @@ fn electric_phases_require_minimum_native_work_before_solving() {
     let mut state = model.state(still, 0.0, 0.0).unwrap();
     let mut exact = StepBudget::new(trial_work);
     let receipt = state.advance(1.0, limits, &mut exact).unwrap();
-    assert_eq!(receipt.step, 1);
+    assert_eq!(receipt.step(), 1);
     assert_eq!(exact.remaining(), 0);
 
     let moving = uniform_x(&model, 1.0);
@@ -620,7 +620,7 @@ fn heat_phase_requires_credits_for_every_cell_after_endpoint_measurement() {
             let (ledger, balance_ceiling, heat) = result.unwrap();
             assert_eq!(balance_ceiling, 0.0);
             assert_eq!(heat, vec![1.0; grid.cells()]);
-            assert_eq!(ledger.balance, 0.0);
+            assert_eq!(ledger.balance(), 0.0);
             assert_eq!(budget.remaining(), heat_credits - cells);
         }
     }
@@ -694,7 +694,7 @@ fn endpoint_work_refusal_retries_the_new_lorentz_load() {
     assert_eq!(state.velocity(), initial);
     limits.coupling_iterations = NonZeroU32::new(64).unwrap();
     let receipt = state.advance(1.0, limits, &mut budget).unwrap();
-    assert!(receipt.coupling_iterations > 1);
+    assert!(receipt.coupling_iterations() > 1);
     let old = model.stokes.velocity(initial).unwrap();
     let current = state.fluid.current();
     let endpoint = model
@@ -713,14 +713,14 @@ fn endpoint_work_refusal_retries_the_new_lorentz_load() {
         )
         .unwrap();
     assert!(measured.native_work_defect.abs() <= limits.fluid.work_balance);
-    assert_eq!(measured.maximum_momentum, receipt.max_momentum_residual);
-    assert!(receipt.max_momentum_residual <= limits.fluid.momentum);
-    assert_eq!(receipt.max_divergence, 0.0);
+    assert_eq!(measured.maximum_momentum, receipt.max_momentum_residual());
+    assert!(receipt.max_momentum_residual() <= limits.fluid.momentum);
+    assert_eq!(receipt.max_divergence(), 0.0);
     assert!(receipt.electric().max_residual_amperes() <= limits.electric.tolerance_amperes);
     let balance = measured
-        .energy_balance(&receipt.cell_ohmic_heat, &mut budget.fluid)
+        .energy_balance(receipt.cell_ohmic_heat(), &mut budget.fluid)
         .unwrap();
-    assert_eq!(balance.joules, receipt.energy.balance);
+    assert_eq!(balance.joules, receipt.energy().balance());
     assert!(balance.magnitude_ceiling <= limits.energy_joules);
     assert_eq!(state.step(), 1);
 }
@@ -872,9 +872,9 @@ fn imposed_induction_control_owned_state_checkpoints_and_midpoint_binding() {
     let r_par = owned
         .advance_with_induction(0.05, [1.5, 0.0, 0.0], limits, &mut budget)
         .unwrap();
-    assert_eq!(r_par.step, 1);
-    assert_eq!(r_par.imposed_induction, [1.5, 0.0, 0.0]);
-    assert_eq!(r_par.energy.ohmic_heat, 0.0);
+    assert_eq!(r_par.step(), 1);
+    assert_eq!(r_par.imposed_induction(), [1.5, 0.0, 0.0]);
+    assert_eq!(r_par.energy().ohmic_heat(), 0.0);
 
     owned.restore_checkpoint(&cp0).unwrap();
     assert_eq!(owned.step(), 0);
@@ -904,9 +904,14 @@ fn imposed_induction_control_owned_state_checkpoints_and_midpoint_binding() {
             &mut budget,
         )
         .unwrap();
-    assert_eq!(o1.energy, b1.energy);
-    assert!(o1.energy.ohmic_heat > 0.0);
-    assert!(o1.energy.kinetic_after < r_par.energy.kinetic_after);
+    assert_eq!(o1.energy(), b1.energy());
+    assert_eq!(o1.cell_ohmic_heat(), b1.cell_ohmic_heat());
+    assert_eq!(
+        o1.max_current_residual_amperes(),
+        b1.electric().max_residual_amperes()
+    );
+    assert!(o1.energy().ohmic_heat() > 0.0);
+    assert!(o1.energy().kinetic_after() < r_par.energy().kinetic_after());
     assert_eq!(owned.velocity(), borrowed.velocity());
     assert_eq!(owned.pressure(), borrowed.pressure());
 
@@ -915,8 +920,8 @@ fn imposed_induction_control_owned_state_checkpoints_and_midpoint_binding() {
 
     let o2 = owned.advance(0.05, limits, &mut budget).unwrap();
     let b2 = borrowed.advance(0.05, limits, &mut budget).unwrap();
-    assert_eq!(o2.imposed_induction, [0.0, 0.25, 0.0]);
-    assert_eq!(o2.energy, b2.energy);
+    assert_eq!(o2.imposed_induction(), [0.0, 0.25, 0.0]);
+    assert_eq!(o2.energy(), b2.energy());
     assert_eq!(owned.velocity(), borrowed.velocity());
     assert_eq!(owned.pressure(), borrowed.pressure());
     assert_eq!(owned.step(), 2);
@@ -930,6 +935,7 @@ fn imposed_induction_control_owned_state_checkpoints_and_midpoint_binding() {
     assert_eq!(owned.pressure(), cp1.pressure());
     let o2_replay = owned.advance(0.05, limits, &mut budget).unwrap();
     assert_eq!(o2_replay, o2);
+    assert_eq!(o2.into_cell_ohmic_heat(), b2.into_cell_ohmic_heat());
 
     // Checkpoint mismatch against a different transfer model fails closed.
     let mut quad_state =
@@ -972,7 +978,443 @@ fn imposed_induction_control_owned_state_checkpoints_and_midpoint_binding() {
             &mut budget,
         )
         .unwrap();
-    assert_eq!(ok_receipt.step, 2);
+    assert_eq!(ok_receipt.step(), 2);
     assert_eq!(owned.step(), 2);
     assert!(midpoint_model.units().duration_significand.get() > 0);
+}
+
+fn drag_model() -> (PeriodicMhd3, StepLimits) {
+    let grid = Grid3::new(
+        [4; 3],
+        [4.0; 3],
+        GridLimits {
+            cells: 64,
+            faces: 192,
+        },
+    )
+    .unwrap();
+    let conductivity: Vec<_> = grid
+        .faces()
+        .map(|face| 1.0 + grid.coordinates(face.tail()).unwrap()[0] as f64)
+        .collect();
+    let model = PeriodicMhd3::new(grid, 1.0, 1.0, &conductivity, [0.0, 1.0, 0.0]).unwrap();
+    let limits = StepLimits {
+        fluid: Stokes3Limits {
+            workspace_values: 100_000,
+            momentum: 1e-9,
+            divergence: 1e-10,
+            velocity_imaginary: 1e-12,
+            pressure_imaginary: 1e-12,
+            work_balance: 1e-9,
+        },
+        electric: SolveOptions {
+            tolerance_amperes: 1e-12,
+            max_iterations: 200,
+        },
+        coupling_iterations: NonZeroU32::new(64).unwrap(),
+        energy_joules: 1e-9,
+    };
+    (model, limits)
+}
+
+#[test]
+fn accepted_step_leaves_the_first_load_of_the_next_one() {
+    let (model, limits) = drag_model();
+    let initial = uniform_x(&model, 1.0);
+    let model = std::sync::Arc::new(model);
+    let mut owned = OwnedMhdState::new(model.clone(), initial.clone(), 0.0, 1e-10).unwrap();
+    let mut state = model.state(initial, 0.0, 1e-10).unwrap();
+    let default = model.default_induction();
+    let tighter = SolveOptions {
+        tolerance_amperes: 1e-13,
+        ..limits.electric
+    };
+    let shorter = SolveOptions {
+        max_iterations: 199,
+        ..tighter
+    };
+    // The first step and each changed input need one solve more than their trials.
+    for (induction, electric, extra) in [
+        (default, limits.electric, 1),
+        (default, limits.electric, 0),
+        ([0.0, 0.5, 0.5], limits.electric, 1),
+        ([0.0, 0.5, 0.5], limits.electric, 0),
+        ([0.0, 0.5, 0.5], tighter, 1),
+        ([0.0, 0.5, 0.5], tighter, 0),
+        ([0.0, 0.5, 0.5], shorter, 1),
+        ([0.0, 0.5, 0.5], shorter, 0),
+    ] {
+        let limits = StepLimits { electric, ..limits };
+        let solves = |budget: &StepBudget| {
+            budget
+                .potential_solves
+                .load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let mut budget = StepBudget::new(1_000_000);
+        let receipt = state
+            .advance_with_induction(0.05, induction, limits, &mut budget)
+            .unwrap();
+        assert_eq!(solves(&budget), receipt.coupling_iterations() + extra);
+        let mut budget = StepBudget::new(1_000_000);
+        let receipt = owned
+            .advance_with_induction(0.05, induction, limits, &mut budget)
+            .unwrap();
+        assert_eq!(solves(&budget), receipt.coupling_iterations() + extra);
+    }
+}
+
+#[test]
+fn retained_load_never_changes_a_step() {
+    let (model, limits) = drag_model();
+    let model = std::sync::Arc::new(model);
+    let initial = uniform_x(&model, 1.0);
+    let mut state = model.state(initial.clone(), 0.0, 1e-10).unwrap();
+    let mut fresh = model.state(initial.clone(), 0.0, 1e-10).unwrap();
+    let mut owned = OwnedMhdState::new(model.clone(), initial, 0.0, 1e-10).unwrap();
+    let start = owned.checkpoint().unwrap();
+    let words = |field: &[f64]| field.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let one_trial = StepLimits {
+        coupling_iterations: NonZeroU32::new(1).unwrap(),
+        ..limits
+    };
+    let turned = Some([0.5, 0.0, 1.0]);
+    let mut refused = 0;
+    for (induction, limits, mixed) in [
+        (None, limits, false),
+        (None, limits, false),
+        // A refusal consumes the load but not the velocity.
+        (None, one_trial, false),
+        (None, limits, false),
+        (turned, limits, false),
+        (turned, limits, true),
+        (turned, limits, false),
+        (None, limits, false),
+    ] {
+        fresh.load = None;
+        let mut results = Vec::new();
+        for state in [&mut state, &mut fresh] {
+            let mut history = CouplingWorkspace::for_model(&model, 2).unwrap();
+            let mut budget = StepBudget::new(1_000_000);
+            let (scratch, mixer) = if mixed {
+                let (s, h) = history.split_mut();
+                (Some(s), Some(h))
+            } else {
+                (None, None)
+            };
+            let result = state.advance_inner(0.05, induction, limits, &mut budget, scratch, mixer);
+            let result = result.map(|r| (r.coupling_iterations(), *r.energy()));
+            results.push((format!("{result:?}"), budget.remaining()));
+        }
+        let mut history = CouplingWorkspace::for_model(&model, 2).unwrap();
+        let mut budget = StepBudget::new(1_000_000);
+        let b = induction.unwrap_or(model.default_induction());
+        let result = if mixed {
+            owned.advance_with_anderson_with_induction(0.05, b, limits, &mut history, &mut budget)
+        } else {
+            let result = owned.advance_with_induction(0.05, b, limits, &mut budget);
+            result.map_err(CouplingError::from)
+        };
+        let result = result
+            .map(|r| (r.coupling_iterations(), *r.energy()))
+            .map_err(|error| match error {
+                CouplingError::Solve(error) => error,
+                error => panic!("{error}"),
+            });
+        results.push((format!("{result:?}"), budget.remaining()));
+        assert!(results.windows(2).all(|pair| pair[0] == pair[1]));
+        refused += u32::from(result.is_err());
+        for (velocity, pressure) in [
+            (state.velocity(), state.pressure()),
+            (owned.velocity(), owned.pressure()),
+        ] {
+            assert_eq!(words(velocity), words(fresh.velocity()));
+            assert_eq!(words(pressure), words(fresh.pressure()));
+        }
+    }
+    assert_eq!(refused, 1);
+
+    // A restored velocity needs its own load.
+    let mut budget = StepBudget::new(1_000_000);
+    owned.restore_checkpoint(&start).unwrap();
+    let mut first = model.state(start.velocity().to_vec(), 0.0, 1e-10).unwrap();
+    owned.advance(0.05, limits, &mut budget).unwrap();
+    first.advance(0.05, limits, &mut budget).unwrap();
+    assert_eq!(words(owned.velocity()), words(first.velocity()));
+}
+
+#[test]
+fn quasi_static_workspace_reuses_scratch_and_matches_unpooled_steps_bit_for_bit() {
+    use std::sync::Arc;
+
+    let grid = Grid3::new(
+        [3; 3],
+        [3.0; 3],
+        GridLimits {
+            cells: 27,
+            faces: 81,
+        },
+    )
+    .unwrap();
+    let model = Arc::new(PeriodicMhd3::new(grid, 2.0, 0.125, &[3.0; 81], [0.0, 1.0, 0.0]).unwrap());
+    let other_grid = Grid3::new(
+        [4, 3, 3],
+        [4.0, 3.0, 3.0],
+        GridLimits {
+            cells: 36,
+            faces: 108,
+        },
+    )
+    .unwrap();
+    let other_model =
+        PeriodicMhd3::new(other_grid, 2.0, 0.125, &[3.0; 108], [0.0, 1.0, 0.0]).unwrap();
+
+    assert!(matches!(
+        QuasiStaticWorkspace::with_anderson(&model, 0),
+        Err(CouplingError::Depth(0))
+    ));
+    assert!(matches!(
+        QuasiStaticWorkspace::with_anderson(&model, CouplingWorkspace::max_depth() + 1),
+        Err(CouplingError::Depth(_))
+    ));
+
+    let velocity: Vec<f64> = model
+        .grid()
+        .faces()
+        .map(|face| match face.axis() {
+            Axis3::X => 1.0,
+            Axis3::Y | Axis3::Z => 0.0,
+        })
+        .collect();
+    let limits = StepLimits {
+        fluid: Stokes3Limits {
+            workspace_values: 100_000,
+            momentum: 1e-12,
+            divergence: 1e-12,
+            velocity_imaginary: 1e-12,
+            pressure_imaginary: 1e-12,
+            work_balance: 1e-9,
+        },
+        electric: SolveOptions {
+            tolerance_amperes: 1e-12,
+            max_iterations: 200,
+        },
+        coupling_iterations: NonZeroU32::new(20).unwrap(),
+        energy_joules: 1e-9,
+    };
+
+    let mut wrong_ws = QuasiStaticWorkspace::for_model(&other_model).unwrap();
+    assert_eq!(wrong_ws.anderson_depth(), None);
+    let mut owned_err =
+        OwnedMhdState::new(Arc::clone(&model), velocity.clone(), 0.0, 1e-12).unwrap();
+    let mut untouched_budget = StepBudget::new(100);
+    assert!(matches!(
+        owned_err.advance_with_workspace(0.05, limits, &mut wrong_ws, &mut untouched_budget),
+        Err(CouplingError::FaceCount {
+            expected: 81,
+            actual: 108,
+        })
+    ));
+    assert_eq!(untouched_budget.remaining(), 100);
+
+    // Picard workspace: bit-identical across default induction, induction override, and refused retry,
+    // with zero scratch buffer reallocations.
+    let mut picard_ws = QuasiStaticWorkspace::for_model(&model).unwrap();
+    let initial_ptrs = picard_ws.scratch_ptrs();
+    let mut owned_ws =
+        OwnedMhdState::new(Arc::clone(&model), velocity.clone(), 0.0, 1e-12).unwrap();
+    let mut owned_ref =
+        OwnedMhdState::new(Arc::clone(&model), velocity.clone(), 0.0, 1e-12).unwrap();
+    let mut state_ws = model.state(velocity.clone(), 0.0, 1e-12).unwrap();
+
+    for (idx, induction) in [None, Some([0.0, 1.5, 0.25]), Some([0.0, 1.5, 0.25])]
+        .into_iter()
+        .enumerate()
+    {
+        let mut b_ws = StepBudget::new(1_000_000);
+        let mut b_ref = StepBudget::new(1_000_000);
+        let mut b_state = StepBudget::new(1_000_000);
+        let r_ws = match induction {
+            None => owned_ws
+                .advance_with_workspace(0.05, limits, &mut picard_ws, &mut b_ws)
+                .unwrap(),
+            Some(b) => owned_ws
+                .advance_with_induction_and_workspace(0.05, b, limits, &mut picard_ws, &mut b_ws)
+                .unwrap(),
+        };
+        let r_ref = match induction {
+            None => owned_ref.advance(0.05, limits, &mut b_ref).unwrap(),
+            Some(b) => owned_ref
+                .advance_with_induction(0.05, b, limits, &mut b_ref)
+                .unwrap(),
+        };
+        let r_state = match induction {
+            None => state_ws
+                .advance_with_workspace(0.05, limits, &mut picard_ws, &mut b_state)
+                .unwrap(),
+            Some(b) => state_ws
+                .advance_with_induction_and_workspace(0.05, b, limits, &mut picard_ws, &mut b_state)
+                .unwrap(),
+        };
+        assert_eq!(
+            picard_ws.scratch_ptrs(),
+            initial_ptrs,
+            "step {idx} reallocated Picard scratch"
+        );
+        assert_eq!(b_ws.remaining(), b_ref.remaining());
+        assert_eq!(b_state.remaining(), b_ref.remaining());
+        assert_eq!(r_ws.coupling_iterations(), r_ref.coupling_iterations());
+        assert_eq!(r_ws.energy(), r_ref.energy());
+        assert_eq!(
+            r_ws.cell_ohmic_heat()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            r_ref
+                .cell_ohmic_heat()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(r_state.energy(), r_ref.energy());
+        assert_eq!(
+            owned_ws
+                .velocity()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            owned_ref
+                .velocity()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            state_ws
+                .velocity()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            owned_ref
+                .velocity()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    // Refused EnergyCheck::Step trial after heat construction leaves installed state intact,
+    // keeps scratch buffers un-reallocated, and a subsequent retry matches an unpooled step.
+    let retry_induction = [0.0, 1.25, 0.0];
+    let before_refusal = owned_ws.velocity().to_vec();
+    let before_step = owned_ws.step();
+    let mut b_retry_ref = StepBudget::new(1_000_000);
+    let r_retry_ref = owned_ref
+        .advance_with_induction(0.05, retry_induction, limits, &mut b_retry_ref)
+        .unwrap();
+    let tight_energy = StepLimits {
+        coupling_iterations: NonZeroU32::new(r_retry_ref.coupling_iterations()).unwrap(),
+        energy_joules: r_retry_ref.energy().balance().abs() * 0.5,
+        ..limits
+    };
+    let mut b_fail = StepBudget::new(1_000_000);
+    let refusal = owned_ws
+        .advance_with_induction_and_workspace(
+            0.05,
+            retry_induction,
+            tight_energy,
+            &mut picard_ws,
+            &mut b_fail,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            refusal,
+            CouplingError::Solve(Error::Energy {
+                check: EnergyCheck::Step,
+                ..
+            })
+        ),
+        "expected EnergyCheck::Step refusal (balance={}), got {refusal:?}",
+        r_retry_ref.energy().balance()
+    );
+    assert_eq!(picard_ws.scratch_ptrs(), initial_ptrs);
+    assert_eq!(owned_ws.step(), before_step);
+    assert_eq!(owned_ws.velocity(), before_refusal.as_slice());
+
+    let mut b_retry_ws = StepBudget::new(1_000_000);
+    let r_retry_ws = owned_ws
+        .advance_with_induction_and_workspace(
+            0.05,
+            retry_induction,
+            limits,
+            &mut picard_ws,
+            &mut b_retry_ws,
+        )
+        .unwrap();
+    assert_eq!(picard_ws.scratch_ptrs(), initial_ptrs);
+    assert_eq!(b_retry_ws.remaining(), b_retry_ref.remaining());
+    assert_eq!(
+        r_retry_ws.coupling_iterations(),
+        r_retry_ref.coupling_iterations()
+    );
+    assert_eq!(r_retry_ws.energy(), r_retry_ref.energy());
+    assert_eq!(
+        r_retry_ws
+            .cell_ohmic_heat()
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        r_retry_ref
+            .cell_ohmic_heat()
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>()
+    );
+
+    // Anderson workspace: bit-identical to CouplingWorkspace with zero scratch reallocations.
+    let mut anderson_ws = QuasiStaticWorkspace::with_anderson(&model, 3).unwrap();
+    assert_eq!(anderson_ws.anderson_depth(), Some(3));
+    let anderson_ptrs = anderson_ws.scratch_ptrs();
+    let mut coupling_ws = CouplingWorkspace::for_model(&model, 3).unwrap();
+    let coupling_ptrs = coupling_ws.scratch_ptrs();
+
+    let mut owned_aws =
+        OwnedMhdState::new(Arc::clone(&model), velocity.clone(), 0.0, 1e-12).unwrap();
+    let mut owned_cws = OwnedMhdState::new(Arc::clone(&model), velocity, 0.0, 1e-12).unwrap();
+    let mut b_aws = StepBudget::new(1_000_000);
+    let mut b_cws = StepBudget::new(1_000_000);
+    let r_aws = owned_aws
+        .advance_with_induction_and_workspace(
+            0.05,
+            [0.0, 2.0, 0.5],
+            limits,
+            &mut anderson_ws,
+            &mut b_aws,
+        )
+        .unwrap();
+    let r_cws = owned_cws
+        .advance_with_anderson_with_induction(
+            0.05,
+            [0.0, 2.0, 0.5],
+            limits,
+            &mut coupling_ws,
+            &mut b_cws,
+        )
+        .unwrap();
+    assert_eq!(anderson_ws.scratch_ptrs(), anderson_ptrs);
+    assert_eq!(coupling_ws.scratch_ptrs(), coupling_ptrs);
+    assert_eq!(b_aws.remaining(), b_cws.remaining());
+    assert_eq!(r_aws.energy(), r_cws.energy());
+    assert_eq!(
+        owned_aws
+            .velocity()
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        owned_cws
+            .velocity()
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>()
+    );
 }

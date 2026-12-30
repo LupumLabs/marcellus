@@ -59,7 +59,7 @@ pub(in crate::certs::shock_stokes_spline::shock_barrier_stokes_spline) const LOW
     [362_880, 332_640, 281_232, 202_272, 87_808],
 ];
 
-/// Parameters for [`verify_subcritical_shock_bernstein_ray`] (`1 < s < 19 / 15`, `A > 0`;
+/// Parameters for [`verify_subcritical_shock_bernstein_ray`](super::super::verify_subcritical_shock_bernstein_ray) (`1 < s < 19 / 15`, `A > 0`;
 /// independent numerator/denominator caps `1 <= s_den < s_num <= MAX_SHOCK_PARAM`,
 /// `1 <= a_num, a_den <= MAX_SHOCK_PARAM`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +111,7 @@ pub enum BernsteinRayVerdict {
     ViolatedAtMidpointWitness,
 }
 
-/// Audit record for [`verify_subcritical_shock_bernstein_ray`].
+/// Audit record for [`verify_subcritical_shock_bernstein_ray`](super::super::verify_subcritical_shock_bernstein_ray).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubcriticalShockRayAudit {
     /// Classification of `A` relative to `3081 / 6314` and the `(1/2, 1)` witness `1135 / 2424`.
@@ -135,7 +135,7 @@ pub struct SubcriticalShockRayAudit {
     pub lower_midpoint_scaled: i128,
 }
 
-/// Parameters for [`verify_transonic_halfspace_escape`] (`s > 19 / 15`, `0 < a < 1`, `Q < 0`;
+/// Parameters for [`verify_transonic_halfspace_escape`](super::super::verify_transonic_halfspace_escape) (`s > 19 / 15`, `0 < a < 1`, `Q < 0`;
 /// independent caps `1 <= s_num, s_den, a_den, q_den <= MAX_SHOCK_PARAM`, `1 <= a_num < a_den`,
 /// `-MAX_SHOCK_PARAM <= q_num < 0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,7 +154,7 @@ pub struct TransonicEscapeParams {
     pub q_den: u64,
 }
 
-/// Audit record for [`verify_transonic_halfspace_escape`].
+/// Audit record for [`verify_transonic_halfspace_escape`](super::super::verify_transonic_halfspace_escape).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransonicEscapeAudit {
     /// Positive integer `(s_num + 3 * s_den) * (15 * s_num - 19 * s_den)` equal to
@@ -168,7 +168,7 @@ pub struct TransonicEscapeAudit {
     pub kappa_u_prime_den: u128,
 }
 
-/// Parameters for [`verify_shock_fast_normal_spectrum`]: blend fraction `a = a_num / a_den in (0, 1)`
+/// Parameters for [`verify_shock_fast_normal_spectrum`](super::super::verify_shock_fast_normal_spectrum): blend fraction `a = a_num / a_den in (0, 1)`
 /// and candidate eigenvalue square `rho_sq = rho_sq_num / rho_sq_den` (independent caps
 /// `1 <= a_num < a_den <= MAX_SHOCK_PARAM`, `1 <= rho_sq_num, rho_sq_den <= MAX_SHOCK_PARAM`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +183,7 @@ pub struct ShockFastSpectrumParams {
     pub rho_sq_den: u64,
 }
 
-/// Audit record for [`verify_shock_fast_normal_spectrum`].
+/// Audit record for [`verify_shock_fast_normal_spectrum`](super::super::verify_shock_fast_normal_spectrum).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShockFastSpectrumAudit {
     /// True iff `rho^2 == 1 / a`, matching the constant fast normal linearization `[[0, 1], [1/a, 0]]`

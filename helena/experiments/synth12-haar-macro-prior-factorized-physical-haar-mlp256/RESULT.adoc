@@ -1,0 +1,153 @@
+= Result: factorized physical output does not qualify continuation
+:revdate: 2026-07-30
+:status: Rejected qualification
+
+== Decision
+
+Reject `factorized_physical_haar_mse_v1` as sufficient under the matched
+one-epoch regimen. Making per-band gain and unit-RMS shape identifiable by
+construction materially worsens the true-prefix control relative to monolithic
+direct physical output and misses every predeclared qualification gate.
+
+Do not add rollout training or sweep the gain bound. The local control did not
+qualify, so the predeclared branch rule excludes both. The representation series
+has now rejected learned-code ambiguity, deployed-path composition, monolithic
+physical output, and gain-shape non-identifiability as sufficient explanations
+at this budget. Choosing between a new information source, a stochastic target,
+or retrieval is a broad architecture boundary rather than an adjacent parameter
+change.
+
+== Pinned evidence
+
+The WGPU trainer and evaluator ran from clean Git revision
+`353ea929f5689288a6aa05e4dfb511097a5f5e2b`. The launcher reauthenticated the
+accepted source VAE, four-channel Haar teacher, macro-attention checkpoint,
+split, and three audio inputs. It retained 96 training excerpts, 3,072
+teacher-forced suffix examples, nine held-out source/block cells, a 160-token
+true prefix, and a 32-token deterministic suffix.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Canonical experiment config
+|`sha256:8d54eea049db770159a3ed516c55ce82b06ebcc93f1ea58ac156701f273413bc`
+
+|Prior recipe
+|`sha256:432d088fd09afe9ef672349b829c1f80ce9d15e223c9d6dc48a95a73efa7170d`
+
+|Prior weights
+|`sha256:169a97902218080a0716ee3927b174107ccea865176af39374ba33b9a73fb586`
+
+|Checkpoint sidecar
+|`sha256:e37804cea1631777bca91c6772ebdc2692f1f61cf3c72019143d7bd524cbbb3f`
+
+|Training report
+|`sha256:ab171b888e402f2bc41f3cd537d065edebdddf73ab8712bad814edb52ef1be43`
+
+|Evaluation report
+|`sha256:e0ff5e006d581934baa5671c59fa9c0356d39f13a215a928726f0c242df2b3aa`
+
+|Qualification report
+|`sha256:53711a67150c9e11150ab51fb61ca3b5f4d248c72f231cdbb5994f152823a721`
+|===
+
+Corpus freezing completed in `20.1s`; training completed all 3,072 finite
+steps in `2431.0s`. The sole epoch had mean factorized physical MSE `1.18215`;
+its step-3,072 checkpoint was final and best. The final sampled loss was
+`0.32308`. The gain head added the pinned 1,028 learned parameters. The clean
+launcher took `52m49s` including its dedicated release build and evaluation.
+
+== Matched qualification
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation
+|Reconstruction/original RMS |Pass
+
+|Teacher-forced factorized physical mean
+|`0.99796`
+|`0.05477`
+|`0.05201x`
+|No
+
+|Autoregressive factorized physical mean
+|`1.00036`
+|`0.01839`
+|`0.05505x`
+|No
+|===
+
+Qualification required normalized error below `0.95`, correlation at least
+`0.1`, and reconstruction RMS at least `0.5x` for both controls. Neither control
+passes any gate. The identity and macro-context controls remain healthy:
+normalized errors are `0.09070` and `0.08864`, correlations are `0.99308` and
+`0.99338`, and levels are `0.99368x` and `0.99107x`.
+
+== Representation ablation
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Control and metric |Direct physical |Factorized physical |Delta
+|Reading
+
+|Teacher-forced normalized error
+|`0.98128`
+|`0.99796`
+|`+0.01668`
+|Worse
+
+|Teacher-forced correlation
+|`0.14059`
+|`0.05477`
+|`-0.08582`
+|Worse
+
+|Teacher-forced reconstruction level
+|`0.28299x`
+|`0.05201x`
+|`-0.23098x`
+|Worse
+
+|Autoregressive normalized error
+|`1.01192`
+|`1.00036`
+|`-0.01156`
+|Inconclusive near silence
+
+|Autoregressive correlation
+|`-0.01725`
+|`0.01839`
+|`+0.03564`
+|Still disqualifying
+
+|Autoregressive reconstruction level
+|`0.15347x`
+|`0.05505x`
+|`-0.09842x`
+|Worse
+|===
+
+The apparent rollout error improvement is not target-aligned: output level falls
+to `5.5%` of the original and correlation remains near zero. The factorized
+teacher-forced output is only `5.2%` of original level, versus `28.3%` for the
+monolithic output. Code-space feedback diagnostics are effectively unchanged:
+mean teacher-forced error is `0.86834`, mean autoregressive error is `0.86923`,
+and both share token-one error `1.06438`. The local physical regression, not
+feedback drift, is already disqualifying.
+
+== Boundary
+
+The oracle diagnostic correctly established that the frozen monolithic output
+mixed two measurable defects. It did not establish that exposing those factors
+would make either predictable from the frozen context under a deterministic MSE
+objective. This arm supplies that missing test and rejects output
+non-identifiability as the next sufficient lever.
+
+The result does not distinguish irreducible conditional variation from missing
+conditioning information or inadequate corpus coverage. That choice changes
+the product architecture: stochastic generation models a conditional
+distribution, a new causal observation changes the capability boundary, and
+retrieval changes provenance, latency, and corpus ownership. Select among those
+directions explicitly before another training arm. Do not hide the decision in
+more head capacity, steps, loss weights, rollout, or gain constraints.

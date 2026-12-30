@@ -1725,11 +1725,11 @@ fn direct_full_is_spd_oracle(params: &HaynsworthSignedInertiaParams) -> bool {
     let s = BigInt::from(params.scale);
     let s2 = &s * &s;
     let mut a = vec![vec![BigInt::from(0); d]; d];
-    for i in 0..d {
-        a[i][i] += BigInt::from(params.k_num[i]) * &s2;
-        for j in 0..d {
+    for (i, row) in a.iter_mut().enumerate() {
+        row[i] += BigInt::from(params.k_num[i]) * &s2;
+        for (j, entry) in row.iter_mut().enumerate() {
             for r in 0..params.rank {
-                a[i][j] += BigInt::from(params.y_num[i][r])
+                *entry += BigInt::from(params.y_num[i][r])
                     * BigInt::from(params.h_num[r])
                     * BigInt::from(params.y_num[j][r]);
             }

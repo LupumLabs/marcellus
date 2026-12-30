@@ -1,0 +1,108 @@
+# Helena virtual workspace manifest.
+#
+# See docs/PRD.adoc for the product/research vision. The crates implement the
+# PRD pipeline: source data → data encoder → conditioning latents → conditional
+# generator → audio latents/codec tokens → audio decoder → waveform.
+[workspace]
+resolver = "3"
+members = [
+    "crates/helena",        # core shared types & interfaces
+    "crates/helena-dsp",    # one spectral vocabulary (framing/windows/DFT/ladder)
+    "crates/helena-io",     # the rim's durability vocabulary (atomic/bounded I/O)
+    "crates/helena-data",   # ingestion, audio preprocessing, encoders, caching
+    "crates/helena-model",  # neural model architectures and device dispatch (Burn)
+    "crates/helena-train",  # conditional-generator training
+    "crates/helena-infer",  # generation, latent ops, waveform decoding/export
+    "crates/helena-eval",   # objective evaluation metrics (carries eval-only deps)
+    "crates/helena-cli",    # command-line interface
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+authors = ["Will <will@lupum.io>"]
+description = "Latent data-to-waveform audio generation platform with causal streaming synthesis"
+
+# Central dependency catalog. Entries are only built when a member opts in via
+# `{ workspace = true }`, so the full menu can live here while crates pull what
+# they need. The Burn ecosystem is the chosen tensor/DL backend (PRD §9.2).
+[workspace.dependencies]
+# Internal crates (path + version so they can also be published later).
+helena = { path = "crates/helena", version = "0.2.0" }
+helena-dsp = { path = "crates/helena-dsp", version = "0.2.0" }
+helena-io = { path = "crates/helena-io", version = "0.2.0" }
+helena-data = { path = "crates/helena-data", version = "0.2.0" }
+helena-model = { path = "crates/helena-model", version = "0.2.0" }
+helena-train = { path = "crates/helena-train", version = "0.2.0" }
+helena-infer = { path = "crates/helena-infer", version = "0.2.0" }
+helena-eval = { path = "crates/helena-eval", version = "0.2.0" }
+helena-cli = { path = "crates/helena-cli", version = "0.2.0" }
+
+# Burn ecosystem (tensor backend; ndarray = CPU, wgpu = GPU).
+burn = { version = "0.22.1", default-features = false }
+burn-core = { version = "0.22.1", default-features = false }
+burn-tensor = { version = "0.22.1", default-features = false, features = ["std"] }
+burn-ndarray = { version = "0.22.1" }
+burn-wgpu = { version = "0.22.1", default-features = false, features = ["std", "autotune", "fusion"] }
+
+# Data processing.
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_bytes = "0.11"
+toml = "0.9"
+figment = { version = "0.10", features = ["json", "toml"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+# Unicode handling.
+unicode-segmentation = "1.12"
+unicode-normalization = "0.1"
+
+# Utilities.
+thiserror = "2.0"
+anyhow = "1.0"
+libc = "0.2"
+rustix = { version = "1.1", features = ["fs", "process"] }
+getrandom = "0.4"
+sha2 = "0.10"
+tokio = { version = "1.48", features = ["time"] }
+# Atomic file writes (sibling temp file + same-dir rename) for crash-safe sidecars.
+tempfile = "3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Parallelism.
+rayon = "1.10"
+
+# Random number generation.
+rand = "=0.9.4"
+rand_chacha = "=0.9.0"
+rand_core = "=0.9.5"
+# Gaussian noise for stochastic training objectives.
+rand_distr = "=0.5.1"
+
+# CLI / UX.
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+futures-lite = "2.6"
+indicatif = "0.18"
+wgpu = "30"
+
+# Audio I/O (waveform export, PRD FR-041).
+hound = "3"
+# Multi-format audio decoding for CLI ingest. Pure Rust, no native linkage
+# (portable to WGPU/Metal hosts). Defaults give FLAC/Vorbis/WAV + the OGG/MKV
+# containers, so `.opus`/`.webm` still demux and surface a friendly
+# "convert to FLAC" error: Opus has no pure-Rust decoder. `mp3` is the one
+# non-default codec we opt into. helena-cli only; the `.wav` path stays on hound.
+symphonia = { version = "0.5", features = ["mp3"] }
+# Real-valued FFT for the MR-STFT spectral-reconstruction metric (helena-eval).
+# A thin specialization of rustfft for real input (audio samples): ~2x faster and
+# half the memory of a full complex FFT. Pure Rust, no native linkage (portable to
+# WGPU/Metal hosts); keeps the FFT dependency out of the helena core vocabulary.
+realfft = "3"
+
+# Testing / benchmarking.
+criterion = "0.5"
+ciborium = "0.2"
+approx = "0.5"
+proptest = "1.8"

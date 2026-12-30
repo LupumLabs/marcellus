@@ -1,0 +1,452 @@
+REPORT  (second round, target: (U) = u-convexity of K for one-sided planar configurations, hence T1)
+directory: /Volumes/helio-clytie/scratch/max/tmp/max.6uwah8D8        date: 19 Dec 2026
+
+Labels: Paper = complete written proof below; Lean = checked with `cd /Users/alp/max/proofs && lake env lean <file>`;
+Float = evidence from a Lean 4 Float program (program and command given); Conjecture; Refuted.
+
+==========================================================================================================
+0. OUTCOME
+==========================================================================================================
+(U) IS FALSE, ALREADY FOR m = 1.  For one positive charge near b (e.g. q = 1 at (1, -1/10)), near a, or far
+below the segment (e.g. the uniform field pointing down, P = -eta), the set K is NOT convex in the chart
+u = (1/r_a, 1/r_b).  Two exact certificates are checked in Lean (section 5).  The defect is tiny (the midpoint of
+the worst chord misses K by 5e-4 in the normalised criterion), which is why six million random pairs in round
+one did not see it; frontier-to-frontier chords see it at once.  So T1 cannot be proved through (U).
+
+What replaces it (all proved here unless marked):
+ * a closed form for K for ANY coplanar one-sided configuration (Theorem B), in the coordinates x = cotangents of
+   the angles of the triangle (a,b,x), where everything is S_3-symmetric in (a, b, infinity);
+ * for one charge: K = {g_B(A) < 9/2} with an explicit g (Theorem C), g = 4 cosh^2 d(x, c(x)) >= 4 in the
+   hyperbolic metric of the upper half plane, the centre of the lobe is the point whose triangle has the angles
+   (pi - B_k)/2 (B = angles of (a,b,p*)), the lobe is never empty, and K is CONVEX IN THE ANGLE CHART
+   (A_1, A_2) = (angle at b, angle at a), with one smooth strictly convex frontier loop (Theorem D);
+ * the weaker statement (U1) "P is concave along every u-chord with both ends in K" still implies T1 directly,
+   and survives every targeted test, also for sums (Float); (GK) likewise;
+ * a no-go lemma: no pointwise LINEAR differential inequality on the single-charge potentials (the natural
+   "stable under positive sums" candidates) can give (U1): it would have to annihilate the dipole xi (section 8);
+ * the local frontier calculus in the u-chart (turning of the kernel, cusps, the number of cusps = 2 + k) and the
+   formula for the charts (r_a^p, r_b^p) in which K is convex (sections 6, 7).
+The precise gap for T1 is stated in section 10.
+
+==========================================================================================================
+1. SETTING AND NOTATION
+==========================================================================================================
+a = (-1,0), b = (1,0);  x = (xi, eta), eta > 0 (H+);  r_a = |x-a|, r_b = |x-b|;  u = (u_a,u_b) = (1/r_a, 1/r_b).
+Positive charges q_p > 0 at p = (xi_p, -h_p), h_p > 0 (H-), finitely many (index p).  P(x) = sum_p q_p/|x-p|.
+F = grad_u P (P as a function of u),  K = {x in H+ : Hess_u P(x) negative definite}.
+p* = (xi_p, h_p) is the mirror image of p.
+
+Indices 1,2,3 <-> (b, a, x): A_1 = angle of the triangle (a,b,x) at b, A_2 = angle at a, A_3 = angle at x.
+   x_k := cot A_k:   x_1 = (1-xi)/eta,  x_2 = (1+xi)/eta,  x_3 = (xi^2+eta^2-1)/(2 eta).            (1.1)
+   e_2(v) := v_1v_2+v_2v_3+v_3v_1,   B(v,w) := polar form of e_2 = (1/2) sum_k v_k (w_i+w_j).
+   e_2(x) = 1   (direct: x_1x_2 + x_3(x_1+x_2) = (1-xi^2)/eta^2 + (xi^2+eta^2-1)/eta^2 = 1).
+   tau_k := x_i + x_j  ({i,j,k} = {1,2,3}):  tau = (r_a^2, r_b^2, 4)/(2 eta).                        (1.2)
+The same for the charge: y^p := cotangents of the angles B^p of the triangle (a,b,p*) at (b, a, p*):
+   y_1 = (1-xi_p)/h,  y_2 = (1+xi_p)/h,  y_3 = (xi_p^2+h^2-1)/(2h);  e_2(y) = 1.
+   z^p := x + y^p,   L_p := e_2(z^p).
+e_2 has signature (1,2); H := {v : e_2(v) = 1, v_i+v_j > 0} is a hyperboloid sheet, B(v,w) = cosh d(v,w) on it.
+The map x -> (x_1,x_2,x_3) is the standard isometry of the upper half plane (metric (dxi^2+deta^2)/eta^2) onto
+H (the three coordinates are linear in 1/eta, xi/eta, (xi^2+eta^2)/eta).  Ideal points a, b, infinity <-> the
+null axes e_1, e_2, e_3 (x -> a makes cot A_1 = cot of the angle at b infinite);
+T := {v in H : v_k > 0 for all k} = acute shapes = the ideal triangle
+{|xi| < 1, |x| > 1};  x_k = sinh(signed distance from x to the side {v_k = 0} of T), positive towards T
+(B(v, n) = v_3 for the unit spacelike n = (1,1,-1), and cyclically).
+u-chart, projectively:  [u_a : u_b : 1/2] = [tau_1^(-1/2) : tau_2^(-1/2) : tau_3^(-1/2)] = [csc A_1 : csc A_2 : csc A_3].
+
+==========================================================================================================
+2. THEOREM A (distance) and THEOREM B (the Hessian of any coplanar one-sided configuration)       [Paper]
+==========================================================================================================
+THEOREM A.  For x in H+ and p in H-:   |x-p|^2 = eta h e_2(x+y) = eta h (2 + 2 cosh d(x,p*)).
+Proof.  e_2(x+y) = e_2(x)+e_2(y)+2B(x,y) = 2 + sum_k tau_k(x) y_k, and by (1.1),(1.2)
+  sum_k tau_k y_k = [r_a^2(1-xi_p) + r_b^2(1+xi_p) + 2(xi_p^2+h^2-1)]/(2 eta h) = [(xi-xi_p)^2 + eta^2 + h^2]/(eta h)
+(use r_a^2+r_b^2 = 2xi^2+2eta^2+2, r_a^2-r_b^2 = 4xi).  Hence e_2(x+y) = [(xi-xi_p)^2+(eta+h)^2]/(eta h).  QED
+So P = eta^(-1/2) sum_p (q_p/sqrt(h_p)) L_p^(-1/2) = eta^(-1/2) sum_p (q_p/(2 sqrt h_p)) sech(d(x,p_p*)/2).
+
+THEOREM B.  Hypotheses: finitely many charges q_p > 0 at points p of H- (the plane of a, b, x), x in H+.
+For zeta = (zeta_a, zeta_b) in R^2 put delta = (zeta_a/u_a, zeta_b/u_b, 0).  Then
+   - Hess_u P(x)[zeta,zeta] = eta^(-1/2) tau_1 tau_2 tau_3 * sum_k Ebar_k (delta_i - delta_j)^2,           (2.1)
+   Ebar_k = 3 R_k/tau_k - S_0 x_k,   R_k = sum_p w_p z^p_i z^p_j / L_p,   S_0 = sum_p w_p = R_1+R_2+R_3,
+   w_p = q_p h_p^(-1/2) L_p^(-3/2) > 0.
+Consequently
+   K = { x in H+ : e_2(Ebar) > 0 } = { 9 (tau_1 R_2R_3 + tau_2 R_1R_3 + tau_3 R_1R_2) > 2 tau_1tau_2tau_3 S_0^2 }.   (2.2)
+Equivalently: Ebar = (S_0/2)(x + 3 Xi) with Xi := sum_p om_p Xi_p in T_xH (i.e. B(x,Xi) = 0), om_p = w_p/S_0,
+   Xi_p,k = 2 z^p_i z^p_j/(L_p tau_k) - x_k,   and   K = { |Xi| < 1/3 }   (|v|^2 := -e_2(v) on T_xH).           (2.3)
+
+Proof.  Step 1 (homogeneous extension).  For U in R^3_{>0} put t_k = U_k^(-2), H(t) = 2(t_1t_2+t_2t_3+t_3t_1)
+- t_1^2-t_2^2-t_3^2.  On the slice U = (u_a,u_b,1/2): t = (r_a^2, r_b^2, 4), sqrt H(t) = 4 eta (Heron), and
+x_k = (t_i+t_j-t_k)/sqrt H(t), tau_k = 2 t_k/sqrt H(t).  For the charge p put s = (|p-a|^2,|p-b|^2,4),
+c = sqrt H(s) = 4h, m_k = s_i+s_j-s_k = c y_k, and  l(t) := c sqrt H(t) + sum_k m_k t_k.  By Theorem A,
+8|x-p|^2 = l(t) on the slice.  l is homogeneous of degree 1 in t, so phi(U) := sqrt 8 * l(t)^(-1/2) is homogeneous
+of degree 1 in U and equals 1/|x-p| on the slice; Hess_u(1/|x-p|) is the restriction of Hess_U phi to zeta_3 = 0.
+Step 2 (logarithmic coordinates).  With U_k = exp(sigma_k), psi(sigma) = l^(-1/2), delta_k = zeta_k/U_k:
+Hess_U phi[zeta,zeta] = sqrt 8 * Q(delta),  Q(delta) = sum psi_ij delta_i delta_j - sum psi_i delta_i^2
+(from d_i phi = psi_i/U_i, d_i d_j phi = psi_ij/(U_iU_j) - [i=j] psi_i/U_i^2).  With l_i = dl/dt_i, dt_i/dsigma_i
+= -2t_i:  psi_i = l^(-3/2) l_i t_i,  psi_ij = 3 l^(-5/2) l_it_i l_jt_j - 2 l^(-3/2) l_ij t_it_j - 2[i=j] l^(-3/2) l_it_i.
+Put a_i = l_i t_i/l (sum a_i = 1 by Euler).  Then
+  Q = l^(-1/2) [ 3 (sum a_i delta_i)^2 - 3 sum a_i delta_i^2 - (2/l) sum l_ij t_it_j delta_i delta_j ].
+First bracket: 3(sum a_i delta_i)^2 - 3 sum a_i delta_i^2 = -3 sum_{i<j} a_ia_j (delta_i-delta_j)^2  (sum a_i = 1).
+Second: l_ij = c (sqrt H)_ij; sqrt H has degree 1, so the matrix (sqrt H)_ij t_it_j has zero row sums and
+sum_ij (sqrt H)_ij t_it_j delta_i delta_j = - sum_{i<j} (sqrt H)_ij t_it_j (delta_i-delta_j)^2; and for i != j
+(sqrt H)_ij = (2H H_ij - H_iH_j)/(4 H^(3/2)) = 2 t_k (t_i+t_j-t_k)/H^(3/2) = 2 t_k x_k / H
+(identity 4H - H_1H_2 = 8 t_3(t_1+t_2-t_3): `heron_mixed` in lean/Ident.lean).  Hence
+  -Q = l^(-1/2) sum_k [ 3 a_ia_j - (4c t_1t_2t_3/(l H)) x_k ] (delta_i-delta_j)^2.
+Step 3 (shape variables).  l_i = c (t_j+t_k-t_i)/sqrt H + m_i = c (x_i+y_i) = c z_i;  l = sum l_it_i =
+c (sqrt H/2) sum z_i tau_i = c (sqrt H/2) L, because sum_k tau_k z_k = 2e_2(x) + 2B(x,y) = e_2(x+y) = L
+(`sum_tau_z`).  So a_i = z_i tau_i/L, t_1t_2t_3 = tau_1tau_2tau_3 H^(3/2)/8, 4c t_1t_2t_3/(lH) = tau_1tau_2tau_3/L, and
+  -Q = l^(-1/2) (tau_1tau_2tau_3/L) sum_k [3 z_iz_j/(L tau_k) - x_k] (delta_i-delta_j)^2,   l = 8 eta h L.
+Summing over p with the factors q_p sqrt 8 * l_p^(-1/2)/L_p = q_p (eta h_p)^(-1/2) L_p^(-3/2) gives (2.1), with
+R_1+R_2+R_3 = sum_p w_p e_2(z^p)/L_p = S_0.
+Step 4 (definiteness).  In the coordinates (delta_1-delta_3, delta_2-delta_3) the form sum_k E_k(delta_i-delta_j)^2
+has matrix [[E_2+E_3, -E_3],[-E_3, E_1+E_3]], determinant e_2(E), trace E_1+E_2+2E_3.  If e_2(E) > 0 the three
+numbers E_i+E_j have one sign (products (E_i+E_k)(E_j+E_k) = e_2(E)+E_k^2 > 0), the sign of e_1(E); so the form
+is positive definite iff e_2(E) > 0 and e_1(E) > 0.  The restriction to delta_3 = 0 is an isomorphism onto the
+quotient by (1,1,1), so Hess_u P < 0 iff e_2(Ebar) > 0 and e_1(Ebar) > 0.
+Step 5 (the second condition is automatic).  B(x,Ebar) = (1/2) sum_k tau_k Ebar_k = (1/2)(3 S_0 - 2 S_0) = S_0/2 > 0
+(`pair_x`).  The cone e_2 > 0 has two nappes, e_1 > 0 and e_1 < 0; two vectors of it lie in the same nappe iff
+B > 0 (reverse Cauchy-Schwarz).  x lies in e_1 > 0 (tau_k > 0).  So e_2(Ebar) > 0 implies e_1(Ebar) > 0: (2.2).
+e_2(Ebar) = 9 sum_{i<j} R_iR_j/(tau_itau_j) - 2 S_0^2 is `e2_sum` (with a_k = R_k/tau_k).
+Step 6.  Put Xi := (2 Ebar/S_0 - x)/3.  B(x,Xi) = (1 - 1)/3 = 0, and e_2(2Ebar/S_0) = e_2(x+3Xi) = 1 - 9|Xi|^2.  QED
+
+Remarks.  (i) Positivity of the q_p is used only in Step 5 (S_0 > 0).  (ii) Coplanarity is used in Theorem A:
+for a source off the plane |x-p|^2 is not eta*h*e_2(x+y).  (iii) Everything is equivariant under the S_3 that
+permutes the indices (a, b, infinity): K as a set of shapes x depends on the shapes y^p and the weights only
+through symmetric formulas, and convexity in the u-chart (a projective notion in [U_1:U_2:U_3]) is S_3-invariant.
+(iv) Float check of (2.2) for one charge against the Hessian computed from 4-jets in the u-chart:
+`./m1 8 120 90 1`: 0 mismatches at 8526 grid points.  Lean check of the uniform-field limit: `mdet_eq`, section 5.
+
+==========================================================================================================
+3. THEOREM C (one charge: closed form, hyperbolic form, centre)                                   [Paper]
+==========================================================================================================
+One charge at p in H-, y = y^p, z = x+y, L = e_2(z), B = (B_1,B_2,B_3) the angles of (a,b,p*) at (b,a,p*).
+   D_B := {x in H+ : z_k > 0, k=1,2,3} = {A : A_k > 0, A_k + B_k < pi}   (z_k = sin(A_k+B_k)/(sin A_k sin B_k)).
+   g(x) := tau_1tau_2tau_3 (1/z_1+1/z_2+1/z_3) = sum_k sin B_k / ( sin(A_k+B_k) sin A_i sin A_j )   on D_B.
+
+(C1)  K = { x in D_B : g(x) < 9/2 }.
+(C2)  On D_B put a_k = z_k tau_k/L (> 0, sum 1) and c_k = a_ia_j/sqrt(a_1a_2a_3).  Then c in T (an acute shape),
+      Xi = c/B(x,c) - x,   g = (sum_k tau_k c_k)^2 = 4 cosh^2 d(x,c) >= 4,   |Xi| = tanh d(x,c),
+      so K = { x in D_B : d(x, c(x)) < (1/2) ln 2 }.
+(C3)  g(x) = 4 iff A_k = (pi - B_k)/2 for k = 1,2,3.  So the lobe is never empty, and its centre x_0 (the only
+      point with Xi = 0) is the point for which (a,b,x_0) has the angles (pi-B_1)/2 at b, (pi-B_2)/2 at a.
+(C4)  On K every angle of the triangle (a,b,x) is smaller than arccos(-1/3) = 109.47 degrees
+      (cot A_k > -1/(2 sqrt 2)); in particular |xi| - 1 < eta/(2 sqrt 2) and xi^2+eta^2+eta/sqrt 2 > 1.
+
+Proof.  (C1): for one charge R_k = w z_iz_j/L, S_0 = w, Ebar_k/w = 3z_iz_j/(L tau_k) - x_k, and
+e_2(Ebar)/w^2 = 9 z_1z_2z_3/(L tau_1tau_2tau_3) - 2   (`e2_single`; uses sum tau_k z_k = L and e_2(z) = L).
+L > 0 by Theorem A.  So x in K iff z_1z_2z_3 > 0 and tau_1tau_2tau_3 L/(z_1z_2z_3) < 9/2.  The sums z_i+z_j =
+tau_k(x)+tau_k(y) are positive, so at most one z_k is <= 0, and z_1z_2z_3 > 0 forces all z_k > 0.  Finally
+L/(z_1z_2z_3) = sum 1/z_k.  The angle form: tau_k = sin^2 A_k/(sin A_1 sin A_2 sin A_3), tau_1tau_2tau_3 = 1/prod sin A.
+(C2): c_ic_j = a_k, so e_2(c) = 1, c > 0.  From z_k = a_k L/tau_k and e_2(z) = L:  L sum_k a_ia_j tau_k =
+tau_1tau_2tau_3 (*).  g = tau_1tau_2tau_3 L/(z_1z_2z_3) = (tau_1tau_2tau_3/L)^2/(a_1a_2a_3) = (sum_k a_ia_j tau_k)^2/(a_1a_2a_3)
+= (sum_k tau_k c_k)^2 = (2B(x,c))^2.  Xi_k + x_k = 2z_iz_j/(L tau_k) = 2 a_ia_j L/(tau_1tau_2tau_3) = c_k/B(x,c) by (*).
+|Xi|^2 = -e_2(c/B - x) = 1 - 1/B(x,c)^2 = tanh^2 d.  (Also |Xi|^2 = 1 - 4/g.)
+(C3): g = 4 iff x = c(x) iff x in T and x_ix_j = a_k = z_k tau_k/L for all k.  Then (*) gives
+L = tau_1tau_2tau_3/(2x_1x_2x_3), z_k = tau_itau_j/(2x_k) = (1+x_k^2)/(2x_k) (`tau_tau`), y_k = (1-x_k^2)/(2x_k) =
+cot(pi - 2A_k), i.e. B_k = pi - 2A_k.  Conversely, if A = (pi-B)/2 then x = cot A > 0, y_k = (1-x_k^2)/(2x_k),
+z_k = tau_itau_j/(2x_k) > 0, L = sum z_iz_j = tau_1tau_2tau_3 (sum tau_kx_k)/(4x_1x_2x_3) = tau_1tau_2tau_3/(2x_1x_2x_3),
+a_k = x_ix_j, c = x, g = 4.  (`centre_shape` is the identity e_2(y) = 1 for this y.)
+(C4): for x in K, d(x,c) < ln sqrt 2 with c in T.  If x_k < 0 then the segment from x to c crosses the side
+{v_k = 0}, so arcsinh(-x_k) = d(x, side) <= d(x,c) < ln sqrt 2, i.e. x_k > -sinh(ln sqrt 2) = -1/(2 sqrt 2).  QED
+
+Float: `./check 200000 1` (CheckMain.lean): the four identities of (C2) and g((pi-B)/2) = 4 hold to rounding on
+106816 random pairs (A,B) and 200000 random B; min g found 4.000019.  `./m1 24 240 360 1 > m1_24.txt`: on a grid of
+253 shapes B the grid minimiser of g is A = ((180-B_1)/2, (180-B_2)/2) with g/(9/2) = 0.888889 (rows inspected).
+`./ang 1 60 2 240 1`, `./ang 1 60 3 240 4`: min cot A_k over 25200 frontier points of 105 lobes = -0.3520
+(bound -0.353553, so (C4) is nearly sharp).
+
+Special case, the uniform field pointing down (limit h -> infinity of q = h^2 at (0,-h), P -> -eta + const;
+B = (pi/2, pi/2, 0)):  g = 4/(sin 2A_1 sin 2A_2), so
+   K_field = { |xi| < 1, sin 2A_1 sin 2A_2 > 8/9 } = { 9 eta^2 (1-xi^2) > 2 r_a^2 r_b^2 },   centre (0,1).
+This one is verified without the limit: with e(u) = eta^2 as a rational function of u, Hess_u(-sqrt e) < 0 iff
+M := 2e Hess e - grad e grad e^T > 0, and det M = 4 e (9e(1-xi^2) - 2 r_a^2r_b^2) (r_a^2r_b^2)^2  [Lean: `mdet_eq`].
+
+==========================================================================================================
+4. THEOREM D (one charge: K is convex in the angle chart)                                         [Paper]
+==========================================================================================================
+THEOREM D.  One charge q > 0 at p in H-.  In the chart (A_1,A_2) of H+ (A_3 = pi-A_1-A_2), D_B is a convex
+polygon, g is smooth, strictly convex and tends to +infinity at the boundary of D_B.  Hence K = {g < 9/2} is a
+nonempty, bounded, strictly convex open set whose closure is a compact subset of D_B; its frontier {g = 9/2} is
+one smooth closed curve with nowhere vanishing curvature (in this chart); K is a topological disc, and the
+frontier is regular in every chart (grad det Hess_u P != 0 on it).
+Proof.  D_B is cut out by the linear inequalities A_k > 0, A_k < pi - B_k.  g = T_1+T_2+T_3 with
+log T_k = log sin B_k - log sin(A_k+B_k) - log sin A_i - log sin A_j.  -log sin is convex on (0,pi) with second
+derivative csc^2 > 0, so Hess log T_k = csc^2(A_k+B_k) dA_k^2 + csc^2 A_i dA_i^2 + csc^2 A_j dA_j^2 is positive
+definite, and Hess T_k = T_k (grad log T_k grad log T_k^T + Hess log T_k) > 0.  At the boundary some A_k -> 0
+(then T_i >= sin B_i/sin A_k -> infinity) or some A_k+B_k -> pi (then T_k -> infinity).  min g = 4 < 9/2 by (C3).
+A strictly convex function has no critical point on {g = 9/2}, so the level curve is smooth with curvature
+Hess g(t,t)/|grad g| > 0.  By (2.2), det Hess_u P = (positive smooth factor) * (9/g - 2) near the frontier, so
+its gradient does not vanish there.  QED
+D_B is symmetric under A -> pi - B - A and the centre (pi-B)/2 is its centre of symmetry.
+
+==========================================================================================================
+5. (U) IS FALSE                                                                          [Refuted; Lean + Float]
+==========================================================================================================
+(U): "for one-sided planar configurations K is convex in the chart u".  REFUTED for m = 1.
+
+Certificate 1 (finite charge; Lean, file lean/CexU.lean, theorem `Scratch.cex`, axioms propext,
+Classical.choice, Quot.sound).  Charge q = 1 at p = (1, -1/10).  Points with
+   u_1 = (89/200, 117/400),   u_2 = (47/80, 419/1250),   u_m = (u_1+u_2)/2 = (413/800, 6277/20000).
+For rational u: r_a = 1/u_a, r_b = 1/u_b, xi = (r_a^2-r_b^2)/4, eta^2 = r_a^2-(xi+1)^2 are rational, and for
+p = (1,-h) the criterion (C1) reads  g = (r_a^2r_b^2/(2eta^2)) [1/(1-xi) + h/(h(1+xi)+2eta) + 2/(xi^2+eta^2-1+h eta)]
+(z_1 = (1-xi)/eta, z_2 = (h(1+xi)+2eta)/(eta h), z_3 = (xi^2+eta^2-1+h eta)/(2eta)).  `cex` proves, for every
+eta_i > 0 with eta_i^2 the stated rational: g < 9/2 at u_1 and at u_2, g > 9/2 at u_m (all z_k > 0 at the three
+points).  So x(u_1), x(u_2) in K and x(u_m) not in K.  Uses (C1) [Paper] for the link with K.
+Float cross-check independent of (C1), `./cert` (CertMain.lean): g - 9/2 = -0.001660, +0.000767, -0.000851;
+det/tr^2 of the u-chart Hessian from 4-jets = +0.015182, -0.007182, +0.004250 (trace < 0 at the three points);
+det/tr^2 of the planar Hessian of f at its own charges = +0.000738, -0.000341, +0.000378.
+x(u_1) = (-1.659587, 2.148211), x(u_m) = (-1.599987, 1.841782), x(u_2) = (-1.500700, 1.626818).
+
+Certificate 2 (uniform field, self-contained; Lean, file lean/CexField.lean, theorems `Scratch.cexField`,
+`Scratch.cexField_closed`, `Scratch.mdet_eq`).  P = -eta = -sqrt(e(u)).  With M = 2e Hess e - grad e grad e^T
+(the first and second derivatives of the rational function e are written out in the file):
+   M_11 > 0 and det M > 0 at u_1 = (7/8, 91/120) and at u_2 = (91/120, 7/8);  det M < 0 at (49/60, 49/60) = midpoint.
+So Hess_u(-eta) is negative definite at u_1, u_2 and indefinite at the midpoint.  This needs nothing from
+sections 2-4.  By continuity of the Hessian in the charge (h^2/|x-(0,-h)| - h -> -eta with all derivatives,
+locally uniformly), the same three signs hold for the single charge q = h^2 at (0,-h) for all large h.
+
+Float, where (U) fails for m = 1 (K is a curvilinear triangle in the u-chart whose corners are the three cusps;
+the frontier has NEGATIVE curvature on part of one side, away from the cusps):
+ `./scan 9 8 180 0 400 -200 50` (charge (px,-h)): px = 1, h = 0.01..0.61: min curvature*diameter = -0.0259,
+   -0.0255, -0.0244, -0.0219, -0.0162, -0.0022; h = 1.39, 3.16 convex; px = 0.5, 1.5, ...: convex.
+ `./lim 1000 360` (charge (1 - c h, -h), h = 0.001): nonconvex for -2.6 <= c <= 2.4.
+ `./m1 24 240 360 1`: 69 of 253 shapes B give a nonconvex lobe.
+ `./chord PX H 720 999500` (frontier points shrunk by 0.9995, all chords; membership by (C1) AND by the planar
+   Hessian, which agree on every failing midpoint): chords with midpoint outside K, of 172080:
+   (1,-0.3): 1060;  (1,-0.1): 5531 (worst g/(9/2) = 1.000322);  (1,-0.03): 6813;  (1,-0.01): 7271;
+   (1,-0.001): 7356 (1.000503);  (-1,-0.1): 5531;  (1,-40): 2607 (1.000345);  (0,-40): 2483 (1.000342);
+   (0.5,-0.26827): 0;  (1,-10): 0 of 42840.
+ `./cusp1 1000000 100000 720`: charge (1,-0.1): 3 cusps, negative curvature on 35 of 720 frontier points, all on
+   the side between the cusps at u = (0.359,0.275) and (0.729,0.387).
+ `./gk1 1000000 100000 240 8 1 999000`: of 57360 ordered near-frontier pairs, (U) fails on 150, (U1) on 0, (GK) on 0.
+The bad set of shapes B contains a neighbourhood of (pi/2, 0, pi/2) minus degenerate shapes (charge just below
+b), and its S_3 images: (0, pi/2, pi/2) (just below a) and (pi/2, pi/2, 0) (far below the segment).
+Sums: (U) also fails for m = 2, 3 when one charge sits near a site (section 9).
+
+==========================================================================================================
+6. THE CHARTS (r_a^p, r_b^p)                                                      [Paper formula; Float data]
+==========================================================================================================
+LEMMA 6.  Let C be a regular curve in H+, written in the chart lambda = (log u_a, log u_b), with unit tangent
+(T_1,T_2) and signed curvature k_log (positive when C turns to the left).  For p != 0 the map lambda ->
+(r_a^p, r_b^p) = (exp(-p lambda_1), exp(-p lambda_2)) preserves orientation and the curvature of the image has the
+sign of      k_log - p T_1T_2(T_2 - T_1).
+Proof.  v_i = exp(-p lambda_i), v_i' = -p v_i T_i, v_i'' = v_i(p^2 T_i^2 - p k_log N_i), N = (-T_2,T_1);
+v_1'v_2'' - v_2'v_1'' = p^2 v_1v_2 [k_log (T_1^2+T_2^2) - p T_1T_2(T_2-T_1)].  The Jacobian is diag(-p v_1,-p v_2),
+of positive determinant.  QED
+So for a frontier loop (K on the left) the set of p for which K is convex in the chart (r_a^p,r_b^p) is an
+interval [p_-, p_+] containing 0 iff K is convex in the log chart:  p_- = max over points with T_1T_2(T_2-T_1) < 0
+of k_log/(T_1T_2(T_2-T_1)), p_+ = min of the same ratio over points where it is > 0.  The u-chart is p = -1.
+Float (Fast.lean statOf / SumLib.lean): in every lobe traced (m = 1: `m1`, `gen`, `scan`, `lim`; sums: `sum`)
+k_log > 0, i.e. K is convex in the log chart; sup p_- found = -0.7504 (charge (1,-0.001), `./lim 1000 360`,
+c = 0; probably the supremum is -3/4, reached as the charge tends to b from straight below), inf p_+ found =
+18.3 (m = 5).  So in all tests K is convex in every chart with -3/4 <= p <= 18 (log chart, r-chart, r^2-chart)
+and (U) (p = -1) is just outside the range.  [Conjecture: K is convex in the log chart for every one-sided
+planar configuration.]  These charts are not projectively related to u, so they say nothing directly about F.
+
+==========================================================================================================
+7. THE FRONTIER IN THE u-CHART: TURNING, CUSPS, THE NUMBER OF CUSPS                    [Paper, one Sketch]
+==========================================================================================================
+Let x_0 be a frontier point where Hess_u P has rank one: kernel v, w perpendicular to v (unit vectors of the
+u-plane), h := P_ww < 0.  Coordinates (X,Y) along (v,w).  c_3 = P_vvv, c_2 = P_vvw, c_1 = P_vww, q_4 = P_vvvv.
+Phi := det Hess_u P; near x_0, K = {Phi > 0}.
+(7a) grad Phi(x_0) = h (c_3, c_2).  If (c_3,c_2) != 0 the frontier is regular at x_0, the inward normal is
+     -(c_3,c_2) and the tangent with K on the left is T = (-c_2, c_3)/|(c_2,c_3)|.
+(7b) The kernel line of Hess_u P along the frontier has angle theta_v with
+        d theta_v / ds = - (c_2^2 - c_1c_3) / ( |h| |(c_2,c_3)| )      along T.
+     (At (dX,dY): the eigenvector of the small eigenvalue is (1, m), m = -(c_2dX+c_1dY)/h; insert T.)
+     So "turns" (c_2^2 - c_1c_3 > 0, i.e. det of d_v Hess = [[c_3,c_2],[c_2,c_1]] negative) <=> the kernel line
+     rotates clockwise when the frontier is run with K on the left.  d/ds F = Hess T = h (T.w) w: the image
+     F(frontier) has tangent along w and a cusp exactly where T is parallel to v, i.e. c_3 = 0.
+(7c) At a cusp (c_3 = 0, c_2 != 0):  Phi = h c_2 Y + (h q_4/2 - c_2^2) X^2 + (..)XY + (..)Y^2 + O(3), so the
+     frontier is Y = -Lam X^2/(2c_2) + O(X^3), Lam := q_4 + 2c_2^2/|h|, K = {c_2 (Y + Lam X^2/(2c_2)) < 0}, and the
+     curvature of the frontier at the cusp (K on the left) is Lam/|c_2|.  K is locally convex there iff Lam >= 0.
+(7d) At a cusp the angle between T and the kernel line, run with K on the left, has derivative S/|c_2|,
+        S := q_4 + 3 c_2^2/|h|  ( = Lam + c_2^2/|h| ).
+     (Slopes along the frontier: tangent -Lam X/c_2, kernel c_2 X/|h|; difference -X S/c_2; dX/ds has the sign
+     of -c_2.)
+(7e) [Sketch] S > 0 <=> F is injective on K near the cusp.  On the curve {P_Y = s}: Y = (s - c_2X^2/2)/h + ...,
+     P_X = -(c_2 s/|h|) X + S X^3/6 + ..., and K = {S X^2/2 < c_2 s/|h|} to leading order; for S > 0 this is one
+     interval of X on which P_X is monotone, for S < 0 two intervals with common values.  (Leading order only;
+     the error terms are those of a Whitney cusp.)  This is `Offplane.Lobe.sharp` for m = 1.
+LEMMA 7 (number of cusps).  Let the frontier of K contain a loop C that is a regular simple closed curve of
+rank-one points, K on its left.  Assume turns at every point of C and S > 0 at every cusp of C.  Let -k pi be
+the total rotation of the kernel line along C.  Then k >= 1 and C has exactly k + 2 cusps.
+Proof.  The tangent of C rotates by 2 pi (Umlaufsatz), the kernel line by -k pi with k >= 1 by (7b) (strictly
+decreasing angle, closed loop).  The angle between them increases by (k+2) pi in total; cusps are the points
+where it is 0 mod pi, and at each of them it is strictly increasing by (7d); a function that crosses each level
+j pi only upwards crosses each level exactly once, and there are k+2 levels in one period.  QED
+Remark (the value of k).  By (2.3) Hess is the form of x + 3 Xi, and the form of Xi is traceless for the form of
+x (tr = 2B(x,Xi) = 0); so the kernel line at |Xi| = 1/3 turns half as fast as the vector Xi, and k is the
+absolute value of the sum of the indices of the zeros of Xi inside C.  For one charge Xi has the single zero x_0
+(Theorem C), and it is nondegenerate (|Xi|^2 = 1 - 4/g has a nondegenerate minimum, Hess g > 0), of index +-1;
+so k = 1 and there are exactly 3 cusps as soon as turns and S > 0 hold (they are
+`Offplane.Lobe.turns_of_cross`, `Offplane.Lobe.cusps`, `Offplane.Lobe.sharp` in the library).
+Float: `./cusp1 1000000 100000 720`: charge (1,-0.1): 3 cusps, at each Lam > 0, S > 0, q_4/(c_2^2/|h|) = 3.49,
+4.97, 3.17, curvature > 0 at the cusps (the negative curvature is on a side, between two cusps).
+
+==========================================================================================================
+8. (U1), (GK), AND A NO-GO LEMMA FOR SUM-STABLE CONDITIONS
+==========================================================================================================
+(U1): for x_1, x_2 in K the segment [u(x_1),u(x_2)] lies in u(H+) and P is concave on it (P'' <= 0).
+(GK): for x_1, x_2 in K:  P(u_2) <= P(u_1) + <F(x_1), u_2 - u_1>.
+Chart-free forms: with Ptilde the extension of degree 1 of section 2 and gamma = grad_U Ptilde,
+(U1) says Ptilde is concave on the plane cone spanned by U(x_1), U(x_2); (GK) says <gamma(x_1), U(x_2)> >=
+Ptilde(U(x_2)).  Both are invariant under linear changes of U, in particular under S_3.
+
+PROPOSITION 8 [Paper].  (U) => (U1) => (GK) => T1, and (U1) => T1 without Lemma A.
+Proof.  (U) => (U1): the chord stays in K, where Hess < 0.  (U1) => (GK): a concave function of one variable
+lies below its tangent at t = 0.  (GK) => T1 is Lemma A of round one.  (U1) => T1 directly: if F(x_1) = F(x_2)
+and u_1 != u_2, e = u_2-u_1, p(t) = P(u_1+te): p'(0) = <F(x_1),e> = <F(x_2),e> = p'(1), p' is nonincreasing, so
+p'' = 0 on [0,1]; but p''(0) = Hess_u P(x_1)[e,e] < 0.  QED
+
+THEOREM E (the charge map in shape variables) [Paper].  With mu(x) := sum_p (q_p/sqrt h_p) (x+y^p)/e_2(x+y^p)^(3/2)
+(the Coulomb field, in the Lorentz space (R^3, e_2), of charges q_p/sqrt h_p at the points -y^p),
+   gamma_k = sqrt 2 * tau_k^(3/2) mu_k,   F = (alpha, beta) = (gamma_1, gamma_2),   P = alpha u_a + beta u_b + gamma_3/2.
+Proof.  gamma_k = sum_p q_p sqrt 8 psi_k/U_k with psi_k = l^(-3/2) c z_k t_k (section 2), U_k^(-1) = t_k^(1/2),
+t_k = 2 eta tau_k, l = 8 eta h L, c = 4h.  The last formula is Euler's relation.  (Check: for one charge this
+gives alpha = q r_a^3 (h(1-xi) + eta(1-xi_p)) / (2 eta |x-p|^3), which is the value obtained from grad P =
+alpha grad u_a + beta grad u_b by taking the cross product with x-b.)  QED
+So T1 reads: x -> (tau_1^(3/2) mu_1, tau_2^(3/2) mu_2) is injective on {|Xi| < 1/3}.
+
+Float for (U1), (GK) (GkLib.lean: points on the frontier shrunk towards the centre by 0.999 or 0.9995, all
+ordered pairs, 6 or 8 interior points per chord; a chord point outside u(H+) counts as a failure of (U) only):
+ m = 1, charge (1,-0.1), `./gk1 1000000 100000 240 8 1 999000`: 57360 pairs: (U1) fails 0, (GK) fails 0;
+   worst P''/(|tr H| |e|^2) = -0.000129, worst (GK) defect/(|tr H| |e|^2) = -0.000067: the margins are small.
+ `./cex 1 -0.1 0.449204 0.293747 0.584990 0.334461`: along a chord that leaves K (det/tr^2 from +0.0128 down to
+   -0.0071 and back to +0.0061) P'' stays negative (-4.8e-4 ... -3.2e-4) and the (GK) defect is <= 0.
+ sums: section 9: 1114464 chords, (U1) fails 0, (GK) fails 0.
+[Conjecture (U1); Conjecture (GK), for every one-sided planar configuration.]
+
+LEMMA N (no linear sum-stable condition) [Paper].  Let O be an open subset of u(H+) and Lop a linear
+differential operator on smooth functions on O with Lop[1] = 0 (it may depend on parameters, e.g. a direction).
+If Lop[1/|x-p|] >= 0 on O for every p in H-, then Lop[xi] = 0 and Lop[eta] <= 0 on O (xi, eta as functions of u).
+Proof.  For p = (+-R, -1): R^2/|x-p| - R = +-xi + O(1/R) with all derivatives, locally uniformly; so
+0 <= Lop[R^2/|x-p| - R] -> +-Lop[xi].  For p = (0,-R): R^2/|x-p| - R -> -eta.  QED
+Meaning: a condition that is linear in the potential, holds for each far charge separately and hence for sums,
+must be blind to the dipole xi.  Candidates killed by it:
+ (N1) "the fourth derivative of each single potential along every u-line is >= 0" (it would make t -> P''(t)
+      convex on chords, hence (U1) for sums).  Lop = d^4/de^4, and d^4 xi/du_b^4 = -30 u_b^(-6) != 0.  [Refuted,
+      Paper.]  Float: `./check`: d^4P/du_b^4 = -3015.5 for q = 2500 at (50,-1) and d^4P/du_a^4 = -5527.3 for
+      q = 2500 at (-50,-1), at u = (0.4, 0.45).
+ (N2) "for a fixed inner product G on R^3, s = h'' + h is trigonometrically convex (s'' + s >= 0) along great
+      arcs", h = Ptilde on the G-unit sphere.  (It would give (U1) for sums: if s'' + s >= 0 on an arc shorter
+      than pi and s <= 0 at its ends then s <= 0 on it: with psi = sin(theta - theta_1 + small) > 0,
+      (psi^2 (s/psi)')' = psi (s'' + s) >= 0, so (s/psi)' cannot change from + to -.)  On the chord U + tV, p(t) = Ptilde(U+tV), it reads
+      |U|^4 p'''' + 8 |U|^2 (U.V) p''' + (8 (U.V)^2 + 4 |U|^2|V|^2) p'' >= 0  (norms and products in G).
+      It is linear with Lop[1] = 0, and Lop[xi] is not identically 0 for any G: for V = e_b it is a nonzero
+      multiple of 5(U'GU)^2 - 8 (U'GU)(GU)_2 U_2 + 2 (GU)_2^2 U_2^2 + (U'GU) G_22 U_2^2, which is 5 G_11^2 != 0
+      at U = e_1.  [Refuted for every G, Paper.]
+ (N3) "the Hessian form of one charge, in the angle chart and times (sin A_1 sin A_2 sin A_3)^e, is matrix
+      concave": [Refuted, Float] `./mc 400000 1 1`: midpoint concavity fails on 2618 to 4928 of 4928 segments
+      with both ends in K, for each e in {-3, -2.5, ..., 3}; `./mc 100000 2 0` likewise on D_B.
+ (N4) "K of a sum lies in the intersection (or union) of the single lobes", "K of a sum lies in D_B of each
+      charge", "(C4) holds for sums": [Refuted, Float] `./ang 2 80 5 240 4`: 7660 of 18960 frontier points lie
+      outside D_B of some charge, min cot A_k = -0.4275 < -0.3536; `./ang 3 80 8 240 1`: min cot A_k = -2.135;
+      `./ang 5 60 9 240 1`: -3.232.
+So a proof of (U1), (GK) or T1 for sums has to use x_1, x_2 in K of the TOTAL potential in a nonlinear way.
+
+==========================================================================================================
+9. SUMS: WHAT THE NUMBERS SAY                                                                        [Float]
+==========================================================================================================
+`./sum M NCFG SEED NRAY MODE NGK` (SumMain.lean, SumLib.lean), 360 rays; output in sum_runs.txt.  Charges
+log-uniform in [10^-1.5, 10^0.5].  MODE 0: positions uniform in [-3,3] x [-3,-0.05]; 1: x in [-4,4], height
+log-uniform in [1e-3, 3.2]; 4: every positive within 0.3 (horizontally) of a or b, height in [0.01, 0.61];
+5: one positive near b, the others as in mode 0.  Chord test: 48 points per lobe, shrink 0.9995.
+  m mode  lobes  u-nonconvex  angle-nonconvex  log-nonconvex  turn failures  cusps (2/3/4)  chords: U / U1 / GK
+  1  0    59/60       3              0               0              0          6/52/1      133104:   0 / 0 / 0
+  1  4    59/60      53              0               0              0          3/55/1      133104: 226 / 0 / 0
+  2  0    60/60       0              0               0              0          4/55/1      135360:   0 / 0 / 0
+  2  4    59/60      21              0               0              0          1/58/0      133104:  38 / 0 / 0
+  2  5    59/60       2              0               0              0          1/58/0      133104:   0 / 0 / 0
+  3  0    60/60       0              0               0              0          1/58/1      135360:   0 / 0 / 0
+  3  5    60/60       1              0               0              0          2/58/0      135360:   0 / 0 / 0
+  5  0    40/40       0              0               0              0          1/39/0       90240:   0 / 0 / 0
+  5  1    38/40       0              0               0              0          3/35/0       85728:   0 / 0 / 0
+Reading.  (i) (U) fails for sums too, when a charge is near a site; it holds in the generic random samples,
+which is what round one saw.  (ii) In all 494 lobes the frontier is convex in the angle chart (min curvature
+0.17) and in the log chart, turns holds (min of (c_2^2-c_1c_3)/(c_1^2+c_2^2+c_3^2) = 3e-6 > 0), Lam > 0 and
+S > 0 at the cusps found.  (iii) The cusp counts 2 and 4 are artefacts of 360 rays on thin lobes: the count must
+be odd (the kernel line reverses after one loop), and at 2880 rays `./cusp1 -2901717 1330487 2880` (the m = 1,
+mode 0 case that showed 4) shows 3.  (iv) (U1) and (GK): no failure on 1114464 chords.
+[Conjecture: for every one-sided planar configuration K is convex in the angle chart (A_1,A_2).]  For m = 1
+this is Theorem D.  For sums K = {|sum om_p Xi_p| < 1/3} and I have no proof; note K of a sum is not contained
+in the single lobes (N4).
+
+==========================================================================================================
+10. THE PRECISE GAP FOR T1
+==========================================================================================================
+T1 (F injective on K for one-sided planar configurations) is NOT a consequence of convexity of K in the
+u-chart, which is false.  What is proved: Theorem B reduces K to the explicit set (2.2) and F to Theorem E.
+What is missing is one of:
+ (G1) (U1) for sums [=> T1 by Proposition 8].  Open even for m = 1 as a direct statement (for m = 1, T1 itself
+      is `Offplane.Triangle.wide`).  For m = 1 it is a closed inequality in two shapes A, A' with g_B < 9/2 and
+      one shape B; by Lemma N it cannot follow from a pointwise linear property of the single potentials.
+ (G2) (GK) for sums [=> T1 by Lemma A]: <gamma(x_1) - gamma(x_2), U(x_2)> >= 0 on K x K, with gamma from
+      Theorem E.  Same remark.
+ (G3) the rim route of the library for sums: (R1) the frontier of K is one regular loop [would follow from the
+      conjectured convexity in the angle chart]; (R2) turns on it: c_2^2 - c_1c_3 > 0; (R3) S > 0 at the cusps;
+      (R4) k = 1 in Lemma 7, i.e. the indices of the zeros of Xi in K add up to +-1 [then exactly 3 cusps];
+      then `Offplane.Rim.injOn` as for m = 1.  (R2), (R3) are pointwise conditions on the frontier of orders 3
+      and 4, nonlinear in P; all four hold in every test.
+I do not see which of the three is shortest.  (G3) has the advantage that each item is a statement about the
+explicit field Xi = sum om_p Xi_p of (2.3) on the curve |Xi| = 1/3, and that the m = 1 case is in Lean.
+
+==========================================================================================================
+11. LEAN
+==========================================================================================================
+Checked (lake env lean, no error; axioms propext, Classical.choice, Quot.sound):
+ lean/CexU.lean      `Scratch.g_lt`, `Scratch.lt_g`, `Scratch.mid`, `Scratch.cex`           (certificate 1)
+ lean/CexField.lean  `Scratch.cexField`, `Scratch.cexField_closed`, `Scratch.mdet_eq`, `Scratch.midField`
+ lean/Ident.lean     `sum_tau_z`, `e2_single`, `e2_sum`, `pair_x`, `heron_mixed`, `tau_tau`, `centre_shape`
+                     (the algebra of Theorems B, C; all by linear_combination / ring)
+Lean-ready (statement fixed, proof is algebra or one-variable calculus):
+ - Theorem A (field_simp, ring); (C1) given (2.1) (`e2_single`); (C2), (C3) (algebra, Real.cosh only through
+   B(x,c) = cosh d if the metric is wanted; the statement g = (sum tau_k c_k)^2 >= 4 needs only
+   B(x,c)^2 >= e_2(x)e_2(c), reverse Cauchy-Schwarz for e_2 on the positive nappe);
+ - Theorem D: convexity of -log sin on (0,pi) and sums of exponentials of convex functions;
+ - Proposition 8 ((U1) => T1): one-variable concavity;
+ - Lemma 6 (chart exponent): a computation.
+Needs the analytic set-up of the library: Theorem B itself (the second derivative of the potential in the chart
+u; the link with the crest condition is `Offplane.crest_iff`, Offplane/Hessian.lean:137; the round-one statement
+file max.QMxaxmiE/Stmt.lean (edge form) and max.JVwtkogh/lean/Cap.lean are the closest existing scratch files).
+Not Lean-ready: Lemma 7 (rotation numbers), (7e).
+Library declarations referred to: `Offplane.Triangle.wide`, `Offplane.three_crest_any`
+(Offplane/Three/Lobe/Count.lean), `Offplane.Lobe.turns_of_cross`, `Offplane.Lobe.cusps`, `Offplane.Lobe.sharp`,
+`Offplane.Lobe.rim`, `Offplane.Rim.injOn` (Offplane/Three/Rim.lean:448), `Offplane.crest_iff`.
+
+==========================================================================================================
+12. WHAT I TRIED THAT FAILED, AND WHY
+==========================================================================================================
+ 1. Proving (U) for m = 1: false (section 5).  First sign: the interval [p_-, p_+] of Lemma 6 had p_- = -1.03
+    in random samples, i.e. almost no margin at p = -1; a scan in the position of the charge found p_- > -1.
+ 2. "K_infinity is nearly a round disc, so convex with margin" (my first heuristic): wrong; in the u-chart K is a
+    curvilinear triangle with corners at the three cusps and nearly straight sides, one of which bends inwards.
+ 3. Stability under sums through a linear property of single potentials (N1, N2, N3): impossible by Lemma N.
+ 4. Stability through inclusion in single-charge sets (N4): false for sums.
+ 5. A Jensen-type argument for the single-charge (GK) and an argument by change of connection between the
+    u-chart and the angle chart: the Hessian in another chart differs by the term sum_i dP/du_i Hess(u_i), which
+    is not sign-definite on K; nothing came out.
+ 6. Convexity of K in the angle chart for sums by convexity of a function: for one charge g is convex; for sums
+    the criterion 9 sum R_iR_j/(tau_itau_j) > 2 S_0^2 is quadratic in the weights and I found no convex function.
+Not done: a proof of (U1) or (GK) for m = 1 from the closed forms; any proof for sums beyond Theorem B, E.
+
+==========================================================================================================
+13. FILES AND COMMANDS
+==========================================================================================================
+Build: `./build.sh NAME BIN part1.lean ...` (concatenates, then the pinned `lean -c` and `leanc -O2`).
+ Jet.lean (4-jets in two variables), Lib.lean (potential in the u-chart, Hessian determinant and its
+ derivatives), Fast.lean (planar Hessian of f at its own charges; frontier tracing; p_-, p_+), ScanLib.lean.
+ m1    = Jet Lib Fast M1Main          `./m1 NB NA NRAY [v]`              (C1) against jets; lobes on a grid of B
+ gen   = Jet Lib Fast ScanLib GenMain `./gen M NCFG SEED NRAY MODE [v]`
+ scan  = ... ScanMain                 `./scan NX NH NRAY X0 X1 H0exp H1exp`   table over (px, h)
+ lim   = ... LimMain                  `./lim H(1e-6) NRAY`               charge (1 - c h, -h)
+ chord = ... ChordMain                `./chord PX(1e-6) H(1e-6) NRAY SHRINK(1e-6)`
+ cex   = ... CexMain                  `./cex PX PY UA1 UB1 UA2 UB2`      one chord in detail
+ gk1   = ... GkLib Gk1Main            `./gk1 PX H NRAY NT STRIDE SHRINK`
+ cusp1 = ... CuspLib Cusp1Main        `./cusp1 PX H NRAY [every]`
+ cert  = Jet Lib Fast CertMain        `./cert`                           numbers of certificate 1
+ sum   = Jet Lib Fast ScanLib GkLib SumLib SumMain   `./sum M NCFG SEED NRAY MODE NGK [v]`  -> sum_runs.txt
+ mc    = Jet McMain                   `./mc NTRIAL SEED RESTRICT`
+ check = Jet Lib CheckMain            `./check NTRIAL SEED`
+ ang   = Jet Lib Fast ScanLib AngMain `./ang M NCFG SEED NRAY MODE`
+ field = FieldMain                    `./field UA1 UB1 UA2 UB2`          the criterion of the uniform field
+ Outputs kept: m1_24.txt, sum_runs.txt.   Lean files: lean/CexU.lean, lean/CexField.lean, lean/Ident.lean.
+Nothing under /Users/alp/max was edited, created, staged or committed.

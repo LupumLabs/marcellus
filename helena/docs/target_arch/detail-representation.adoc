@@ -1,0 +1,1479 @@
+= Detail representation qualification
+:toc: left
+:toclevels: 2
+:icons: font
+:revdate: 2026-07-29
+:status: Accepted representation qualification
+
+[.lead]
+The accepted causal `shape_and_level` carrier still lacks target-specific fine
+detail. Two independently routed residual designs failed direct ownership
+controls. A fixed band-owned Haar probe now passes those controls on authenticated
+temporal holdouts and qualifies the representation for VAE integration design.
+
+== Evidence boundary
+
+The frozen residual decoder and the 20/4 residual-split arm both produced live
+residual paths without target-specific ownership. For the split arm, temporal
+mean and cyclic next-window mismatch slightly beat the identity suffix, and the
+isolated skip effect correlates only `+0.00076497` with the signed carrier
+residual. Ordinary reconstruction improvements and output sensitivity are not
+acceptance evidence.
+
+The partitioned posterior diagnostic closes the stochastic-suppression branch.
+The residual suffix's posterior-mean signal-to-sampling-noise ratio is
+`41.74759`; its four coordinate ratios are `25.2062`, `139.4621`, `2.56934`, and
+`5.53022`. The suffix contains input-dependent signal, but its decoder effect
+does not own the target residual. See the
+link:../../experiments/synth12-carrier-shape-level010-residual-split20x4-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/RESULT.adoc[experiment result].
+
+Consequences:
+
+* Do not replace only the suffix posterior with a deterministic code.
+* Do not sweep residual width, KL pressure, gain, optimizer, correction weight,
+  carrier cap, or generic head capacity.
+* Do not treat an output-only subband head as a representation change. Ownership
+  must cover the target, code layout, normalization, decoder consumer, and
+  ablation surface.
+
+== Qualification contract
+
+Qualify a band-owned, bounded-delay causal representation over the exact
+residual left by the accepted carrier. Use a fixed perfect-reconstruction
+analysis/synthesis filterbank and a small deterministic detail autoencoder. This
+is a representation probe, not a new VAE arm.
+
+The probe has these invariants:
+
+. The accepted carrier and its rendered samples remain bit-exact.
+. The detail target is exactly `target - detached_carrier`; synthesis of all
+  target bands reconstructs that residual within one declared numerical bound.
+. Filterbank state, delay, padding, reset, and flush behavior are explicit.
+  Full and chunked analysis/synthesis obey one equivalence law.
+. Each code group and decoder group owns only its declared bands. Missing,
+  duplicate, reordered, and shape-mismatched groups are rejected before tensor
+  execution.
+. Normalization is fitted and fingerprinted per band. The probe has bounded
+  code width, state, window count, and output artifacts.
+. Acceptance uses signed residual fit and identity, zero, temporal-mean,
+  cross-window mismatch, and per-band ablation controls. Identity must beat the
+  non-identity controls; RMS, spectral loss, and path sensitivity alone cannot
+  accept the representation.
+. VAE integration is deferred until the probe establishes ownership on an
+  immutable evaluation split.
+
+Start with four bands. Increase band count only if the first probe owns detail
+and a band-local diagnostic identifies insufficient frequency resolution. A
+phase-complete subband waveform is preferred to a magnitude-only STFT target;
+the latter makes waveform phase and streaming overlap state underdetermined.
+
+== Reference transform boundary
+
+The first DSP slice is a concrete two-level Haar wavelet packet in
+`helena-dsp`. It defines four quarter-rate bands, a four-sample orthonormal
+analysis/synthesis frame, and a chunked analyzer that retains at most three
+samples. Consuming `finish` owns the only zero-padding transition. Band-buffer
+construction validates the frame count implied by the original waveform length.
+
+Haar is the smallest dependency-free transform that can pin the
+perfect-reconstruction, delay, flush, and chunk-equivalence laws before learned
+code is introduced. It is not an acceptance claim about frequency selectivity.
+If a learned Haar probe fails ownership, that result rejects the learned probe,
+not every longer perfect-reconstruction filterbank. Conversely, passing the
+probe is sufficient to justify VAE integration because it establishes ownership
+under a concrete phase-complete basis.
+
+== Reference probe boundary
+
+The first learned probe is one concrete `HaarDetailProbe`, not a topology menu.
+It makes these qualification decisions immutable:
+
+* Each band buffers four quarter-rate coefficients into one code frame. One code
+  frame therefore represents 16 waveform samples.
+* Every band owns two code channels. Across four bands, code density is eight
+  coordinates per 16 waveform samples, or one coordinate per two samples.
+* Four independent bias-free causal autoencoders own the four bands. Each uses
+  16 hidden channels and dilation sequence `[1, 2]`; no weight, activation, code,
+  or decoder consumer crosses a band boundary.
+* The encoder and decoder together see 13 code blocks, a 208-sample receptive
+  field. Four-frame blocking plus Haar analysis gives a declared 15-sample
+  emission delay and no dependence beyond the completed block.
+* A signal, its code groups, the probe instance, and streaming state carry one
+  fitted-normalization fingerprint. Mismatch is rejected before tensor
+  execution. Finalizing the bounded fitter consumes it, preventing later
+  evaluation observations from entering the artifact.
+* Stereo channels are independent batch lanes for this probe. Cross-channel
+  mixing is not part of detail ownership qualification.
+
+The immutable split is
+link:../../experiments/synth12-haar-detail-probe/frame-split.json[`frame-split.json`].
+It authenticates `corpus/000000.flac`, `corpus/000001.flac`, and
+`corpus/000002.flac` by ordered filename, SHA-256 digest, sample rate, and exact
+frame count. Three fixed 30-second blocks from each recording form the primary
+evaluation denominator. Training and normalization use only the derived
+complement after a one-second embargo on both sides of every evaluation block.
+
+Partitioning occurs in the source frame timeline before the existing 0.25-second
+windows with 0.125-second overlap are selected. Every window must be wholly
+contained in one eligible region, so no raw sample crosses the split. This
+within-recording split qualifies unseen temporal detail in the observed domain.
+Whole-file holdout remains a later OOD stress test, not the representation
+acceptance gate. The target for both partitions remains the signed waveform
+residual from the provenance-pinned accepted carrier.
+
+The held-out evaluator must recompute the training recipe from this split and
+the original training window cap before audio I/O. Bounded window selection
+rotates through evaluation blocks within each source. Cross-window mismatch is
+a recorded same-source derangement across distinct blocks, so neither source
+identity nor a single local segment can satisfy the control. Individual-band
+ablations zero code groups, not synthesized waveform bands.
+
+== Qualification result
+
+The fixed probe passes on 18 evaluation windows, exactly two from every held-out
+block in every source. Identity normalized residual error is `0.103808`, versus
+`0.999999` for zero, `0.999974` for temporal mean, and `1.511547` for the
+same-source cross-block mismatch. Held-out residual correlation is `0.985705`.
+All four band ablations degrade identity; the low-band ablation is dominant.
+
+This accepts the representation boundary, not a VAE arm. The next architecture
+decision must specify frozen versus jointly trained integration while preserving
+the accepted carrier, band ownership, normalization identity, and immutable
+evaluation denominator. See
+link:../../experiments/synth12-haar-detail-probe/RESULT.adoc[the pinned result].
+
+== VAE integration boundary
+
+The first integration is a frozen teacher/student boundary. Loading the accepted
+checkpoint produces a complete `HaarDetailProbe`, which is then consumed exactly
+once into disjoint `HaarDetailEncoder` and `HaarDetailDecoder` capabilities. The
+encoder mints immutable training targets. The runtime receives only the decoder.
+Neither capability crosses the adapter optimizer boundary.
+
+The trainable adapter maps the accepted VAE latent clock at stride 32 to four
+band-owned Haar code groups at stride 16. Its output constructor validates band
+identity, batch, code width, and represented waveform extent. Decoder entry also
+validates normalization identity before tensor execution. Decoder streaming owns
+bounded causal state and must remain bit-exact with full decoding across
+arbitrary positive code-frame partitions; each chunk declares its own represented
+waveform extent.
+
+Joint training is deferred. Allowing either accepted model into the optimizer
+would make carrier drift and target drift possible, weakening the qualification
+evidence before the adapter itself has demonstrated ownership. The first arm
+must compare predicted codes against identity, zero, temporal mean, and
+same-source cross-block mismatch on the existing immutable denominator.
+
+The first adapter topology is fixed except for the source latent width and its
+closed mono/stereo `ChannelLayout`. Four independent causal stacks consume the
+same latent sequence; no parameter or intermediate activation crosses a band
+boundary. Each stack applies a pointwise latent-to-16-channel projection,
+residual blocks at dilations `[1, 2]`, one kernel-3 sub-pixel upsampler with
+factor 2, and a pointwise projection to two code coordinates per output audio
+channel. The output is reshaped from example-major channel groups into the
+teacher's example-then-audio-channel batch lanes. The final projections are
+zero-initialized, making a fresh adapter request the decoder's exact zero-detail
+baseline while retaining nonzero gradients into those projections.
+
+`HaarDetailAdapterInput` binds every full sequence or stream chunk to its exact
+stride-32 waveform extent. The adapter produces a checked `BandCodeSet` with
+twice as many frames and the accepted normalization identity. Four branded
+streaming caches remain separate from model weights; arbitrary positive latent
+partitions reproduce full inference bit-exactly and reset is idempotent.
+
+The adapter checkpoint authenticates one frozen source composition rather than
+two independently swappable dependencies. It records the complete accepted Haar
+teacher metadata and the exact teacher-weight digest; that metadata already
+contains the exact source VAE metadata and weight digest. Validation requires a
+mono or stereo stride-32 source with matching encoder and synthesis layouts,
+derives both adapter latent width and output layout from the VAE, and binds
+adapter outputs to the teacher's normalization fingerprint. Reload verifies the
+adapter recipe before loading weights. Corpus materialization verifies both
+source sidecars and both content digests before either frozen model executes.
+
+Frozen-model access ends at corpus materialization. The VAE and training-only
+`HaarDetailEncoder` are borrowed to emit one host-owned latent and four host-owned
+teacher-code arrays with one lane per output audio channel and window, then
+released. `HaarDetailAdapterTrainer` can own only the adapter and its optimizer;
+the frozen models and runtime decoder are not fields in its type. The first
+objective is the mean of four band-local code L1 terms. Waveform reconstruction
+remains an evaluation concern so the qualified decoder does not cross the
+optimizer boundary.
+
+=== Carrier-derived adapter features
+
+The latent-only adapter collapses the higher bands on the exact 384-window
+training complement. Training and held-out normalized code L1 are both near one,
+so the next arm changes the deterministic input rather than width, horizon,
+regularization, or objective.
+
+Intermediate source-encoder features are not the first intervention. They exist
+only while encoding an observed waveform and would create a reconstruction-only
+side channel that a generated latent cannot reproduce. The accepted carrier is
+available from the same latent in reconstruction and generation, already obeys
+the causal streaming contract, and remains immutable evidence.
+
+`carrier_haar` is a distinct adapter input state:
+
+* The accepted carrier samples are analyzed without modification by the fixed
+  four-band Haar filterbank.
+* The accepted teacher normalization scales each matching carrier band. No new
+  statistics are fitted, and the normalization fingerprint crosses the tensor
+  boundary with the features.
+* Four consecutive quarter-rate coefficients per channel form one stride-16
+  feature frame. Channel and coefficient phase occupy explicit coordinates.
+* Each band owns one bias-free, zero-initialized pointwise projection from its
+  carrier features to its code correction. There is no cross-band parameter,
+  temporal stack, or hidden-width increase in the added path.
+* The correction is added to the unchanged latent-only band prediction. A fresh
+  adapter therefore still emits exact zero codes. The legacy topology remains
+  the default and retains its serialized config and parameter layout.
+* Full and streaming calls require the complete feature set when the topology
+  selects it. Extent, batch, layout, band set, code clock, and normalization are
+  checked before either the latent or carrier path executes. The first arm is
+  explicitly serial at the adapter boundary; batched carrier features require a
+  separate checked constructor before they can be admitted.
+
+This path changes inductive bias, not available information in the mathematical
+sense: the carrier is a deterministic function of the latent. It is justified
+as the smallest causal, generation-available way to expose the accepted
+carrier's band and phase structure directly to the matching consumers.
+
+The first matched arm changes only experiment identity and
+`input_path = "carrier_haar"`. It retains the accepted VAE, Haar teacher,
+normalization, split, latent adapter, objective, optimizer, 384-window training
+denominator, 1,152-step horizon, and 18-window held-out denominator. Acceptance
+requires finite completion and:
+
+* training normalized code L1 no greater than `0.873404` for low and `0.95` for
+  each higher band;
+* training mean window-centered correlation at least `0.382171` for low and
+  `0.15` for each higher band;
+* held-out identity residual error below zero, temporal mean, and same-source
+  cross-block mismatch;
+* held-out higher-band code diagnostics that improve in the same direction as
+  training, with no band returning to a zero-code-equivalent L1 of one.
+
+Failure rejects this pointwise carrier feature path. It does not justify a
+width, horizon, objective, or normalization sweep.
+
+The completed pointwise arm detected aligned higher-band variation but did not
+predict enough code magnitude. Training normalized L1 remained `0.982289`,
+`0.992476`, and `0.991321` for low-mid through high, despite correlations of
+`0.261232`, `0.213617`, and `0.281394`. The path is rejected.
+
+`carrier_haar_history` is the next distinct input state. It preserves the same
+normalized carrier coefficients, one bias-free projection per band, and exact
+zero initial contribution. Each projection is instead a causal kernel over seven
+stride-16 code frames: the current frame plus the frozen encoder's six-frame
+context. The frozen decoder adds its own six-frame context, so carrier to
+waveform spans the accepted teacher's 13 frames and 208 samples. Each projection
+cache retains exactly six past feature frames per band. No feature,
+parameter, or state crosses bands; no lookahead, new normalization, hidden
+width, or second nonlinear tower is introduced. The established causal
+convolution primitive owns full/streamed equivalence and idempotent reset.
+
+The matched arm changes only experiment identity and
+`input_path = "carrier_haar_history"` against the rejected pointwise arm. It
+retains the accepted VAE and Haar teacher, latent adapter, objective, optimizer,
+split, 384-window training denominator, 1,152-step horizon, and 18-window
+held-out denominator. Acceptance requires:
+
+* finite completion;
+* training normalized code L1 at most `0.873404` for low and `0.95` for every
+  higher band;
+* training correlation at least `0.382171`, `0.261232`, `0.213617`, and
+  `0.281394` from low through high;
+* held-out identity residual error no greater than `0.877502` and below zero,
+  temporal mean, and same-source cross-block mismatch;
+* held-out higher-band normalized L1 below the pointwise values `0.992000`,
+  `0.995229`, and `0.993248`, with correlation no lower than `0.125821`,
+  `0.114989`, and `0.136116`.
+
+Failure rejects this finite-history linear carrier path. It does not authorize a
+kernel, width, horizon, objective, optimizer, or normalization sweep.
+
+The completed history arm preserves low-band performance but fails the fixed
+higher-band and held-out contracts. Training normalized L1 is `0.870878`,
+`0.991601`, `0.991801`, and `0.989735`; correlation is `0.398246`, `0.177278`,
+`0.208569`, and `0.277578`. Held-out identity residual error is `0.878529`,
+above the pointwise ceiling of `0.877502`. Higher-band held-out L1 is `0.994554`,
+`0.994896`, and `0.992555`, with correlation `0.103474`, `0.112783`, and
+`0.131592`. The arm is rejected. Matching causal field length with a linear
+band-local filter does not close the code-magnitude gap.
+
+The next representation step is not a temporal-kernel sweep. It requires a
+research decision between nonlinear band-local temporal capacity and a
+different deterministic detail target. Either choice must preserve the frozen
+carrier, teacher, normalization, split, decoder, denominators, and provenance
+gates so that it answers one new question.
+
+Retain the qualified teacher for one final deterministic recoverability arm.
+Changing the target now would also change normalization, decoder semantics,
+code layout, checkpoint identity, and the ablation surface. The existing
+evidence rejects the fixed latent adapter, a pointwise carrier projection, and
+a seven-frame linear carrier projection. It does not reject nonlinear
+interactions within the carrier's band and phase coordinates. Because the
+carrier is itself a deterministic function of the latent, this arm tests
+inductive bias and capacity, not a new information source.
+
+`carrier_haar_causal_tower` fixes one independent tower per band. A bias-free
+pointwise projection maps the band's normalized carrier phase coordinates to 16
+hidden channels. Bias-free SiLU residual blocks at kernel 3 and dilations
+`[1, 2]` contribute six prior stride-16 frames, followed by a bias-free,
+zero-initialized pointwise projection to that band's code coordinates. The
+unchanged latent-only prediction remains additive. Width and dilation reuse the
+qualified teacher geometry; they are not sweep parameters. No feature,
+parameter, activation, or cache crosses bands. The complete carrier-to-waveform
+field remains 13 code frames and 208 samples, with no lookahead or additional
+emission delay.
+
+The matched arm changes only experiment identity and
+`input_path = "carrier_haar_causal_tower"` against the rejected history arm. It
+retains the history arm's complete acceptance contract without relaxation. A
+training-side failure ends deterministic capacity work on carrier-derived
+input. A training pass with held-out failure identifies generalization or corpus
+coverage. A code-space pass with waveform failure identifies decoder-manifold
+compatibility. Only a complete pass accepts the nonlinear carrier basis.
+
+A one-window overfit is an optimizer-plumbing test, not evidence of recoverable
+structure across the training distribution. Short finite fitting, exact fresh
+zero output, optimizer activation, streaming equivalence, and idempotent reset
+are implementation gates. The authenticated 384-window training-complement
+metrics remain the bounded recoverability test.
+
+The completed nonlinear arm rejects further deterministic capacity work on
+carrier-derived input. Training normalized L1 is `0.876102`, `0.972962`,
+`0.983633`, and `0.973415`, so every fixed ceiling fails even though all four
+correlation floors pass at `0.407318`, `0.292954`, `0.254360`, and `0.294117`.
+Held-out higher-band L1 improves to `0.988465`, `0.990649`, and `0.989052`, but
+identity waveform error regresses to `0.882158` and high-band correlation misses
+its floor. The tower can detect more band-local structure without predicting
+enough teacher-code magnitude or producing a qualifying waveform contribution.
+
+Do not widen or deepen the tower. The next boundary is a research decision
+between qualifying a different detail target and introducing a stochastic or
+retrieval mechanism for detail not determined by the accepted latent. Preserve
+the accepted carrier, immutable split, denominators, and provenance gates. A
+generation path may consume only information available from the generated
+latent and authenticated training artifacts, never target residual detail.
+
+`train-haar-detail-adapter` reuses the immutable frame split, authenticates all
+source audio, selects only its training regions, and requires source coverage
+before materialization. Its recipe binds the split bytes, window cap, both frozen
+checkpoint identities, adapter topology, optimizer policy, and seed. CPU
+materialization parallelizes independent windows; WGPU materialization groups
+bounded adjacent equal-shaped windows through one VAE pass and one teacher pass.
+Both paths preserve source order and release the frozen capabilities before the
+selected optimization backend receives a batch.
+
+`evaluate-haar-detail-adapter` authenticates the adapter, teacher, VAE, recipe,
+split, and held-out audio before inference. Its runtime composition owns a VAE,
+the adapter, and only the consumed Haar decoder capability. It fixes the
+source-VAE carrier and frame-energy conditioning for each target while applying
+identity, zero, temporal-mean, same-source cross-block mismatch, and individual
+band-ablation controls only to the adapter-predicted code groups. Evaluation
+uses one window per device execution until a separately validated batched
+boundary exists.
+
+The mismatch control has two interpretations that evaluation must keep separate.
+It is a failed exact reconstruction because its time-local phase and events do
+not belong to the target window. It may still be a plausible variation because
+it preserves the carrier, recording identity, code energy, and local texture.
+Future generative experiments may use that property, but cannot relabel
+perceptual plausibility as reconstruction fidelity.
+
+== Conditioned detail variation research
+
+The observed mismatch effect is conditionally plausible residual
+transplantation:
+
+`alternate = exact target carrier + decoded detail from an admissible donor`
+
+This is retrieval, not sampling from a learned conditional distribution. The
+donor code represents real audio from another location. It establishes that
+sample-wise incompatible detail may remain perceptually compatible with one
+coarse carrier, and motivates a low-data experiment before a stochastic model.
+
+The experiment ladder is:
+
+. Sweep donor lag and individual or cumulative Haar-band masks. Measure the
+  temporal compatibility radius of each band.
+. Build a training-only retrieval atlas keyed by descriptors available from the
+  frozen carrier or VAE latent. Compare random mismatch with nearest compatible
+  donors, then seeded sampling from the best `k` candidates.
+. Retrieve multi-frame grains and minimize both carrier mismatch and adjacent
+  donor-transition cost with a bounded dynamic program or beam search.
+. Test energy-controlled donor interpolation. Identity interpolation is a
+  creative transformation control and is not valid held-out prediction because
+  it consumes target detail.
+. Train the deterministic latent-to-code adapter, then retrieve empirical
+  training residuals `true_code - predicted_code`. This separates predictable
+  detail from sampled variation.
+. Consider a compact masked-code model only if retrieval establishes useful
+  diversity that cannot be explained by donor copying.
+
+The first ladder step is a bounded evaluation diagnostic, not a retrieval
+runtime. It uses the accepted teacher to encode authenticated evaluation
+residuals, keeps each target carrier fixed, and transplants individual bands or
+cumulative high-band masks from same-source, same-block donors at declared
+positive lags. Every valid pair is evaluated in both directions and the report
+records both source intervals. Each lag carries identity and zero controls on
+the exact same target-pair denominator; a global held-out summary is not a valid
+cross-lag baseline because edge coverage and target multiplicity differ. These
+donors consume evaluation detail, so the
+report marks them `evaluation_diagnostic`; their fidelity and listening results
+cannot be presented as held-out prediction. The study answers only how quickly
+band compatibility decays with temporal separation before a training-only atlas
+is designed.
+
+The completed metric phase does not identify a temporal decay radius between
+0.125 and 1 second. High-only transplantation adds `0.0068` to `0.0075`
+normalized residual-fit error over matched identity; high-mid plus high adds
+`0.0159` to `0.0177`. Both are stable across the four tested lags. Any mask
+containing low is worse than zero detail, so low remains carrier-owned. These
+waveform metrics narrow the listening gate to high and high-mid plus high; they
+do not establish perceptual plausibility or authorize evaluation donors at
+runtime. `experiments/synth12-haar-detail-donor-lag-band-sweep/RESULT.adoc`
+pins the evidence and denominator contract.
+
+The bounded listening artifact selects one forward pair from evaluation block
+zero for each source and lag. It exports original, matched identity, matched
+zero, high-only donor, and high-mid-plus-high donor waveforms. Each report entry
+repeats the exact target and donor intervals from the measured denominator; the
+report binds every WAV digest, and the launcher authenticates file containment,
+uniqueness, content, sample rate, channel layout, and frame count before
+publishing the evidence directory.
+
+That artifact completed with 12 provenance-bound pairs and 60 content-digested
+WAVs. Its donor metrics exactly reproduce the matched-denominator report, but
+it repeats each target across all four lags. Decoded-PCM clustering therefore
+distinguishes repeated controls from donor candidates, so the artifact is not
+valid blinded evidence. The replacement export completed with 36 distinct
+non-overlapping targets, 144 authenticated source WAVs, and exact metric parity.
+Its report is
+`sha256:9396df758e1d6727fe32e4400407517890729fbd88f8af5187d77b8ddb8eef2c`.
+Atlas design remains blocked on a valid perceptual judgment; metric proximity
+alone is not a plausibility result.
+
+The participant package is prepared and contract-pinned at preparation ID
+`sha256:b3ce7de3...69519`. It contains 36 single-candidate trials and 72 anonymous
+WAVs under external custody; the control mapping remains in the separately
+authenticated private key. The participant stopped before exporting a response:
+the 72-file, 250 ms instrument imposed unreasonable interaction cost and most
+heard pairs were perceptually indistinguishable. No control passed or failed the
+fixed scorer, and no architecture work proceeds from this gate.
+
+Post-stop diagnosis of the conspicuous trial-27 transient localized most of its
+error to the identity reconstruction. Identity RMS error is `567.090` PCM units
+against `597.957` for the complete donor candidate, with nearly identical peak
+error and 10 ms concentration. The donor substitution differs from identity by
+RMS `194.699`. The authenticated inputs, unblinded mapping, calculation
+definitions, and exact results are pinned in
+`experiments/synth12-haar-detail-donor-lag-band-sweep/listening-review-diagnostic-v1.json`
+at `sha256:961d7b20...94cc70`. This distinguishes a carrier/teacher transient
+failure from useful donor variation.
+
+The gate's compatibility scale cannot establish perceptible diversity: “no
+perceptible incompatibility” may pass even when a donor is functionally
+indistinguishable. Any successor must measure compatibility and detectability
+separately, present one continuous labeled A/B sequence, and use longer coherent
+excerpts. The existing authenticated package remains preserved; an informal
+29.7-second montage is explicitly ineligible for scoring.
+
+The review is a blinded 36-trial instrument with one anonymous candidate per
+independent target. A secret permutation balances identity, high, and
+high-mid-plus-high across three targets in each lag/source cell. Identity
+calibrates the listener and playback setup. A donor mask needs at least 10
+plausible ratings, no conflicting rating, and declared per-source and per-lag
+coverage. The authenticated response scorer applies that contract after
+unblinding. One passing review would have admitted atlas design but would not
+have been population-level perceptual evidence or runtime acceptance. This
+review did not produce such a decision.
+
+The next diagnostic changes duration before it changes retrieval policy. One
+continuous target interval keeps its carrier and unselected target-detail bands
+while a bounded array substitutes complete, non-overlapping continuous donor
+intervals under the retained high and high-mid-plus-high masks. Each target and
+donor passage is frozen through the accepted VAE, encoded by the Haar teacher,
+and decoded as one sequence. No 250 ms waveform or code join exists inside a
+candidate. Identity and every candidate therefore share one declared long-form
+extent, checkpoint composition, normalization identity, channel layout, and
+stride-32 carrier alignment.
+
+This remains an `evaluation_diagnostic`: it uses evaluation detail to determine
+whether the qualified overfit representation exposes an audible creative degree
+of freedom over several seconds. A positive listening result justifies designing
+training-only retrieval and sequence transitions. It does not admit an atlas.
+If continuous donors are not useful, stitching cannot repair the underlying
+variation mechanism and the retrieval ladder ends without a join implementation.
+
+The synchronized four-second compatibility array passed informal listening, but
+the high and high-mid-plus-high arms remained effectively identity-like. That is
+the expected outcome when the unchanged carrier and low bands own nearly all
+audible structure; higher-band substitution chiefly changes noise-like detail.
+The result accepts long-form reconstruction compatibility, not a generative
+degree of freedom.
+
+A separate typed `structural_mismatch` profile recovers the earlier mismatch
+operation without changing the model. It substitutes low, low-plus-low-mid, and
+all four complete donor-code trajectories beneath one immutable target carrier.
+Every arm includes the low group that owns most residual reconstruction, and the
+all-band endpoint is literal code mismatch. Each target-to-donor mask must have
+positive RMS code distance, which proves an actual intervention without claiming
+that its decoded effect is perceptually useful.
+
+Structural displacement from the target is not novelty. The long-form boundary
+therefore owns target and donor identity controls, and every variation carries
+target-relative and donor-relative evidence over the same donor denominator.
+The listening export exposes donor originals, donor identity reconstructions,
+and ordered `target, donor, variant` triplets. If a candidate tracks its donor
+within the donor identity reconstruction ceiling, classify the mechanism as
+identity transport rather than variation. Resolve that attribution before any
+interpolation, atlas, or stitching work.
+
+The corrected long-form attribution confirms identity transport. Full mismatch
+matches the donor identity residual ceiling at normalized error `0.117915` and
+correlation `0.993854`; its waveform error ratio to the donor original is
+`0.109149`, compared with the donor identity ceiling of `0.105287`. Low-only
+mismatch already reaches donor correlation `0.968971`. Haar mismatch remains a
+valid retrieval operation and representation-ownership diagnostic, but it does
+not establish a new generative degree of freedom. This retrieval ladder ends
+without interpolation, atlas, or stitching work.
+
+That conclusion applies to retrieval, not to all transformations of a qualified
+Haar representation. A separate target-anchored diagnostic may borrow only the
+zero-mean donor fluctuation within bounded low-band code blocks while retaining
+each target block mean. `HaarCodeBlockFrames` binds a positive extent aligned to
+the carrier clock, the model rejects a partial final block, and the typed
+`BlockInnovation` intervention cannot be confused with full band transplant.
+The first scale set is 40, 80, and 160 ms over one continuous four-second target.
+This is still evaluation-only and cannot admit an atlas or runtime donor policy.
+
+Blinding uses a preparation secret outside the participant package. Public
+trial data carries anonymous paths but no correlatable audio hashes. A separate
+key artifact owns both mapping and package manifest. Before listening, a tracked
+contract pins the package-manifest, key, scorer, protocol, study, and preparation
+revision identities; scoring fails if any identity or package file changes.
+Each preparation also owns a unique public ID carried through the response, and
+lossless container randomization prevents direct source-file hash lookup. The
+preparer also rejects overlapping target excerpts, repeated decoded PCM, and
+exact candidate Haar-band reuse across trials, preventing correlations
+available inside the package itself. The
+participant package must cross a custody boundary to a listener without source
+or key access; path renaming is not a security boundary against a same-user
+listener who can compare decoded PCM.
+
+One accepted VAE frame at stride 32 owns an ordered pair of Haar code frames at
+stride 16. Retrieval grains and adapter outputs preserve those pairs as the
+smallest clock-aligned unit. Phase within the carrier frame is not an untyped
+index convention.
+
+=== Causal macro prior
+
+The accepted macro correction remains a reconstruction sidecar. Its attention
+state is shifted by one token, but its local correction basis still reads the
+current fine code. A generative path must therefore be a separate type that
+cannot receive the token it predicts.
+
+The first prior consumes a non-empty sequence of complete 64-frame macro tokens
+and produces a diagonal Gaussian distribution for exactly one following token.
+The prefix must leave room inside the bounded 1,024-token context. Its opaque
+state carries only the last causal attention feature plus output shape and source
+identity; current and future fine codes cannot cross that API. The context is
+minted only by authenticating the exact trained macro checkpoint, including its
+content-addressed weights, and is frozen before a prior can be initialized. Each
+predicted token retains that exact prior-context identity until an explicit
+composition consumes its provenance wrapper.
+
+Sampling is deterministic core logic. The caller supplies one finite,
+shape-checked standardized noise vector bounded to `[-4, 4]`. Prefix and noise
+batches are bounded to 64 before attention or fallible allocation. Prefix
+observation uses incremental cached attention, and the combined batch/token work
+is capped at 8,388,608 score evaluations. There is no hidden random generator or
+ambient seed. Zero noise is exactly the distribution
+mean. Predicted log scale is bounded to `[-7, 2]` before exponentiation. These
+bounds define a safe model surface, not an accepted stochastic objective. The
+prior still requires authenticated persistence, next-token likelihood training,
+autoregressive suffix composition, and matched fidelity, diversity, and
+memorization evidence before it can qualify as a generation mechanism.
+
+=== Direct physical macro output
+
+The code-location, decoded-physical, and deployed one-step objectives all fail
+the deterministic continuation gates. Passing the prediction through the exact
+deployed correction and decoder graph leaves true-prefix normalized error,
+correlation, reconstruction level, and code error effectively unchanged. This
+closes the remaining one-step composition mismatch as the next lever. It does
+not justify rollout training because local true-prefix fidelity remains
+under-scaled.
+
+The next matched arm changes the prior's output representation, not its causal
+context. One four-channel macro code token contains
+`4 bands * 4 code lanes * 64 code frames = 1,024` values and represents 1,024
+waveform samples. The same interval contains
+`4 bands * 256 quarter-rate coefficients = 1,024` normalized physical Haar
+values. A direct physical token can therefore replace the learned code token
+without changing output width, token clock, history, location-head capacity, or
+decision rate.
+
+The direct physical token has these invariants:
+
+. It owns four complete, band-typed normalized Haar signals for exactly 1,024
+  waveform samples. Each band has 256 coefficients per independent audio-channel
+  lane, and all four tensors share one device. Missing, duplicate, reordered,
+  partial, cross-device, or cross-normalization bands are unrepresentable or
+  rejected before tensor execution.
+. Packing to `[batch, 16, 64]` is an internal block layout only. The public type
+  remains a `BandSignalSet`-equivalent physical value, so a code token cannot be
+  passed where a physical token is required merely because the scalar counts
+  match. Diagnostics validate borrowed identity, extent, and device metadata
+  before this internal packing can allocate or execute tensor operations.
+. The prior head is the existing deterministic `64 -> 256 -> 1024` GELU MLP.
+  Its physical-output topology is distinct in configuration, checkpoint,
+  objective, recipe, metric, report, and CLI learning-contract identity.
+. The target is the already-frozen normalized Haar signal, not a fresh analysis
+  or statistic fitted from the evaluation set. Training minimizes the same
+  fixed per-band physical quadratic used by the decoder-mediated arms, with the
+  target detached.
+. Synthesis denormalizes with the authenticated training-only normalization and
+  uses exact Haar synthesis. No learned detail decoder or macro correction may
+  transform the emitted physical token.
+. The frozen causal context continues to observe raw four-channel teacher codes.
+  This holds the accepted history representation and attention weights fixed,
+  isolating output identifiability.
+. Autoregression owns one bounded physical-feedback state minted by the exact
+  authenticated teacher. The state contains the four causal encoder caches and
+  is branded with teacher source, normalization, batch lanes, and prior-context
+  identity. Context, teacher, and prior must also share one device. It cannot
+  cross streams, checkpoint identities, or devices.
+. A fresh feedback state starts empty and is primed by streaming the complete
+  true physical prefix through the encoder once. Each generated physical token
+  is predicted from the raw-code prefix owned by that state, then advances the
+  encoder and appends its raw code as one state transition. No separable feedback
+  step or caller-owned code prefix exists to cross-compose between streams or
+  replay out of order. Independently encoding tokens with reset history is
+  invalid. No correction is applied because the context was trained on raw codes.
+. Reset is idempotent on both unprimed and primed states and discards all four
+  band-local encoder histories. Every prefix and generated chunk is a positive
+  whole macro token, so feedback has no partial block or flush transition. Tests
+  must prove that true-prefix priming followed by token-at-a-time generation is
+  bit-exact with one-shot encoding of the identical concatenated physical
+  sequence, including after repeated reset, and that mismatched source,
+  normalization, device, or batch lanes fail before encoder execution.
+. The macro corrector remains a reconstruction control for true-code baselines.
+  It owns neither direct physical synthesis nor physical-to-code feedback. This
+  exclusion is enforced by capability types rather than an evaluator flag.
+. Batches, prefix extent, attention work, physical target storage, re-encoding
+  work, feedback-cache state, and rollout length retain explicit bounds.
+  The caller declares a positive generated-token budget when minting the stream;
+  priming preflights the complete prefix-plus-rollout extent, aggregate attention
+  work, and physical re-encoding volume. Batch is rejected before bounded cache
+  allocation; usable prefix extent is rejected when priming and before encoder
+  execution. Advancing past the declared budget fails before tensor work.
+  Prediction, synthesis, and feedback have no ambient randomness.
+
+The deployed evaluator now selects its synthesis path from the closed prior
+topology. `deterministic_physical_haar_mlp256_v1` retains the true physical
+prefix, emits each suffix token as a `BandSignalSet`, applies the authenticated
+training normalization's inverse, and performs exact Haar synthesis. Its
+direct-output path uses the teacher only as the source-bound physical-to-code
+feedback capability; emitted tokens never enter the learned decoder or macro
+corrector. The matched identity and macro-context controls retain their existing
+decoder and corrector paths.
+Teacher-forced diagnostics use true raw-code prefixes, while autoregressive
+diagnostics advance one transactional feedback state. Reports persist the CLI
+learning contract and an explicit `direct_physical_haar` synthesis identity.
+
+The matched experiment retains 96 training excerpts, 3,072 one-step examples,
+nine held-out source/block cells, a 160-token true prefix, a 32-token rollout,
+the optimizer, seed, corpus, split, and existing joint gates. Add a physical
+token RMS diagnostic and a re-encoded code RMS diagnostic, but neither replaces
+the audio qualification contract.
+
+The matched direct-output arm did not qualify. Teacher-forced normalized error,
+correlation, and reconstruction level were `0.97255`, `0.17294`, and `0.31381x`;
+the 32-token values were `1.01542`, `-0.01038`, and `0.18050x`. These are
+effectively unchanged from the decoded and deployed-path objectives. Direct
+physical output therefore rejects learned-code ambiguity and downstream
+decoder/corrector composition as the primary bottleneck under this regimen. It
+does not reject deterministic conditional-mean shrinkage.
+
+Do not start with a scalar level plus learned-code shape decomposition. The
+nonlinear learned decoder does not make a code-space norm an exact physical
+level, so scale can still move between the scalar, shape, and decoder response.
+A unit-norm convention would require a silence policy and would test two new
+representations at once. Do not retrain macro attention on physical tokens in
+the first arm; that would change both the causal context and output boundary.
+If direct physical true-prefix fidelity qualifies while autoregression fails,
+bounded rollout becomes the next lever. If direct physical true-prefix fidelity
+still fails, as it did in the matched arm, do not select rollout. First measure
+target-informed oracle per-band gain and shape ablations on the frozen
+teacher-forced outputs. Any later level-shape representation must make the
+decomposition identifiable by construction, such as nonnegative gain times
+unit-RMS shape, and must retain the same qualification gates.
+
+The frozen-checkpoint oracle diagnostic follows the prospective representation's
+token clock. For each generated token and Haar band, it pools both audio-channel
+lanes, fits the closed-form nonnegative least-squares gain, and applies that one
+gain to both lanes. It also scores two complementary decompositions: predicted
+per-band RMS with target-informed unit-RMS shape, and target-informed per-band
+RMS with predicted unit-RMS shape. A zero-energy side has no unit-RMS shape and
+therefore maps to zero; the report counts zero target and prediction tokens per
+band so this total convention cannot silently look informative. Target-derived
+gains and shapes exist only in the evaluation report and named diagnostic
+controls. They do not enter the model, context, feedback state, qualification
+gates, checkpoint, or recipe.
+
+The completed oracle selects a gain-times-unit-RMS-shape representation as the
+next true-prefix arm. Predicted gain with oracle shape reaches normalized error
+`0.75493` and correlation `0.85470` while retaining the `0.31219x`
+reconstruction-level deficit. Oracle gain with predicted shape reaches
+`1.00143x` level and retains `0.17937` correlation, but normalized error worsens
+to `1.22794`. Per-token nonnegative least-squares band gain reaches `0.90269`
+error and `0.28851` correlation but only `0.29639x` level. Scale and shape are
+therefore independently disqualifying; neither a scalar rescale nor rollout is
+the next lever.
+
+The selected factorization is defined in denormalized physical Haar space. A
+normalized coefficient includes an affine per-band mean and scale, so factoring
+the normalized tensor would not make physical level identifiable. For each
+macro token and Haar band, the model emits exactly one positive gain shared by
+all audio lanes and one signed shape whose RMS over all audio lanes and 256 band
+frames is exactly one. Their product is the only constructor for a factorized
+physical token. The authenticated training normalization converts that token to
+the normalized `BandSignalSet` required by physical-to-code feedback; synthesis
+consumes the physical token directly.
+
+The factorization has these totality and resource invariants:
+
+. Four typed gain maxima are derived only from the authenticated training
+  normalization as `abs(mean) + 8 * scale`, then canonicalized to the finite
+  positive `f32` value used by the model. The fixed eight-standard-deviation
+  radius is topology identity, not a corpus-fit hyperparameter. The complete
+  frozen training corpus is denormalized on the host and every per-token,
+  per-band RMS is pooled over audio lanes and frames before device allocation.
+  A target outside the model-scalar representable interval rejects the arm before
+  optimization.
+. The topology admits at most 64 audio lanes and exactly 256 frames per band.
+  Any unit-RMS shape coefficient is therefore at most
+  `sqrt(64 * 256) = 128` in magnitude. Bound construction rejects a training
+  normalization unless `maximum * 129` remains finite in `f32`; the extra unit
+  is a rounding margin. It also proves
+  `(maximum * 129 + abs(mean)) / scale` is finite in `f32`. Private fields ensure
+  only values governed by that proof can reach normalization. Every legal
+  physical and normalized composition is therefore finite rather than merely
+  each factor in isolation.
+. Each band gain uses a machine-epsilon-inset sigmoid interval. The head predicts
+  one logit per audio lane. Pooling divides each band by its maximum absolute
+  logit, averages values bounded to `[-1, 1]`, clamps the normalized mean for
+  rounding, then restores the maximum. Finite extreme values therefore cannot
+  overflow an intermediate reduction; call the restored value `pooled_logit`.
+  If `e` is `f32::EPSILON`, the fraction is
+  `e + (1 - 2e) * sigmoid(pooled_logit)`, and gain is that fraction times the
+  ceiling. This closed representable interval excludes zero and the ceiling even
+  when `f32` sigmoid saturates. Corpus preflight admits only target RMS in the
+  exact same interval.
+. Each raw band shape is normalized by one RMS pooled over audio lanes and
+  frames. Raw RMS above `1e-6` divides normally. At or below that fixed threshold,
+  a canonical lane-symmetric shape places `sqrt(256)` in the first frame of each
+  lane and zero elsewhere. The fallback has unit pooled RMS, contains no learned
+  or target scale, and makes zero raw output total without representing silence
+  as an arbitrary direction. Max-absolute-value prescaling prevents the RMS
+  reduction itself from overflowing for extreme finite logits. Public raw-factor
+  constructors require `DType::F32` before any mixed-tensor operation, are
+  asynchronous, and batch each complete factor boundary into one fallible device
+  read before minting the validated factor types.
+. Gain-output weights start at zero. Each band bias inverts the epsilon-inset
+  mapping at `scale / maximum`, so a fresh head emits one training standard
+  deviation while receiving a nonzero gain gradient. The existing randomly initialized
+  `64 -> 256 -> 1024` shape MLP remains nonzero and therefore avoids relying on
+  the canonical fallback during ordinary initialization.
+. The gain projection shares the existing 256-value hidden state and adds only
+  `256 * 4 + 4 = 1,028` learned scalars. This exact capacity delta is part of the
+  matched report. Context width, shape-head width, token geometry, history, and
+  decision clock do not change.
+. The new topology and objective identities are
+  `deterministic_factorized_physical_haar_mlp256_v1` and
+  `factorized_physical_haar_mse_v1`. Only the composed physical coefficient MSE
+  is optimized. Per-band gain error and unit-shape cosine are detached
+  diagnostics, not auxiliary objectives, so the arm changes representation
+  without introducing a second loss tradeoff.
+. Gain bounds carry the normalization fingerprint and are not deserializable as
+  caller-authored authority. Shape, gain, composed physical token, and normalized
+  feedback token remain distinct types. Composition validates normalization,
+  token extent, lane count, frames, and device before tensor execution.
+
+The model and training boundary implements this contract under macro-prior
+sidecar schema 7. The factorized topology reuses the direct-physical shape MLP
+initialization exactly and adds a zero-weight four-value projection from its
+shared hidden state. Its private bias is derived from authenticated gain bounds,
+so a fresh checkpoint emits one training scale per band. Public raw-factor
+constructors retain asynchronous finite-value validation; the fixed model head
+uses separate crate-private constructors because its projection types already
+establish dtype and geometry and training must not add device readbacks. Only
+the composed token crosses into `FactorizedPhysicalHaarMse`. The trainer rejects
+the entire frozen corpus if any target gain is outside the identical model range,
+then reports detached per-band gain MSE and unit-shape cosine beside the composed
+physical objective. Schemas 1 through 6 retain their closed historical topology
+and objective vocabularies during migration.
+
+Inference preserves the same ownership split. Teacher-forced factorized output
+is composed and normalized once, then diagnosed against the exact normalized
+target. Autoregression owns the existing source-bound streaming encoder state;
+one transition composes the factorized prediction, normalizes it with the
+context-owned artifact, encodes and appends it transactionally, and returns the
+original denormalized token for exact Haar synthesis. A failed direct/factorized
+topology choice cannot commit encoder or prefix state. Reports identify this as
+the separate `factorized_physical_haar` synthesis path, and the original
+target-informed oracle remains restricted to direct-physical checkpoints.
+
+The matched acceptance contract remains the direct-physical arm's nine held-out
+source/block cells. Both true-prefix and 32-token controls must reach normalized
+residual error below `0.95`, residual correlation at least `0.1`, and
+reconstruction RMS at least `0.5x`. The corpus, split, 3,072 optimizer steps,
+learning rate, seed, 160-token minimum prefix, 32-token rollout, feedback path,
+synthesis path, and report denominators remain fixed. Failure under true-prefix
+conditioning rejects the factorization without a rollout or bound sweep.
+
+The matched factorized arm failed that local gate. Teacher-forced normalized
+error, correlation, and reconstruction level were `0.99240`, `0.07328`, and
+`0.11101x`; the 32-token values were `1.00146`, `0.01185`, and `0.07235x`.
+Relative to monolithic direct physical output, the factorized true-prefix level
+fell from `0.31381x` and correlation fell from `0.17294`, while code-space error
+remained effectively unchanged. Explicit gain-shape ownership therefore does
+not make the target predictable from the frozen context under deterministic
+physical MSE at this budget. Do not add rollout training, bound sweeps, head
+capacity, or more steps. The next architecture decision must choose explicitly
+among a new causal information source, a stochastic target, and retrieval;
+those directions change different capability and product boundaries.
+
+=== Stochastic physical continuation boundary
+
+Select a stochastic conditional target. Retrieval is not an open first branch:
+the completed Haar ladder either transported donor identity or produced an
+effectively identity-like noise change, and it closed without an atlas or
+runtime search policy. A new deterministic causal observation is also not the
+next control. The authenticated four-channel codes reconstruct the held-out
+prefix near their accepted ceiling, while pointwise, causal-history, nonlinear,
+direct-physical, and factorized deterministic paths all fail to predict the
+next local contribution. No missing exogenous signal is available during
+autonomous continuation. Changing the observation path now would choose another
+deterministic representation without evidence that information loss, rather
+than one-to-many continuation, is dominant.
+
+The first stochastic arm is an implicit one-token generator in normalized
+physical Haar space. Its topology and objective identities are
+`stochastic_physical_haar_energy_mlp256_v1` and
+`physical_haar_energy_score_v1`. It retains the frozen raw-code context, token
+clock, corpus, split, optimizer, and 3,072-step budget. It does not reuse the
+factorized gain head, learned decoder, macro corrector, target-derived oracle,
+or retrieval artifact.
+
+The model boundary has these invariants:
+
+. One `HaarMacroInnovation` contains exactly 64 finite standardized values per
+  batch lane, each within `[-4, 4]`. Construction validates the positive bounded
+  batch and complete extent before device allocation. Innovation is explicit
+  caller-owned input, not backend-global randomness.
+. `haar_macro_innovation_chacha12_rand_chacha_0_9_0_rand_core_0_9_5_rand_distr_0_5_1_normal_f32_clamp_v1`
+  is the only draw policy. It
+  uses `rand_chacha 0.9.0` `ChaCha12Rng`, initialized by `rand_core 0.9.5`
+  `SeedableRng::seed_from_u64`; samples `f32` through `rand_distr 0.5.1`
+  `StandardNormal`; then applies `f32::clamp(-4.0, 4.0)`. Values are drawn in
+  batch-major, coordinate-minor order. Training draws sample one completely,
+  then sample two, from one stream. Evaluation creates one stream per declared
+  seed and advances it token by token. The policy name, crate versions, seed,
+  coordinate order, and draws-per-token are recipe and checkpoint identity. All
+  four RNG crates are exact dependency pins, and a fixed-seed golden bit vector
+  protects the serialized policy from implementation drift.
+. The existing `64 -> 256 -> 1024` direct-physical head remains the zero-
+  innovation path. One bias-free `64 -> 256` projection adds innovation at the
+  hidden preactivation, for exactly 16,384 new parameters. A bias would create
+  a second deterministic offset and is forbidden. The nonlinear generator can
+  represent cross-coordinate dependence through its shared hidden state.
+. Output coefficients use `8 * tanh(raw / 8)`. Rounded endpoints are clamped to
+  the adjacent interior `f32` value, giving the fixed open normalized interval
+  `(-8, 8)` before the existing authenticated denormalization and exact Haar
+  synthesis. Corpus preflight must prove every target lies strictly inside the
+  same representable interval. The cap is topology identity, not a run-time
+  sampling parameter.
+. A stochastic prediction can emit a sample only after consuming an innovation
+  with matching batch and device geometry. It has no `mean`, `location`, or
+  caller-supplied scale API. Zero innovation is a named diagnostic sample, not a
+  claim about the distribution mean.
+. Training owns a seeded host RNG and draws two independent innovations before
+  each step. It stages clones of the stream, model, and optimizer, then installs
+  all three only after metric validation, backpropagation, the optimizer update,
+  explicit backend synchronization, and finite staged-parameter and Adam-state
+  validation. Every explicit validation readback in sampling and training uses
+  Burn's fallible API and maps execution failure into the model or training
+  error layer. Learning rates must also be representable as finite nonzero
+  `f32`. A rejected batch, sample failure, numeric failure, or asynchronous
+  device failure therefore changes none of the committed training state.
+  Checkpoint and recipe identity bind the seed and objective profile; the
+  objective profile fixes the draw policy.
+. `HaarMacroPriorTrainer` owns Adam concretely. The former public optimizer type
+  parameter is removed intentionally: stochastic commit validation must inspect
+  the exact staged Adam moments, and an arbitrary optimizer would make that
+  safety property conventional rather than enforced.
+
+For physical coefficients `a` and `b`, distance is
+`d(a, b) = sqrt(mean((a - b)^2) + 1e-12) - 1e-6`. The fixed physical-unit
+smoothing floor makes `d(a, a) = 0` with a zero gradient, including when the
+two generated samples coincide. For this distance, the two-sample loss is
+`0.5 * (d(x1, y) + d(x2, y)) - 0.5 * d(x1, x2)`. Distance pools both audio
+lanes and all four denormalized Haar bands over one token. The first term is
+target fidelity and the second is the repulsive term required by the energy
+score. Squared distance is forbidden because it collapses the distributional
+objective back toward a location estimate. Reports name
+`target_distance = 0.5 * (d(x1, y) + d(x2, y))`,
+`repulsive_distance = 0.5 * d(x1, x2)`, and
+`repulsion_to_target_ratio = repulsive_distance /
+max(target_distance, 1e-12)`. The fixed physical-unit `1e-12` denominator floor
+makes the diagnostic total when samples and target coincide. Both distance terms
+remain attached to optimization; the ratio is diagnostic only.
+
+Corpus preflight validates every selected normalized target coefficient before
+backend dispatch. Values must be finite and strictly inside `(-8, 8)`, with
+band, lane, and frame reported on failure. Distance evaluation squares bounded
+normalized differences first, averages each band, applies that band's squared
+physical scale divided by four, then sums the four band terms. This order keeps
+the intermediate square bounded while preserving the pooled denormalized
+physical distance.
+
+Held-out evaluation uses eight fixed, distinct seeds per true prefix and the
+unbiased ensemble energy-score estimator. It compares the stochastic arm with
+the frozen monolithic direct-physical checkpoint on the same 288 held-out token
+instances and bootstraps whole source/block cells, never individual
+coefficients. Qualification requires the paired 95% upper confidence bound for
+the stochastic-minus-deterministic score to be below zero, all samples finite,
+and sampled waveform RMS bounded by the predeclared physical output cap. Report
+sample-to-target distance and pairwise diversity separately. Best-of-N,
+target-selected seeds, and single-sample correlation are diagnostics only and
+cannot qualify the model. The 32-token seeded rollouts remain a bounded safety
+and drift control, but rollout training remains excluded unless the true-prefix
+distribution qualifies.
+
+The evaluator realizes this as a separate
+`HaarMacroPriorPhysicalEvaluation` capability. It carries only paired seeded
+true-prefix and autoregressive samples, direct-checkpoint controls, and per-token
+energy components. It cannot expose either deterministic or teacher-forced
+means. Training and inference construct the same model-owned
+`HaarMacroInnovationStream`; the train crate no longer owns a second draw-policy
+implementation. Each evaluation seed starts two streams with the same token-wise
+innovation sequence, one for true-prefix sampling and one for generated physical
+feedback. The complete eight-seed request preflights aggregate attention and
+re-encoding work before execution. The CLI requires the exact direct-physical
+checkpoint and recipe only for this topology, records both identities and the
+draw policy, and reports cell-blocked confidence intervals plus the derived
+orthonormal-Haar waveform RMS cap.
+
+==== Versioned stochastic output support
+
+The schema-8 arm failed before training because its complete frozen corpus does
+not fit the topology's open `(-8, 8)` support. The 96-window scan found 10,837
+finite violations and no non-finite values. The maximum absolute normalized
+coefficient was `31.318995`; a cap of `32` would leave only about `2.2%` margin.
+Schema 8 therefore retains `8 * tanh(raw / 8)` unchanged and remains rejected.
+
+The matched follow-up is
+`stochastic_physical_haar_energy_mlp256_cap64_v1` under sidecar schema 9. It
+uses `64 * tanh(raw / 64)`, clamps rounded endpoints to the adjacent interior
+`f32`, and preflights the same corpus against open `(-64, 64)` support. `32` is
+the next power of two above the observed maximum but leaves only about `2.2%`
+margin. The following power, `64`, provides about `2.04x` headroom without
+changing normalization. The authenticated topology selects the
+support used by model output, corpus validation, and the waveform RMS safety
+cap; callers cannot supply or override it at runtime.
+
+No other experimental variable changes. The frozen context, head geometry,
+innovation projection, energy-score objective, RNG policy, corpus, split,
+optimizer, seed, step budget, direct baseline, evaluation seeds, bootstrap, and
+qualification gates remain fixed. Either stochastic topology may be loaded,
+but schema 8 has a closed vocabulary and cannot carry the cap-64 identity.
+
+The committed schema-9 WGPU arm completed all 3,072 finite steps and qualified.
+Its true-prefix unbiased energy score was `0.15343`, versus `0.20023` for the
+authenticated direct-physical checkpoint. The paired stochastic-minus-direct
+estimate was `-0.04680`, with a cell-blocked 95% interval of
+`[-0.06000, -0.03219]`. Every sample was finite, and maximum suffix RMS
+`0.27063` remained below the topology-derived `14.28882` cap. The
+autoregressive score improved diagnostically from `0.21024` to `0.15969`.
+
+This accepts the cap-64 stochastic generator as a distributionally qualified
+continuation model under the frozen context and budget. It does not turn any
+single seed into a point estimate or establish perceptual quality. The next
+boundary is a blinded fixed-preview listening and integration decision before
+user-facing promotion or rollout-training changes.
+
+==== Lag-localized stochastic objective
+
+The blinded review rejected every cap-64 stochastic suffix as heavy static.
+The authenticated follow-up localized the same signature to true-prefix
+one-step samples on both the exact training population and held-out contexts.
+Relative to the four-channel identity, spectral flatness was `47.77x` and
+`62.73x`, zero-crossing rate was `3.65x` and `3.96x`, and bounded-lag absolute
+autocorrelation was `0.42x` and `0.37x`, respectively. Feedback barely changed
+the generated medians. Persistent stochastic state and rollout training do not
+target this stage-localized evidence.
+
+The smallest falsifiable next arm therefore changes only the scoring rule. The
+pooled physical energy score remains intact, including its two-sample law and
+metrics. The new `physical_haar_energy_variogram_score_v1` objective adds an
+order-one variogram score after authenticated denormalization and exact Haar
+synthesis, following the dependence-sensitive construction in
+link:https://doi.org/10.1175/MWR-D-14-00269.1[Scheuerer and Hamill (2015)]. It is
+valid only with
+`stochastic_physical_haar_energy_mlp256_cap64_v1`; sidecar schema 10 closes the
+new objective vocabulary while schema 9 remains readable and cannot claim it.
+Topology, output support, innovation law, context, corpus, optimizer, and step
+budget remain fixed.
+
+Let `y`, `x1`, and `x2` be the target and two sampled residual waveforms. Let
+`s = sqrt(mean_b(scale_b^2))`, derived from the authenticated four-band
+normalization, and let `H = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]`. For each
+lag `h`, define `delta_h(x)[t] = abs(x[t] - x[t-h]) / s`. The added score is
+
+`V = sum_(h in H) h^-1 mean((delta_h(y) - delta_h(x1)) *
+(delta_h(y) - delta_h(x2))) / sum_(h in H) h^-1`.
+
+The optimized loss is `energy_score + s * V`. The fixed scale gives the added
+term the same physical amplitude unit as the energy distance without exposing a
+run-time weight. Log-spaced lags cover local roughness through half a token;
+inverse-lag weights keep the objective centered on the short-range dependence
+that distinguishes waveform structure from static-like output. The score uses
+the same independent sampled pair as the energy score. The cross-product is an
+unbiased estimator of squared error in the forecast's expected increment; a
+squared two-sample mean would add half the forecast variance and reward
+collapse. The estimator can be negative for one sampled pair even though its
+expectation is nonnegative. It adds neither RNG draws nor hidden stochastic
+state. Reports retain the base energy components and name the total,
+dimensionless variogram, and physical-unit contribution separately.
+
+Acceptance is ordered and fixed before training. First evaluate true-prefix
+one-step output over the same nine training cells, nine held-out cells, eight
+seeds, and 32-token suffixes as the diagnosis. In each population, every median
+ratio to its matched identity must be on the non-noise side of the existing
+closed thresholds: spectral flatness below `20.0x`, zero-crossing rate below
+`1.75x`, and maximum absolute autocorrelation over lags 32 through 2,048 above
+`0.80x`. The held-out paired 95% upper confidence bound for physical energy
+score minus the authenticated direct baseline must also remain below zero, and
+the true-prefix RMS-cap checks must pass. Non-finite audio is unrepresentable as
+`Pcm`; numerical invalidity is a hard evaluation failure rather than a scored
+gate result. A failure stops the arm; do not inspect feedback output to rescue
+it. Path-specific RMS is checked before preview diagnostics. Finite generated
+PCM that is effectively silent or constant is an anti-noise rejection, while
+the same condition in the matched identity control invalidates the gate.
+
+Only after both one-step populations pass, apply the same three anti-noise
+thresholds and RMS checks to physical-feedback rollouts as a separate
+stability gate. Listening remains a later blinded decision. Do not tune lags,
+weights, support, seeds, capacity, corpus, or rollout exposure from this arm.
+The tracked launcher and ordered analyzer are specified in
+link:../../experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-variogram-mlp256-cap64/README.adoc[the matched variogram arm].
+
+The arm is rejected at its first ordered gate. Training clears all three
+anti-noise ratios. Held-out flatness improves from `62.73x` to `12.38x` and
+bounded-lag autocorrelation from `0.37x` to `0.85x`, but zero crossing is
+`1.75718x` against the strict `< 1.75x` threshold. The held-out energy-score
+interval and both true-prefix RMS checks pass. The analyzer therefore records
+`one_step_rejected` and does not inspect feedback WAVs. The preserved execution
+and recovered analyzer evidence are pinned in
+link:../../experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-variogram-mlp256-cap64/RESULT.adoc[`RESULT.adoc`].
+Do not loosen the threshold or tune the variogram policy against this near
+miss; choosing the next stochastic intervention is a new architecture boundary.
+
+==== First-difference distribution score
+
+The variogram arm materially improved every diagnosed noise axis and failed only
+held-out zero crossing. That result favors a second objective-only control over
+cross-token state, capacity, or a wider generator: persistent state does not
+target the ordered true-prefix gate, and extra capacity is not supported by a
+training population that already passes.
+
+The next arm keeps the cap-64 topology, innovation law, context, corpus,
+optimizer, budget, and physical energy score fixed. The new
+`physical_haar_energy_first_difference_score_v1` objective adds an energy score
+over signed adjacent-sample differences. For a waveform with `n` samples, define
+
+`D(x)[t] = 0.5 sqrt((n - 1) / n) (x[t + 1] - x[t])`.
+
+The scale is derived from the first-difference operator's spectral bound. It
+makes `D` non-expansive from waveform RMS over `n` samples to difference RMS
+over `n - 1` samples, so the added distance retains physical amplitude units
+without an exposed weight. For target `y` and the existing independent samples
+`x1`, `x2`, the added two-sample estimator is
+
+`0.5 d(D(x1), D(y)) + 0.5 d(D(x2), D(y)) - 0.5 d(D(x1), D(x2))`,
+
+where `d` is the same smoothed RMS form used by the physical energy distance.
+The induced semimetric is of negative type. Adding it to the physical-Haar
+semimetric therefore retains a proper energy score, while the physical term
+still identifies constant offsets discarded by `D`. Signed differences score
+the local derivative distribution rather than only the expected absolute
+increment fitted by the rejected variogram term.
+
+Sidecar schema 11 owns the new objective vocabulary. Schema 10 migrates the
+closed variogram vocabulary and cannot claim the first-difference objective.
+The runtime reuses the exact two innovation draws and reports the derivative
+target distance, repulsive distance, score, and repulsion ratio independently
+from the base physical energy components.
+
+The matched arm retains the variogram experiment's ordered gates. It evaluates
+the exact training and held-out populations first, requires the same three
+anti-noise ratios, held-out direct-baseline energy interval, and path-local RMS
+checks, and reads physical-feedback previews only after both one-step
+populations pass. Thresholds and the derivative normalization are fixed before
+training. The tracked definition is
+link:../../experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-first-difference-mlp256-cap64/README.adoc[the first-difference arm].
+
+The arm is rejected at the first ordered gate. Training ratios are `23.90696x`
+flatness, `2.35900x` zero crossing, and `0.74290x` bounded-lag autocorrelation;
+held-out ratios are `31.43232x`, `2.57051x`, and `0.64098x`. Both populations
+therefore fail all three anti-noise checks while passing their path-local RMS
+caps. The held-out physical energy score remains qualified at `0.15375` versus
+the direct baseline's `0.20023`, with a paired 95% interval of
+`[-0.05809, -0.03358]`.
+
+The analyzer records `one_step_rejected` and does not inspect feedback WAVs.
+The first-difference arm improves every noise axis over the original cap-64
+objective but is materially worse than the variogram arm, including a new
+training-population failure. This rejects the fixed objective rather than
+supporting a normalization, threshold, capacity, corpus, or rollout sweep. The
+authenticated evidence is pinned in
+link:../../experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-first-difference-mlp256-cap64/RESULT.adoc[`RESULT.adoc`].
+Selecting the next intervention is an architecture boundary around stochastic
+parameterization or representation of local waveform structure.
+
+==== Local-excitation stochastic parameterization
+
+The next arm changes stochastic parameterization rather than adding a third
+local-dependence objective. The variogram arm is the strongest tested objective:
+it passes every training-population gate and misses only the held-out
+zero-crossing threshold. The first-difference arm shows that another fixed score
+can instead regress all three axes. Neither result supports changing the corpus,
+capacity budget, support, seed policy, rollout exposure, or gate thresholds.
+
+The selected schema-12 topology is
+`stochastic_physical_haar_local_innovation_mlp256_cap64_v1`. It retains the
+existing 64-value innovation law and cap-64 physical output. Context is projected
+through the existing `64 -> 256 -> 1024` MLP to one dense center. A distinct
+bias-free causal filter maps innovation as a packed 64-frame sequence through
+`1 -> 32 -> 32 -> 16` channels with kernel width `5` and dilations
+`[1, 4, 16]`. Its `7,840` weights cover the complete token's dyadic local scales
+while reducing the prior arm's `16,384`-weight global innovation projection.
+The filtered excitation is added to the context center before the unchanged
+support bound.
+
+The type-level topology choice fixes which stochastic path exists. The local
+state cannot own the legacy dense innovation projection, and the legacy state
+cannot own the local filter. Every local convolution is bias-free, so zero
+innovation produces exactly the context-owned center and the excitation branch
+cannot synthesize an input-independent waveform. Causal padding makes a frame's
+excitation independent of future innovation coordinates. The caller-owned
+innovation type, draw order, source branding, finite checks, physical feedback,
+and sample-only public API remain unchanged.
+
+The arm is paired only with `physical_haar_energy_variogram_score_v1`. This
+holds the strongest objective fixed and tests whether a stationary local
+excitation bias supplies the dependence structure the global hidden injection
+failed to learn. It does not claim that context-independent excitation is the
+final generator. Failure would close this low-rank filtered-excitation control
+and move the next boundary to context-conditioned local filters or a different
+within-token representation. Success still requires the existing ordered
+training and held-out one-step gates before feedback can be inspected.
+
+The matched tracked definition is
+link:../../experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-variogram-local-innovation-mlp256-cap64/README.adoc[the local-innovation variogram arm].
+
+==== Objective temporal qualification profile
+
+Automated diagnostics may reject candidates before listening, but they do not
+promote one. A direct generative-audio comparison found existing objective
+metrics insufficient and observed rankings that disagreed with listeners
+(link:https://archives.ismir.net/ismir2022/paper/000103.pdf[Vinay and Lerch,
+ISMIR 2022]). Fréchet Audio Distance is additionally embedding- and
+reference-dependent even when human ratings exist
+(link:https://eurasip.org/Proceedings/Eusipco/Eusipco2024/pdfs/0000056.pdf[Tailleur
+et al., EUSIPCO 2024]). Helena therefore retains blinded listening as the only
+perceptual promotion boundary.
+
+The bounded pre-listening profile reuses authenticated cap-64 WAV evidence and
+reports orthogonal failure axes: per-token RMS-normalized first differences,
+matched identity ratios, DC offset, peak amplitude, PCM endpoint fraction, and
+degenerate-token counts. These are engineering diagnostics, not validated
+human-correlated scores. They remain separate from the training loss and from
+the closed flatness, zero-crossing, autocorrelation, RMS, and energy-score gate;
+there is no composite score or `passes` field. This avoids optimizing directly
+against a diagnostic and preserves the existing decision vocabulary.
+
+All work is bounded by the exact ordered three-source by three-block grid, eight
+seeds, two channels, 32 tokens, authenticated digests, and one-megabyte preview
+cap. Token comparisons are paired with the exact identity cell before
+aggregation. Long-form drift, seams, and recurrence require a longer generated
+horizon and are not inferred from the current 0.683-second suffix.
+
+=== Generative tokenization reassessment
+
+The accepted four-channel detail code is a reconstruction representation, not a
+qualified generative token. Per audio lane, one code frame contains 16 values
+and represents 16 waveform samples. A macro record therefore contains 1,024
+continuous values for 1,024 waveform samples. The record changes clock and
+layout, but it does not reduce scalar rate. Calling it a token must not imply a
+compact vocabulary, an information bottleneck, or next-token predictability.
+
+The current prior compounds that mismatch. Macro attention projects each
+1,024-value record to 64 context features, independently for each audio lane,
+and the prior expands the final feature through a `64 -> 256 -> 1024` head. One
+decision covers 1,024 samples, or 21.33 ms at 48 kHz, but still owns every
+phase-complete output value in that interval. The model has no representation
+for a predictable coarse state distinct from conditionally uncertain local
+detail, and no joint stereo token that can own inter-channel structure.
+
+The evidence separates reconstruction sufficiency from generative suitability:
+
+* The authenticated four-channel teacher reconstructs held-out audio at
+  normalized residual error `0.073173` and correlation `0.992918`.
+* Macro attention improves the same identity path only from `0.090699` to
+  `0.088641` normalized error. It is a reconstruction correction and cannot be
+  reused by a generator because its fine path reads the current token.
+* Learned-code, decoded-physical, deployed-path, direct-physical, and
+  factorized deterministic priors all fail local continuation. Direct physical
+  Haar output rules out the learned decoder and learned-code ambiguity as the
+  sole cause under the fixed regimen.
+* The stochastic noise signature is present under a true prefix on both the
+  training and held-out populations. Autoregressive exposure is therefore not
+  the initial defect.
+* The retained blind public-package triage finds 48 of 57 trials noise-like,
+  six copy-like, three relative-level collapses, and no attention candidate.
+  This is diagnostic evidence, not a perceptual score.
+
+The data budget is also insufficient for a capacity claim. The prior saw 96
+four-second excerpts, each expanded into 32 suffix targets, for exactly 3,072
+examples and one optimizer epoch. More epochs might reduce optimization error,
+but they would not establish that a phase-complete one-value-per-sample target
+is the right generative interface. Do not spend another WGPU run on the current
+macro-token output before measuring that interface directly.
+
+The report-only tokenization and predictability profile is implemented in
+link:../../experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-mlp256-cap64/tokenization_profile.py[`tokenization_profile.py`].
+It retains the authenticated split and source provenance and fits every learned
+transform on training intervals only. Candidate dimensions are explicit closed
+configuration: `8`, `16`, `32`, `64`, and `128` continuous values per
+1,024-sample lane. At each matched scalar budget, the profile distinguishes an
+`IndependentLaneToken` from a `JointStereoToken`; a reshape cannot change that
+ownership. A candidate is evaluated as three distinct contracts:
+
+. *Reconstruction sufficiency*: decode the true candidate token and report
+  held-out waveform, first-difference, per-Haar-band, envelope, and stereo
+  errors. This is an oracle rate-distortion measurement, not generation.
+. *Causal predictability*: predict the next candidate token from the true
+  immediately preceding token with fixed mean, previous-token, and regularized
+  linear baselines. Compare true continuity with source-preserving shuffled
+  excerpts and report predictable variance by coordinate and band. Undefined
+  and degenerate cases remain explicit. This is a one-token floor, not a
+  conclusion about longer bounded history.
+. *Innovation remainder*: decode the target component not explained by the
+  accepted deterministic baseline and characterize its energy, spectrum,
+  first differences, and envelope modulation. Do not name this remainder
+  `noise` or give it a stochastic model until those measurements justify the
+  ownership claim.
+
+A NumPy-`1.26.2` read-only replay confirms a rate-distortion opportunity without
+qualifying a token. The independent-lane 32-, 64-, and 128-dimensional candidates
+reach median held-out oracle correlations `0.93198`, `0.97472`, and `0.99297` at
+`32x`, `16x`, and `8x` scalar compression. The one-token ridge floor peaks at
+median held-out correlation `0.25872` for 32 dimensions, versus approximately
+zero for its source-preserving shuffled control, but every candidate retains
+median waveform error at least `1.00384`. Compact reconstruction is feasible;
+useful causal prediction has not been shown. The one-token result does not rule
+out longer bounded history.
+
+Predeclare reconstruction and true-prefix-versus-shuffled thresholds before the
+profile can select a candidate. A representation that reconstructs well but has
+no held-out prefix advantage remains a codec, not a temporal token. A compact
+predictable component may later become a `PredictableToken`, while the remainder
+uses a separate typed target and clock. Do not expose a single untyped tensor
+that lets either component cross the other's objective or synthesis path.
+
+The next generative boundary is over learned continuous latents, not another
+grouping of phase-complete waveform or Haar values. Preserve the ordered
+`[frames, latent_dim]` field through block formation so downstream temporal
+convolutions can shape a correlated latent innovation. Decode that field through
+the frozen synthesis path; use multi-resolution FFTs to supervise and evaluate
+the resulting waveform rather than treating Fourier bins as token coordinates.
+This retires direct phase-complete macro output as the target architecture while
+retaining it as negative evidence and a reproducible baseline.
+
+The predeclared bounded-history floor is implemented separately in
+link:../../experiments/synth12-latent-bounded-history/README.adoc[`synth12-latent-bounded-history`].
+It consumes authenticated exported continuous latents, derives their width and
+clock from the sidecars, and compares fixed `1`, `2`, `4`, `8`, `16`, and `32`
+frame histories on one matched target denominator. Normalization and ridge
+weights fit only on training frames. Held-out true-prefix inputs are compared
+with the one-frame ridge floor and a source-preserving shuffled-sequence input
+under the same frozen weights. Advancement requires a strictly positive longer-
+history advantage over both controls overall and for every held-out source.
+
+That condition is deliberately only a causal-information floor. The bound codec
+evidence must independently have passed reconstruction, spectral,
+responsiveness, stability, and full/stream-equivalence gates. The report has no
+`passes` or selected-history field and cannot choose a block size, model, or
+objective. The existing raw-wave PCA profile remains frozen negative evidence
+and is not extended with more history.
+
+This sequence follows the product's continuous-control decision. Discrete RVQ
+remains deferred; vocabulary size is not the first variable when the existing
+continuous block has not passed a predictability contract. AudioLM likewise
+uses different token streams for long-term structure and acoustic synthesis
+(link:https://arxiv.org/abs/2209.03143[AudioLM]), while modern codec work makes
+compression an explicit tokenizer objective rather than equating framing with
+tokenization (link:https://arxiv.org/abs/2107.03312[SoundStream],
+link:https://arxiv.org/abs/2306.06546[Improved RVQGAN], and
+link:https://arxiv.org/abs/2408.16532[WavTokenizer]). Those systems operate at
+far larger model and corpus scales and do not qualify a Helena representation.
+
+=== Scaling the training corpus beyond one recording
+
+Same-recording mismatch is one diagnostic stratum, not a production retrieval
+policy. A ten-hour training corpus sampled as 0.25-second grains with a
+0.125-second hop contains about 288,000 candidate grains. That scale permits a
+compact offline atlas and bounded exact-search experiments before selecting an
+approximate-nearest-neighbor dependency. Indexing every stride-32 carrier frame
+would create tens of millions of items and is not the first experiment.
+
+Corpus provenance is hierarchical: source, acquisition session, recording or
+take, immutable split region, then grain. Distinct files from one session may
+share performer, room, microphones, mastering, or derivative material and cannot
+be assumed independent. Split assignment occurs above segmentation and groups
+known alternate takes, edits, and masters before any descriptor is fitted.
+
+Each atlas entry binds a typed recording, immutable split region, source-frame
+interval, source and session identity, checkpoint identity, ordered code-frame
+pair range, carrier-only descriptor, and optional donor-side summary. Code
+storage remains content-addressed and separate from the search index. The query
+must use only information available at generation time; target residual energy,
+target Haar code, or descriptors derived from either are leakage.
+
+Candidate selection is hierarchical:
+
+. Enforce provenance, training partition, embargo, channel layout, and clock
+  alignment as hard filters.
+. Select a declared donor stratum: distant same-recording, different-recording,
+  or source-diverse cross-recording.
+. Rank compatible carrier descriptors within that stratum.
+. Apply seeded top-`k` sampling and continuity-aware sequence selection.
+
+Evaluation reports each stratum separately. It includes random same-recording,
+carrier-matched same-recording, random cross-recording, carrier-matched
+cross-recording, same-session different-take, same-source different-session,
+fixed-lag, and source-diverse retrieval. Validation and test queries may retrieve
+only training donors. A donor manifest records every selected interval so exact
+reuse, concentration on one recording, and nearest decoded-waveform copying can
+be audited.
+
+Exact reconstruction, carrier adherence, perceptual plausibility, diversity,
+and memorization are separate axes. The first bounded study uses aligned
+waveform and multiresolution spectral error for fidelity; low-band, onset, and
+envelope drift for carrier adherence; labeled listening previews for
+plausibility; pairwise distance and donor entropy for diversity; and nearest
+donor-code and waveform distances for memorization. A small-corpus aggregate
+score cannot collapse these axes.
+
+Training-corpus scale and runtime streaming are independent contracts. The
+atlas first serves offline training and evaluation: it measures whether simple
+retrieval already explains useful variation and supplies baselines for a learned
+conditional model. A learned adapter or generator consumes the corpus only while
+training; streaming inference owns model weights and bounded causal state, not
+the corpus. If retrieval itself is later accepted as a runtime mechanism, it
+must compile selected codes and its search structure into a separately bounded,
+authenticated artifact. Runtime must not scan or depend on the raw training
+recordings.
+
+The first atlas is a deterministic flat implementation partitioned by hard
+admission strata. Exact search defines the reference candidate ordering and
+supports bounded offline experiments at this scale. Introduce a retrieval trait
+only when a second backend is actually integrated, and adopt approximate search
+only after a fixed query benchmark establishes a measured resource need and
+checks its recall against exact results.
+
+== Literature fit
+
+The literature supports this probe direction, but not its acceptance for Helena
+without local evidence:
+
+* link:https://doi.org/10.1109/34.192463[Mallat's multiresolution analysis]
+  supplies the transform foundation: an orthonormal wavelet analysis preserves
+  signal energy and is invertible. Audible spectral closure therefore belongs to
+  coefficient removal or Helena's learned code path, not to exact Haar analysis
+  and synthesis alone.
+* link:https://arxiv.org/abs/2111.05011[RAVE] combines a multiband waveform
+  decomposition with separately rendered waveform and noise structure. Its
+  scale and adversarial stage are not carried into this probe.
+* link:https://arxiv.org/abs/2005.05106[Multi-band MelGAN] supervises predicted
+  subband waveforms with both subband and full-band spectral objectives. This
+  supports end-to-end band ownership, not merely an output basis change.
+* link:https://arxiv.org/abs/2107.03312[SoundStream] demonstrates that causal
+  convolutional encoding and decoding can reconstruct general audio under a
+  bounded-latency contract. Its quantization and adversarial objective are out
+  of scope for the first probe.
+* link:https://arxiv.org/abs/2210.13438[EnCodec] combines waveform and multiscale
+  mel reconstruction with a complex multiscale STFT adversary. Its reported
+  SI-SNR and MUSHRA rankings disagree for an ablation, supporting separate
+  objective and five-second listening evidence rather than waveform error alone.
+* link:https://arxiv.org/abs/2306.06546[Improved RVQGAN] diagnoses audible
+  high-frequency artifacts that move aggregate metrics only slightly. Its
+  band-split complex-STFT discriminator, low-hop spectral loss, and
+  bandwidth-balanced sampling motivate a later identity-fidelity audit, not an
+  adversarial stage on Helena's small corpus.
+* link:https://arxiv.org/abs/2606.02631[Wavelet as Tokenizer] is concurrent
+  preliminary work exposing coefficient value, rank, scale, subband, and
+  position as a continuous token schema. Its one-level, 16 ksample Speech
+  Commands experiments use signal MSE, continuous rate proxies, single training
+  runs, four validation examples, and no generative model. Global top-energy
+  retention is also the expected fixed-budget MSE optimum for an orthonormal Haar
+  transform. The paper supports Helena's typed wavelet boundary and
+  matched-capacity discipline, not this probe's fidelity or variation claims.
+* link:https://arxiv.org/abs/1903.12436[From Variational to Deterministic
+  Autoencoders] identifies Gaussian posterior sampling as noise injection and
+  motivates deterministic regularization. It supports a deterministic detail
+  code only when sampling noise is the diagnosed bottleneck; Helena's suffix
+  diagnostic falsifies that premise for the rejected arm.
+* link:https://arxiv.org/abs/2001.04643[DDSP] supports separately controlled,
+  differentiable rendering strata. Harmonic source-filter structure remains a
+  later named-stratum candidate, not a default for dense environmental texture.
+* link:https://arxiv.org/abs/2507.19202[Latent Granular Resynthesis] retrieves
+  codec-latent grains and constructs hybrid sequences without model training.
+  This is the closest neural precedent for a frozen-code retrieval atlas, but it
+  does not use Helena's exact carrier-plus-Haar-detail boundary.
+* link:https://arxiv.org/abs/2307.04686[VampNet] masks and resamples acoustic
+  tokens while preserving higher-level musical context. Its learned token model
+  is deferred until retrieval baselines establish need.
+* link:https://arxiv.org/abs/2008.01393[Neural Granular Sound Synthesis] learns
+  a grain space for rearrangement, morphing, and conditional sampling. Helena's
+  first atlas retains authenticated frozen codes instead of learning that space.
+* link:https://arxiv.org/abs/1311.0407[Audio Texture Synthesis with Scattering
+  Moments] synthesizes distinct signals from wavelet statistics estimated from
+  one realization. It supports the plausibility hypothesis, not arbitrary code
+  interchangeability.
+* link:https://arxiv.org/abs/1705.08086[Universal Style Transfer via Feature
+  Transforms] retains content positions while whitening their feature covariance
+  and coloring it with donor covariance. This is visual evidence, but it defines
+  a donor-summary-only alternative to copying donor trajectories.
+* link:https://arxiv.org/abs/1905.12828[Wasserstein Style Transfer] extends
+  covariance transport to weighted Gaussian style barycenters. It motivates
+  typed multi-donor weights and an identity-to-style strength axis if continuous
+  donor innovation still sounds layered; it is not audio validation.
+* link:https://arxiv.org/abs/2110.07311[SpecSinGAN] demonstrates varied sound
+  synthesis from one sound-effect recording. Its adversarial training is not
+  justified before the zero-training retrieval study.
+* link:https://arxiv.org/abs/1810.11846[LPCNet] and
+  link:https://mtg.upf.edu/content/serra-PhD-thesis[Serra's
+  deterministic-plus-stochastic model] support predictable-carrier plus
+  excitation/detail decompositions. They are explanatory analogies rather than
+  direct precedents for Haar-code transplantation.
+
+Discrete RVQ detail codes, a hierarchical stochastic VAE, and a full
+adversarial RAVE stage remain deferred. Each adds a second product or training
+decision before a detail target has passed ownership qualification.

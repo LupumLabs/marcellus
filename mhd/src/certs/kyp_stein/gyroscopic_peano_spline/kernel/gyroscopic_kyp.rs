@@ -11,7 +11,7 @@ use crate::exact_limbs::{u256_lt, u256_mul_u128_exact};
 /// (`720 * 100_000^6 = 7.2 * 10^32 < i128::MAX`).
 pub const MAX_GYRO_KYP_ENTRY: u64 = 100_000;
 
-/// Parameters for [`verify_gyroscopic_strong_skew_kyp`].
+/// Parameters for [`verify_gyroscopic_strong_skew_kyp`](super::super::verify_gyroscopic_strong_skew_kyp).
 ///
 /// Rational convention: `alpha = alpha_num / alpha_den`, `kappa^2 = kappa_sq_num / kappa_sq_den`,
 /// symmetric `2 x 2` storage `C = [[c1_num, g_num], [g_num, c2_num]] / scale`, signed skew
@@ -59,7 +59,7 @@ pub struct GyroscopicKypParams {
     pub t_bench_den: u64,
 }
 
-/// Audit record for [`verify_gyroscopic_strong_skew_kyp`].
+/// Audit record for [`verify_gyroscopic_strong_skew_kyp`](super::super::verify_gyroscopic_strong_skew_kyp).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GyroscopicKypAudit {
     /// Exact strictly positive leading principal minors `det_1..det_6` of `D_mat * L(C, t_op, +omega)`.
@@ -76,7 +76,7 @@ pub struct GyroscopicKypAudit {
     pub strictly_above_canonical_strong_skew_limit: bool,
 }
 
-/// Parameters for [`verify_symmetric_interval_collapse_bound`].
+/// Parameters for [`verify_symmetric_interval_collapse_bound`](super::super::verify_symmetric_interval_collapse_bound).
 ///
 /// Rational convention: `alpha = alpha_num / alpha_den`, `kappa^2 = kappa_sq_num / kappa_sq_den`,
 /// symmetric `2 x 2` storage `C = [[c1_num, g_num], [g_num, c2_num]] / scale`, and positive
@@ -108,7 +108,7 @@ pub struct SymmetricIntervalCollapseParams {
     pub omega_num: u64,
 }
 
-/// Audit record for [`verify_symmetric_interval_collapse_bound`].
+/// Audit record for [`verify_symmetric_interval_collapse_bound`](super::super::verify_symmetric_interval_collapse_bound).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SymmetricIntervalCollapseAudit {
     /// True iff both `2 x 2` Schur upper-left blocks

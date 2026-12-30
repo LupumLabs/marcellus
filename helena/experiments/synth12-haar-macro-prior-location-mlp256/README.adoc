@@ -1,0 +1,16 @@
+= SYNTH-12 nonlinear macro-prior location qualification
+
+This matched WGPU arm changes only the deterministic location projection. The
+accepted frozen 64-channel macro context feeds a `64 -> 256 -> 1024` GELU MLP
+instead of the baseline affine `64 -> 1024` projection. Corpus, split, optimizer,
+3,072 teacher-forced examples, 32-token rollout, objective, decoder, and
+uncertainty-free contract remain fixed.
+
+The capacity hypothesis qualifies only if held-out teacher-forced location RMS
+improves by at least 10% from `0.90335` to at most `0.81302`, deterministic
+continuation reaches at least `0.5x` original RMS, and residual correlation reaches
+at least `0.1`. Otherwise reject location-head capacity as sufficient under the
+matched one-epoch regimen and select representation/objective coupling next.
+
+Do not add uncertainty, extend training, shorten the rollout, or change effective
+history in response to this arm.

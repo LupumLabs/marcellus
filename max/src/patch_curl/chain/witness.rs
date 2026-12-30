@@ -1,7 +1,7 @@
 use super::super::{Block, Rational, budget_word, decode_word, matrix};
 use super::verdict::{self, AdjointFailure, PrimalFailure, TargetWords};
 use super::{ChainPatch, Check, Error, Seam, Topology, Vector, check_shape};
-use crate::{FrozenWorkCoordinates, RationalValue, SquaredCurlBudget};
+use crate::replay::curl::{FrozenWorkCoordinates, RationalValue, SquaredCurlBudget};
 
 pub(super) trait Reserve {
     // Success supplies an empty vector with at least the requested capacity.

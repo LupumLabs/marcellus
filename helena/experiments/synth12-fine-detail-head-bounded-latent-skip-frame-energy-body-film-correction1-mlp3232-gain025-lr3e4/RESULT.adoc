@@ -1,0 +1,149 @@
+= Result: body FiLM restores signed tracking but fails joint acceptance
+
+Run date:: 2026-07-19
+Git revision:: `5fa75a966b8f83c5bb93fc082f3e8647389c1792`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:48f38cd7f04bdf4ceac49caf760b69c3c5ed8a8c45d548d63c9cacbe42fc077a`
+Config:: `sha256:e975da64092f0badd7ce8ad8e1661324d214c92c7845062aa35f42c04f55bdad`
+
+== Outcome
+
+Training completed all 1152 steps over the fixed 384-window denominator in
+`1350.2s`. Epoch mean loss improved `17.22361 -> 10.15971 -> 6.98852`; the
+step-1152 checkpoint was final and best, and final loss was `6.04535`.
+Near-silent windows produced finite spikes up to `253.03` in epoch two and
+`123.30` in epoch three. Ordinary-window loss recovered, no optimizer step
+failed closed, the authoritative completion marker exists, and no failure
+marker was written.
+
+The ordinary fine-detail and uncentered latent-skip correction losses remained
+numerically equal at all 12 samples, as required by their algebra. Their final
+values were `0.103555`; their means were equal within `2e-10` (`0.03877461`).
+Frame-centered correction stayed exactly disabled. Final KL was `83.68036` at
+beta `0.0001`.
+
+The active-rank and reconstruction reports agree on the step-1152 checkpoint,
+recipe, config, WGPU backend, three input digests, and 384 windows. Active rank
+was `7/16` over 144,000 observations. All six reconstruction pairs contain the
+complete body-FiLM attribution and no input-FiLM attribution. Numeric values are
+finite, the maximum body-effect decomposition residual is `3.20e-10` RMS, and
+the maximum decoder decomposition residual is `1.03e-9` RMS. The train,
+active-rank, and reconstruction report digests are respectively
+`sha256:e38c0b3dac1b501e4b53ff30bab4fa8163e39116b73658aeec9af21e7f33a6c7`,
+`sha256:1fd55c75bd9193462a5b3dd60c6325ec7826bd3e2374be68f8aa6602413beb12`,
+and
+`sha256:18c17d8db67e17779be7b441b6e3e893e694eb884f19399fc203ed7f584803e4`.
+The later signed-counterfactual evaluator reauthenticated the checkpoint and
+inputs before publication. Its completion marker exists, no failure marker was
+written, and its report digest is
+`sha256:b9bfa92573a40dfdda083d87043965b806b5f3763abbe636475d682f48be8d53`.
+
+== Matched reconstruction
+
+[cols="2,1,1,1",options="header"]
+|===
+|Metric |Concatenative frame energy |Latent-boundary FiLM |Body-boundary FiLM
+
+|Active rank |`6/16` |`6/16` |`7/16`
+|Mean reconstruction RMS |`0.02724385` |`0.02527420` |`0.04038083`
+|Mean reconstruction/original RMS |`3.8680x` |`3.5900x` |`5.7354x`
+|Mean error/original RMS |`4.0192x` |`3.7337x` |`5.8373x`
+|Energy tracking |`+0.94864` |`-0.91687` |`+0.70990`
+|Spectral tracking |`+0.48719` |`-0.57744` |`+0.37783`
+|Mean SI-SNR |`-46.33 dB` |`-36.19 dB` |`-39.85 dB`
+|Reconstruction RMS relative range |`0.393%` |`0.0091%` |`0.0580%`
+|===
+
+Moving FiLM after upsampling repairs the signed failure of latent-boundary FiLM:
+energy and spectral tracking both become positive, active rank increases by one,
+and RMS relative range rises `6.4x`. It does not meet the joint acceptance
+contract. Against concatenative conditioning, mean reconstruction RMS and its
+ratio worsen by about `48%`, error ratio worsens by about `45%`, and output RMS
+relative range remains `85%` lower. SI-SNR is `6.48 dB` better and rank does not
+collapse, but those improvements do not compensate for the material amplitude
+and response regressions.
+
+== Body-FiLM attribution
+
+The identity-ablated decoder remains nearly invariant. Its waveform RMS has mean
+`0.03627173`, relative range `0.00753%`, and source-RMS correlation `0.319`.
+Trained body FiLM moves those values to `0.04038083`, `0.05803%`, and `0.710`.
+Unlike latent-boundary FiLM, this placement therefore makes a beneficial signed
+contribution to energy response, but the final decoder remains much flatter than
+the concatenative arm.
+
+The total body-FiLM waveform effect has mean RMS `0.01309691`, or a mean
+`32.43%` of final waveform RMS, `3.234%` relative range, and `0.971`
+source-RMS correlation. Its zero-feature component has mean RMS `0.01269478`,
+only `0.00028%` relative range, and averages `96.94%` of total-effect RMS. The
+feature-dependent remainder has mean RMS `0.000934906`, a mean `2.315%` of
+final waveform RMS and `7.119%` of total-effect RMS. It has `94.28%` relative
+range and `0.99914` source-RMS correlation.
+
+The feature effect is `57.2x` the latent-boundary feature effect in absolute RMS
+and about `35.8x` its share of final waveform RMS. Placement matters: the same
+conditioning signal is no longer negligible after upsampling. The learned
+input-independent response still dominates, however. Zero-feature scale and
+shift RMS are `53.4x` and `31.8x` their feature-dependent components; the
+feature components retain about `94%` relative range and `0.99998` or greater
+source-RMS correlation while the zero-feature components are constant across
+pairs. Effect RMS values are not additive and are used only as attribution
+diagnostics.
+
+== Signed FiLM counterfactual
+
+[cols="2,1,1,1",options="header"]
+|===
+|Metric |Identity ablation |Zero conditioning |Trained conditioning
+
+|Energy tracking |`+0.31922` |`+0.39243` |`+0.70990`
+|Energy response |`0.00037244` |`0.00035938` |`0.00363689`
+|Spectral tracking |`+0.59778` |`-0.62387` |`+0.37783`
+|Spectral response |`0.000012337` |`0.000028876` |`0.00623247`
+|===
+
+Zero conditioning preserves only weak energy tracking and reverses spectral
+tracking from positive to strongly negative. The trained feature signal is
+therefore necessary for the checkpoint's joint positive alignment. It raises
+energy response `10.1x` and spectral response `216x` over zero conditioning
+while restoring spectral tracking to `+0.378`.
+
+This directional result differs from the magnitude attribution. The
+zero-conditioned waveform has mean RMS `0.04037540` and only `0.00623%`
+relative range, nearly the trained waveform's `0.04038083` mean RMS, and the
+zero-feature effect remains `96.94%` of total-effect RMS. The large
+input-independent modulation sets most waveform magnitude but does not produce
+the useful signed response. The much smaller feature-dependent term controls
+whether the conditioning tracks the source in both measured domains.
+
+== Residual-path response
+
+The bounded latent-skip path also remains effectively invariant. Fine-detail RMS
+averages `0.00108075`; learned skip-effect RMS averages `0.0000747220` with
+`0.00074%` relative range. The learned gain is `0.00478255`, only `1.913%` of
+the configured maximum. At positive maximum gain the effect averages
+`0.00390233` with `0.00069%` relative range. The temporally centered weight-only
+counterfactual improves relative range to `0.248%`, still far below the
+concatenative checkpoint's `4.169%`. Body FiLM repairs signed output tracking
+without restoring specificity to this separate correction path.
+
+== Decision
+
+Reject `frame_energy_body_film` under this matched recipe. It proves that
+post-upsampling placement can turn explicit frame energy into beneficial signed
+alignment, so explicit energy itself is not falsified. It fails the predeclared
+joint acceptance criteria because that alignment arrives with materially worse
+reconstruction amplitude and an output response range still far below the
+concatenative arm.
+
+Do not sweep FiLM width, placement, learning rate, gain, correction weight,
+clipping, bias, or frame centering from this result. Retain concatenative frame
+energy as the current evidence baseline. The signed counterfactual rejects
+input-independent base calibration as the explanation for body FiLM's useful
+alignment: zero conditioning retains the dominant magnitude but loses joint
+signed tracking. The next conditioning slice should therefore define an
+explicit variation-aware objective whose success cannot be satisfied by a
+constant response. Its objective semantics, normalization, and matched
+acceptance contract are a new design boundary. The over-loud, nearly invariant
+base decoder remains a separate reconstruction defect and must not be claimed
+fixed by that experiment.

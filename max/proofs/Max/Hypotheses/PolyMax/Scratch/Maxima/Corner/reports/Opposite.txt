@@ -1,0 +1,93 @@
+Exclusion of simultaneous opposite maxima in the cubic model
+============================================================
+
+20 December 2026. Paper derivation and Lean proof in Corner/Radial.lean and
+Corner/Opposite.lean. No claims about higher Taylor
+remainders or global S1 follow from the derivation alone.
+
+Let g(z)=P(z)-1/|z|, and D=diag(1,2). For nonzero opposite points z,w
+assume both are critical with negative definite Hessians and that the sum of
+the two D-weighted traces of the background Hessian is nonnegative.
+The only other property of the background used here is
+  2 (grad P(w) - grad P(z)) = (H_P(z) + H_P(w)) (w-z).
+Every polynomial of degree at most three satisfies this identity. Probe's
+corner family has tr(D H_P) = h1 + 2 h3 at every point.
+
+Write v=w-z, H=H_g(z)+H_g(w), R=Hv, q=|z|^-3 and Q=|w|^-3.
+Stationarity and the identity above cancel the polynomial, leaving
+  R=(q-Q)(z+w) - 3 q z (z.v)/|z|^2 - 3 Q w (w.v)/|w|^2.
+Let U=3 q z_y^2/|z|^2 + 3 Q w_y^2/|w|^2. Since H is negative definite
+and tr(D H) >= -U, we have
+  R.DR + U v.R <= R.DR - tr(D H) v.R
+                = -det(H) (2 v_x^2 + v_y^2) < 0.
+This strict inequality is impossible by the scalar computation below.
+
+Scale z,w simultaneously so that |w|=1 and take |z|=t >= 1 by relabeling.
+The left side scales by inverse length to the fourth power. Write z=t e,
+w=f with e,f unit, u=e.f, p=e_y and n=-f_y. The opposite-side condition is
+p n > 0. Set
+  a=4t-t^4-3u,            b=1-4t^3+3t^4 u,
+  C=(u-t)a + (1-tu)b,    P0=a^2+b^2+2abu,    h=1-u^2.
+Then t^3 R=a e+b f and t^3 v.R=C. Multiplying the proposed nonnegative
+quantity by t^6 gives
+  F=P0 + (a p-b n)^2 + 3(p^2+t^3 n^2) C.
+The unit vectors give p^2+n^2+2u p n=h. Consequently
+  h F = A(p-n)^2 + (B-A)n^2 + 2(A+E)p n,
+where
+  A=P0+h(a^2+3C),   B=P0+h(b^2+3t^3 C),   E=P0 u-hab.
+
+For -1<u<1 put x=t-1 and zeta=(1-u)/(1+u). Multiplying A, B-A and A+E
+by (1+zeta)^4 gives three polynomials in x,zeta. The last two have all
+coefficients nonnegative. In the first one the only negative monomial is
+-144 x zeta^3. Its neighbors include 144 zeta^4 and 576 x^2 zeta^2,
+so extracting 144 zeta^2 (zeta-x/2)^2 leaves nonnegative coefficients.
+Thus h F >= 0, and h>0. The expansions used for the exact check follow
+below. Each row lists coefficients of x^0 through x^8 at one zeta power.
+
+A
+0    0 0 0 0 0 0 16 16 4
+1    0 0 0 0 48 72 64 32 8
+2    0 0 576 1536 1680 960 320 64 8
+3    0 -144 288 1536 2112 1416 512 96 8
+4    144 576 1152 1440 1200 672 240 48 4
+
+B-A
+0    0 0 0 0 0 0 0 0 0
+1    0 0 0 0 0 48 72 40 8
+2    0 0 0 384 960 960 480 128 16
+3    0 288 1008 1680 1680 1056 408 88 8
+4    0 0 0 0 0 0 0 0 0
+
+A+E
+0    0 0 0 0 0 0 32 32 8
+1    0 0 0 0 144 264 208 80 16
+2    0 0 576 1536 1680 960 320 64 8
+3    288 1008 1728 1824 1248 552 144 16 0
+4    0 0 0 0 0 0 0 0 0
+
+The case u=1 contradicts p n > 0. When u=-1 we have f=-e and n=p.
+Write d=a-b=2t^4+4t^3+4t+2. Then
+  F = d [d (1+p^2) - 3(1+t)(1+t^3)p^2].
+Here d >= 2(1+t)(1+t^3), and p^2 <= 1. This proves F >= 0 also
+in the antipodal case.
+
+The calculation is independent of a normalization of the cubic coefficient
+and does not use a bound on the mixed entry of the quadratic part.
+
+Lean endpoints [proved]
+
+Radial.angular and Radial.nonnegative include p n = 0. To avoid divisions
+in the polynomial identities the implementation homogenizes the tables,
+multiplying each row j by (1+u)^(4-j) (1-u)^j. The left sides become 16
+times A, B-A and A+E. This is an exact symbolic check with ring. At u=1
+the weak sign condition forces p=n=0, giving a square.
+
+Opposite.no_pair proves the full assertion for any background twice
+continuously differentiable at both nonzero points with the stated
+trapezoid identity and trace sum. It allows z_y w_y <= 0 when z and w
+are distinct. Opposite.same_side proves z_y w_y > 0 for any two off-pole
+nondegenerate maxima of the cubic, including coincident points, using
+Ellipse.max_iff to exclude the axis. Opposite.no_opposite directly rules
+out strictly opposite maxima. All twelve public theorem closures in these
+two files use only propext, Classical.choice and Quot.sound. Both files
+compile with warnings as errors.

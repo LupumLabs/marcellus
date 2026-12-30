@@ -1,0 +1,151 @@
+= `helena-model::unet` — conv-dominant 1D U-Net backbone
+:icons: font
+
+The latent-field velocity denoiser behind the shared `Denoiser` contract: the
+function class the architecture brief selects for a *continuous* codec in
+helena's regime (scarce paired data, a frozen codec, a single-GPU
+faster-than-real-time target). `UNetDenoiser` predicts `v_hat` with the same
+`[frames, latent_dim]` shape as the noised input; `UNetDenoiserConfig` validates
+the architecture and builds it.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why this backbone, and why this
+shape*. The module rustdoc is the API-level "what"; the cross-crate direction is
+link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`];
+the slice history is `todos.adoc` `GEN~1` (`GEN-7` slice 3·unet / 3·xattn).
+Source brief:
+link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[Part 2 — backbone & inference cost].
+The objective this backbone is paired with lives in
+link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`].
+====
+
+== Why conv-dominant, not a DiT
+
+The architecture brief's verdict for this regime is explicit: prefer a
+conv-dominant 1D U-Net over a diffusion transformer. The reasons are all
+load-bearing here:
+
+* *Higher floor under scarce data.* Convolutional locality and
+  translation-equivariance are sample-efficient; attention's flexibility needs
+  more data or pretraining to discover the same invariances, which helena does
+  not have.
+* *Receptive field for free with depth.* Dilated residual blocks with dilation
+  doubling reach tens of seconds of context at 50–86 Hz codec rates within a
+  modest stack, so the clip-length structure is covered without global attention
+  at every frame.
+* *Cost scales ~linearly in sequence length* on the conv path, where dense
+  attention is quadratic and becomes the bottleneck at raw codec rates unless the
+  latent rate is aggressively reduced.
+* *Export-friendly.* A static-shape, FP16-amenable conv backbone is the easier
+  target for Burn / WGPU / Metal.
+
+A DiT is compatible with the diffusion objective but is the wrong default until
+the latent rate is much lower or the data much larger.
+
+== Backbone and objective are separate decisions
+
+A stronger latent-field mixer does not cure mean regression: under an L2 target
+on a one-to-many map, a U-Net learns a smoother, more self-consistent *average*,
+not a distribution. This backbone is therefore only half the fix; it is paired
+with the distributional objective in `helena::diffusion` (v-prediction + CFG).
+The two change together, and this note never substitutes for that one.
+
+== The canvas is latent, not waveform-tokenized
+
+The codec establishes the representation boundary before diffusion. One sample
+canvas is the normalized continuous codec latent with semantic axes
+`[frames, latent_dim]`; the model never groups waveform samples, Haar
+coefficients, or FFT bins into generative tokens. On device, latent coordinates
+become convolution channels and latent frames remain the time axis. Every
+downsample, skip, and upsample therefore mixes a noised latent field while
+preserving a one-to-one output frame contract.
+
+This placement separates generation from synthesis. The U-Net shapes the joint
+latent distribution and the frozen codec decoder owns waveform construction. In
+the selected causal VAE, that means mapping the accepted latent to control-rate
+band amplitudes before `NoiseBandSynth` renders them against fixed band-limited
+excitation. Multi-resolution FFTs supervise and evaluate the decoded waveform,
+but they are not token axes and do not alter latent ownership. An FFT
+implementation of a sufficiently long convolution is an optimization of the
+same filter contract, not a different model boundary.
+
+== Structure and input validation
+
+The forward path is the canonical latent-diffusion U-Net: a stem, an encoder of
+stages (dilated residual blocks, dilation doubling per block, then a *learned*
+strided downsample), a bottleneck, an optional coarse-scale cross-attention, a
+symmetric skip-connected decoder (transposed-conv upsample, skip concat, 1×1
+merge, residual blocks), and a head.
+
+`forward` requires at least one frame for mean pooling. It validates the input,
+used conditioning, and parameters before any convolution. The trainer and
+sampler can supply unaligned frame counts.
+
+* *Time-axis padding is explicit and cropped.* The input is zero-padded along
+  time to a multiple of the downsample factor `2^depth` so every strided stage
+  divides evenly, and the head crops back to the original frame count
+  (`narrow(2, 0, frames)`). Padding is also dilation-aware on purpose, since
+  Burn's `Same` padding ignores dilation.
+* *Normalization carries no running buffers.* Every norm is `GroupNorm`, so
+  the keyed parameters capture all learned normalization state. Configuration
+  validation requires `norm_groups` to divide `base_channels`.
+
+Conditioning is injected the same way at every block: the `NoiseLevel` embedding
+and the mean-pooled `z_global` are projected into one FiLM embedding (`emb1` then
+`emb2`) and applied per block, so the level and the clip-level condition modulate
+features throughout rather than only at the input.
+
+== Coarse-scale cross-attention, opt-in and byte-compatible
+
+An optional temporal conditioning sequence (`z_temporal`) is consumed by a single
+multi-head cross-attention block *at the bottleneck*, the coarsest scale. Placing
+it there is the point of the hybrid: an `O(T²)` block becomes `O((T/2^depth)²)`,
+so the model buys long-range, mask-aware credit assignment to the source sequence
+without paying global attention at full resolution. Monotonic or fixed-rate
+alignment is deliberately not assumed, which is the right bias for abstract,
+textural control.
+
+Three invariants keep it safe and additive:
+
+* `temporal_dim = 0` disables cross-attention entirely, leaving a pure-conv
+  backbone *byte-identical* to one configured without temporal conditioning, so
+  existing checkpoints are unaffected.
+* `attn_heads` must divide the bottleneck channel count (checked at `validate`),
+  and the materialized `heads × coarse_frames × steps` score matrix is bounded
+  before any device tensor is built (`check_attention_budget`), so an oversized
+  request fails closed rather than allocating.
+* The conditional and unconditional CFG passes must differ only in the condition:
+  the sampler attaches `z_temporal` on the conditional pass and drops it on the
+  null pass (and on training condition dropout), so the unconditional score stays
+  truly unconditional.
+
+== Denoiser contract
+
+`UNetDenoiser` implements `Denoiser` for training and sampling.
+`UNetDenoiserConfig` implements `DenoiserConfig` to build the reload skeleton.
+
+== Validation boundary
+
+`UNetDenoiserConfig::validate` is the typed trust boundary: bounded widths,
+depth, and head counts, with `init` routing through it so a config-driven caller
+(the `PLAT-3` generator resolver) gets an `Error::Validation` at the edge instead
+of a panic deep in construction. The bounds (`MAX_WIDTH`, `MAX_DEPTH`,
+`MAX_ATTN_HEADS`) keep architecture parameters from a config file from requesting
+an unbounded allocation.
+
+== Deferred
+
+* *A second attention scale* (beyond the bottleneck) is a documented optional
+  follow-up, not a gap.
+* *Flow matching* is an objective swap in `helena::diffusion`'s slot, not a
+  backbone change; this U-Net is reusable as the velocity / vector-field
+  predictor under it.
+
+== References
+
+* link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`] — the cross-crate target architecture this note refines per module.
+* link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[backbone & inference-cost brief].
+* PRD FR-035, §11.4; `todos.adoc` `GEN~1` (`GEN-7` slices 3·unet, 3·xattn).
+* Objective companion: link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`].
+* Driven through the link:../denoiser/mod.adoc[`Denoiser` seam] by link:../sampler/mod.adoc[the sampler] and link:../../../helena-train/src/diffusion/mod.adoc[the trainer].

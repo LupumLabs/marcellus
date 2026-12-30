@@ -6,8 +6,9 @@
 use std::f64::consts::PI;
 
 use crate::{
-    MAX_COUPLING_DEPTH,
+    CouplingWorkspace,
     hall_ct::{MAX_ANDERSON_DEPTH, MAX_KRYLOV_DIMENSION},
+    portable::ln_1p,
 };
 
 use super::{
@@ -650,7 +651,7 @@ pub fn decode_normalized_action(task: &TaskSpec, raw: &[f64]) -> Result<Action, 
                 (raw[2] * *max_induction_tesla).clamp(-*max_induction_tesla, *max_induction_tesla),
                 (raw[3] * *max_induction_tesla).clamp(-*max_induction_tesla, *max_induction_tesla),
             ];
-            let max_depth = MAX_COUPLING_DEPTH.min(8) as u8;
+            let max_depth = CouplingWorkspace::max_depth().min(8) as u8;
             let anderson_depth = if raw[4] < -0.5 {
                 0
             } else {
@@ -674,7 +675,7 @@ fn signed_log1p(x: f64) -> Result<f64, RlvrError> {
     if x == 0.0 {
         return Ok(0.0);
     }
-    let mag = x.abs().ln_1p();
+    let mag = ln_1p(x.abs());
     Ok(if x.is_sign_negative() { -mag } else { mag })
 }
 

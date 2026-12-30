@@ -32,8 +32,8 @@ fn stiff_whistler_matches_midpoint_phase_outside_picard_stability() {
         let receipt = state
             .advance(dt, control, limits(), &mut solver, &mut budget)
             .unwrap();
-        assert_eq!(receipt.ohmic_dissipation, 0.0);
-        assert!(receipt.max_faraday_residual <= limits().faraday_residual);
+        assert_eq!(receipt.ohmic_dissipation(), 0.0);
+        assert!(receipt.max_faraday_residual() <= limits().faraday_residual);
         let phase = 2.0 * (4.0 * dt / 2.0).atan();
         for (z, row) in state.flux().iter().enumerate() {
             let angle = TAU * z as f64 / 4.0 + phase;
@@ -132,9 +132,28 @@ fn heterogeneous_forced_step_matches_independent_picard_and_reuses_plans() {
         {
             assert!((x - y).abs() < 2e-12);
         }
-        assert!((base.ohmic_dissipation - step.ohmic_dissipation).abs() < 2e-12);
-        assert!((base.external_work - step.external_work).abs() < 2e-12);
+        assert!((base.ohmic_dissipation() - step.ohmic_dissipation()).abs() < 2e-12);
+        assert!((base.external_work() - step.external_work()).abs() < 2e-12);
     }
+}
+
+// The preconditioner norm of the Nyquist mode lies on the overflow boundary in this step.
+#[test]
+fn forced_step_at_the_largest_resistivity_is_refused_without_a_commit() {
+    let m = bm([2, 1, 1], [1.0; 3], 0.0, f64::MAX);
+    let initial = vec![[0.0, 0.0, 0.5]; 2];
+    let mut state = state0(&m, initial.clone());
+    let control = HallCtControl {
+        external_emf: Some(&ey(&[0.01, -0.01])),
+    };
+    let mut solver = HallCtWorkspace::for_model_with_newton(&m, 2).unwrap();
+    let mut budget = HallCtBudget::new(1_000_000);
+    assert!(matches!(
+        state.advance(0.5, control, limits(), &mut solver, &mut budget),
+        Err(HallCtError::DidNotConverge { .. })
+    ));
+    assert!(solver.jacobian_products() > 0);
+    assert_eq!(state.flux(), initial);
 }
 
 use crate::hall_ct::certify::{CertifyError, FrozenCriterion::*, FrozenError};
@@ -165,13 +184,13 @@ fn initial_frozen_bound_is_guide_independent_and_current_uses_the_accepted_midpo
         // rotation attenuates the wave by 1 / hypot(1, 8 guide).
         let expected = 16.0 * amplitude / (8.0 * guide).hypot(1.0);
         assert!((current.contraction_upper - expected).abs() < 1e-12);
-        let residual = step.receipt().max_faraday_residual;
+        let residual = step.receipt().max_faraday_residual();
         for bound in [branch, current] {
             let predicted = 12.0 * residual / (1.0 - bound.contraction_upper);
             assert!(bound.endpoint_l2_error_tesla >= predicted.next_down());
             assert!(bound.endpoint_l2_error_tesla < 1e-12);
         }
-        assert_eq!(step.commit().step, 1);
+        assert_eq!(step.commit().step(), 1);
     }
 }
 
@@ -305,7 +324,7 @@ fn current_bound_requires_a_closed_ball_even_when_the_factor_is_below_one() {
     let step = state
         .prepare(1.0, HallCtControl::default(), loose, &mut ws, &mut budget)
         .unwrap();
-    assert_eq!(step.receipt().iterations, 1);
+    assert_eq!(step.receipt().iterations(), 1);
     assert!(matches!(
         step.certify_frozen(MidpointCurrent, &mut budget),
         Err(FrozenError::ResidualTooLarge)
@@ -329,7 +348,7 @@ fn certificates_cover_the_exact_quarter_turn_when_the_initial_guess_is_accepted(
         .prepare(2.0, HallCtControl::default(), loose, &mut ws, &mut budget)
         .unwrap();
     assert_eq!(step.candidate_flux(), initial);
-    assert_eq!(step.receipt().max_faraday_residual, 2.0 * a);
+    assert_eq!(step.receipt().max_faraday_residual(), 2.0 * a);
     // Discrete frequency 1 and dt 2 rotate (x,y) to (-y,x).
     // Every one of the four sites therefore contributes 2 a² to the error.
     let error = (8.0 * a * a).sqrt();
@@ -395,8 +414,8 @@ fn one_inclusion_is_resolved_in_one_bounded_correction() {
         let receipt = state
             .advance(1.0, control, limits, &mut background, &mut budget)
             .unwrap();
-        assert_eq!(receipt.iterations, 2);
-        assert!(receipt.max_faraday_residual <= limits.faraday_residual);
+        assert_eq!(receipt.iterations(), 2);
+        assert!(receipt.max_faraday_residual() <= limits.faraday_residual);
         assert_eq!(background.jacobian_products(), 3);
         assert_eq!(state.step(), 1);
     }

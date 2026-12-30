@@ -14,10 +14,10 @@ set_option maxRecDepth 2048
 
 namespace MaxFrozenWorkSource
 
-/-- [max::work_curl::kernel::dot]: loop body 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop body 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop_body]
-def work_curl.kernel.dot_loop.body
+def strided.dot_loop.body
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result (ControlFlow (Std.I128 × Std.Usize) Std.I128)
@@ -37,28 +37,28 @@ def work_curl.kernel.dot_loop.body
     ok (cont (total1, i8))
   else ok (done total)
 
-/-- [max::work_curl::kernel::dot]: loop 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop]
-def work_curl.kernel.dot_loop
+def strided.dot_loop
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result Std.I128
   := do
   loop
-    (fun (total1, i1) => work_curl.kernel.dot_loop.body coefficients start
-      stride weights total1 i1)
+    (fun (total1, i1) => strided.dot_loop.body coefficients start stride
+      weights total1 i1)
     (total, i)
 
-/-- [max::work_curl::kernel::dot]:
-    Source: 'src/work_curl/kernel.rs', lines 13:0-24:1 -/
+/-- [max::strided::dot]:
+    Source: 'src/strided.rs', lines 1:0-12:1 -/
 @[reducible]
-def work_curl.kernel.dot
+def strided.dot
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) :
   Result Std.I128
   := do
-  work_curl.kernel.dot_loop coefficients start stride weights 0#i128 0#usize
+  strided.dot_loop coefficients start stride weights 0#i128 0#usize
 
 /-- [max::frozen_work::kernel::first_mismatch]: loop body 0:
     Source: 'src/frozen_work/kernel.rs', lines 14:4-26:1 -/
@@ -73,7 +73,7 @@ def frozen_work.kernel.first_mismatch_loop.body
   if row < i
   then
     let i1 ← row * columns
-    let expected ← work_curl.kernel.dot gram i1 1#usize source
+    let expected ← strided.dot gram i1 1#usize source
     let i2 ← Slice.index_usize moments row
     let i3 ← lift (IScalar.cast .I128 i2)
     let i4 ← lift (UScalar.hcast .I128 scale)
@@ -124,7 +124,7 @@ def frozen_work.kernel.evaluate
   (moments : Slice Std.I64) (moment_denominator : Std.U32) :
   Result (Std.I128 × Std.U64)
   := do
-  let i ← work_curl.kernel.dot tests 0#usize 1#usize moments
+  let i ← strided.dot tests 0#usize 1#usize moments
   let i1 ← lift (UScalar.cast .U64 test_denominator)
   let i2 ← lift (UScalar.cast .U64 moment_denominator)
   let i3 ← i1 * i2

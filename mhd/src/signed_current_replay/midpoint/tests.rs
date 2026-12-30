@@ -228,3 +228,82 @@ fn inclusive_squared_comparisons_use_the_sign_and_full_product_width() {
         }
     }
 }
+
+#[test]
+fn from_exact_matches_bind_and_enforces_limits_and_bounds() {
+    let one = NonZeroU64::MIN;
+    assert!(MidpointFace::new(0, 0, 1, one).is_none());
+
+    // Compare directly against bind() on nontrivial reciprocal resistance and duration units.
+    let bound = bind(&[0.5, -0.25, 2.0], &[3.0, 6.5, 0.5], 0.1, -2).unwrap();
+    let rebuilt_faces: Vec<MidpointFace> = bound
+        .faces()
+        .iter()
+        .map(|face| {
+            let (tail, head) = face.endpoints();
+            MidpointFace::new(
+                tail,
+                head,
+                face.current(),
+                NonZeroU64::new(face.resistance()).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect();
+    let exact_model =
+        MidpointModel::from_exact(bound.cells(), rebuilt_faces, bound.units(), SMALL).unwrap();
+    assert_eq!(exact_model.cells(), bound.cells());
+    assert_eq!(exact_model.units(), bound.units());
+    assert_eq!(exact_model.faces().len(), bound.faces().len());
+    for (lhs, rhs) in exact_model.faces().iter().zip(bound.faces()) {
+        assert_eq!(lhs.endpoints(), rhs.endpoints());
+        assert_eq!(lhs.current(), rhs.current());
+        assert_eq!(lhs.resistance(), rhs.resistance());
+    }
+
+    // Verify identical acceptance on a two-face exact witness.
+    let bound_simple = bind(&[3.0, -1.0], &[1.0; 2], 1.0, 0).unwrap();
+    let f0 = MidpointFace::new(0, 1, 3, one).unwrap();
+    let f1 = MidpointFace::new(0, 1, -1, one).unwrap();
+    let units = bound_simple.units();
+    let model = MidpointModel::from_exact(2, vec![f0, f1], units, SMALL).unwrap();
+    let witness = MidpointWitness {
+        correction: &[1, 1],
+        gradient: &[1, 1],
+        potential: &[0, 1],
+    };
+    assert_eq!(
+        bound_simple.verify(witness, &[HeatInterval::exact(32); 2]),
+        Ok(())
+    );
+    assert_eq!(model.verify(witness, &[HeatInterval::exact(32); 2]), Ok(()));
+
+    // Reject even duration_significand (noncanonical units), invalid cell, and over-limit faces.
+    let even_units = MidpointUnits {
+        duration_significand: NonZeroU64::new(2).unwrap(),
+        duration_exponent: -1,
+        ..units
+    };
+    assert_eq!(
+        MidpointModel::from_exact(2, vec![f0, f1], even_units, SMALL).unwrap_err(),
+        MidpointError::Duration
+    );
+    let bad_cell = MidpointFace::new(0, 2, 1, one).unwrap();
+    assert_eq!(
+        MidpointModel::from_exact(2, vec![bad_cell], units, SMALL).unwrap_err(),
+        MidpointError::Layout(ReplayError::InvalidCell { face: 0, cell: 2 })
+    );
+    let tight = ReplayLimits {
+        faces: 1,
+        cells: 2,
+        owners: 2,
+    };
+    assert_eq!(
+        MidpointModel::from_exact(2, vec![f0, f1], units, tight).unwrap_err(),
+        MidpointError::Layout(ReplayError::LimitExceeded {
+            dimension: ReplayDimension::Faces,
+            count: 2,
+            limit: 1,
+        })
+    );
+}

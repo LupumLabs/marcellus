@@ -1,0 +1,232 @@
+= Pi-calculus and Helena
+:revdate: 2026-09-06
+:status: Applicability assessment; no runtime adoption
+
+Pi-calculus can describe Helena's communication and session protocols, especially
+if a future composition passes endpoints or replaces live components. For the
+current fixed numerical path, direct typed composition remains simpler. Use the
+calculus to state and check interaction properties; keep signal mathematics and
+sample-time guarantees in Helena's existing domain contracts.
+
+This assessment extends
+link:minerva-signal-composition.adoc[`minerva-signal-composition.adoc`]. It reads
+Helena revision `0b1e72f` and the implemented Minerva transition-table boundary.
+It introduces no channel runtime, dependency, public API, configuration, or
+checkpoint change. Hypothetical protocols below are not implemented features.
+
+The follow-up link:vae-session-protocol.adoc[VAE session specification] now
+uses Minerva at revision `76e9604`, with a lifecycle LTS, a strongly bisimilar
+`PetriSacrum` realization, and Rust trace/fault tests. The consuming push API
+returns ownership only on emission or unchanged refusal. It introduces no
+channel runtime or Rust-source proof.
+
+== What the calculus contributes
+
+The distinctive operation is sending a communication name through another
+channel, so a process can acquire a new connection during execution. The basic
+vocabulary includes parallel processes, input and output prefixes, and private
+name creation. These describe interaction structure independently of numerical
+payloads. See Milner, Parrow, and Walker,
+link:https://www.lfcs.inf.ed.ac.uk/reports/89/ECS-LFCS-89-85/[A Calculus of Mobile Processes, I].
+
+A schematic rendezvous illustrates the relevant form of mobility. Here
+`a!<b>.P` sends name `b` on `a`, then continues as `P`; `a(x).Q` receives a name;
+`(ν s)` creates a fresh private name; `|` places processes in parallel.
+
+[source,text]
+----
+(ν s)(open!<s>.Feed(s) | open(x).Decode(x))
+  -> (ν s)(Feed(s) | Decode(s))
+----
+
+`Feed` has handed `Decode` a session connection. This is an abstract protocol
+example, not Rust syntax, an allocation strategy, or a complete decoder model.
+Passing a new endpoint is different from changing samples on an existing edge.
+Plain pi-calculus also permits name sharing; exclusive ownership requires an
+additional discipline. Private scope alone does not authenticate a peer or
+revoke an endpoint already disclosed to it.
+
+For Helena, processes could denote a control source, decoder session, or output
+sink; messages could carry validated blocks or handles to buffers. That payload
+model is an extension/interpretation, not a claim that the name calculus
+contains FFTs or tensors. Parallel process composition is not waveform addition.
+Discrete communication steps do not require quantized audio or RVQ latents.
+
+== Where it fits the current code
+
+[cols="2,3,3",options="header"]
+|===
+|Boundary |Current implementation |Potential contribution
+
+|Generation
+|`crates/helena-infer/src/pipeline/run.rs`: `GenerationPipeline<E, G, C, K>`
+calls encoder, generator, and decoder directly. Its latent-kind parameter
+already excludes incompatible generator/decoder kinds.
+|A protocol model can expose stage obligations, but fixed sequential calls do
+not need name mobility or a process runtime.
+
+|Streaming decode
+|`crates/helena/src/stream.rs`: `open` mints a session, `push(self, ...)`
+returns an ownership-bearing outcome, and `finish(self)` consumes the session. The VAE implementation
+in `crates/helena-infer/src/vae/streaming.rs` owns its history/cache and shares
+model weights through `Arc`; it does not exchange channel endpoints.
+|A small session protocol is the best present specification target. It makes
+successful block exchange, final tail emission, and failure obligations explicit.
+
+|Live rewiring or worker delegation
+|The inspected pipeline and VAE streaming implementation contain no channel
+handoff or live decoder replacement protocol. Strategy is chosen at `open`.
+|This would be the strongest reason to use pi-calculus's distinctive machinery:
+pass a prepared replacement endpoint, transfer ownership, and retire the old
+connection under a declared handover protocol.
+
+|Numerical execution
+|`CausalPlan`, `CausalStack`, `TimeBase`, and the streaming law own geometry,
+cache composition, exact clocks, and offline/stream equivalence. The VAE's
+`Composition::check` is an internal cross-component validator.
+|Preserve these contracts. Message compatibility cannot prove sample alignment,
+phase continuity, finite values, or the decoder's numerical result.
+|===
+
+The scope is these component boundaries, not a claim that every dependency or
+every part of the workspace executes synchronously. An abstract process also
+need not become a Rust task or OS thread: a direct-call interpreter may implement
+its transitions if that correspondence is established.
+
+== A useful first protocol
+
+The current successful streaming traces have this shape, with at most one call
+outstanding under exclusive session ownership:
+
+[source,text]
+----
+open -> (push(block) -> pcm)* -> finish -> tail -> closed
+----
+
+`pcm` and `tail` may be empty. The VAE may retain an amplitude frame for its
+interpolation successor; the first push need not emit a full block. A one-input,
+one-equal-sized-output protocol would therefore misdescribe the implementation.
+The protocol must retain the current block geometry and delayed-tail behavior.
+
+Session types can describe the two participants' complementary send/receive
+sequences and choices. They add protocol structure to payload types; see
+Vasconcelos, link:https://www.di.fc.ul.pt/~vv/papers/vasconcelos_fundamental-sessions.pdf[Fundamentals of Session Types].
+For direct local calls, Rust's consuming calls and ownership-bearing outcomes
+already encode much of this discipline. Separate endpoint states become useful
+if a real asynchronous boundary creates an in-flight request or delegates one
+endpoint. There is no reason to encode every internal sample operation as a
+session transition.
+
+The follow-up now separates unchanged preflight refusal from terminal execution
+failure in `PushOutcome`. Correctable refusals return the session; failures
+return no session or PCM. This does not make execution transactional. A future
+asynchronous adapter still cannot assume a timed-out request was never processed,
+or that replay is safe.
+
+Rust ownership is affine in this setting: consuming `finish` prevents using that
+session afterward, but a caller may drop a session without finishing. Destruction
+does not imply tail delivery or acknowledgment by a peer. Cancellation, buffered
+messages, receiver disappearance, and shutdown must be explicit in an
+asynchronous interpretation. Fowler et al.,
+link:https://homepages.inf.ed.ac.uk/slindley/papers/zap.pdf[Exceptional Asynchronous Session Types],
+provides a formal treatment of failures rather than assuming successful sessions.
+
+== When mobility would earn its cost
+
+A future live decoder replacement is a concrete example:
+
+. Prepare the new decoder and a fresh session without disturbing the active one.
+. Validate its clock, latent interpretation, channel layout, and resource budget.
+. Choose an explicit sample boundary and a warmup/state-transfer or crossfade
+  policy. Matching shapes cannot establish matching state or audible continuity.
+. Hand the producer the new endpoint, account for every in-flight old request,
+  and retire the old session only after the chosen drain/abort outcome is known.
+
+Pi-calculus can express the private connection and handoff; a suitable typed
+protocol can constrain who may use which endpoint afterward. It cannot choose
+the audible transition policy. That policy, duplicate suppression, bounded
+buffering, and recovery from a failed handoff are part of the model to prove.
+This feature is a possible consumer, not an accepted implementation plan.
+
+== Why not make it the signal algebra
+
+* Plain communication semantics carries neither sample rates nor execution
+  deadlines. A non-causal lookahead requirement cannot disappear by expressing
+  a decoder as a process.
+* Well-formed processes may deadlock. For synchronous communication, two
+  processes that both wait for input before sending can remain stuck forever.
+  Session-type guarantees depend on the particular type system and composition
+  rules. Wadler's link:https://homepages.inf.ed.ac.uk/wadler/papers/propositions-as-sessions/propositions-as-sessions.pdf[Propositions as Sessions]
+  establishes deadlock freedom for its restricted calculus; that theorem does
+  not automatically cover ordinary Rust channels, recursion, and cancellation.
+* Replication and queues are not implicitly bounded. A channel per sample or
+  task per DSP node would add allocation, scheduling, and backpressure decisions
+  with no demonstrated benefit for the present call graph.
+* A communication-order proof does not establish waveform equality. Keep operand
+  grouping, noise phase, and stream state fixed. Helena's
+  `laws::streaming_matches_offline` checks shape/clock and exact sample bits;
+  changing internal scheduling still owes that numerical contract.
+
+For fixed-rate numerical edges, synchronous dataflow is a closer model. Fixed
+production/consumption counts permit a precomputed firing schedule and buffer
+analysis for a schedulable graph. This supports an ordinary sequential
+interpreter; see Lee and Messerschmitt,
+link:https://ptolemy.berkeley.edu/publications/papers/87/staticscheduling/staticscheduling.pdf[Static Scheduling of Synchronous Data Flow Programs for Digital Signal Processing],
+and the link:https://ptolemy.berkeley.edu/ptolemyII/ptII10.0/ptII10.0.1/ptolemy/domains/sdf/doc/main.htm[Ptolemy SDF model].
+That is a fit assessment, not a proof that all Helena configurations are SDF.
+Startup, lookahead, drain, and any data-dependent rates need explicit treatment;
+static rates alone do not establish a hardware deadline.
+
+== Relationship to Minerva and proof scope
+
+Minerva's histories describe occurrence order. Pi-calculus describes processes
+whose communications can change their connections. Neither replaces the other.
+`minerva::metis::{Steps, Spoiler}` is a possible bridge for a finite abstraction:
+it checks supplied negative bisimulation certificates over labelled tables of
+at most 64 states per system (`minerva/src/metis/spoiler.rs`). It does not parse
+pi-calculus, construct the abstraction, search for a certificate, or establish
+equivalence when a certificate is absent or refused.
+
+That limit belongs to the Rust negative checker, not all of Minerva. The newer
+`PetriSacrum` connects token-consuming nets and self-loops to the transition
+spine, with path, reachability, terminality, and outcome laws. Positive
+certificates and bounded silent evaluation have separate Lean hypotheses.
+The VAE follow-up uses `Spine.Bisimulation` to relate its lifecycle LTS and
+Petri realization. Numerical execution and Rust-source correspondence remain
+independent obligations. Minerva's committed spine has no names, binders, or
+substitution; its process facade remains prospective at the checked pin.
+
+Before comparing a protocol model and Rust, choose the observable labels:
+accepted requests, PCM output, errors, and final tail/closure. If internal steps
+are hidden, define the appropriate observational relation and preserve relevant
+divergence and failure behavior. Minerva's raw table checker does not perform
+that hiding. Abstract payloads can check protocol shape, but cannot prove the
+existing bit-exact waveform law; tests are evidence for instances, not a general
+refinement proof of the interpreter.
+
+== Recommendation and next slice
+
+Use pi-calculus and session types as a specification tool for one real session
+boundary. Preserve Helena's direct typed numerical composition. Consider full
+name mobility when dynamic endpoint handoff or independently running stages
+becomes a requirement, and retain fixed-rate planning inside each numerical path.
+
+The link:vae-session-protocol.adoc[session specification] now distinguishes
+unchanged refusal, terminal execution failure, consuming finish, and abandonment.
+The typed outcome now enforces continuation ownership across the generic session
+seam. A future process-calculus consumer needs an explicit observation/refinement
+contract against the lifecycle LTS. The existing numerical conformance law remains an independent acceptance
+gate; modeled abandonment is not an asynchronous cancellation implementation.
+There is no plan-backed reason here to add a generic process interpreter,
+channel crate, or task scheduler.
+
+== Verification
+
+The inspected code supplies the current ownership and successful-trace facts;
+the linked primary sources supply the calculus and typing results. The command
+`cargo test --offline -p helena-infer --lib streaming` passed all six selected
+CPU tests, including single-frame pushes, the noise-table boundary, and the
+attenuated-carrier, energy-envelope, and residual-split fallback paths.
+These tests support the current numerical contract only. No pi-calculus
+interpreter, endpoint handoff, asynchronous cancellation protocol, or general
+process-equivalence proof has been implemented or verified by this assessment.

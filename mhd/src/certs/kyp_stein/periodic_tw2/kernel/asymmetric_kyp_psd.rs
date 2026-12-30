@@ -267,7 +267,7 @@ pub(crate) fn verify_all_principal_minors_psd_u256(
     Ok((all_psd, checked))
 }
 
-/// Parameters for [`verify_asymmetric_kyp_band_and_impossibility`].
+/// Parameters for [`verify_asymmetric_kyp_band_and_impossibility`](super::super::verify_asymmetric_kyp_band_and_impossibility).
 ///
 /// Canonical `6 x 6` KYP epigraph matrix `L(C, t, omega)` (`alpha = 1, kappa^2 = 1,
 /// E_p = diag(2, 1/2), E_d = diag(0, -1)`):
@@ -317,7 +317,7 @@ pub struct AsymmetricKypBandParams {
     pub margin_shift: i64,
 }
 
-/// Audit record for [`verify_asymmetric_kyp_band_and_impossibility`].
+/// Audit record for [`verify_asymmetric_kyp_band_and_impossibility`](super::super::verify_asymmetric_kyp_band_and_impossibility).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AsymmetricKypBandAudit {
     /// Total principal minors checked across both `6 x 6` endpoints (`126`).
@@ -486,7 +486,7 @@ pub fn verify_asymmetric_kyp_band_and_impossibility(
     })
 }
 
-/// Parameters for [`verify_finite_w_crossing_impossibility_dual`].
+/// Parameters for [`verify_finite_w_crossing_impossibility_dual`](super::super::verify_finite_w_crossing_impossibility_dual).
 ///
 /// Certifies at ANY positive rational frequency `W = w_num / w_den` (`1 <= w_num, w_den <= 10_000`)
 /// that the exact 3-square SOS quadratic dual remainder at `rho = 7/5, t = 4/3` is strictly
@@ -499,7 +499,7 @@ pub struct CrossingImpossibilityParams {
     pub w_den: u64,
 }
 
-/// Audit record for [`verify_finite_w_crossing_impossibility_dual`].
+/// Audit record for [`verify_finite_w_crossing_impossibility_dual`](super::super::verify_finite_w_crossing_impossibility_dual).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CrossingImpossibilityAudit {
     /// True if the small-`W` SOS branch (`W <= 1`, `lambda = 4/W^2, a = W/2, b = 0`) was used;

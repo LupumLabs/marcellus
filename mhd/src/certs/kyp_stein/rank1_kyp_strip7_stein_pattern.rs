@@ -12,13 +12,13 @@
 //!   `{E, E^{-1}, rho J_0}` (`E = [[2, 1], [1, 1]]`, `J_0 = [[0, 1], [-1, 0]]`) and total exact
 //!   sign ordering in `Q(sqrt(5)) = Q(phi)`.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit fixed-model and caller-premise contracts. Companion real-analytic theorems reside in
 //! `proofs/Mhd/Frontiers/Rank1KypSosDampingStripStein.lean`.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     CanonicalSteinCycleAudit, CanonicalSteinCycleVerifier, CanonicalSteinOp,

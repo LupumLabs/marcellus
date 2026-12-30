@@ -1,0 +1,162 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking Hall sheet coverage</title>
+<pre id="log"></pre>
+<script type="module">
+// Serve the repository on loopback and open tests/webgpu/sheet.html.
+const log = document.getElementById("log");
+function check(ok, name) {
+    if (!ok) throw Error(name);
+    log.textContent += "PASS " + name + "\n";
+}
+
+async function run() {
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (!adapter) throw Error("WebGPU adapter unavailable");
+    const device = await adapter.requestDevice();
+    device.pushErrorScope("validation");
+    const sources = await Promise.all(["palette", "whitney_lic", "diverging_slice"].map(async name => {
+        const response = await fetch("../../src/render/" + name + ".wgsl");
+        if (!response.ok) throw Error("Cannot read " + name);
+        return response.text();
+    }));
+    const module = device.createShaderModule({code: sources.join("\n")});
+    const {messages} = await module.getCompilationInfo();
+    for (const m of messages) {
+        if (m.type === "error") throw Error("WGSL line " + m.lineNum + " " + m.message);
+    }
+    const format = "rgba8unorm-srgb";
+    const pipeline = await device.createRenderPipelineAsync({
+        layout: "auto",
+        vertex: {module, entryPoint: "sheet_vertex"},
+        fragment: {module, entryPoint: "sheet_fragment", targets: [{format}]},
+    });
+    const cells = new Float32Array(64 * 64);
+    const nodes = new Float32Array(65 * 65);
+    const edges = new Float32Array(2 * 64 * 65);
+    async function draw(width, height, layers, level = 0, steps = 28) {
+        const size = [width, height];
+        const plane = new Uint32Array([64, 64, layers, 1, 0x3f800000, 1, steps, 0]);
+        const inputs = [cells, nodes, edges, new Float32Array([level]), plane];
+        const entries = inputs.map((array, binding) => {
+            const usage = array === plane ? GPUBufferUsage.UNIFORM : GPUBufferUsage.STORAGE;
+            const buffer = device.createBuffer({
+                size: array.byteLength, usage: usage | GPUBufferUsage.COPY_DST,
+            });
+            device.queue.writeBuffer(buffer, 0, array);
+            return {binding, resource: {buffer}};
+        });
+        const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries});
+        const texture = device.createTexture({
+            size, format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const buffer = device.createBuffer({
+            size: width * height * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({colorAttachments: [{
+            view: texture.createView(), loadOp: "clear", storeOp: "store",
+        }]});
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, group);
+        pass.draw(3);
+        pass.end();
+        encoder.copyTextureToBuffer({texture}, {buffer, bytesPerRow: width * 4}, size);
+        device.queue.submit([encoder.finish()]);
+        await buffer.mapAsync(GPUMapMode.READ);
+        const pixels = new Uint32Array(buffer.getMappedRange()).slice();
+        buffer.destroy();
+        texture.destroy();
+        for (const entry of entries) entry.resource.buffer.destroy();
+        return pixels;
+    }
+
+    // Compare full RGBA words to the same field with all overlays off.
+    const columns = (array, side, a, b) => {
+        for (let i = 0; i < array.length; i++) array[i] = (i % side) % 2 ? b : a;
+    };
+    columns(cells, 64, 0.001, 1);
+    columns(nodes, 65, 0.001, 1);
+    const plain = await draw(576, 576, 0);
+    const above = await draw(576, 576, 6);
+    check(above.every((v, i) => v === plain[i]), "strictly positive Bz and out-of-range Az");
+
+    // Both affine lines meet halfway along the diagonal. Their extensions
+    // approach the far corner but no part of either segment does.
+    nodes.fill(1);
+    nodes[0] = -0.001;
+    nodes[66] = 0.001;
+    const clipped = await draw(576, 576, 2);
+    const at = (x, y) => x + 576 * (575 - y);
+    check(clipped[at(4, 4)] !== plain[at(4, 4)] && clipped[at(7, 7)] === plain[at(7, 7)],
+          "contours stop at triangle edges");
+
+    cells.fill(0);
+    const empty = await draw(8192, 64, 0);
+    columns(nodes, 65, 1, 1 + 2 ** -22);
+    const small = await draw(8192, 64, 2, 1 + 2 ** -23);
+    check(small.every((v, i) => (v !== empty[i]) === [63, 64].includes(i % 128)),
+          "two-ULP ramp has a two-pixel midpoint stroke");
+    const least = 2 ** -126;
+    columns(nodes, 65, least, least + 2 ** -148);
+    const adjacent = await draw(8192, 64, 2, least + 2 ** -149);
+    check(adjacent.every((v, i) => v === small[i]), "midpoint survives a subnormal difference");
+
+    columns(cells, 64, -least, least);
+    const original = await draw(8192, 64, 0);
+    const tiny = await draw(8192, 64, 4);
+    check(tiny.every((v, i) => (v !== original[i]) === [0, 127].includes(i % 128)),
+          "opposite minimum normals cross at the midpoint including the seam");
+
+    cells.fill(0);
+    const flat = await draw(512, 512, 0);
+    const idle = await draw(512, 512, 1);
+    check(idle.every((v, i) => v === flat[i]), "LIC stops at a null");
+    for (let i = 0; i < 65 * 64; i++) edges[65 * 64 + i] = Math.floor(i / 65) % 2 ? 1 : -1;
+    const flow = await draw(512, 512, 1);
+    let along = 0, across = 0;
+    for (let i = 0; i < flow.length; i++) {
+        const delta = j => Math.abs((flow[i] & 255) - (flow[j] & 255));
+        if (i % 512 !== 511) along += delta(i + 1);
+        if (i + 512 < flow.length) across += delta(i + 512);
+    }
+    check(across > 2 * along, "signed y increments produce horizontal LIC");
+
+    // Compare two paths that reach the same grains to a control on the
+    // other side. The period closes with opposite x increments at 0 and 63.
+    cells.fill(0.5);
+    async function seam(dx, dy, row) {
+        edges.fill(0);
+        for (let y = 0; y <= 64; y++) {
+            edges[64 * y] = -dx;
+            edges[64 * y + 63] = dx;
+        }
+        for (let i = 0; i < 65 * 64; i++) edges[65 * 64 + i] = Math.floor(i / 65) % 2 ? -dy : dy;
+        const result = await draw(1024, 1024, 1, 0, 2);
+        return result[1024 * (1023 - row)];
+    }
+    // Backward midpoint from (1/32, 15/32) has x about -1.586e-6.
+    // Column 63 turns upward to grain (511, 4), column 0 toward (511, 2).
+    const tangent = await seam(3547 / 2048, 1, 7);
+    check(tangent === await seam(1.7, 1, 7) && tangent !== await seam(1.75, 1, 7),
+          "negative midpoint follows the last column's tangent");
+
+    // This time the midpoint stays positive but the sample just crosses
+    // the seam. Its grain must be (511, 5) instead of (0, 5).
+    const grain = await seam(1.9364, 0.5, 12);
+    check(grain === await seam(1.93, 0.5, 12) && grain !== await seam(1.94, 0.5, 12),
+          "negative noise coordinate wraps to the last grain");
+    const error = await device.popErrorScope();
+    if (error) throw error;
+    device.destroy();
+}
+
+try {
+    await run();
+    document.title = "PASS Hall sheet GPU regressions";
+} catch (error) {
+    document.title = "FAIL " + error.message;
+    log.textContent += document.title;
+    throw error;
+}
+</script>

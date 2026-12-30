@@ -1,41 +1,17 @@
 # navier-env
 
-Verifiable RLVR (Reinforcement Learning with Verifiable Rewards) environments,
-seeded procedural task generators, exact work-metered graders, and parallel
-batch verifiers built on `navier-core` and Navier's exact checkers.
+Verifiable RLVR (Reinforcement Learning with Verifiable Rewards) environments, procedural task generators, work-metered reward graders, and parallel batch verifiers built on `hce` and Navier's exact checkers.
 
-## Core Invariants
+```toml
+[dependencies]
+navier-env = { version = "0.2", features = ["certificates"] }
+```
 
-Every environment in `navier-env` enforces four invariants:
+`film` is the default environment. The other five domains need the `certificates` feature, which is off by default. Task ids, seeds, and prices are the same with and without it.
 
-1. **Canonical task binding**: every settled receipt carries the `CanonicalId`
-   of its task, except that an `action` bracket carries the id of the model it
-   bounds, since `target_gap` decides settlement and not the bracket. Verdicts
-   from outside the assigned episode must be graded through
-   `BinaryVerdictGrader::grade_for_task`, `ActionGapGrader::grade_for_task`, or
-   `BarrierWidthGrader::grade_receipt_for_task`, which pay nothing for a foreign
-   receipt; the unbound entry points do not check the task.
-2. **Exact logical work metering**: every turn runs through `navier_core::Owner`
-   and `WorkMeter`; refused and cancelled attempts retain spent work.
-3. **Cheap deterministic branching**: environments implement `Clone` (`fork`)
-   with immutable shared task specifications so tree-search and group-rollout
-   trainers can branch from any committed prefix.
-4. **Separation of verifier and reward policy**: environments emit exact
-   `Verdict` outcomes and structured refusal diagnostics; separate pure graders
-   map verified outcomes and work usage into scalar rewards.
+## Quick Start
 
-## Environments (6 Exact Domains)
-
-| Domain | Rust Environment | Grader | Verification Surface |
-| --- | --- | --- | --- |
-| `unit_sign` | `UnitSignEnv` | `BinaryVerdictGrader` | Lean-verified dyadic Bernstein subdivision, weighted SOS, point and bracket refutations, metered leaf probe |
-| `action` | `ActionEnv` | `ActionGapGrader` | Exact rational optimal-control primal/dual brackets with monotone continuous gap reward |
-| `film` | `FilmEnv` | `BinaryVerdictGrader` | Exact integer-conserved physical control with transactional speculative `probe` lookahead |
-| `residue_sign` | `ResidueSignEnv` | `BinaryVerdictGrader` | Exact Chinese Remainder Theorem (CRT) rational sum sign certification |
-| `observation` | `ObservationEnv` | `BinaryVerdictGrader` | Exact stationary Markov-chain variance envelope certification |
-| `barrier` | `BarrierEnv` | `BarrierWidthGrader` | Moving-sphere PDE cumulative barrier enclosures, task-bound `CertifiedBarrierInterval` receipts, metered `ProposeStartup` probe |
-
-## One Episode
+`unit_sign` needs `certificates`:
 
 ```rust
 use navier_env::{
@@ -61,41 +37,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## Disjoint Train/Validation/Test Seeding
+## Six Exact RLVR Domains
 
-`split_seed(split, domain, index)` deterministically separates `train`,
-`validation`, and `test` seed streams via injective bit-packed lanes:
+| Domain | Rust Environment | Grader | Verification Surface |
+| --- | --- | --- | --- |
+| `unit_sign` | `UnitSignEnv` | `BinaryVerdictGrader` | Lean-verified dyadic Bernstein subdivision, weighted SOS, point and bracket refutations; untrusted metered leaf probe |
+| `action` | `ActionEnv` | `ActionGapGrader` | Exact rational optimal-control primal/dual brackets with a continuous gap reward, monotone at fixed work usage |
+| `film` | `FilmEnv` | `BinaryVerdictGrader` | Exact integer-conserved control of a discrete drop model with transactional speculative `probe` lookahead |
+| `residue_sign` | `ResidueSignEnv` | `BinaryVerdictGrader` | Exact Chinese Remainder Theorem (CRT) rational sum sign certification |
+| `observation` | `ObservationEnv` | `BinaryVerdictGrader` | Exact stationary Markov-chain variance envelope certification |
+| `barrier` | `BarrierEnv` | `BarrierWidthGrader` | Exact finite checks of moving-sphere cumulative barriers (the PDE enclosure assumes a continuum comparison theorem), task-bound `CertifiedBarrierInterval` receipts, metered `ProposeStartup` probe (off by default) |
 
-- Five legacy domains (`unit_sign`, `action`, `film`, `residue_sign`,
-  `observation`): injective over `index in [0, 2^60 - 1]`.
-- `barrier`: lane `15` with explicit split sub-tag, injective over
-  `index in [0, 2^58 - 1]`.
+## Core Invariants
 
-`try_split_seed` rejects an index past `EnvironmentDomain::max_split_index`;
-`split_seed` does not, and there the seed aliases another lane.
+Every environment in `navier-env` enforces four guarantees:
 
-Seeds are disjoint, tasks need not be: small generator families can draw the
-same task from two splits. Deduplicate held-out sets by task id.
+1. **Canonical task binding:** Settled receipts carry the `CanonicalId` of their task (for `action`, the bracket carries the model's `CanonicalId` while `target_gap` governs settlement). Grade external verdicts through `BinaryVerdictGrader::grade_for_task`, `ActionGapGrader::grade_for_task`, or `BarrierWidthGrader::grade_receipt_for_task`, which award zero reward to a receipt for another task (for `action`, another model: tasks that differ only in `target_gap` share bracket rewards); unbound grading entry points skip the task-ID check.
+2. **Exact logical work metering:** Every step of a running episode goes through `hce::Owner` and `WorkMeter`; refused and cancelled attempts retain all spent work. A settled or truncated episode refuses further steps without charging work or moving the owner's counters.
+3. **Cheap deterministic branching:** Environments implement `Clone` (`fork`) over immutable shared task specs so tree-search and group-rollout trainers can branch from any prefix.
+4. **Separation of verification and reward policy:** Environments emit exact `Verdict` outcomes and typed refusal diagnostics; separate pure graders map verified outcomes and work usage into scalar rewards.
+
+## Disjoint Train / Validation / Test Seeding
+
+`split_seed(split, domain, index)` separates `train`, `validation`, and `test` seed streams into bit-packed lanes that are disjoint for in-range indices:
+
+- `unit_sign`, `action`, `film`, `residue_sign`, `observation`: injective for `index in [0, 2^60 - 1]`.
+- `barrier`: lane `15` with an explicit split sub-tag, injective for `index in [0, 2^58 - 1]`.
+
+Use `try_split_seed` to reject out-of-range indices past `EnvironmentDomain::max_split_index` (`split_seed` does not check and can alias into another lane). Because small generator families can produce identical tasks from distinct seeds, always deduplicate held-out splits by `CanonicalId`.
 
 ## Python RLVR Toolkit (`navier.rlvr`)
 
-The Python package exposes GIL-free Rust batch verification alongside a
-zero-dependency RLVR training and evaluation stack in `navier.rlvr`:
+The [`navier`](https://pypi.org/project/navier/) Python package bundles Rust batch verification that releases the GIL with a zero-dependency RLVR training and evaluation stack in `navier.rlvr`:
 
-- `codec`: exact-arithmetic prompt rendering and strict JSON parser rejecting
-  floats, `NaN`/`Infinity`, and oversized payloads, while metering
-  shared-reference Python inputs against cumulative normalization budgets.
-- `curriculum`: round-robin `CurriculumSampler` with canonical `task_id_hex`
-  deduplication and explicit exclusion sets.
-- `grpo`: parallel off-GIL GRPO, RLOO, and Dr. GRPO group scoring.
-- `rollout` & `audit`: multi-turn interactive rollouts with atomic JSONL
-  trajectory ledgers and zero-trust full-replay auditing.
-- `adapters`: drop-in HuggingFace TRL (`NavierRewardFunction`) and `verl`
-  (`verl_compute_score`) zero-trust reward scorers.
-- `datasets`: atomically published, strictly disjoint TRL and `verl` JSONL
-  splits with lossless decimal-string `u64` seeds and SHA-256 manifests.
-- `eval` & `search`: multi-domain evaluation harness with exact rational
-  `pass@k`, private-snapshot bound ledger audits, and `ForkingRolloutTree`.
+- `codec`: exact-arithmetic prompt formatting and JSON parsing that rejects floats, `NaN`/`Infinity`, and oversized payloads under normalization budgets.
+- `curriculum`: round-robin `CurriculumSampler` with `task_id_hex` deduplication and explicit exclusion sets.
+- `grpo`: GRPO, RLOO, and Dr. GRPO group scoring over parallel off-GIL Rust verification.
+- `rollout` & `audit`: multi-turn interactive rollouts with atomic JSONL trajectory ledgers and zero-trust full-replay auditing (pass `expected_allow_probe` to pin the probe setting, which is otherwise read from the record).
+- `adapters`: drop-in HuggingFace TRL (`NavierRewardFunction`) and `verl` (`verl_compute_score`) reward scorers.
+- `datasets`: atomic TRL and `verl` JSONL exports with lossless decimal-string `u64` seeds; `export_train_val_test_splits` keeps the splits task-disjoint and writes a SHA-256 manifest.
+- `eval` & `search`: multi-domain benchmark harness, `pass_at_k` estimator, and `ForkingRolloutTree`.
 - CLI (`python -m navier.rlvr`): `export-splits`, `eval-baseline`, and `audit`.
+
+## Release builds
+
+The Lean captures of the certificate kernels assume checked integer arithmetic. Cargo does not pass that setting on to dependents, so set it in the workspace that builds your binary:
+
+```toml
+[profile.release]
+overflow-checks = true
+```
+
+Keep the default `panic = "unwind"` as well.
+
+## Upgrading from 0.1
+
+- `film` is the only environment without features. Enable `certificates` for the other five.
+- The verifier types, such as `WorkBudget`, `Verdict` and `CanonicalId`, come from [`hce`](https://crates.io/crates/hce) 0.1.1 and no longer from `navier-core`. Code that names them needs `hce` as a dependency.
+
+## License
 
 Licensed under `AGPL-3.0-only`.

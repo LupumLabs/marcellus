@@ -38,6 +38,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hce"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e72166aa26c6dce0d26b142e00d7d335fb0fbf707529d0fa13bcae20d4a9ee6"
+
+[[package]]
 name = "issy"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -93,10 +99,11 @@ dependencies = [
 
 [[package]]
 name = "navier"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "minerva",
  "navier-arith",
+ "navier-core",
  "navier-rounding",
  "num-bigint",
  "num-rational",
@@ -108,10 +115,10 @@ dependencies = [
 
 [[package]]
 name = "navier-action"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "hce",
  "navier-arith",
- "navier-core",
  "num-bigint",
  "num-integer",
  "num-rational",
@@ -125,16 +132,21 @@ version = "0.1.0"
 
 [[package]]
 name = "navier-core"
-version = "0.1.0"
+version = "0.2.0"
+dependencies = [
+ "num-bigint",
+ "num-rational",
+ "thiserror",
+]
 
 [[package]]
 name = "navier-node"
 version = "0.3.0"
 dependencies = [
+ "hce",
  "navier",
  "navier-action",
  "navier-arith",
- "navier-core",
  "neon",
  "num-bigint",
  "num-rational",
@@ -142,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "navier-rounding"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "num-bigint",
 ]

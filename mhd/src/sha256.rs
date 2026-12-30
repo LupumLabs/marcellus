@@ -127,10 +127,12 @@ impl Sha256 {
         self.update(&[value]);
     }
 
+    #[cfg(feature = "rlvr")]
     pub(crate) fn update_i8(&mut self, value: i8) {
         self.update(&value.to_le_bytes());
     }
 
+    #[cfg(feature = "rlvr")]
     pub(crate) fn update_u32(&mut self, value: u32) {
         self.update(&value.to_le_bytes());
     }

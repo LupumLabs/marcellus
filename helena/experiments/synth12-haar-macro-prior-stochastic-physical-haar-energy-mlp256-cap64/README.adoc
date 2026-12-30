@@ -1,0 +1,342 @@
+= SYNTH-12 cap-64 stochastic physical Haar energy-score qualification
+
+This matched arm versions only the stochastic output support. Schema 8 retains
+`8 * tanh(raw / 8)` and failed corpus preflight. Schema 9 uses
+`64 * tanh(raw / 64)`, with rounded endpoints clamped inside the open
+`(-64, 64)` interval.
+
+`32` is the next power of two above the complete-corpus maximum absolute
+normalized coefficient, `31.318995`, but leaves only about `2.2%` margin. The
+following power, `64`, provides about `2.04x` headroom while retaining finite
+bounded synthesis and energy-distance intermediates. The context, architecture,
+objective, RNG policy, corpus, split, optimizer, seed, 3,072-step budget,
+baseline, evaluation seeds, and qualification gates remain unchanged.
+
+Qualification compares the unbiased true-prefix ensemble energy score with the
+frozen direct-physical checkpoint over the same 288 held-out token instances.
+The 95% percentile interval resamples the nine complete source/block cells.
+Qualification requires its stochastic-minus-direct upper bound below zero, all
+samples finite, and maximum suffix RMS within the topology-derived physical
+output cap. Autoregressive energy, per-seed controls, and previews remain bounded
+drift diagnostics and cannot qualify the arm.
+
+Run from a visible Terminal, which is the only supported GPU launch surface:
+
+[source,sh]
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-mlp256-cap64/run.command
+----
+
+The completed qualification and pinned artifact identities are recorded in
+link:RESULT.adoc[`RESULT.adoc`].
+
+The target-independent perceptual boundary is predeclared in
+link:LISTENING_REVIEW.adoc[`LISTENING_REVIEW.adoc`]. After its tooling passes
+Helen, a custodian prepares the blinded quality package on a separate volume
+with:
+
+[source,sh]
+----
+HELENA_PARTICIPANT_ROOT=/path/on/separate/volume \
+  ./listening-review.command prepare
+----
+
+The prepared package is pinned by
+link:listening-review-contract.json[`listening-review-contract.json`]. Only
+after Helen commits that exact contract may the quality package be handed to the
+listener. Commit its exported response through the same launcher without
+inspecting the private key:
+
+[source,sh]
+----
+HELENA_PARTICIPANT_ROOT=/path/on/separate/volume \
+  ./listening-review.command commit-quality RESPONSE.json
+----
+
+The committed response is pinned by
+link:listening-quality-contract.json[`listening-quality-contract.json`]. After
+Helen commits that exact contract, `publish-ensembles` releases the separate
+ensemble package. Commit its response:
+
+The quality response passed calibration, its contract was committed as
+`94e5a279`, and the ensemble package is published at
+`${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-cap64-stochastic-listening-ensemble-v1`. It contains
+three anonymous trials with eight suffix clips each. Only that package should
+be used for the diversity ratings.
+
+[source,sh]
+----
+HELENA_PARTICIPANT_ROOT=/path/on/separate/volume \
+  ./listening-review.command commit-ensemble RESPONSE.json
+----
+
+Pin the emitted ensemble contract through Helen, then run `score` without a
+response argument. The scorer reads only the already committed quality and
+ensemble responses.
+
+The committed ensemble response is pinned by
+link:listening-ensemble-contract.json[`listening-ensemble-contract.json`]. Its
+three diversity ratings are all `1`. Helen committed that exact contract as
+`07d095e7`, enabling final scoring.
+
+The final scorer has completed. The arm fails the integration decision; see
+link:LISTENING_RESULT.json[`LISTENING_RESULT.json`] and the listening section in
+link:RESULT.adoc[`RESULT.adoc`].
+
+== Frozen-checkpoint regression diagnostic
+
+The next bounded diagnostic compares nine exact training-population excerpts
+with the nine held-out cells. Each population uses the same checkpoint, direct
+baseline, 32-token horizon, and eight seeds. It measures separately the
+true-prefix one-step path, where generated samples never feed the next step,
+and the full physical-feedback rollout.
+
+`evaluate-haar-macro-prior` now accepts the explicit
+`--evaluation-population held-out|training` capability. Held-out remains the
+default and the only qualification-eligible population. Reports carry the
+selected population and an explicit `qualification_eligible` bit; a training
+diagnostic cannot accidentally report qualification.
+
+The analyzer compares zero-crossing rate, spectral flatness, spectral entropy,
+and bounded-lag autocorrelation with the matched identity control. Its closed
+decision distinguishes a signature already present before generated feedback,
+a held-out-only gap, and a signature that emerges only under feedback. This
+localizes the failure stage; it cannot attribute cause among data volume,
+objective, stochastic parameterization, or another shared component.
+
+Helen committed the diagnostic boundary as `e2c9fbc3`. The visible-Terminal run
+completed successfully from that revision. Its canonical result is pinned
+byte-for-byte in
+link:REGRESSION_DIAGNOSTIC.json[`REGRESSION_DIAGNOSTIC.json`] and interpreted in
+link:RESULT.adoc[`RESULT.adoc`]. To preserve the single-run evidence boundary,
+do not relaunch the v1
+link:diagnose-regression.command[`diagnose-regression.command`].
+
+== Blind clip triage
+
+link:clip_triage.py[`clip_triage.py`] analyzes a public blinded quality package
+without reading its private key or control mapping. It validates the preparation
+identity, complete anonymous trial coverage, bounded single-link PCM files, and
+the exact declared suffix extent before measurement. Its layered vocabulary
+separates effective silence, relative level collapse, copy-like output,
+noise-like mismatch, structured mismatch, uncertain mismatch, and insufficient
+evidence. Obvious failure states take precedence; every structured or uncertain
+mismatch remains in an attention queue rather than disappearing behind a scalar
+score.
+
+The report retains paired level, correlation, scale-adjusted residual, spectral
+shape, spectral-band color, kurtosis, crest factor, flatness, zero-crossing,
+autocorrelation, stereo coherence, recurrence, modulation, and reference-local
+anonymous outlier evidence. The report retains up to three diagnostic outliers
+inside each primary class so a distinct failure subtype remains visible even
+when it does not enter the attention queue. A novelty candidate
+means only that the clip is nondegenerate, mismatched, structurally measurable,
+and not explained by an obvious failure signature. It is a request for human
+inspection, not a quality score, promotion gate, semantic judgment, or listening
+result. The public preparation contract cannot authenticate the private package
+manifest, so the report pins the public study, contract, and WAV bytes it
+actually consumes.
+
+Run it with system Python and redirect stdout outside the package:
+
+[source,sh]
+----
+/usr/bin/python3 -B clip_triage.py \
+  --package /path/to/blinded-quality-package \
+  --contract /path/to/listening-review-contract.json \
+  --pretty > /path/outside-package/clip-triage.json
+----
+
+== Report-only temporal profile
+
+link:temporal_profile.py[`temporal_profile.py`] adds an orthogonal diagnostic
+without changing the frozen gate or its decision. Given externally authenticated
+evaluator reports, it validates the required ordered 3-by-3 training and held-out
+grid fields and verifies the identity and sampled-output WAVs it consumes.
+Preview paths must be absolute. The profile reports per-token, per-channel
+RMS-normalized first-difference energy, absolute DC offset, peak amplitude, and
+PCM endpoint fraction as a clipping alarm. First-difference ratios are paired
+against the exact identity token and summarized across all eight fixed seeds;
+degenerate token channels remain explicit in the denominator. It also reports
+exact duplicate seed pairs, per-channel-centered normalized all-pairs seed
+distance, exact duplicate stereo channels, centered channel correlation, and
+centered side-energy fraction. Undefined silent denominators remain counted
+rather than disappearing from summaries.
+
+`macro_prior_temporal_profile_v3` adds one fixed spectral-analysis policy over
+each complete 32-token suffix: a symmetric 1,024-frame Hann window, 256-frame
+hop, 125 unpadded frames, and 512 positive-frequency bins with DC excluded.
+Per-frame unit-spectral-mass normalization makes positive half-wave spectral
+flux gain-invariant and bounded in `[0, 1]`. Complex-STFT excess kurtosis is
+reported over fixed `low`, `low_mid`, `high_mid`, and `high` bands; bins below
+the scale-relative power floor remain explicitly undefined. Stereo
+magnitude-squared coherence stays in `[0, 1]`. Inter-channel phase is observable
+only at bins with sufficient power and coherence at least `0.5`, then summarized
+as a coherence-and-power-weighted circular vector plus per-waveform
+concentration. A pooled direction whose resultant concentration is below the
+fixed floating-point error bound remains null. Spectral-kurtosis excess uses the
+complex-Gaussian baseline of `2` except at the real-valued Nyquist bin, where it
+uses `3`. These are diagnostic observability rules, not quality thresholds.
+
+`macro_prior_temporal_profile_v4` adds deterministic recurrence evidence over
+the same 125-frame grid. Each channel contributes four spectral-band power
+fractions, normalized spectral centroid, and spectral flatness. The resulting
+12 bounded features are median-centered and scaled by their per-waveform
+centered RMS; dimensions at or below the square-root machine-epsilon
+observability floor remain inactive. Each observable frame selects three nearest
+neighbors after excluding lags shorter than four
+frames, the first non-overlapping STFT offset. Only mutual neighbors become
+recurrence pairs. Reports expose mutual-pair count, diagonal determinism,
+maximum diagonal length, and dominant-lag concentration, with silence and
+insufficient evidence explicit. A waveform with no active feature dimension
+reports recurrence as undefined rather than manufacturing neighbors from tied
+zero-dimensional distances. Exact distance ties among defined feature vectors
+resolve by lag and then frame index. Periodicity can be intentional, so none of
+these values is a quality verdict.
+
+`macro_prior_temporal_profile_v5` adds clip-level empirical energy distance.
+Each authenticated waveform contributes one 26-dimensional descriptor: median
+and interquartile range for each of the 12 bounded spectral frame features, plus
+the two channel-observability fractions. Each comparison jointly
+median-centers and centered-RMS-scales its two descriptor populations, dropping
+dimensions at the square-root machine-epsilon floor. Euclidean distance is
+normalized by active dimension. The report compares identity to one-step,
+identity to autoregressive, and one-step to autoregressive populations. It
+includes within-group distinct-pair spread, cross distance, the non-negative
+empirical energy-distance V-statistic, undefined-waveform counts, and every pair
+denominator. A descriptor requires at least 16 observable STFT frames. Work is
+bounded to 72 waveforms per group and 26 dimensions.
+
+These are descriptive empirical-distribution comparisons. Seeds sharing an
+excerpt are not claimed to be independent, and the report performs no
+permutation inference or thresholding. A smaller distance means the selected
+descriptors have more similar empirical distributions; it does not establish
+perceptual quality or rule out collapse outside that feature map. Because
+standardization is comparison-local, magnitudes are interpreted within a named
+pair rather than ranked across the three comparisons.
+
+`macro_prior_temporal_profile_v6` adds a short-horizon envelope-modulation
+profile without making low-rate rhythm claims. Per-channel envelopes use the
+reflected analytic-signal magnitude and apply a zero-phase frequency-domain
+low-pass at 48 kHz before any decimation. Its response is one through 46.875 Hz,
+cosine-tapers to zero at the 93.75 Hz output Nyquist, and is zero above it. The
+filtered envelope is sampled every 256 frames into 128 samples, then negative
+ringing is projected to zero before normalization. A
+symmetric Hann window is then applied across the mean-centered envelope; the
+one-sided power spectrum doubles interior conjugate-pair bins but not DC or
+Nyquist. Mean normalization
+makes modulation depth and spectral proportions gain-invariant while the channel
+remains above the published `1e-8` mean-envelope eligibility floor; global channel centering
+makes them offset-invariant. The 0.683-second suffix must contain at least four
+cycles, so reported modulation begins at 5.859375 Hz and ends at the 46.875 Hz
+upper policy bin. Fixed `fast`, `rapid`, and `very_rapid` bands cover the
+reported grid exactly once.
+
+Finite analytic envelopes cannot reliably separate a carrier inside the measured
+modulation band. A channel is therefore undefined when more than `1e-2` of its
+centered, symmetric-Hann waveform power, including DC reintroduced by windowing,
+lies below 150 Hz. Observable non-static
+channels require at least `1e-3` of non-DC envelope power inside the supported
+band and their global non-DC peak inside that band. These are observability
+policies, not quality thresholds.
+
+Reports expose envelope modulation depth, the fraction of non-DC modulation
+power inside the supported band, band-power fractions, and dominant rate plus
+its power fraction. Silent channels, low-carrier-undefined channels, effectively
+static envelopes, and active envelopes outside the supported-band policy retain
+separate counts. A slow or above-band envelope can leak a small amount
+into the reported grid, so that fraction remains visible rather than being
+normalized away.
+
+The v6 profile requires NumPy `1.26.2` and has no `passes` field,
+recommendation, or promotion authority. It can expose freezing, excessive local
+motion, DC, endpoint saturation, missing spectral change, band-local
+nonstationarity, stereo decorrelation, and polarity or phase structure for
+investigation. It does not establish perceptual quality or alter the ordered
+one-step-before-feedback gate. Rates below 5.859375 Hz require a longer authenticated
+evaluation horizon and remain out of scope.
+
+The spectral-flux definition follows
+https://doi.org/10.1109/TSA.2005.851998[Bello et al.]; spectral kurtosis follows
+https://doi.org/10.1016/j.ymssp.2004.09.001[Antoni]; and stereo coherence uses
+the Welch cross-spectral definition summarized by
+https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.coherence.html[SciPy].
+The recurrence topology and diagonal-line interpretation follow
+https://doi.org/10.1209/0295-5075/4/9/004[Eckmann, Kamphorst, and Ruelle].
+The population comparison uses the energy-distance definition developed by
+https://pages.stat.wisc.edu/~wahba/stat860public/pdf4/Energy/JSPI5102.pdf[Székely and Rizzo].
+The modulation spectrum follows the Fourier-envelope analysis described by
+https://doi.org/10.1016/j.specom.2004.06.003[Kusumoto et al.].
+
+== Report-only waveform dimension profile
+
+link:dimension_profile.py[`dimension_profile.py`] measures whether a compact
+linear subspace preserves local waveform structure beyond the fit population.
+Given externally authenticated evaluator reports, it validates their required
+training and held-out grid fields, extracts each channel of every 1024-frame
+original-control suffix token, and fits the basis only on the unique rows among
+576 raw training observations. Candidate dimensions are powers of two, the
+numerical rank, and the exact `N_unique - 1` empirical ceiling, at most 575 for
+the 576 raw observations. Exact 1024-frame token/channel observations are
+canonically hashed; within-population duplicates are deduplicated and reported,
+while any observation shared across training and held-out is rejected.
+For each candidate it reports training explained variance, observations per
+dimension, residual training degrees of freedom, and training plus held-out raw
+and centered waveform error, absolute DC error, first-difference error, and
+centered-correlation reconstruction summaries. Shape-preserving constant offsets
+therefore remain observable rather than disappearing from every metric.
+Candidates above the training numerical rank remain visible as unsupported
+capacity metadata; the profile does not project held-out data through arbitrary
+training-nullspace directions. Training intervals must be outside every
+embargoed evaluation block, held-out intervals must be inside their declared
+blocks, and original-control intervals must be disjoint before waveform reads.
+After each RIFF container is authenticated and decoded, the exact consumed
+int16 suffix PCM is canonically hashed; duplicates within or across populations
+are rejected before fitting, even when container metadata differs. Identity at
+the modeled token/channel unit is also hashed, so channel or token permutation
+cannot disguise observation reuse.
+
+The profile is `macro_prior_waveform_dimension_profile_v1`, requires NumPy
+`1.26.2`, and has no thresholds, recommendation, or `passes` field. The caller
+owns report provenance; the profile checks required grid and provenance fields
+for cross-report consistency and verifies the consumed original-control WAV
+digests. Preview paths must be absolute, so resolution cannot depend on the
+invoking process's working directory. It diagnoses empirical dimension support
+and held-out structure preservation. It does not determine the cardinality of a
+future discrete tokenizer: vocabulary utilization, duplicate code sequences,
+and example-to-code collisions require post-tokenizer corpus statistics. It does
+not establish perceptual quality, alter the ordered gate, or authorize promotion.
+
+== Report-only continuous-token profile
+
+link:tokenization_profile.py[`tokenization_profile.py`] separates compact
+reconstruction from causal predictability on the authenticated original-control
+populations. It reuses the dimension profile's split, interval, regular-file,
+root-confinement, WAV-shape, digest, canonical-PCM, and cross-population reuse
+checks. The caller remains responsible for authenticating both evaluator
+reports before invocation.
+
+The closed candidate dimensions are `8`, `16`, `32`, `64`, and `128` values per
+1,024-sample lane. `independent_lanes` fits one shared training-only basis to the
+576 lane-token observations. `joint_stereo` fits a distinct basis to 288 paired
+stereo observations and receives twice the dimensions at the same scalar rate.
+These layouts are different representation identities; reshaping one does not
+establish the other's stereo ownership. Every candidate reports its training
+rank and explained variance, plus held-out oracle waveform, first-difference,
+Haar-band, RMS-envelope, and stereo reconstruction evidence.
+
+Predictability uses the same fitted basis without held-out refitting. One fixed
+regularized linear transition is fitted on consecutive training coordinates.
+Held-out reports compare the training mean, previous token, true previous-token
+ridge input, and a deterministic source-preserving excerpt rotation that keeps
+source and token position while breaking local continuity. The final comparison
+is a negative control, not another trained model. Each path reports waveform
+reconstruction separately from the unexplained remainder's relative energy,
+spectral flatness, normalized first differences, and envelope modulation.
+
+The method is `macro_prior_continuous_token_profile_v1` and requires NumPy
+`1.26.2`. It has no thresholds, recommendation, or `passes` field. It tests only
+a one-token linear predictability floor over 0.683-second suffixes. It does not
+qualify a learned tokenizer, choose independent or joint stereo ownership,
+establish longer-history irrelevance, change a training gate, or authorize a
+WGPU run.

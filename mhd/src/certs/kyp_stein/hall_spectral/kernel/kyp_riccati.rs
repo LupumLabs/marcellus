@@ -17,22 +17,22 @@ use crate::exact_limbs::{
 pub const MAX_KYP_PARAM: u64 = 1_000_000;
 
 /// Inclusive numerator/denominator cap (`100_000`) for
-/// [`verify_nilpotent_diagonal_lyapunov_dichotomy`].
+/// [`verify_nilpotent_diagonal_lyapunov_dichotomy`](super::super::verify_nilpotent_diagonal_lyapunov_dichotomy).
 pub const MAX_NILPOTENT_PARAM: u64 = 100_000;
 
-/// Inclusive absolute integer entry cap (`10_000`) for [`verify_riccati_2x2_step_ldl`].
+/// Inclusive absolute integer entry cap (`10_000`) for [`verify_riccati_2x2_step_ldl`](super::super::verify_riccati_2x2_step_ldl).
 pub const MAX_RICCATI_ENTRY_ABS: i64 = 10_000;
 
-/// Inclusive common scale cap (`1_000`) for [`verify_riccati_2x2_step_ldl`].
+/// Inclusive common scale cap (`1_000`) for [`verify_riccati_2x2_step_ldl`](super::super::verify_riccati_2x2_step_ldl).
 pub const MAX_RICCATI_SCALE: u64 = 1_000;
 
-/// Inclusive step-count cap (`10_000`) for [`compute_structured_kyp_param_count`].
+/// Inclusive step-count cap (`10_000`) for [`compute_structured_kyp_param_count`](super::super::compute_structured_kyp_param_count).
 pub const MAX_STRUCTURED_STEPS_M: u64 = 10_000;
 
-/// Inclusive enrichment-rank cap (`10_000`) for [`compute_structured_kyp_param_count`].
+/// Inclusive enrichment-rank cap (`10_000`) for [`compute_structured_kyp_param_count`](super::super::compute_structured_kyp_param_count).
 pub const MAX_ENRICHMENT_RANK_R: u64 = 10_000;
 
-/// Parameters for [`verify_high_kyp_tri_optimum_contract`].
+/// Parameters for [`verify_high_kyp_tri_optimum_contract`](super::super::verify_high_kyp_tri_optimum_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HighKypTriOptParams {
     /// Positive high-block coercivity `alpha = alpha_num / alpha_den`.
@@ -62,7 +62,7 @@ pub struct HighKypTriOptParams {
     pub mu_l_den: u64,
 }
 
-/// Exact tri-optimum audit summary returned by [`verify_high_kyp_tri_optimum_contract`].
+/// Exact tri-optimum audit summary returned by [`verify_high_kyp_tri_optimum_contract`](super::super::verify_high_kyp_tri_optimum_contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HighKypTriOptSummary {
     /// `true` iff `q < q_* = (4 alpha^2 kappa^2 - 1) / (1 + 4 alpha^2)` (feasible for `c_iso`).
@@ -75,7 +75,7 @@ pub struct HighKypTriOptSummary {
     pub candidate_certifies_d_channel: bool,
 }
 
-/// Parameters for [`verify_coupled_kyp_cross_margin`].
+/// Parameters for [`verify_coupled_kyp_cross_margin`](super::super::verify_coupled_kyp_cross_margin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoupledKypMarginParams {
     /// Positive low-block margin `mu_L = mu_l_num / mu_l_den`.
@@ -96,7 +96,7 @@ pub struct CoupledKypMarginParams {
     pub q_den: u64,
 }
 
-/// Exact classification returned by [`verify_nilpotent_diagonal_lyapunov_dichotomy`].
+/// Exact classification returned by [`verify_nilpotent_diagonal_lyapunov_dichotomy`](super::super::verify_nilpotent_diagonal_lyapunov_dichotomy).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NilpotentDiagonalVerdict {
     /// `s == 0`: strictly upper-triangular nilpotent `T = [[0, r], [0, 0]]`; static diagonal
@@ -111,7 +111,7 @@ pub enum NilpotentDiagonalVerdict {
     ObstructedAllPeriods,
 }
 
-/// Parameters for [`verify_riccati_2x2_step_ldl`]:
+/// Parameters for [`verify_riccati_2x2_step_ldl`](super::super::verify_riccati_2x2_step_ldl):
 /// checks exact `LDL^T` positive definiteness of `R = gamma^2 I - B^T P_next B > 0` for a `2 x 2`
 /// scaled integer transition step (`B = (1 / scale) * b_num`, `P_next = (1 / scale) * p_next_num`
 /// symmetric PSD, `gamma = gamma_num / gamma_den`), certifying finite-horizon Riccati pivot positivity.
@@ -129,7 +129,7 @@ pub struct Riccati2x2StepParams {
     pub gamma_den: u64,
 }
 
-/// Structured KYP basis dimension specification for [`compute_structured_kyp_param_count`].
+/// Structured KYP basis dimension specification for [`compute_structured_kyp_param_count`](super::super::compute_structured_kyp_param_count).
 ///
 /// Requires `1 <= steps_m <= MAX_STRUCTURED_STEPS_M` (`10_000`) and
 /// `enrichment_rank_r <= MAX_ENRICHMENT_RANK_R` (`10_000`).

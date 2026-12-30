@@ -1,0 +1,22 @@
+[package]
+name = "navier-film-fixture"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[workspace]
+
+[dependencies]
+navier = { path = "../../..", default-features = false }
+
+[lib]
+path = "../fuel_guest.rs"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "film-native"
+path = "../fuel_native.rs"
+
+[profile.release]
+panic = "abort"

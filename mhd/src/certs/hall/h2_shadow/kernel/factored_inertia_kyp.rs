@@ -17,13 +17,13 @@ use crate::exact_limbs::{
 
 use super::ShadowCertReject;
 
-/// Inclusive cap (`1024`) on periodic grid size `n` in [`verify_quantization_envelope_budget`].
+/// Inclusive cap (`1024`) on periodic grid size `n` in [`verify_quantization_envelope_budget`](super::super::verify_quantization_envelope_budget).
 pub const MAX_QUANT_BUDGET_GRID_N: u64 = 1_024;
 
-/// Inclusive cap (`60`) on fractional quantization bits `b` in [`verify_quantization_envelope_budget`].
+/// Inclusive cap (`60`) on fractional quantization bits `b` in [`verify_quantization_envelope_budget`](super::super::verify_quantization_envelope_budget).
 pub const MAX_QUANT_FRACTION_BITS: u32 = 60;
 
-/// Congruence amplification envelope used in [`verify_factored_augmented_inertia_transfer`].
+/// Congruence amplification envelope used in [`verify_factored_augmented_inertia_transfer`](super::super::verify_factored_augmented_inertia_transfer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AmplificationEnvelope {
     /// Triangle-inequality upper bound `(1 + beta)^2`.
@@ -61,7 +61,7 @@ pub struct AugmentedInertiaTransferParams {
 }
 
 /// Verified rational amplification factor `amp_num / amp_den` from
-/// [`verify_factored_augmented_inertia_transfer`].
+/// [`verify_factored_augmented_inertia_transfer`](super::super::verify_factored_augmented_inertia_transfer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AugmentedInertiaSummary {
     /// Numerator of the applied amplification factor `(beta_num + beta_den)^2` or
@@ -128,7 +128,7 @@ pub struct DecoupledHighKypParams {
     pub mu_min_den: u64,
 }
 
-/// Verified diagnostics returned by [`verify_decoupled_high_kyp_margin`].
+/// Verified diagnostics returned by [`verify_decoupled_high_kyp_margin`](super::super::verify_decoupled_high_kyp_margin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecoupledHighKypSummary {
     /// True iff `c == 2 * alpha * kappa^2` (exact optimal decoupled storage coefficient).
@@ -407,9 +407,13 @@ pub const fn verify_decoupled_high_kyp_margin(
     };
 
     // RHS1 = (mu_min_den + mu_min_num) * alpha_den * c_den^2 * kappa_num^2
+    // The sum can need 65 bits, so its product with alpha_den does not fit a u128.
     let mu_plus1 = (params.mu_min_den as u128) + (params.mu_min_num as u128);
-    let r1_a = u256_mul_u128_exact(mu_plus1 * (params.alpha_den as u128), cd2);
-    let Some(rhs1) = u512_mul_u128(u512_from_u256(r1_a), kn2) else {
+    let r1_a = u256_mul_u128_exact(mu_plus1, params.alpha_den as u128);
+    let Some(r1_b) = u512_mul_u128(u512_from_u256(r1_a), cd2) else {
+        return Err(ShadowCertReject::Overflow);
+    };
+    let Some(rhs1) = u512_mul_u128(r1_b, kn2) else {
         return Err(ShadowCertReject::Overflow);
     };
 

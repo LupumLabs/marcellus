@@ -1,0 +1,163 @@
+= SYNTH-12 carrier-Haar frozen-teacher detail adapter result
+:revdate: 2026-07-24
+:status: Rejected pointwise feature path
+
+== Decision
+
+Reject the pointwise carrier-Haar feature path. The matched arm completed
+successfully and preserved held-out temporal ownership, but all three higher
+bands missed the predeclared training normalized-L1 ceiling of `0.95`.
+
+Carrier-Haar input materially increased higher-band correlation on both the
+training complement and held-out windows. That signal was too weak in magnitude
+to move the higher-band predictions away from zero-code-equivalent error. This
+result does not authorize a width, horizon, objective, optimizer, or
+normalization sweep.
+
+== Pinned evidence
+
+Training and both evaluations ran from Git revision
+`268b8725dce87c90a2ec3bb4509615ffabff63c3`. Training used 384 authenticated
+windows, 1,152 steps, and bounded WGPU materialization in groups of 16.
+Materialization completed in `5.909053` seconds. The held-out CPU evaluation
+used the fixed 18-window denominator, and the training-complement CPU evaluation
+used the exact recipe-bound 384-window order.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Adapter recipe
+|`sha256:ef22919ddf53a65d9307beac9a13420697bbd3e9cf8fc954ee1295d4915e7643`
+
+|Adapter weights
+|`sha256:b1c80e33bdaf9ef3537c3e0532e457f9b1d4668c66af2b5bc4d50b986f3db58f`
+
+|Adapter sidecar
+|`sha256:1bdee94bc39d2a538b91268ac0a0e2b43a300130f3e8ee13bfda08de929a75d3`
+
+|Training report
+|`sha256:38f69a2304e917f5eb5d224f0ffc06132e445fd1453937d4a9cbf3bb6ae64f7f`
+
+|Held-out evaluation report
+|`sha256:a306d0577995b5066ff28437b2aa7f81f208f3322855fafa4f7708cfcd897a7a`
+
+|Training-complement evaluation report
+|`sha256:14de9ddb6365f100973dd44e016f7981256c6209ad5561434b82d09d96fc533b`
+|===
+
+All reported losses and metrics are finite. The final sampled training loss was
+`0.485012`; step 1,152 was final and best, with epoch mean loss `0.422673` over
+384 samples.
+
+== Training contract
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Band |Normalized L1 |Required maximum |Correlation |Required minimum |Result
+
+|Low
+|`0.869673`
+|`0.873404`
+|`0.395701`
+|`0.382171`
+|Pass
+
+|Low-mid
+|`0.982289`
+|`0.950000`
+|`0.261232`
+|`0.150000`
+|Fail
+
+|High-mid
+|`0.992476`
+|`0.950000`
+|`0.213617`
+|`0.150000`
+|Fail
+
+|High
+|`0.991321`
+|`0.950000`
+|`0.281394`
+|`0.150000`
+|Fail
+|===
+
+Relative to the accepted latent-only adapter, higher-band training correlations
+increased by `0.190619`, `0.200729`, and `0.189745`. Their normalized L1
+improved by only `0.013211`, `0.007482`, and `0.006136`, leaving prediction
+magnitude at `7.382%`, `2.840%`, and `11.415%` of teacher magnitude.
+
+== Held-out controls
+
+[cols="2,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation
+
+|Identity
+|`0.877502`
+|`0.359624`
+
+|Zero
+|`0.999999`
+|`-0.000536`
+
+|Temporal mean
+|`1.003150`
+|`0.000221`
+
+|Same-source cross-block mismatch
+|`1.081987`
+|`-0.060512`
+|===
+
+Identity reduces normalized residual error by `12.25%` relative to zero,
+`12.53%` relative to temporal mean, and `18.90%` relative to mismatch. The arm
+therefore preserves time-local ownership, but its identity error is `0.002291`
+higher than the accepted latent-only arm.
+
+== Held-out teacher-code diagnosis
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Band |Normalized L1 |Latent-only L1 |Correlation |Latent-only correlation
+
+|Low
+|`0.865320`
+|`0.861349`
+|`0.352738`
+|`0.352021`
+
+|Low-mid
+|`0.992000`
+|`0.997347`
+|`0.125821`
+|`0.068269`
+
+|High-mid
+|`0.995229`
+|`0.999972`
+|`0.114989`
+|`0.005475`
+
+|High
+|`0.993248`
+|`0.997521`
+|`0.136116`
+|`0.100019`
+|===
+
+The higher-band correlation improvement generalizes in direction, but all three
+held-out normalized errors remain above `0.99`. The pointwise projections can
+detect band-aligned variation without predicting enough teacher-code magnitude
+to satisfy the experiment's information-path contract.
+
+== Boundary
+
+Preserve this run as negative evidence and stop tuning the pointwise
+carrier-Haar path. The next slice is a research-design decision about a
+stronger band-owned deterministic representation or a different capacity
+boundary. It must retain the accepted carrier, frozen teacher, normalization,
+split, decoder, denominators, and provenance gates.

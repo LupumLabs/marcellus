@@ -3,11 +3,12 @@
 use std::f64::consts::TAU;
 
 use crate::{
-    MAX_COUPLING_DEPTH,
+    CouplingWorkspace,
     hall_ct::{HallCtModel, MAX_ANDERSON_DEPTH, MAX_KRYLOV_DIMENSION},
+    portable::sin_cos_turns,
 };
 
-use super::{RlvrError, task::det_sin_cos_turns};
+use super::RlvrError;
 
 /// Maximum number of Fourier/coil EMF modes allowed in a single [`Action::DrivenStep`].
 pub const MAX_COIL_DRIVES: usize = 8;
@@ -158,7 +159,7 @@ pub enum Action {
         timestep: f64,
         /// Uniform imposed magnetic induction `[Bx, By, Bz]` in T.
         induction: [f64; 3],
-        /// Coupling solver depth: `0` selects Picard, `1..=MAX_COUPLING_DEPTH` selects Anderson mixing.
+        /// Zero selects Picard. Positive values up to [`CouplingWorkspace::max_depth`] select Anderson mixing.
         anderson_depth: u8,
     },
 }
@@ -277,7 +278,7 @@ impl Action {
                 if !induction.iter().all(|b| b.is_finite()) {
                     return Err("imposed induction components must be finite");
                 }
-                if usize::from(*anderson_depth) > MAX_COUPLING_DEPTH {
+                if usize::from(*anderson_depth) > CouplingWorkspace::max_depth() {
                     return Err("stokes coupling anderson depth out of range");
                 }
                 Ok(())
@@ -337,7 +338,7 @@ pub(crate) fn synthesize_emf(
                 + f64::from(drive.wavevector[1]) * fy
                 + f64::from(drive.wavevector[2]) * fz
                 + drive.phase_rad / TAU;
-            let (sin_val, _) = det_sin_cos_turns(turns);
+            let (sin_val, _) = sin_cos_turns(turns);
             let val = drive.amplitude * sin_val;
             let axis = usize::from(drive.axis);
             let sum = slot[axis] + val;

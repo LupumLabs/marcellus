@@ -1,0 +1,310 @@
+PROBE: A STRUCTURAL COUNTEREXAMPLE HUNT FOR M <= m, (S1) AND (S2)
+PolyMax, fifteenth session, round three, 19 December 2026.
+Directory: proofs/Max/Hypotheses/PolyMax/Scratch/Maxima/Probe (work, binaries and logs in
+/Volumes/helio-clytie/scratch/max/tmp/max.QVR01JJm). Lean 4 Float programs only, no Python.
+
+Labels: Lean = checked by `lake env lean -DwarningAsError=true`. Paper = complete proof here.
+Float = numerical evidence (program, records and command in README.md). Sketch = argument with
+a step not written out. Conjecture = open. Refuted = counterexample given.
+
+=================================================================================================
+0. OUTCOME IN SHORT
+=================================================================================================
+No counterexample to M <= m, (S1) or (S2) was found. Every construction tried keeps (S2) tight
+at best, and no pole ever produced a maximum on the far side. What is new:
+
+ (A) [Lean + Paper] On the line ab the planar Hessian satisfies f_xx + 2 f_yy = 3 S with
+     S = sum over positive sites of q eta^2 / r^5 >= 0. Hence no point of the line ab has a
+     negative definite planar Hessian (no maximum on the line, so M = M+ + M-), and a planar
+     umbilic of f (or of f without b) at a point of the line ab forces every positive site onto
+     the line. The degenerate corner of round two (s** -> b, beta -> 0) is therefore necessarily
+     near-collinear.
+ (U) [Paper, Lean kernels] Blow-up at an umbilic: C(xi) - beta/|xi| with C a nonzero cubic form
+     has at most one nondegenerate local maximum.
+ (C) [Float] The leading-order model of the corner (collinear cubic or quartic, planar Hessian
+     constrained by (A), free odd terms, minus 1/|xi|) never had a maximum: 0 maxima in 13 500
+     random models. The corner does not give (S1) at leading order.
+ (S2) [Float] On six tight beds every pole on a descending saddle axis gives at most
+     M+ = m+ + 1 (2 720 poles); at the crossings of two descending lines of anisotropic saddles
+     no pole creates a new maximum (23 crossings on three beds), and on planted far backgrounds
+     none goes beyond the bound (26 crossings); in 95 symmetric far backgrounds no pole on the
+     axis has an off-axis max-arc; the gadget cascade keeps (S2) tight. The closest approach is
+     the three-arc staircase of the equilateral background: a climb narrowed the two gaps
+     between the three max-arcs of one pole from 4.8 % and 3.3 % in q to 1.7 % and 1.7 %, then
+     stalled; moving the pole alone then closed one gap (the bound tight) and left 3.0 % on the
+     other.
+ (S1) [Float] No pole on a saddle axis of the beds or of random two-sided configurations ever
+     produced a maximum in H- (max N- = 0 throughout).
+
+=================================================================================================
+1. TOOLS (Probe.lean, one program; README.md gives the commands)
+=================================================================================================
+1.1 Census (`cen`). Damped Newton from log-polar rings at every site (16 radii from 1e-3 of the
+  nearest-site distance to 4 diameters, 12 angles, random phase), S random starts in a disc of
+  4 diameters, far rings at 10, 100, 1000 diameters, and a second pass of small rings
+  (radii 10^-1..10^-5 of the nearest-site distance, 8 angles) about every point found.
+  Polished Newton: a point is accepted only after 8 consecutive iterates with
+  |grad f| <= 1e-13 sum|c|/r^2. Each point gets a Kantorovich certificate: with
+  eta = |H^-1 g| + |H^-1| 1e-14 sum|c|/r^2 (an allowance for the rounding of g), the Lipschitz
+  constant L = sum |c| 6 / (d - 2 eta)^4 of the Hessian on the ball of radius 2 eta (the third
+  derivative of 1/|x| has norm at most 6/|x|^4, from the Legendre expansion), h = beta L eta
+  < 1/4 and the Hessian sign pattern kept on the ball (lambda +- 2 L eta). Points within the sum
+  of their radii are merged. Counts by side of the line ab, planar Poincare-Hopf
+  S = M + N + m + 1 (Q != 0), and for each pair of maxima the dip of f along the segment,
+  relative to sum|c|/r. A census is trusted only with uncert = 0, PH true and two seeds equal.
+  Checks: equi.txt gives M+ = 1, S+ = 3 (max (0, 1.7320508), saddles (0, 0.9423335),
+  (+-1.0561219, 2.0193751), eigenvalues as in max.uQiZQVNJ F4), certified radii 1.6e-13 to
+  4.7e-13. sym3.txt gives M+ = 3, S+ = 7, PH true, uncert 0, dips 7.1e-7 (max.uQiZQVNJ F1). The
+  beds gadA_m2..m4, gadB_m2..m4, gadC_m2..m4, gadD_m2..m5, m3c5, m4c7, m5c9b, w1, k2m2_M2_rand
+  all give M = m, all maxima on one side, M_side = m_side + 1, PH true, uncert 0.
+
+1.2 Pole scan. For a background f and a pole p, the maxima of f_q = f + q/|x - p| for all q > 0
+  at once are the max-arcs of the ridge set of f on the circles about p (P1 to P4 of max.uQiZQVNJ):
+  on each circle the sign changes + to - of d f/d theta, refined by 46 bisections, kept when
+  Q = r^2 df/dr > 0 and Hess f + (Q/r^3)(3 e e^T - I) < 0; linked across radii by nearest angle
+  (at most 0.3). N+-(q) = number of arcs with >= 3 points whose Q-range contains q and whose
+  point nearest in log q lies in H+-. Objectives in log q (K-th largest signed margin): positive
+  exactly when the scanned arcs meet the target.
+  Adaptive resolution (my change to the round-two scan): besides the geometric radii (ratio
+  1.02) and NTH = 1440 uniform angles, 51 radii about the distance of every critical point of the
+  background (offsets 1e-3 l .. 2 l, l = half the distance to the nearest other critical point or
+  site) and 121 angles in a window of half-width 4 l / r on every circle passing within 3 l of a
+  critical point. Without it the B arcs of small gadget maxima are missed (first runs: sym3
+  showed max N+ = 2 although M+ = 3). With it every B arc of every bed is seen.
+  Fix after the first runs: when a window is extremely thin (l tiny) the sampled d f/d theta is
+  dominated by rounding and the same ridge point was found twice on one circle; the arc then
+  split in two pieces sharing an end, and a test value of q at the shared end counted both.
+  Final version: duplicates within 1e-8 rad dropped, windows at least 1e-6 rad, containment
+  strict and test values moved inside the intervals by 1e-9. The two symmetric "near misses"
+  of 4.4 (objective -5.6e-4 and -1.2e-3) were exactly this artefact: rescanned with the fixed
+  scan each pole has a single axis arc. The fix can only lower counts, so the null results of
+  the runs made before it stand.
+  Check: equi.txt, pole (-1.038, 0.61) gives the three disjoint arcs of max.uQiZQVNJ X1:
+  q in [0.018637, 0.018821], [0.019722, 0.020161], [1.1e-5, 0.018040].
+
+=================================================================================================
+2. CLAIM A: THE PLANAR HESSIAN ON THE LINE ab                                    [Lean + Paper]
+=================================================================================================
+Setting: sites p_j = (xi_j, eta_j) in the plane z = 0, charges c_j, every site off the line ab
+with c_j > 0 (a and b are on the line). At a point X = (x, 0, 0) of the line which is not a site,
+with d_j = X - p_j = (x - xi_j, -eta_j, 0) and r_j = |d_j|:
+   Hess (1/|X - p_j|) = (3 d_j d_j^T - r_j^2 I) / r_j^5          (standard)
+so  f_xx = sum c_j (3 (x - xi_j)^2 - r_j^2) / r_j^5,  f_yy = sum c_j (3 eta_j^2 - r_j^2) / r_j^5.
+A1. f_xx + 2 f_yy = 3 S,  S = sum_j c_j eta_j^2 / r_j^5.
+    Proof: per site, 3 (x - xi)^2 - r^2 + 2 (3 eta^2 - r^2) = 3 ((x - xi)^2 + eta^2) - 3 r^2
+    + 3 eta^2 = 3 eta^2. QED  (Lean: AxisHessian.axis_identity.)
+A2. S >= 0 (the terms with eta_j != 0 have c_j > 0). (Lean: axis_nonneg.)
+A3. No point of the line ab has f_xx < 0 and f_yy < 0; in particular f has no nondegenerate
+    local maximum on the line ab, and M = M+ + M-. (Lean: no_max_on_line.)
+A4. If f_xx = f_yy = 0 at a point of the line, every positive site lies on the line.
+    (Lean: umbilic_collinear.) The same holds for f_b = f + beta/r_b (all sites but b), whose only
+    negative site a is on the line.
+Remarks. (i) For collinear sites A1 is the known form diag(2W, -W) on the axis. (ii) With the
+mirror gap f(Rx) - f(x) >= 2 y^2 |W| (round one, Paper), A3 gives M = 0 for collinear sites:
+off the line the configuration is mirror symmetric, so f(Rx) = f(x) and W = 0 at a maximum,
+impossible; on the line A3. (iii) A1 is where the term 3 h^2 S of the interior-umbilic expansion
+of max.uSr7SBPg (2.1) comes from.
+What is in Lean: the algebra from the explicit Hessian entries (definitions fxx, fyy, sumS over
+Fin n). The identification of these entries with second derivatives of the potential is the
+standard formula above, not formalised.
+
+=================================================================================================
+3. (S1): THE DEGENERATE CORNER AND THE CROSS GADGET
+=================================================================================================
+3.1 Why the corner of round two is near-collinear.                                [Paper]
+  Write f = f_b - beta/r_b. A maximum of f within distance rho of b, with beta -> 0 and rho -> 0,
+  needs the background f_b to balance the pit -beta/r_b at scale rho, so the jet of f_b at b
+  must degenerate: if f_b had a nonzero gradient at b at the scale of the pit, the only critical
+  point of the blow-up l.xi - 1/|xi| is a saddle (the planar Hessian of -1/r is diag(-2, 1)/r^3
+  in the frame (e, e_perp)); if grad f_b(b) = 0 and Hess f_b(b) is a nondegenerate saddle,
+  the blow-up (1/2) xi^T H xi - 1/|xi| has only the two saddles at +-r e_1, r^3 = 1/|h_1| (Hessian
+  h_2 + 1/r^3 > 0 along e_2); Hess f_b(b) cannot be negative definite at a critical point because
+  f_b has one negative charge and no maximum (round one). So the planar Hessian of f_b at b
+  must tend to 0 relative to the cubic term, and by A1 applied to f_b at b,
+  S_b = (f_b,xx + 2 f_b,yy)(b) / 3 -> 0: the positive sites approach the line ab (in the sense
+  sum q eta^2 / r^5 -> 0). This is the near-collinear corner observed in max.uSr7SBPg 6.1.
+  [The first two cases are complete; "must degenerate" covers only these jets, so this is a
+  Sketch for general jets of f_b at b, Paper for the cases listed.]
+
+3.2 Claim U: blow-up at an exact umbilic.                     [Paper; kernels Lean, Umbilic.lean]
+  Let C be a nonzero real cubic form on the plane, c(theta) = C(cos theta, sin theta), so
+  c(theta + pi) = -c(theta), and beta > 0. Then g(xi) = C(xi) - beta/|xi| has at most one
+  nondegenerate local maximum.
+  Proof. In polar coordinates g = r^3 c(theta) - beta/r. g_theta = r^3 c'(theta) and
+  g_r = 3 r^2 c + beta/r^2, so the critical points are the points r e(theta) with c'(theta) = 0,
+  c(theta) < 0 and 3 |c(theta)| r^4 = beta. In the orthonormal polar frame the Hessian has
+  entries H_rr = g_rr = 6 r c - 2 beta/r^3, H_r,theta = d_r (g_theta / r) = 2 r c' = 0 and
+  H_theta,theta = g_theta,theta / r^2 + g_r / r = r c''; with beta = -3 c r^4,
+  H_rr = 12 r c < 0 (Lean: radial_kernel). So a critical point is a nondegenerate maximum iff
+  theta is a nondegenerate local maximum of c with c(theta) < 0. Now c' is a trigonometric
+  polynomial of degree 3, not identically zero (else c would be constant and, being
+  antiperiodic, zero), so it has at most 6 zeros; the strict local extrema of c alternate
+  (max, min, ...) around the circle, 2k of them, k <= 3. The rotation by pi preserves the cyclic
+  order, shifts it by k places and sends a maximum to a minimum (c changes sign), so k is odd
+  (Lean, the case k = 2: no_four_alternating). If k = 1 there is one maximum. If k = 3, number
+  the extrema v_0 .. v_5 cyclically, maxima at even places; then v_3 = -v_0, v_4 = -v_1,
+  v_5 = -v_2, and each maximum exceeds its two neighbours; two negative maxima are impossible
+  (Lean: at_most_one_negative_max, by linear arithmetic: e.g. v_0, v_2 < 0 contradicts
+  v_2 > v_3 = -v_0 > 0). QED
+  Consequence (Paper, with A): at an exact umbilic of f_b on the line ab the configuration is
+  collinear (A4), and then f is collinear and M = 0 (Remark (ii)); so maxima near b can only
+  come from the unfolding terms, i.e. from the corner model of 3.3.
+
+3.3 The corner model.                                                              [Float]
+  Leading order at b when beta -> 0 with S_b small: the collinear cubic c1 (x^3 - (3/2) x y^2)
+  (the cubic term of A(s) - A''(s) y^2/4, c1 = +-1), a quadratic part
+  (h1 x^2 + 2 h2 x y + h3 y^2)/2 with h1 + 2 h3 = s0 = 3 S_b >= 0 (A1), free odd terms h2 x y and
+  l2 y (they are O(heights)), and l1 x, minus 1/|xi|. For a higher line umbilic (A''' = 0) the
+  collinear quartic +-(x^4/24 - x^2 y^2/8 + y^4/64) leads, with a small collinear cubic.
+  Counts of nondegenerate maxima (Newton from 24 x 24 polar starts, radius 20):
+     corner N SEED SCALE S0 QUART          models   maxima histogram
+     1500 7 1.0 0 0  / 8 0.3 / 9 3.0       4 500    all 0
+     1500 17 1.0 1.0 0 / 18 0.3 3.0 / 19 3.0 0.3   4 500    all 0
+     1500 27 1.0 1.0 1 / 28 0.3 1.0 1      3 000    all 0
+  So the corner gives no maximum at all at leading order, let alone one on each side. For the
+  exactly collinear quartic the reason is visible: the angular profile
+  d(theta)/A4 = (35/192) u^2 - (5/32) u + 1/64, u = cos^2 theta, has its only interior extremum
+  (a minimum, value -0.0179) at u = 0.4286, so for A4 > 0 the local maxima of d are at theta = 0
+  and pi/2 with positive values, and for A4 < 0 they are at u = 0.4286 with value +0.0179|A4|:
+  never a negative local maximum, which is what a maximum of r^4 d - beta/r needs (same polar
+  computation as in U: H_rr = 20 r^2 d).                                       [Paper, that case]
+  Conjecture C1: the corner model has no nondegenerate maximum.                 [Conjecture]
+
+3.4 Pit model without the line constraint.                                         [Float]
+  P a random cubic polynomial (cubic coefficients in [-1, 1], quadratic SCALE, linear SCALE^2)
+  without local maximum, g = P - W/|xi|:
+     pit 300 1 1.0 1     : 84 rejected, maxima [168, 48]
+     pit 2000 2 0.3 1    : 522 rejected, maxima [825, 652, 1]
+     pit 2000 3 3.0 1    : 523 rejected, maxima [1465, 12]
+     pit 2000 4 1.0 -1   : 475 rejected, maxima [1524, 1]          (weak positive charge)
+     pit 2000 5 0.3 -1   : 486 rejected, maxima [1514, 0]
+  One model has two maxima (model 873 of seed 2: maxima (1.2057, 0.9455) and (-0.6695, -1.0828),
+  record pit873.txt). It cannot sit at a point of the line ab: its quadratic part
+  H = [[-0.1194, -0.2288], [-0.2288, -0.2459]] has h_ee + 2 h_perp,perp = tr H + h_perp,perp
+  <= -0.365 + 0.055 < 0 for every direction e, against A1-A2. A weak positive charge on a cubic
+  background without maximum never created two maxima.
+
+3.5 Cross gadget (S1).                                                             [Float]
+  A maximum in H- needs a positive site in H+ (side identity). Random two-sided configurations
+  (one or two positive sites on each side, a maximum planted in H+ by the charge map), poles on
+  both descending half-axes of every saddle in H-, 30 distances each (s1rand 20 52 720 1.03,
+  stopped under load after four finished configurations, 8 saddles in H-, 480 poles): max N- = 0,
+  no pole made a maximum in H-. Weak evidence. In all six axis scans of section 4 (2 720 poles,
+  both sides of the line), max N- = 0 as well: the beds have no critical point in H- (S- = 0),
+  and no pole changes that.
+
+=================================================================================================
+4. (S2): M+ >= m+ + 2 BY CONSTRUCTION
+=================================================================================================
+Tight beds (all M+ = m+ + 1 after mirroring where needed): equi.txt (m+ = 0, M+ = 1: the far
+background), gadB_m2 (1, 2), gadC_m3 (2, 3), gadD_m2_mir (1, 2), gadD_m3_mir (2, 3), sym3 (2, 3).
+A violation needs N+(q) >= m+ + [p in H+] + 2 = K for one pole p and one q.
+
+4.1 Gadget axes (axis FILE 0 1440 1.02 1500). Poles on both descending half-axes of every planar
+  saddle, 40 distances from 0.02 to 30 nearest-site distances. Histogram of max N+ - K + 4
+  (3 = the bound stays tight, i.e. a gadget step; 4 = violation):
+     equi        [0, 0, 123, 117]       gadB_m2     [0, 20, 249, 131]
+     gadC_m3     [0, 189, 298, 73]      gadD_m2_mir [0, 24, 286, 90]
+     gadD_m3_mir [0, 125, 362, 73]      sym3        [0, 174, 336, 50]
+  2 720 poles, no violation, max N- = 0. 534 poles keep the bound tight: for a pole in H+ a
+  gadget step (a new maximum), for a pole in H- the old maxima kept.                 [Float]
+
+4.2 Cascade (casc gadB_m2.txt 0 3 1500 1440 1.02 cascB2). Round 0 (M+ = 2, m+ = 1): the widest
+  tight window (0.173 in log q) is a pole of charge 1.741e-7 at (4.225e-4, 0.67722), record
+  cascB2_r0.txt, census M+ = 3, m+ = 2, S+ = 7, PH true; best excess objective -101 (never
+  K = 4 arcs over one q). Round 1 was still running after an hour under load and was stopped;
+  no excess was printed before that.
+
+4.3 Double gadget: crossings of descending lines. A pole serving two anisotropic saddles
+  (l2 < |l1|/2) at once would add two maxima. The descending flow lines never cross, but their
+  tangent lines do; at each crossing in H+ a 5 x 5 grid of poles (step 3 % of the distance).
+     cross sym3 / gadD_m3_mir / gadB_m3: 23 crossings (7, 7, 9), max N+ = 3 = M+ at 21 and 2 at
+     two (gadB_m3): the poles keep (or destroy) old maxima and create none.
+     crossrand (planted far backgrounds, m- = 3), 11 configurations (stopped), 26 crossings:
+     max N+ = 1 at 18, 2 at 8, never 3.
+  The crossings lie far from at least one of the two saddles (d / nearest-site distance from
+  0.5 up to 320), outside the region where the quadratic model P10 of max.uQiZQVNJ applies: the
+  tangent lines of two descending curves meet only where the curves have bent away. [Float]
+
+4.4 Symmetric far backgrounds, pole on the axis (symrand 150 41 3 1440 1.02, stopped at 95
+  configurations: 78 with a planted maximum and three saddles in H+, 17 with two saddles and no
+  maximum). A pole on the symmetry axis would give mirror maxima with identical Q-intervals, so
+  one off-axis max-arc together with the axis B arc would violate (S2). Poles at the 15 points
+  within 30 % of where the descending line of each off-axis saddle meets the axis: no off-axis
+  arc in any run, and max N+ <= 1 after the fix of 1.2 (the two apparent near misses were split
+  arcs). Consistent with F5 of max.uQiZQVNJ.                                         [Float]
+
+4.5 The closest approach: the three-arc staircase. On equi.txt the pole (-1.038, 0.61) has three
+  max-arcs (X1 of max.uQiZQVNJ) whose Q-intervals form a staircase: B up to 0.01804, A1 from
+  0.018637, A2 from 0.019722. Depth 3 would violate (S2) for m+ = 1. A climb of the objective
+  "third largest margin" over the pole, alpha, beta and the far site (climb equi.txt 0 -1.038
+  0.61 s2 3 800 3 1440 1.02 0) moved it from -0.0446 to -0.0225 by step 250 and to -0.0221 by
+  step 600, when it was stopped; the arcs at step 250 (record climbA_stall.txt, pole
+  (-1.0385689, 0.61027167)):
+     A1 q in [0.018589, 0.018801],  A2 q in [0.019114, 0.020127],  B q in [8.3e-6, 0.018273],
+  gaps 1.7 % and 1.7 %. A climb of the pole alone from there (FIX = 1, 300 steps, objective
+  -0.0224 to -0.0206) reached the pole (-1.0413645, 0.60835334), where B [1.1e-5, 0.018679] and
+  A1 [0.018591, 0.018900] overlap (depth 2: (S2) tight) and A2 starts at 0.019465, 3.0 % above
+  A1. In q the pieces are ordered B < A1 < A2, in r they are ordered B (r > 0.965), A2 (r in
+  [0.894, 0.949]), A1 (r in [0.662, 0.748]); A1 and A2 lie on the ridge branch issued from the
+  pole and B is interrupted at a pair of tangencies of the ridge set with the circles about p
+  (X1, X2 of max.uQiZQVNJ). No climb closed both steps.                          [Float]
+
+=================================================================================================
+5. M > m DIRECTLY
+=================================================================================================
+Every census and scan above also tracked the total (target tot, K = m + 2): never positive.
+Since S1 + S2 => M <= m (P7 of round one) and no candidate for either appeared, there was
+nothing to combine.                                                                 [Float]
+
+=================================================================================================
+6. WHAT FAILED, AND WHY
+=================================================================================================
+- The round-two scan (uniform angles and radii) misses the B arcs of gadget maxima: at
+  NTH = 1440 the angular step is 4e-3 at unit distance, gadget lobes are 1e-3 or smaller.
+  Fixed by windows about the critical points of the background (1.2).
+- Split arcs from rounding in ultra-thin windows produced two fake near misses (1.2, 4.4).
+- Random far backgrounds rarely have a maximum or an anisotropic saddle in H+ (5 of 5 tried
+  without planting had none); planting by the charge map fixed that.
+- Prescribed-gadget geometry: the "double gadget" needs a point on the descending tangent lines
+  of two saddles within their quadratic regions; in every bed and random background the
+  crossings were far outside (4.3). I found no way to steer two descending axes to cross near
+  both saddles; a monkey-saddle unfolding puts the crossing on one of the saddles.
+- The machine had load 85 to 170 on 16 cores during the whole run; the cascade (4.2), the
+  crossing and symmetric searches and the cross gadget (3.5) were cut short.
+- No Lean formalisation of the derivative formulas themselves (A is checked from the explicit
+  Hessian entries).
+
+=================================================================================================
+7. CLAIMS
+=================================================================================================
+A   [Lean + Paper]  f_xx + 2 f_yy = 3 S >= 0 on the line ab; no point of the line with negative
+    definite planar Hessian (M = M+ + M-); a planar umbilic on the line forces collinearity.
+    AxisHessian.lean: axis_identity, axis_nonneg, no_max_on_line, umbilic_collinear.
+A'  [Paper]  Collinear configurations have M = 0 (A3 + mirror gap).
+U   [Paper; kernels Lean]  C(xi) - beta/|xi|, C a nonzero cubic form: at most one nondegenerate
+    local maximum. Umbilic.lean: radial_kernel, at_most_one_negative_max, no_four_alternating.
+U'  [Paper]  The collinear quartic blow-up r^4 d(theta) - beta/r has no maximum (3.3).
+K   [Paper for the jets listed, Sketch in general]  The beta -> 0 corner needs a degenerate
+    planar Hessian of f_b at b and is near-collinear (3.1).
+C   [Float]  Corner model: 0 maxima in 13 500 models (3.3).  C1 [Conjecture]: none ever.
+P   [Float]  Pit model: two maxima in 1 of 3 171 admissible random cubic models, not realizable
+    at a point of the line ab by A (3.4); a weak positive charge never made two (3 039).
+S1x [Float]  No pole made a maximum in H- (axis scans, 2 720 poles; s1rand, 480 poles).
+S2a [Float]  Gadget axes of six tight beds, 2 720 poles: no violation (4.1).
+S2b [Float]  Descending-line crossings: no new maximum at any crossing (4.3).
+S2c [Float]  Symmetric far backgrounds, axis poles: no off-axis max-arc (4.4).
+S2d [Float]  Staircase near miss: gaps 1.7 % / 1.7 % in q; one step closed at a time (4.5).
+R   [Refuted as candidates]  The symmetric near misses of 4.4 (split arcs).
+
+=================================================================================================
+8. NEXT STEPS
+=================================================================================================
+1. Prove C1 (corner model has no maximum): it is a finite-dimensional statement about a cubic
+   polynomial with P_xx + 2 P_yy = s0 >= 0 minus 1/|xi|; with U and A it would close the
+   degenerate corner of (S1) at leading order.
+2. The staircase (4.5): decide whether the Q-ranges of successive max pieces of one ridge branch
+   can overlap; the climb suggests a monotone staircase along a branch, which would reduce
+   (S2) for m+ = 1 to counting branches.
+3. Symmetric far backgrounds with an axis pole never have off-axis max-arcs (4.4 and F5 of
+   round two): this is a clean special case of the pole lemma C1 of max.uQiZQVNJ worth proving.

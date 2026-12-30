@@ -7,10 +7,10 @@
 
 use super::{GyroscopicKypPeanoSplineReject, abs_u64};
 
-/// Maximum integer numerator/denominator accepted by [`verify_sharp_peano_compactness`].
+/// Maximum integer numerator/denominator accepted by [`verify_sharp_peano_compactness`](super::super::verify_sharp_peano_compactness).
 pub const MAX_PEANO_PARAM: u64 = 1_000;
 
-/// Parameters for [`verify_sharp_peano_compactness`]:
+/// Parameters for [`verify_sharp_peano_compactness`](super::super::verify_sharp_peano_compactness):
 /// fourth-derivative budget `M = m_num / m_den > 0` for profiles `w in W^{4,inf}[0, 1]` obeying
 /// `w(0) = w(1) = 0`, midpoint symmetry `w(1 - t) = w(t)`, `int_0^1 w(t) dt = 1`, and
 /// `||w^{(4)}||_inf <= M`, spatial sample-net `ell_inf` covering radius
@@ -34,7 +34,7 @@ pub struct SharpPeanoCompactnessParams {
     pub min_speedup_den: u64,
 }
 
-/// Audit record for [`verify_sharp_peano_compactness`].
+/// Audit record for [`verify_sharp_peano_compactness`](super::super::verify_sharp_peano_compactness).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SharpPeanoCompactnessAudit {
     /// Numerator of sharp first-derivative ceiling `B_1_sharp = 6 + M / 120 = b1_sharp_num / b1_sharp_den`.

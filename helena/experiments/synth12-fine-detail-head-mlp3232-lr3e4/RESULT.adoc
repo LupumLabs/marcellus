@@ -1,0 +1,42 @@
+= Result: stable completion with input-invariant fine detail
+
+Run date:: 2026-07-12
+Git revision:: `c2d3ace97b71999c8176492859cbbd9899a90d26`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:0a958f2433ba5826cf59f05a6d8013bc2fdaffb861a17c204f4ea791515c5410`
+
+== Outcome
+
+Training completed all 1152 steps and published the final checkpoint as best,
+with epoch mean loss `8.69923` over 384 windows and final loss `5.57032`. The
+lower rate therefore fixed the prior arm's non-finite epoch-two failure. It did
+not eliminate transient instability: low-energy windows produced finite loss
+spikes up to `348.31` early in epoch two and `161.33` early in epoch three, after
+which loss recovered without intervention.
+
+The final checkpoint had active rank `6/16` over 144,000 observations. Across
+six exported reconstruction pairs, mean original RMS was `0.0080168`, mean
+reconstruction RMS was `0.0236262`, mean per-pair reconstruction-to-original RMS
+ratio was `3.3498x`, and mean per-pair error-to-original RMS ratio was `3.5073x`.
+The dedicated direct-waveform branch carried mean RMS
+`0.00183074`, or `0.07749x` final waveform RMS. Energy tracking was `0.96791`;
+spectral tracking was `0.29135`; mean SI-SNR was `-45.30 dB`.
+
+== Interpretation
+
+This is a stability success, not a quality win. Relative to the unstable
+step-384 checkpoint, the full run reduced reconstruction and error amplitude
+ratios (`3.529x -> 3.350x` and `3.695x -> 3.507x`), restored positive spectral
+tracking (`-0.369 -> 0.291`), and improved energy tracking (`0.536 -> 0.968`).
+Active rank moved `7 -> 6`, fine-detail RMS fell `0.002212 -> 0.001831`, and mean
+SI-SNR worsened (`-37.85 -> -45.30 dB`), though the unequal checkpoint horizons
+make those deltas descriptive rather than controlled comparisons.
+
+The residual still did not become input-specific. Fine-detail RMS ranged by only
+`6.46e-8` across the six pairs, despite original RMS spanning `0.00357..0.01105`.
+The head therefore carries more energy than the completed shared-head arm
+(`~0.00138`) but continues to emit an effectively constant residual. Lower
+learning rate is the stable recipe for this architecture; gradient clipping is
+not the next quality lever. The next experiment should change the information
+available to the branch, such as a dedicated path from decoder body features or
+explicit decoder-latent coupling, while retaining `0.0003` as the denominator.

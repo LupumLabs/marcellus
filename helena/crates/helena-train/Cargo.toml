@@ -1,0 +1,43 @@
+[package]
+name = "helena-train"
+description = "Conditional-generator training for helena: trainer loop, objectives, checkpoints, and run metrics."
+# Kept unpublished until further testing; only `helena` is released for now.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+helena = { workspace = true }
+helena-data = { workspace = true }
+# The differentiable spectral half: `DftBasis` + `FrameSpec`/`SpectralLadder`,
+# the one transform vocabulary the MR-STFT loss and the eval metric share (A8).
+helena-dsp = { workspace = true, features = ["burn"] }
+helena-io = { workspace = true }
+helena-model = { workspace = true, features = ["ndarray", "wgpu"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+# CPU and WGPU device selection is shared with the inference runtime.
+burn = { workspace = true, features = ["std", "autodiff", "ndarray", "optim"] }
+# Atomic checkpoint-sidecar writes (temp file + rename); also serves the per-test
+# temp dirs for the round-trip tests (PRD NFR-011).
+tempfile = { workspace = true }
+# Seeded host-side RNG for the diffusion training step: schedule time, Gaussian
+# noise, and condition dropout, drawn in a fixed order for replay (PRD NFR-012).
+rand = { workspace = true }
+rand_distr = { workspace = true }
+# Host-side parallelism for deterministic, independent diagnostic batches.
+rayon = { workspace = true }
+
+[dev-dependencies]
+rand_chacha = { workspace = true }
+rand_core = { workspace = true }
+# Property tests for the deterministic inspection statistics (PRD FR-051).
+proptest = { workspace = true }
+# Cross-validates the differentiable `mrstft` loss against the host-side
+# `SpectralDistance` metric (no train/eval spectral skew). Test-only; the
+# production trainer stays FFT-free.
+helena-eval = { workspace = true }

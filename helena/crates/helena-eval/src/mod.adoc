@@ -1,0 +1,99 @@
+= `helena-eval` - dependency-carrying measurement crate
+:icons: font
+
+The measurement crate for evaluation code that should not live in the core
+`helena` vocabulary. It owns host-side metrics that need additional dependencies
+or synth-acceptance report reducers, while the dependency-free folds stay in
+link:../../helena/src/eval/mod.adoc[`helena::eval`].
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note for the crate-level evaluation
+boundary. The crate rustdoc (`lib.rs`) is the API-level "what"; the cross-crate
+protocol is
+link:../../../docs/target_arch/evaluation-trustworthiness.adoc[`docs/target_arch/evaluation-trustworthiness.adoc`];
+the slice history is `todos.adoc` `EVAL~1` and `SYNTH~1`.
+====
+
+== Why this crate exists
+
+The core crate must stay cheap to depend on: no FFT planner, no inference runtime,
+no training backend, and no IO. Evaluation still needs measurements that are more
+expensive or more domain-specific than scalar host-side folds. `helena-eval`
+is that middle layer:
+
+* `spectral` owns multi-resolution STFT reconstruction distance
+  (`SpectralDistance`) and reconstruction responsiveness over decoded `Pcm`
+  clips, the PRD §16.2 spectral arm. Framing, windowing, and the resolution
+  ladder are not defined here: they come from `helena-dsp` (refoundation axiom
+  A8), so the distance this crate measures and the loss `helena-train`
+  optimizes are the same mathematics.
+* `fidelity` owns the per-stratum fidelity profile (`FidelityProfile`):
+  axis-separated diagnostics of a reconstruction against a `helena::Probe`'s
+  analytic structure — harmonic line energy, beat onset alignment, formant-band
+  energy, and noise-floor match — reported separately, never blended.
+* `synth` owns report reductions for the trained continuous-latent VAE control
+  surface: active-rank summary, sweep continuity, OOD KL shift, local sensitivity,
+  and runtime real-time-factor/jitter.
+
+Both modules are measurement-only. They validate caller-supplied observations and
+reduce them deterministically; they do not train models, reload checkpoints,
+decode batches, read datasets, schedule timers, or write artifacts.
+
+== MR-STFT is a metric here, not a training objective
+
+`SpectralDistance` measures a candidate clip against a reference clip after both
+exist as `Pcm`. `Pcm`'s own invariants (nonzero rate, a closed channel layout,
+whole interleaved frames, finite samples) make the old non-finite-sample and
+zero-rate rejections unrepresentable rather than checked; the metric's remaining
+preconditions are local and explicit: same rate, same layout, same frame count,
+a non-empty clip, and every rung's window fitting inside the clip. The rungs are
+a `helena-dsp` `SpectralLadder` of validated `FrameSpec`s (non-empty by
+construction, each rung a length-≥2 window with an overlapping hop), driving a
+`StftAnalyzer` — the same framing and window the differentiable MR-STFT loss
+uses.
+
+This is intentionally not the differentiable decoded-audio auxiliary loss the
+generator briefs discuss. A training objective would need Burn tensor-space STFT
+under autodiff and a differentiable codec boundary. This crate has neither, and
+that absence keeps the frozen-codec gradient discipline explicit.
+
+== Synth acceptance reduces observations, it does not produce them
+
+The VAE acceptance diagnostics compare trained checkpoints, but this crate does
+not own the trained VAE. Runtime producers in `helena-train`, `helena-infer`, and
+`helena-cli` own checkpoint reload, backend selection, batched decoding, descriptor
+extraction, timing, and artifact paths. `helena-eval::synth` receives the resulting
+observations and checks the math:
+
+* `ActiveLatentDiagnostic` keeps nominal latent width, selected active rank, and
+  per-coordinate KL as distinct signals. A narrow exposed control surface is not
+  conflated with low encoder KL.
+* `SweepContinuity` and `LocalSensitivity` summarize control-surface smoothness
+  from caller-provided path and perturbation observations.
+* `OodKlProbe` compares in-domain and out-of-domain KL evidence without deciding
+  how those samples were encoded.
+* `RuntimePerformance` reports both aggregate real-time factor and per-chunk
+  jitter, so throughput and cancellation-sensitive tail behavior are visible
+  separately.
+
+Every reducer validates finite values, matrix shapes, non-empty observations, and
+overflow-checked counts before emitting a report. A bad diagnostic producer is a
+validation failure, not a best-effort number.
+
+== Boundaries
+
+* `helena-eval` depends on `helena`'s shared boundary types, never the other way
+  around.
+* Measurement state is deterministic and host-side. Device tensors, backend
+  choice, clocks, filesystem effects, and generated audio ownership live at outer
+  runtime boundaries.
+* Human pairwise aggregation and metric-vs-human meta-evaluation stay in
+  `helena::eval` because they need no external dependency and form part of the
+  core evaluation vocabulary.
+
+== References
+
+* link:../../../docs/target_arch/evaluation-trustworthiness.adoc[`docs/target_arch/evaluation-trustworthiness.adoc`] - the protocol this crate feeds without replacing human meta-evaluation.
+* link:../../helena/src/eval/mod.adoc[`helena::eval`] - dependency-free metric, uncertainty, and meta-eval core.
+* PRD §16.2, §16.4, §12.1; `todos.adoc` `EVAL~1` and `SYNTH~1`.

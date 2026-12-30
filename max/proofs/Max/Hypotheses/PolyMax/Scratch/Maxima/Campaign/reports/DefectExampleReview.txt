@@ -1,0 +1,37 @@
+Independent review of DefectExample
+
+E2. Independent exact arithmetic check of the source at (0,8) and heights
+3/4, 4/3, 5/12 on the perpendicular bisector of (−1,0) and (1,0).
+The common reciprocal distance u is 4/5, 3/5, 12/13 respectively.
+Along the diagonal u_a = u_b = u write F(u) = 1/(8 − y(u)).
+Then u_y = −y u³, u_yy = (2y² − 1) u⁵, F′ = F²/u_y and
+F″ = (2F³ − F′u_yy)/u_y². The two ratios in Psi.lean coincide, so
+A₁(t,t) and A₂(t,t) vanish. The sum of the two remaining edge weights
+is exactly −u²F″/3. Thus I computed directly with fractions, independently of
+the two-dimensional Hessian inversion. In row order the six defects are
+
+  01  −2689561499/15799014696960
+  02  −64554052700632/213658414874233875
+  10  −1265092613/7899507348480
+  12  −19786170903/4706968448000
+  20  −54587166616552/152613153481595625
+  21  −246752827449/47069684480000
+
+The margin is 347983115/2106535292928 from the 01 pair. All equal levels
+satisfy the six strict comparisons at unit positive strength. The defect is
+geometric. These levels are abstract unknowns, and the calculation supplies
+no background charges that realize them or create three simultaneous maxima.
+
+The sample distances and tilt directions satisfy the required chart
+equations, and edge_eq uses the true unit-source defect. Rechecked all
+six exact fractions above as separate Lean equality statements for psi,
+rather than just their signs. They match. The claimed uniform upper
+bound −1/10000, exact optimal margin, strict five-cycle feasibility
+at every positive strength and not_obstructs all pass. The latter
+quantifies over injective ordered site lists with exactly the two
+marks and the near source. It refutes the proposed exclusion from
+the five strict tests alone without asserting a realizing potential.
+
+DefectExample.lean and the six independent equality tests passed
+-DwarningAsError=true. All 71 theorem or axiom declarations had only
+propext, Classical.choice and Quot.sound in their dependency closures.

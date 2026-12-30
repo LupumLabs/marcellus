@@ -1,0 +1,258 @@
+ADVERSARIAL VERIFICATION of the report max.JVwtkogh (angle: flow) - attack on M <= m
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.pjQNtprT          Date: 19 December 2026
+Nothing under /Users/alp/max was touched.  All numerics are Lean 4 Float programs (evidence only).
+My program: V.lean (own code, shares nothing with the author's PLib/KCore); binaries v, v2..v7 are
+  builds
+of successive versions of the same file (v7 = final V.lean, has every subcommand).  Build:
+  L=$HOME/.elan/toolchains/leanprover--lean4---v4.31.0/bin; $L/lean -c V.c V.lean && $L/leanc -O2
+    V.c -o v
+Convention as in the report: a = (-1,0), b = (1,0), Pi+ = {y > 0}.
+
+SUMMARY OF VERDICTS
+  valid   P1, P1c, P2, P2b (by a different, complete argument), P3 variance, P4 (Lean re-checked),
+    P5a, P5b,
+          P6 (N1, N2), P6 (**), P7, P8; the refutations R1, R2, R3, R4, R5 (each confirmed
+            independently),
+          R6 (re-run, finer grid), R7 (re-run only).
+  false   one clause of P3-gradient-form: "M(alpha,beta) is the number of points of T(K) on the
+    vertical
+          line".  T is not injective on K (explicit example below).  Every other clause of that
+            claim is valid.
+  open    (U), (S1), (S2), one-sided M <= 1: not proved, not refuted by my independent searches.
+No Paper claim that the route depends on (P1, P1c, P2, P4, P7) fails.
+
+----------------------------------------------------------------------------------------------------
+1. PAPER / SKETCH CLAIMS, STEP BY STEP
+----------------------------------------------------------------------------------------------------
+P1 [valid].  f_y = -sum_j c_j (y - y_j)/r_j^3 = -W y + Y because y_a = y_b = 0.  Circle: |x_th -
+  p_k|^2 =
+  (xi - xi_k)^2 + y^2 + y_k^2 - 2 y y_k cos th; phi'' = 3 sum q_k y^2 y_k^2 (.)^(-5/2) > 0 needs y
+    != 0 and one
+  y_k != 0 (in scope).  phi(-1) - phi(1) >= -2 phi'(1) = -2 y Y = 2 y^2 |W| at a light equilibrium.
+  Precisions to add to the statement: (i) "exactly one local minimum" is in the variable cos th; on
+    the circle
+  itself that is one planar point or a mirror pair off the plane; (ii) if Rx is a positive site the
+    gap is
+  +infinity.  Float: ./v ident 200000 1: finite difference of f_y against Y - W y, error 3.7e-8
+    (step 1e-5);
+  min of (P(Rx) - P(x) + 2 y Y)/P = 7e-8 > 0 over 200000 points; ./v censp ...: at all light
+  equilibria of 1298 censuses the ratio (f(Rx) - f(x))/(2 y^2 |W|) is >= 1.0001.
+P1c [valid].  Y < 0 everywhere; on the line f_y = Y; W y = Y gives the sign of W on each side; a
+  local
+  maximum (even degenerate) has trace W <= 0.  Off the plane V_z = -z sum c_j/R_j^3 and
+  V_y = -y sum c_j/R_j^3 + sum q_k y_k/R_k^3.  Float: 699 one-sided censuses, 0 light equilibria in
+    Pi-,
+  0 heavy in Pi+, 0 on the line.
+P2 [valid].  I recomputed the winding of grad f along the boundary of Pi+ cut at a, b, infinity.  Q
+  > 0:
+  three line pieces -pi each (direction stays in the open lower half-circle and goes from "+x" to
+    "-x"),
+  two small half-circles -pi each, large half-circle +pi: -4 pi, index sum -2.  Q < 0: outer pieces
+    0:
+  -2 pi, index sum -1.  Pi-: line pieces +pi each, small half-circles -pi each, large +pi: +2 pi (Q
+    > 0),
+  0 (Q < 0); each positive site is a zero-free puncture of index +1, so mu - S_heavy = 1 - m (resp.
+    -m).
+  Finiteness: no equilibrium on the line, near the sites or near infinity (Q != 0).  This is the
+    argument
+  principle for a planar vector field, not Poincare-Hopf with an Euler characteristic, so no
+    topology is
+  hidden.  Float (own census, multistart Newton, kept only when the planar relation S + S_h = M + mu
+    + m + 1
+  holds): ./v cens 100 1 2 0 0 60 (M = 0, random charges, both signs of Q): 99 configurations, 0
+    violations;
+  ./v censp 150 m m 0 0 60 for m = 1,2,3,4 (maximum planted): 600 configurations, 591 with M = 1,
+  0 violations of either half-plane relation.  Author's run reproduced: sides 2500 gen30/c0..c7:
+  1 maximum, 3 light saddles in Pi+, 2 heavy saddles in Pi- in all 8 (rerun/sides_gen30.txt).
+P2b [valid as a statement; the sketched half-space Morse argument is not needed].  Complete
+  argument:
+  (i) Brouwer degree of grad V on a large ball minus small balls at the sites: outer sphere degree
+    -1 for
+  Q > 0 (field -Q x/r^3), positive site -1, negative site +1, so sum of indices = -1 + m - 2 = m -
+    3, i.e.
+  N_2 - N_1 = m - 3 (index = (-1)^Morse index).  (ii) N_2 = 2 n_2 + M + S_heavy, N_1 = 2 n_1 + mu +
+    S_light
+  (F1).  (iii) planar relation F3.  Subtract: n_2 + S_heavy - n_1 - mu = m - 1 and S_light = M + 2 +
+    n_2 - n_1.
+  For Q < 0 the same gives n_2 + S_heavy - n_1 - mu = m.  Hypotheses really used: Q != 0 and every
+  equilibrium of V in R^3 nondegenerate (planar ones: planar Hessian nondegenerate AND W != 0).  It
+    agrees
+  with P2 and with the session identity c - m = (M - 1 + [Q<0]) + n21 + (mu - S_h).  Not tested in
+    3-D by me.
+P3 variance identity [valid].  Checked by hand (A = sum w_k l_a^k, e_k.v = r_k (t_a z_a + t_b z_b),
+  l_a (e_a.v)^2 = r_k^2 t_a z_a^2, trace H = W).  Note t_a + t_b != 1 in general: "Var" is a name,
+    not a
+  variance.  Float: ./v ident 200000 1: Hessian identity 2.4e-14, charges 5.6e-13, level 5.1e-13,
+  W = sum w_k l_x^k = Y/y 3.1e-14 (m = 1..5, positives on both sides).  Author's varchk reproduced
+    (1.3e-10).
+P3 gradient form [one clause false, the rest valid].
+  Valid: f = P(u) - alpha u_a - beta u_b; F = grad_u P; Hess_u P = Hessian of f_{F(x)} as quadratic
+    forms
+  (Float: second difference of P along u-lines against v^T H v, 1.3e-4 = finite-difference noise);
+  T = gradient of the 1-homogeneous extension; tangent plane of T orthogonal to (u_a, u_b, 1) by
+    Euler;
+  d^2 = -4 sum m_ij (z_i - z_j)^2 (row sums of u_i u_j G_ij vanish, u_i u_j G_ij = 4 m_ij); with z_3
+    = 0 the
+  form is [[m12+m13, -m12], [-m12, m12+m23]], det = e_2, and e_2 > 0 makes the three pair sums of
+    one sign,
+  so trace > 0 <=> e_1 > 0.  Float: criterion against negative definiteness, 0 mismatches of 168505.
+  It is the same criterion as F4 (Hess_s P < (3/2) diag(|P_i|/s_i)) without the sign condition on
+    P_i.
+  FALSE clause: "M(alpha,beta) = number of points of T(K) on the vertical line over (alpha,beta)".
+  Counterexample (mirror symmetry xi -> -xi, so equality of the levels is exact):
+    CFG -1 0 0 -0.1924500897 1 0 0 -0.1924500897 0 -1.7320508076 0 1 1.062079 2.219286 0 2.2188e-5
+      -1.062079 2.219286 0 2.2188e-5
+  ./v7 fixed2 (fixed2.txt): M = 3 (planar relation holds: 7 light saddles), maxima (0, 1.733176) and
+  (+-1.053839, 2.074159), the last two in the same half-plane, in K, with the same charges and the
+    same
+  level, eigenvalues/scale -0.072 and -0.039 (far from degenerate).  So T(x+) = T(x-): the line
+    meets T(K)
+  in 2 points while M = 3.  Repair: count the points of K mapped into the line (T(K~) is an immersed
+  surface, not an embedded one).  The example is the R3 configuration plus two bump gadgets on the
+  descending axes of its two symmetric light saddles (./v7 symgad, symgad.txt); it is one more bed
+    with
+  M = m and M+ = 1 + m+.
+P4 [valid].  Negative definite Hessian on a convex set gives strict concavity along every segment; a
+  critical point of a strictly concave function on a convex set is its strict global maximum there.
+  Lean: I copied lean/Cap.lean and ran cd /Users/alp/max/proofs && lake env lean Cap.lean: exit 0,
+    and
+  #print axioms gives [propext, Classical.choice, Quot.sound] (Cap.out).  The Lean theorem assumes
+  StrictConcaveOn and speaks of local maxima; the step "Hess_u P negative definite on a u-convex set
+    =>
+  StrictConcaveOn" is not in the file (standard, by segments).
+P5a [valid].  Lift: the semicircle over x1 x2 is the segment in (xi, eta, N); |x - p_j|^2 = (1-t)
+  d_1j^2
+  + t d_2j^2; formulas for V and dV/dt recomputed; sign rule for sum a_j (tau + mu_j)^(-g) checked
+    both by
+  the Laplace transform and by the Rolle induction of L6 (d/dtau [(tau+nu)^g (tau+mu)^(-g)] =
+  g (mu - nu)(tau+nu)^(g-1)(tau+mu)^(-g-1)).  Sign sequence + ... + - ... - with two insertions: at
+    most 5
+  changes; for V - c the level is one more term at rho = 1 (6 if c > 0, 4 if c <= 0); end derivative
+  -(W_1/2)|x1-x2|^2 recomputed.  Precisions: counts are with multiplicity and on the OPEN arc; "1, 3
+    or 5"
+  is the count with multiplicity; terms with equal rho merge (harmless).  Float: ./v geo 3000 1
+    1500:
+  60000 random geodesics, m = 1..6: 0, 1, 2, 3 extrema (43904, 15277, 805, 14), never more.
+P5b [valid].  Balayage onto Sigma is exact on the far half-space; |x - s|^2 = N - 2 xi xi0 + xi0^2 +
+  z^2 is
+  affine in (xi, N); the sign rule for measures follows by the same Rolle induction (the signed
+    measure on
+  the mu-axis is + for mu > 1, - for mu < 1, plus two atoms; mu ranges in a compact subset of (0,
+    inf)).
+  Circles centred at a (rho_a = 1, the term drops) and Apollonius circles (rho_a = rho_b, the atoms
+    merge)
+  give 3.  Float: ./v chord 4000 1 1500 0 (one-sided, extreme ranges, 32000 curves of each kind):
+    general
+  semicircles at most 4 extrema, circles centred at a or b at most 3 (610 times 3), Apollonius at
+    most 3
+  (1283 times 3).  The bound 5 is attained: on the author's R2 example my sampling finds 5 local
+    extrema
+  (2 maxima) on one semicircle (./v fixed, fixed.txt).  So both bounds are sharp.
+P6 (N1), (N2) [valid].  Recomputed; Float: 860 random points of K, 0 violations, largest ratios
+  0.932, 0.944.
+P6 (**) [valid].  grad of V in lifted coordinates at a planar equilibrium is (-W/2) n(X), n = (-2
+  xi, -2 eta, 1);
+  n(X1).(X2 - X1) = |x1 - x2|^2, n(X2).(X2 - X1) = -|x1 - x2|^2; monotonicity of grad P.  (The
+    report writes
+  "grad G(X_i) = (|W_i|/2) n": it is grad (P - G).)  The inequality holds for any two planar
+    equilibria with
+  -(W_1 + W_2) in place of |W_1| + |W_2|.  Float: 6546 pairs of light equilibria of one f, worst
+  LHS/RHS = 0.99995 <= 1.
+P7 [valid].  Uses, without saying so, F2 (no maximum on the line ab) and that sites on the line
+  count in
+  neither m+ nor m-; with m- = 0 one site has y_k > 0 (not all on the line), so Y > 0 on Pi+.
+P8 [valid as a sketch; every formula recomputed].  |x - p|^2 = |x - p'|^2 + 4 y h = 4 y h
+  cosh^2(d/2);
+  y^(1/2) and (y/r_a^2)^(1/2) are killed by Delta_H + 1/4; inversion centred at p sends Pi+ to a
+    disc, a, b,
+  infinity to three boundary points (infinity to p itself), p' to the centre; a nondegenerate
+    maximum of f
+  at level c is a nondegenerate critical zero of f - c, and the Kelvin transform preserves critical
+    zeros
+  and the sign of the Hessian there; (1 + rho^2)^(1/2) = sec(phi/2) with Klein radius sin phi.  The
+    third
+  "charge" (the level) may have either sign.
+
+----------------------------------------------------------------------------------------------------
+2. CONJECTURES AND FLOAT CLAIMS (not proved; what my independent attempts found)
+----------------------------------------------------------------------------------------------------
+(U) [open].  Own test with wider ranges than the author's (xi_k in [-6,6], heights 1e-3..10
+  log-uniform,
+  charges 1e-4..100, crest points sampled with y from 1e-3 to 40; K~ without sign condition):
+  ./v ucv 100 1 1 20000 2000 0 0 and ./v ucv 400 2m m 20000 2000 0 0 for m = 2, 3, 5: 893
+    configurations,
+  1,540,337 pairs, 7 interior points each: the u-segment never left the domain nor K~.
+  Control: on a two-sided pair that the author reports as failing my code also sees the segment
+    leave K~
+  (./v7 pair).  The local form (P_vvtt + 2 P_vwt^2/|P_ww| >= 0) is the correct second-order
+    expansion of
+  lambda_max along the frontier.  Caveat for "(U) => M <= 1": P4 covers nondegenerate maxima; a
+    degenerate
+  strict local maximum lies on the frontier and needs the closure argument (concavity on the closed
+    convex
+  hull), which is not written.
+One-sided M <= 1 [open, evidence reproduced]: 591 planted one-sided censuses of mine have M = 1,
+  none M >= 2.
+(S1) [open].  Independent checks: (a) all 24 beds, including gadA_m2..6, gadB_m2..5, gadC_m2..7,
+  gadD_m5..7
+  that the author did not run: maxima on one side (rerun/sides_beds.txt, sides_beds2.txt, author's
+    binary);
+  (b) ./v2 sym 40 30 160: point-symmetric pair (c,-h), (-c,h), 1200 configurations, 622 with K:
+    log(alpha/beta)
+  keeps one sign on K in all; (c) 599 two-sided planted censuses: 0 violations.
+  WARNING: there is no uniform margin.  In (b) the least |log(alpha/beta)| is 3.6e-3 at the smallest
+    height
+  scanned (h = 0.022) and tends to 0 with h.  Heuristic (first order in h, not a proof): near a
+    collinear
+  configuration the lobes sit at the umbilics x0 of the collinear limit (Hessian = 0 there); with
+  Z = sum q_k eta_k / r_k^3 (y_k = h eta_k) only one side has a lobe unless Z(x0) = 0, and then
+  F(K+) and F(K-) are 2 h |grad_u (y Z)(x0)| apart.  For m >= 4 the three linear conditions Z = 0,
+  grad Z = 0 at x0 can be met by the heights eta_k; the separation is then of second order in h.
+    That is
+  where a counterexample to (S1) should be sought; I did not do it.
+(S2) [open].  Tight on all 24 beds (M_side = m_side + 1) and on the symmetric example above (M+ = 3,
+  m+ = 2).
+
+----------------------------------------------------------------------------------------------------
+3. REFUTATIONS OF THE REPORT, CHECKED
+----------------------------------------------------------------------------------------------------
+R1 valid: own census of the example: light saddles at (-1.2819, 0.0412) and (2.1251, -0.0766)
+  (fixed.txt);
+   rerun of both: 16 of 300.
+R2 valid: own sampling (200000 points) of the example semicircle: local maxima at theta = 0.1785 and
+  1.2623.
+R3 valid: by hand (w = A = B = 1/(24 sqrt 3), H = -(w/2) I, f = 1/(6 sqrt 3), f(0,0+) = 1/(3 sqrt
+  3)) and
+   own census (M = 1, 3 light saddles).
+R4 valid: own code for point masses on Sigma on three of the author's failing pairs: the u-segment
+  between
+   two points of K leaves K at real points of Pi+ (./v7 sigma, sigma.txt).
+R5 valid: own second differences on the author's first failing u-line: P'' < 0 on two separate
+  intervals
+   of one real piece (./v7 uline, uline.txt).
+R6 valid on the grid: rerun reproduces 82/27/11 and 77 failing pairs; at grid 280 the configurations
+  with
+   three components are 16 of 134, so it is not an artefact of the 140 grid (rerun/ucx11_280.txt).
+R7 rerun only (372 of 2798); a negative search result, limited to the stated family.
+
+----------------------------------------------------------------------------------------------------
+4. WHAT I TRIED THAT FAILED
+----------------------------------------------------------------------------------------------------
+- A two-sided control for my (U) test with the extreme distribution (./v4 ucv 150 5 2 20000 2000 1
+  0):
+  0 failures in 46 configurations: no power there (a small site inside the lobe is rare); replaced
+    by the
+  direct control ./v7 pair.
+- First symmetric-gadget scan (charge sizes on a coarse grid) found no pair of maxima: the window is
+  eps/(|l1| d^3) in (0.135, 0.148); the second scan inside the window found it.
+- Control for P5b, not a failure: with positives on both sides (./v chord 4000 2 1500 1,
+  chord_two.txt) the
+  bounds are exceeded (6 extrema on a semicircle once, 4 or 5 on circles centred at a or b 64 times,
+    up to 6
+  on Apollonius circles), so the test has power and the one-sided hypothesis of P5b is necessary.
+
+FILES: V.lean (source), fixed.txt fixed2.txt ident1.txt cens_m2_one.txt censp_one.txt censp_two.txt
+  geo.txt
+chord_one.txt chord_two.txt ucv_m1.txt ucv_ext.txt ucv_two_control.txt sym.txt symgad.txt pair.txt
+  sigma.txt uline.txt
+Cap.lean Cap.out, rerun/ (author's binaries re-run from my directory).

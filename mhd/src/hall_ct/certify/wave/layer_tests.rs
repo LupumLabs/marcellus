@@ -56,7 +56,7 @@ fn variable_whistler_keeps_the_actual_endpoint_and_charges_each_defect() {
         let cert = run.certificate();
         time += h;
         assert_eq!(cert.guide_time, time);
-        assert_eq!(cert.step, receipt.step);
+        assert_eq!(cert.step, receipt.step());
         assert_eq!(cert.step, run.state().step());
         assert_eq!(cert.initial, 0.0);
         assert_eq!(cert.observation, 0.0);

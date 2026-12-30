@@ -5,13 +5,13 @@ import Navier.Stokes3Analytic.Mild
 
 `CoeffEnergySolution nu L T u0 g w` is the coefficient energy-from-zero class of weak solutions on
 `[0, T]` with datum `u0` and the time-independent projected forcing `g`. The class contains complex
-coefficient paths; the identification of its real paths, for a mean-zero datum and forcing, with
-distributional Leray-Hopf solutions on the torus is cited in the README, not formalised. Every mode
-is continuous on `[0, T]`, the energy is finite at every time and uniformly bounded, every time is
-solenoidal, the dissipation `∫_0^T ∑ |kappa l|² ‖w l‖²` is finite as an `ℝ≥0∞` integral of an
-`ℝ≥0∞` mode sum, every mode satisfies the projected integral equation from `0`, and the energy
-inequality from `0` holds at every time, in reals after finiteness. No reality, mean zero, norm
-continuity in `ℓ²` or pointwise enstrophy bound is asked of `w`. The force work
+coefficient paths. Identifying its real paths for a mean-zero datum and forcing with distributional
+Leray-Hopf solutions on the torus satisfying the energy inequality from zero is an external
+assumption. Every mode is continuous on `[0, T]`. The energy is finite and uniformly bounded.
+The field is solenoidal at every time. The dissipation `∫_0^T ∑ |kappa l|² ‖w l‖²` is finite
+as an `ℝ≥0∞` integral of an `ℝ≥0∞` mode sum. Every mode satisfies the projected integral equation
+from `0`. The energy inequality from `0` holds at every time, in reals after finiteness.
+No reality, mean zero, norm continuity in `ℓ²` or pointwise enstrophy bound is asked of `w`. The force work
 `⟨g, w s⟩ = energyPair g (w s)` is a real sum. Finite energy of `g` makes it absolutely
 convergent; that is a separate hypothesis of the theorems that use the force work, and the lemmas of
 this file do not need it.

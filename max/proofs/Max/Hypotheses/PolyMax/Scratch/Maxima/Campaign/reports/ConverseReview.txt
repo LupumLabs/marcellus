@@ -1,0 +1,66 @@
+Independent review of the paired-jet converse
+
+Verdict. Pass for ConverseCone, ConverseSparse, ConverseSigned, ConverseLift
+and Converse. The alternative is exact at the prescribed observations and
+marks. Eight counts positive labels, with ten labels in all. The equivalence
+does not decide S1 or assert existence of a straddling pair.
+
+Cone. I checked the potential nonclosed-cone pitfall. The hull consists of
+finite sums with nonnegative weights and contains zero. A proper vector span
+would have a nonzero annihilator, so the assumed absence of a sign functional
+forces full dimension and nonempty interior. If zero were outside the
+interior, separation from the interior gives a nonzero supporting functional
+on the cone itself. Negating it gives the forbidden sign on each generator.
+Thus zero has a neighborhood in the actual hull. Rescaling positive multiples
+of a target in that neighborhood gives exact inclusion, without taking limits.
+The trivial dimension and empty-family cases create no exceptional witness.
+
+Support. A dependence is signed to have a positive entry. Subtracting the
+smallest ratio of current weight to positive entry preserves nonnegativity,
+even at a zero minimum or a tie. At least one label is erased. The final
+strictly positive support is independent, hence at most ten in the ten real
+coordinates of two gradients and two symmetric matrices. No affine coordinate
+or value constraint is present. Indices are source positions with the two
+observations removed. Reindexing a finite subset preserves injectivity and
+avoids both observations. Opposite forces both marks to be allowed positions.
+
+Signs. The signed generators are negative exactly at the marks. A proposed
+escape by omitting a mark fails for the round target. With at most one
+possible negative position, choose the nonzero direction perpendicular to
+its displacement. The negative source gives zero and the other S contributions
+are nonnegative, contradicting strict negative definiteness at just the first
+observation. The general realization theorem correctly permits missing marks
+for arbitrary targets. Distinct marks are imposed by fixed and by Separates.
+In particular the construction for the round target uses two distinct
+strictly negative labels and no extra free signed charges. The reverse
+direction invokes the genuine source sign tests and the near-source limits,
+which force active positive matrix tests.
+
+Physical interpretation. The chart uses S with H = 3S − tr(S)I, so S = −I
+gives H = −I. The lift through a point of the prescribed plane preserves
+both marks and all site and observation differences. It preserves the side
+condition by tangential projection. A normal component of the side vector
+in fixed is harmless because all displacements have the same plane level.
+The represented gradients vanish as full fields by planarity. Equilibria
+exclude every site. The repeated-direction Hessian formula is the actual
+one on every tangent vector. The prescribed Hessian is stronger than the
+nondegenerate maximum condition. No arbitrary rescaling of a general Hessian
+is being asserted. Failure of a certificate synthesizes new labels and
+charges with the special Hessians while fixing the two marks and observations.
+
+Independent Lean tests. With the external environment from AGENTS.md, each
+of the five modules passed lake env lean -DwarningAsError=true. I checked
+all 30 public proofs by #print axioms and recursively audited 46 theorem or
+axiom declarations. No dependency beyond propext, Classical.choice and
+Quot.sound appeared. In external review scratch max.UqXEqBRf/Bridge.lean I
+imported both Converse and Reduction.OneSided and proved
+  Reduction.Statement.S1 ↔ Exclusion.Separates,
+  Reduction.Statement.S1 ↔ Converse.Eight,
+  Reduction.Statement.S1 ↔ Pencil.CircleTest,
+  ConverseLift.Round → Reduction.Local.NondegenerateMax.
+The bridge obtains e ≠ 0 from the positive height and frame distinctness
+from injectivity. In the other direction Actual.s1 applies to the reduction
+frame, with its strict charges weakened to nonnegative. A further check
+with OneSided.at_most_one_positive excludes m = 0 and m = 1 in any
+opposite round witness. All five tests passed the same axiom check.
+These cross-inquiry imports are confined to external review scratch.

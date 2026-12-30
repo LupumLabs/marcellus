@@ -15,7 +15,7 @@ pub const MAX_PRESSURE_PARAM: u64 = 1_000;
 /// Inclusive per-axis cell count cap (`1_000`) for exact 3D collocated no-slip cokernel counting.
 pub const MAX_COKERNEL_CELLS: u64 = 1_000;
 
-/// Parameters for [`audit_mac_wall_weight_and_slip`]:
+/// Parameters for [`audit_mac_wall_weight_and_slip`](super::super::audit_mac_wall_weight_and_slip):
 /// corner cell width `eps`, adjacent wide cell width `H` (`eps + H <= 1`), tangential wall
 /// coefficient `tau > 0`, and target inf-sup squared floor `beta_sq_floor > 0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub struct MacWallWeightParams {
     pub floor_den: u64,
 }
 
-/// Audit summary returned by [`audit_mac_wall_weight_and_slip`].
+/// Audit summary returned by [`audit_mac_wall_weight_and_slip`](super::super::audit_mac_wall_weight_and_slip).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MacWallWeightAudit {
     /// True iff the exact unit-cube corner ceiling `3 / (tau * (eps + H) * (1 - eps^3))` lies
@@ -51,7 +51,7 @@ pub struct MacWallWeightAudit {
     pub matches_half_h_robin_slip: bool,
 }
 
-/// Parameters for [`audit_collocated_noslip_cokernel_and_cubic_cliff`]:
+/// Parameters for [`audit_collocated_noslip_cokernel_and_cubic_cliff`](super::super::audit_collocated_noslip_cokernel_and_cubic_cliff):
 /// 3D grid counts `(nx, ny, nz)` (`>= 3`) for the centered tensor-product no-slip gradient and the
 /// first four 1D cell widths `(h_0, h_1, h_2, h_3)` validated to equal `(h, eps, eps, eps)` with
 /// `0 < eps < h < 1`, boundary coercivity floor `kappa > 0`, quadratic residual bound `C > 0`,
@@ -86,7 +86,7 @@ pub struct ThreePointCubicCliffParams {
     pub target_den: u64,
 }
 
-/// Audit summary returned by [`audit_collocated_noslip_cokernel_and_cubic_cliff`].
+/// Audit summary returned by [`audit_collocated_noslip_cokernel_and_cubic_cliff`](super::super::audit_collocated_noslip_cokernel_and_cubic_cliff).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThreePointCubicCliffAudit {
     /// Total nodal pressure DOFs `(nx + 1)(ny + 1)(nz + 1)`.

@@ -2,10 +2,10 @@
 
 use std::num::{NonZeroU32, NonZeroU128};
 
-use max::{Axis, Node};
 use mhd::signed_current_replay::exterior::*;
 use mhd::{
-    Axis3, Grid3, GridLimits, PeriodicMhd3, SolveOptions, StepBudget, StepLimits, Stokes3Limits,
+    PeriodicMhd3, StepBudget, StepLimits,
+    interop::{Axis, Axis3, Grid3, GridLimits, Node, SolveOptions, Stokes3Limits},
 };
 
 const CELLS: usize = 4 * 4 * 4;
@@ -27,8 +27,8 @@ fn periodic_seam_uses_original_face_records_and_the_saved_step_duration() {
     )
     .unwrap();
     let model = PeriodicMhd3::new(grid, 1.0, 1.0, &[1.0; FACES], [0.0; 3]).unwrap();
-    let limits = StepLimits {
-        fluid: Stokes3Limits {
+    let limits = StepLimits::new(
+        Stokes3Limits {
             workspace_values: 100_000,
             momentum: 1e-12,
             divergence: 1e-12,
@@ -36,20 +36,21 @@ fn periodic_seam_uses_original_face_records_and_the_saved_step_duration() {
             pressure_imaginary: 1e-12,
             work_balance: 1e-9,
         },
-        electric: SolveOptions {
+        SolveOptions {
             tolerance_amperes: 1e-12,
             max_iterations: 200,
         },
-        coupling_iterations: NonZeroU32::new(4).unwrap(),
-        energy_joules: 1e-9,
-    };
+        NonZeroU32::new(4).unwrap(),
+        1e-9,
+    )
+    .unwrap();
     let mut state = model
         .state(vec![0.0; FACES], 2.0_f64.powi(52), limits.fluid.divergence)
         .unwrap();
     let receipt = state
         .advance(1.25, limits, &mut StepBudget::new(1_000_000))
         .unwrap();
-    assert_eq!(receipt.endpoint_time - receipt.source_time, 1.0);
+    assert_eq!(receipt.endpoint_time() - receipt.source_time(), 1.0);
     let duration = Rational::from_f64(receipt.duration()).unwrap();
     assert_eq!(duration, fraction(5, 4));
 
@@ -186,8 +187,8 @@ fn nonzero_seam_heat_uses_the_current_and_conductance_at_its_native_id() {
     )
     .unwrap();
     let model = PeriodicMhd3::new(grid, 2.0, 0.125, &[3.0; FACES], [0.0, 0.125, 0.0]).unwrap();
-    let limits = StepLimits {
-        fluid: Stokes3Limits {
+    let limits = StepLimits::new(
+        Stokes3Limits {
             workspace_values: 100_000,
             momentum: 1e-12,
             divergence: 1e-12,
@@ -195,13 +196,14 @@ fn nonzero_seam_heat_uses_the_current_and_conductance_at_its_native_id() {
             pressure_imaginary: 1e-12,
             work_balance: 1e-9,
         },
-        electric: SolveOptions {
+        SolveOptions {
             tolerance_amperes: 1e-12,
             max_iterations: 200,
         },
-        coupling_iterations: NonZeroU32::new(40).unwrap(),
-        energy_joules: 1e-9,
-    };
+        NonZeroU32::new(40).unwrap(),
+        1e-9,
+    )
+    .unwrap();
     let grid = model.grid();
     let velocity = grid
         .faces()
@@ -219,7 +221,7 @@ fn nonzero_seam_heat_uses_the_current_and_conductance_at_its_native_id() {
     let receipt = state
         .advance(1.25, limits, &mut StepBudget::new(1_000_000))
         .unwrap();
-    assert_eq!(receipt.endpoint_time - receipt.source_time, 1.0);
+    assert_eq!(receipt.endpoint_time() - receipt.source_time(), 1.0);
     let duration = Rational::from_f64(receipt.duration()).unwrap();
     assert_eq!(duration, fraction(5, 4));
 

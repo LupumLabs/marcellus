@@ -1,0 +1,48 @@
+= SYNTH-12 frame-energy variation objective arm
+
+This directory defines the matched WGPU arm for the final-waveform frame-energy
+variation objective. It is identical to
+`synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`
+except for experiment identity and:
+
+----
+[frame_energy_variation_loss]
+weight = 0.05
+rms_floor = 0.0001
+----
+
+Architecture, conditioning placement, existing objectives, optimizer, data,
+seed, 384-window denominator, and 1152-step horizon remain fixed. The arm asks
+whether supervising signed frame-to-frame RMS variation at the encoder stride can
+improve both energy and spectral alignment without another conditioning change.
+
+The weight follows an offline scale audit of all 384 original/reconstruction
+pairs from the retained concatenative frame-energy baseline at step 1152, recipe
+`sha256:a35899a439b3844ae97009e739b03624e1f29f245e580636a17de522db9c300e`.
+The reconstruction report digest is
+`sha256:c031202f0c7b02b3cb51b2fca12e9cc119edcaa0666ee6728d4bcb4b0e3cbef6`.
+The unweighted loss had median `1.21463`, mean `1.77823`, p95 `6.34694`, p99
+`8.66601`, and maximum `16.04623`. Loss correlated `-0.65977` with log10 target
+mean RMS, exposing a near-silence tail that the first six exported pairs did not
+show. Weight `0.05` therefore gives median `0.06073`, mean `0.08891`, p95
+`0.31735`, and p99 `0.43330` contributions. The audit decoded the baseline on
+WGPU and measured its PCM16 exports; quantization makes this a scale estimate,
+not a replacement for the training report's native-float objective samples.
+
+The arm is supported only if signed energy and spectral tracking both improve
+over the baseline while reconstruction and error ratios, active rank, SI-SNR,
+and generated-control responsiveness do not materially regress. A lower
+training term alone is insufficient. The fixed silence floor is part of the
+objective semantics and is not tuned in this arm.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bounded-latent-skip-frame-energy-variation005-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-bounded-latent-skip-frame-energy-variation005-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.

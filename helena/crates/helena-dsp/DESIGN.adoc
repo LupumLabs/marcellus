@@ -1,0 +1,139 @@
+= `helena-dsp` - one spectral vocabulary
+:icons: font
+
+The single home for the short-time spectral machinery: framing, filterbanks,
+windows, the multi-resolution ladder, and the two DFT transforms that the
+training loss and the evaluation metric both need. This is refoundation axiom
+*A8* made structural: _the loss the trainer optimizes and the distance the
+evaluator measures are the same mathematics._
+
+[NOTE]
+====
+Per-module design note (`DOCS-4`) for the spectral-vocabulary boundary. The crate
+rustdoc (`lib.rs`) is the API-level "what"; the refoundation contract is
+link:../../docs/target_arch/refoundation.adoc[`docs/target_arch/refoundation.adoc`]
+§"helena-dsp" and axiom A8.
+====
+
+== Why one vocabulary
+
+Two halves of the workspace independently need a short-time spectral transform:
+
+* `helena-train` computes its *differentiable* MR-STFT reconstruction loss
+  with matrix products against precomputed cosine and sine bases. This keeps
+  gradients through the waveform and reuses the host DFT coefficients.
+* `helena-eval`'s MR-STFT *metric* (`SpectralDistance`). It runs on the host
+  after decoding and wants a fast `realfft`.
+
+Before this crate each carried its own copy of the framing, the periodic-Hann
+window, and the 512/1024/2048 resolution ladder. A single cross-validation test
+(`helena-train`'s `matches_host_spectral_distance`, tolerance 5e-3) stood between
+those copies and silent drift: change a window formula or a boundary rule on one
+side and the two objectives quietly diverge while every test still passes.
+
+`helena-dsp` removes the duplication. The framing, window, DFT bases, and ladder
+exist *once*, as host-side definitions; both halves are expressed over them. The
+train/eval parity stops being a coincidence two tests defend and becomes a shared
+definition one crate owns.
+
+== The two halves, over shared host definitions
+
+The host modules are the source of truth:
+
+* `frame` — `FrameSpec { window, hop }` with its validating constructor
+  (`window >= 2`, `hop <= window`), the frame-start/count arithmetic, and the
+  `FramePolicy` that names the one boundary decision (see below).
+* `window` — the periodic Hann window `0.5 - 0.5·cos(2π i / len)`, evaluated in
+  `f64` and narrowed to `f32` once.
+* `dft` — the row-major real-DFT cosine/sine bases and a reference host DFT
+  (`spectrum`) that applies them by hand. These are the exact numbers the
+  differentiable half uploads.
+* `ladder` — `SpectralLadder`, a non-empty validated, serializable set of rungs.
+* `haar` — a fixed four-band, two-level Haar wavelet packet. Its orthonormal
+  four-sample transform is perfect-reconstruction; its chunked analyzer retains
+  at most three samples and consuming `finish` owns the only zero-padding step.
+
+The two feature-gated halves consume those definitions and add nothing to the
+math:
+
+* With `feature = "burn"`, `diff::DftBasis` uploads the host window and bases
+  to a Burn device and runs `[frames, window] @ [window, bins]`. On an autodiff
+  device, each operation preserves gradients. Every transform checks the
+  signal length, device, autodiff context and dtype before padding or analysis.
+  `helena-train` uses these transforms directly for its MR-STFT loss.
+* `feature = "fft"` → `fft::StftAnalyzer`: plans a `realfft` forward transform and
+  runs it over the same frames with the same `fill_frame` windowing as
+  `helena-eval`'s `signal.rs`.
+
+== The parity guarantee
+
+`tests/parity.rs` (which runs under `--all-features`) pins all three transforms —
+the host reference DFT, the `realfft` fast half, and the matmul-DFT differentiable
+half — to the same magnitude spectra within `1e-4` (host-vs-half) and `1e-3`
+(half-vs-half) over several resolutions and signals. That is the A8 promise in
+executable form: the trainer's loss and the evaluator's metric read the same
+numbers because they read the same framing, window, and transform.
+
+Migration keeps the existing suites green: `helena-train`'s loss and
+`helena-eval`'s metric will be re-expressed over this vocabulary, and their tests
+(including the 5e-3 cross-validation) pin that the numbers did not move.
+
+== One boundary decision, modeled explicitly
+
+The two sources were compared tap for tap before unifying. Their framing is
+*identical*: `helena-eval` enumerates starts in signal coordinates
+(`1 - window`, hop-aligned interior, flush trailing frame) and zero-pads taps
+outside the clip; `helena-train` enumerates the same frames shifted into the
+non-negative coordinates of a signal left-padded by `window - 1`. Same frames,
+same windowing, two coordinate systems. This crate carries the signal-coordinate
+form (`frame_starts`) and the padded form (`padded_frame_starts`) and proves they
+describe the same frames.
+
+Because the sources agree, there is a single real boundary policy:
+`FramePolicy::PeriodicHannBoundary`, the crate default, so unifying both halves
+onto it is behavior-neutral. `FramePolicy::Interior` (no boundary or flush frames)
+is provided as the honest alternative — a caller that wants plain interior framing
+selects it rather than special-casing — but it is not what the loss or the metric
+use.
+
+The Hann windows also agree: `helena-train` evaluates the formula in `f64`,
+`helena-eval` in `f32`. The crate takes the `f64`-internal form; the two differ
+only below the `f32` ULP (a test pins `< 1e-6`), well inside the 5e-3 tolerance,
+and unifying onto one definition removes even that sub-ULP skew going forward.
+
+The standard ladder is bit-identical on both sides:
+`helena-train`'s `STANDARD = [(512,128),(1024,256),(2048,512)]` and
+`helena-eval`'s `StftResolution::standard_set` (each `from_window`, hop =
+`window / 4`) resolve to the same three pairs, so `SpectralLadder::standard`
+matches both with nothing to reconcile.
+
+== What stays out
+
+* *Loss reductions.* Spectral convergence (`√(Σ(|R|-|C|)²/Σ|R|²)`), the
+  log-magnitude L1, the resolution-averaged total, and the complex-distance
+  `mean(|Δre|+|Δim|)` stay in `helena-train`, expressed over `DftBasis`. This
+  crate exposes only the transform vocabulary (`spectrum`, `power`, `magnitude`,
+  `log_magnitude`, `complex_parts`), not the objective. The `RATIO_FLOOR` that
+  guards the convergence normalizer is a loss constant and lives there.
+* *The metric.* `SpectralDistance` and its report stay in `helena-eval`, built on
+  `StftAnalyzer`.
+* *Learned detail ownership.* The Haar packet defines a deterministic transform
+  and its streaming law. Per-band normalization, learned codes, objectives, and
+  ownership evaluation belong to the later qualification probe.
+* *I/O and devices in the host half.* No filesystem, no clock. The host modules
+  touch no device; only the `burn`-gated half constructs tensors, and only from
+  host data the caller already holds. No dependency on the `helena` core crate, so
+  the crate sits between the core and the model/eval layers without a cycle.
+
+== Boundaries
+
+* `helena-dsp` depends only on `serde` and `thiserror`; `burn`(-tensor) and
+  `realfft` are optional, one per half. It never depends on `helena`, and the
+  model/train/eval crates depend on it, not the other way around.
+* `DspError` keeps the spectral vocabulary independent of the core crate.
+  Callers map transform failures into their own error types.
+
+== References
+
+* link:../../docs/target_arch/refoundation.adoc[`docs/target_arch/refoundation.adoc`] - axiom A8 and the crate's place in the layering.
+* `helena-train`'s `mrstft` (the differentiable loss this vocabulary will back) and `helena-eval`'s `spectral` (the metric it will back).

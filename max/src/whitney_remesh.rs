@@ -1,6 +1,6 @@
 use std::{fmt, num::NonZeroU64};
 
-use crate::{RationalValue, ellipsoid_curl::Rational};
+use crate::ellipsoid_curl::{Rational, RationalValue};
 
 mod annulus;
 mod geometry;
@@ -487,8 +487,7 @@ fn filled<T: Copy>(size: usize, value: T) -> Option<Vec<T>> {
 mod observation;
 
 pub use observation::{
-    CapturedPlanarLoop, CapturedPlanarLoopWord, PlanarLoopEstimates, PlanarLoopObservationError,
-    PlanarLoopObservationWitness, PlanarLoopPrefixEstimate, PlanarLoopRetention, PlanarLoopWord,
-    PlanarLoopWordError, PlanarLoopWordEstimates, PlanarLoopWordRetention,
-    VerifiedPlanarLoopObservation, VerifiedPlanarLoopWord,
+    PlanarLoopObservationError, PlanarLoopObservationWitness, PlanarLoopRetention, PlanarLoopWord,
+    PlanarLoopWordError, PlanarLoopWordRetention, VerifiedPlanarLoopObservation,
+    VerifiedPlanarLoopWord,
 };

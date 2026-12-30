@@ -1,0 +1,28 @@
+[package]
+name = "fusion"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Bounded simplicial geometry and visualization of staggered scientific fields"
+license = "AGPL-3.0-only"
+readme = "README.md"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+affectio = "=0.2.0"
+affectus = "=0.2.0"
+hce = { version = "=0.1.1", default-features = false }
+
+[dev-dependencies]
+naga = { version = "=29.0.3", default-features = false, features = ["wgsl-in"] }
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[lints.clippy]
+all = "deny"

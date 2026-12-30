@@ -1,0 +1,102 @@
+= SYNTH-12 fixed-lag Haar donor-band diagnostic
+
+This zero-training study is the first retrieval-ladder experiment from
+`docs/target_arch/detail-representation.adoc`. It reuses the accepted frozen
+carrier and Haar teacher, selects 96 authenticated evaluation windows, and
+transplants teacher-code bands between windows in the same recording and
+evaluation block at lags `[1, 2, 4, 8]`.
+
+Each lag is measured in selected 0.125-second window steps. Every valid pair is
+evaluated in both directions. The seven fixed masks cover each individual band,
+the highest two bands, the highest three bands, and all bands. Every lag also
+reports identity and zero controls on its exact target-pair denominator. The
+target carrier never changes.
+
+These donors come from the evaluation partition. The report marks them as
+`evaluation_diagnostic`; they measure temporal compatibility and are not valid
+held-out prediction or a runtime retrieval policy. A later atlas must query
+with carrier-derived descriptors and admit training-partition donors only.
+
+Run `evaluate.command` after the implementation commit. It authenticates the
+accepted checkpoints, split, and audio, refuses a dirty worktree or an existing
+output directory, runs the bounded CPU evaluator, and validates the complete
+report structure before publication. The release build uses a dedicated reusable
+Cargo target outside the immutable evidence directory so retries do not duplicate
+gigabyte-scale build artifacts.
+
+When donor lags are requested with `--preview-out`, the evaluator writes three
+forward pairs for every source and lag. Targets for one source are distinct and
+non-overlapping across all 36 entries. Each provenance-bearing entry contains
+original, identity, high, and high-mid-plus-high WAVs. Each file record carries
+its content digest. The tracked launcher recomputes all 144 donor WAV digests,
+rejects cross-trial decoded-PCM reuse, and refuses paths outside its immutable
+evidence directory.
+
+The completed metric-phase decision and authenticated report identity are
+pinned in `RESULT.adoc`.
+
+The earlier comparison artifact is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-lag-band-sweep-listening-v3`.
+Its report and all file digests remain pinned in `RESULT.adoc`, but its repeated
+targets make it ineligible for a blinded review. The committed `listening-v4`
+launcher published eligible distinct-target evidence from revision
+`31ca52d5f06b3e78d6b93d81d04aaccf2a9095d1` at report digest
+`sha256:9396df758e1d6727fe32e4400407517890729fbd88f8af5187d77b8ddb8eef2c`.
+The human review stopped without an exported response because the 72-file,
+250 ms interaction was not a usable listening instrument. No mask was scored
+or admitted, so training-only atlas work remains blocked. `RESULT.adoc` records
+the post-stop trial-27 diagnosis and the informal single-file montage.
+
+`LISTENING_REVIEW.adoc` preserves the predeclared blinded rating and acceptance
+contract. The prepared package and key remain immutable evidence. Do not score
+an inferred or partial response, and do not revise the pinned instrument after
+observing its clips.
+
+`listening_review_test.py` is wired into the workspace test suite through the
+`helena-cli` listening-review integration test. It exercises the authenticated
+Python path rather than relying on launcher syntax checks alone.
+
+The launcher runs from a private read-only source snapshot and checks the clean
+revision plus source digests before and after each operation. Score JSON is not
+released until the post-check passes; preparation drift marks both artifacts
+failed if publication already occurred and otherwise leaves them unpublished.
+
+Python prepares both artifacts in private sibling staging directories, retains
+the digest of every validated byte sequence, reauthenticates the exact staged
+file sets, and publishes each directory atomically. Scoring requires both
+completion markers and rejects either failure marker.
+
+Preparation is serialized by an exclusive lock. Retries never mutate existing
+artifacts, and launcher-side post-publication failure markers require an exact
+preparation-ID ownership check.
+
+The authenticated participant package is
+`${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-haar-detail-donor-lag-band-sweep-listening-review-v1`.
+Its preparation ID is `sha256:b3ce7de3...69519`; the private key remains at
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-lag-band-sweep-listening-review-key-v1`.
+`listening-review-contract.json` pins the exact package, key, scorer, protocol,
+study, and preparation identities. Do not regenerate either artifact or edit
+the scorer or protocol.
+
+The informal montage is a separate derivative at
+`${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-haar-detail-donor-lag-band-sweep-diagnostic-montage-v1`.
+It does not mutate the participant package and is not an eligible response
+surface.
+
+Reproduce the post-stop trial-27 diagnosis into a new output path with:
+
+[source,shell]
+----
+python3 listening_review_diagnostic.py \
+  --package ${HELENA_LISTENING_DIR:-./helena-listening-participant}/synth12-haar-detail-donor-lag-band-sweep-listening-review-v1 \
+  --key ${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-lag-band-sweep-listening-review-key-v1/unblinding-key.json \
+  --contract listening-review-contract.json \
+  --source-report ${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-lag-band-sweep-listening-v4/report.json \
+  --trial 27 \
+  --output /tmp/listening-review-diagnostic-v1.json
+----
+
+The command validates all bound inputs and must emit report digest
+`sha256:961d7b20f3aa8bbd6b62a6e1c3ff0ef4fb017cec29f62d5e6944294bcf94cc70`.
+The committed `listening-review-diagnostic-v1.json` also binds the diagnostic
+script digest and defines every calculation.

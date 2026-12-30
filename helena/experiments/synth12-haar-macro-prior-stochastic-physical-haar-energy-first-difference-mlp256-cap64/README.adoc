@@ -1,0 +1,61 @@
+= SYNTH-12 cap-64 physical energy plus waveform first-difference arm
+
+This matched arm changes only the stochastic training objective. It retains the
+cap-64 topology, frozen macro context, output support, innovation law, corpus,
+split, optimizer, seed, 3,072-step budget, direct baseline, evaluation seeds,
+and 32-token horizon from the rejected variogram arm.
+
+`physical_haar_energy_first_difference_score_v1` preserves the two-sample
+physical Haar energy score and adds a two-sample energy score over signed
+waveform first differences. Each difference sequence is multiplied by
+`0.5 * sqrt((n - 1) / n)`, the finite-vector normalization induced by the
+first-difference operator's spectral bound. The added distance is therefore in
+physical amplitude units, bounded relative to waveform RMS, and has no runtime
+weight. The combined semimetric remains of negative type, while the physical
+Haar term retains identification of offsets discarded by differencing.
+
+The same two innovations feed both score terms. No topology, random draw,
+parameter count, or persisted support changes.
+
+== Closed decision
+
+The evaluator produces the same nine training-population cells and nine
+held-out cells, each with eight seeds. `analyze_gate.py` authenticates both
+reports and every WAV it consumes against their recorded provenance and
+digests. It analyzes true-prefix output first.
+
+Both true-prefix populations must satisfy all three median ratios against their
+matched four-channel identities:
+
+* spectral flatness `< 20.0x`;
+* zero-crossing rate `< 1.75x`;
+* maximum absolute autocorrelation over lags 32 through 2,048 `> 0.80x`.
+
+The held-out paired 95% upper confidence bound for physical energy score minus
+the authenticated direct baseline must remain below zero. Each materialized
+path must remain within the topology-derived suffix-RMS cap. Non-finite audio is
+a hard evaluation failure because it cannot inhabit `Pcm`.
+
+If any one-step check fails, the analyzer emits `one_step_rejected` and does not
+read feedback previews. Only after both one-step populations pass does it apply
+the same anti-noise and RMS gates to physical-feedback output. The remaining
+closed decisions are `feedback_rejected` and `feedback_stable`; only the last
+passes. Listening is a later boundary.
+
+Do not tune the derivative normalization, thresholds, support, seeds, capacity,
+corpus, or rollout exposure from this arm.
+
+== Execution
+
+Run the WGPU arm only from a visible Terminal:
+
+[source,sh]
+----
+open -a Terminal ./experiments/synth12-haar-macro-prior-stochastic-physical-haar-energy-first-difference-mlp256-cap64/run.command
+----
+
+The run directory is
+`$HELENA_RUN_ROOT/synth12-haar-macro-prior-stochastic-physical-haar-energy-first-difference-mlp256-cap64`
+or the same path under `${HELENA_RUNS:-./helena-runs}` when `HELENA_RUN_ROOT` is unset.
+Completion requires training, both population evaluations, and a validated
+`gate.json`; partial failure leaves no `completed` marker.

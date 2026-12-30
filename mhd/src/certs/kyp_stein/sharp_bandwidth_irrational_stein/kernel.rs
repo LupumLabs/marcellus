@@ -77,7 +77,7 @@ pub struct SharpKypBandwidthParams {
     pub delta_den: u64,
 }
 
-/// Exact audit outcome for [`verify_sharp_kyp_bandwidth_ceiling`].
+/// Exact audit outcome for [`verify_sharp_kyp_bandwidth_ceiling`](super::verify_sharp_kyp_bandwidth_ceiling).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SharpKypBandwidthAudit {
     /// Whether `5 * V >= 7 * W` (`rho >= 7/5`), which refutes finite-frequency KYP feasibility.
@@ -190,7 +190,7 @@ pub struct KappaFreeDiagonalDampingParams {
     pub min_deg: u64,
 }
 
-/// Exact audit outcome for [`verify_kappa_free_diagonal_damping`].
+/// Exact audit outcome for [`verify_kappa_free_diagonal_damping`](super::verify_kappa_free_diagonal_damping).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KappaFreeDiagonalDampingAudit {
     /// Whether `4 eta^4 + 4 (c + min_deg) eta^2 <= min_deg` holds, which (for `min_deg >= 1`)
@@ -273,7 +273,7 @@ pub struct CommutantEdgeSurvivalParams {
     pub deg_j: u64,
 }
 
-/// Exact audit outcome for [`verify_commutant_edge_survival`].
+/// Exact audit outcome for [`verify_commutant_edge_survival`](super::verify_commutant_edge_survival).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommutantEdgeSurvivalAudit {
     /// Whether `r^2 (c + deg_i)(c + deg_j) < 1`, guaranteeing `(H (a I + E))_{ij} < 0` (edge
@@ -364,7 +364,7 @@ pub struct ConstantFrameSteinStepParams {
     pub s_next: u64,
 }
 
-/// Exact audit outcome for [`verify_constant_frame_periodic_stein_step`].
+/// Exact audit outcome for [`verify_constant_frame_periodic_stein_step`](super::verify_constant_frame_periodic_stein_step).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConstantFrameSteinStepAudit {
     /// Exact integer determinant `det(frame_hat)` (nonzero).
@@ -510,7 +510,7 @@ pub struct IrrationalSteinCubicHeightParams {
     pub height_h: u64,
 }
 
-/// Exact audit outcome for [`verify_irrational_stein_cubic_height_floor`].
+/// Exact audit outcome for [`verify_irrational_stein_cubic_height_floor`](super::verify_irrational_stein_cubic_height_floor).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IrrationalSteinCubicHeightAudit {
     /// Exact decision for the refutation inequality `320 * H^6 < lambda^(4k)` (equivalently
@@ -614,7 +614,7 @@ pub struct CombesThomasYeeSlabParams {
     pub tau_den: u64,
 }
 
-/// Exact audit outcome for [`verify_combes_thomas_yee_slab_margin`].
+/// Exact audit outcome for [`verify_combes_thomas_yee_slab_margin`](super::verify_combes_thomas_yee_slab_margin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CombesThomasYeeSlabAudit {
     /// Whether `tau <= 1`.

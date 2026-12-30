@@ -9,7 +9,7 @@ mod observation_env;
 mod residue_sign_env;
 mod unit_sign_env;
 
-use navier_core::{
+use hce::{
     BudgetExceeded, CanonicalId, OwnerCounters as RustOwnerCounters, WorkBudget as RustWorkBudget,
     WorkResource, WorkUsage as RustWorkUsage,
 };

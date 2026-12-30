@@ -502,12 +502,8 @@ fn canonical_scale_ignores_signed_zero_and_trailing_binary_powers() {
     let op = Operator::new(Parameters::new([1.0; 6]).unwrap(), VerticalOrder::STARTING).unwrap();
     let mut values = [ModeCoefficients::ZERO; 3];
     for v in &mut values {
-        for p in &mut v.poloidal {
-            *p = [-0.0; 2];
-        }
-        for p in &mut v.transverse {
-            *p = [-0.0; 2];
-        }
+        v.poloidal.fill([-0.0; 2]);
+        v.transverse.fill([-0.0; 2]);
         v.height = [-0.0; 2];
     }
     let mut state = op.state(values, 0.0).unwrap();

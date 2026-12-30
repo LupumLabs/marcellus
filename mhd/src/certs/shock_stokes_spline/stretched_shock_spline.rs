@@ -11,12 +11,12 @@
 //!   and 4-piece reference witness cap `317/45`, and single-piece `C^2`-flux third-jet and
 //!   wall-compatibility checks.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     CurvedRoofObstructionParams, CurvedRoofObstructionSummary, EndpointRepairQuarticParams,

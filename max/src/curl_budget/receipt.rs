@@ -1,6 +1,6 @@
 use std::{fmt, num::NonZeroU32};
 
-use crate::{FrozenWorkReceipt, FrozenWorkSource, WorkCurlRows};
+use crate::replay::curl::{FrozenWorkReceipt, FrozenWorkSource, WorkCurlRows};
 
 use super::{
     CurlBudgetAdjoint, CurlBudgetError, CurlBudgetMetric, CurlBudgetPrimal, CurlBudgetSystem,

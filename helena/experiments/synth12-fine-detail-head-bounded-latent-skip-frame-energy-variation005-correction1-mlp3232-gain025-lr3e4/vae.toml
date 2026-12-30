@@ -1,0 +1,107 @@
+beta = 0.0001
+
+[beta_schedule]
+type = "linear_warmup"
+warmup_steps = 100
+
+[latent_spread]
+min_std = 0.05
+weight = 0.1
+
+[free_bits]
+nats_per_dim = 0.1
+
+[[reconstruction_resolutions]]
+window = 512
+hop = 128
+
+[[reconstruction_resolutions]]
+window = 1024
+hop = 256
+
+[[reconstruction_resolutions]]
+window = 2048
+hop = 512
+
+[fine_detail_loss]
+waveform_l1_weight = 1.0
+latent_skip_correction_l1_weight = 1.0
+
+[frame_energy_variation_loss]
+weight = 0.05
+rms_floor = 0.0001
+
+[smoothness]
+weight = 0.1
+perturbation = 0.5
+
+[diagnostics]
+objective_components = { every_steps = 96 }
+
+[vae.conditioning]
+type = "frame_energy"
+channels = 2
+
+[vae.encoder]
+latent_dim = 16
+in_channels = 2
+base_channels = 64
+dilations = [1, 3, 9]
+kernel_size = 3
+bias = true
+weight_normalization = "none"
+
+[[vae.encoder.stages]]
+out_channels = 64
+ratio = 4
+downsample_kernel_size = 8
+
+[[vae.encoder.stages]]
+out_channels = 128
+ratio = 4
+downsample_kernel_size = 8
+
+[[vae.encoder.stages]]
+out_channels = 256
+ratio = 2
+downsample_kernel_size = 4
+
+[vae.decoder]
+latent_dim = 18
+bands = 64
+base_channels = 256
+dilations = [1, 3, 9]
+kernel_size = 3
+bias = true
+weight_normalization = "none"
+amplitude_activation = "linear"
+noise_band_gain = 1.0
+
+[vae.decoder.fine_detail]
+type = "direct_waveform"
+channels = 2
+samples_per_frame = 8
+max_abs = 0.1
+
+[vae.decoder.fine_detail_head]
+type = "bounded_latent_skip_mlp"
+hidden = [32, 32]
+max_gain = 0.25
+
+[[vae.decoder.stages]]
+out_channels = 128
+ratio = 2
+
+[[vae.decoder.stages]]
+out_channels = 64
+ratio = 2
+
+[vae.synth]
+sample_rate = 48000
+channels = 2
+bands = 32
+filter_taps = 63
+hop = 8
+noise_len = 262144
+low_hz = 20.0
+seed = 0

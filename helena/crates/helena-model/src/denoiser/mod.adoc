@@ -1,0 +1,96 @@
+= `helena-model::denoiser` — the shared v-prediction seam
+:icons: font
+
+The static-dispatch contract every diffusion backbone implements and that both
+the trainer (`helena-train::diffusion`) and the few-step sampler
+(`helena-model::sampler`) drive. It fixes *what a denoiser is* (a shape-preserving
+velocity predictor that advertises its conditioning and resource capabilities) so
+the objective math and the sampler loop are written once, backbone-agnostic. It
+owns no numeric identities, no device loop, and no serialized layout: only the
+contract.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the seam has the shape it
+has*. The module rustdoc (`mod.rs`) is the API-level "what"; the cross-crate
+direction is
+link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`]
+(its slice decomposition 2..4 is written *against* this seam); the slice history
+is `todos.adoc` `GEN~1` (`GEN-7` slices 3·seam / 3·serde / 3·train, with 3·xattn
+the parked extension). The function class it abstracts is
+link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[Part 2 — backbone & inference cost].
+====
+
+== A trait here, concrete types everywhere else
+
+The workspace defaults to concrete types; `Denoiser` earns a trait because it is a
+genuine polymorphism boundary, not a speculative one. Three forces meet at it:
+*real polymorphism* (two backbones, the `MlpDenoiser` wiring pin and the
+`UNetDenoiser` real backbone), a *test seam* (the pin exercises the objective and
+sampler without the U-Net's cost), and an *independently evolving boundary* (a
+backbone changes without touching the objective math or the step loop). Dispatch
+stays *static*: `DiffusionGenerator<D>` and `DiffusionTrainer<D>` are
+generic over `D`, so the forward call inside the hot step loop monomorphizes, with
+no trait object and no vtable. `DenoiserConfig` is a separate trait for a separate
+lifecycle: building a fresh skeleton on a device and reporting its widths for a
+checkpoint reload, kept distinct from the live forward contract. The checkpoint
+boundary rejects non-F32 parameters on save and load.
+
+== The contract is v-shaped and shape-preserving
+
+`forward(x_t, level, cond)` returns a `Result`. On success the F32 velocity
+has the input's `[frames, latent_dim]` shape and execution device. The built-in
+backbones validate the placement of every tensor they consume. The trainer and
+sampler check the velocity before loss or guidance arithmetic.
+
+== `Conditioning` encodes the always-present and the optional
+
+The two conditioning channels the target architecture separates (clip-level FiLM
+at every block; cross-attention only at coarse scales) are separated *in the
+type*. `Conditioning::global` is the per-frame clip-level vector every backbone
+consumes; `Conditioning::temporal` is an optional `TemporalConditioning` a backbone
+*may* attend to. A backbone without cross-attention ignores `temporal`, but the
+caller must not *silently* hand it one: `temporal_dim()` advertises the capability
+(`Some(width)` or `None`), and both consumers reject a present `z_temporal` against
+a `None` backbone rather than dropping it. A silent drop would sample a model
+conditioned on less than the caller believes. The capability lives in the type;
+the check lives at the boundary. `TemporalConditioning::mask` carries the
+padding-validity mask so a padded source sequence cannot leak attention onto its
+own padding.
+
+== The trait carries its own resource and checkpoint contracts
+
+* `check_attention_budget(frames, steps)` bounds the cross-attention score matrix
+  before allocation. Backbones without cross-attention need no budget check.
+* `validate_parameters` covers the entire backbone, including state that Burn
+  skips during module visitation. A trainer calls `project_unvisited_tensors`
+  on the inference copy before validating it.
+* Keyed checkpoints cover the module's visited parameters. A custom reload
+  skeleton must reconstruct any skipped constants from its configuration.
+
+== `MlpDenoiser` is the wiring pin, not a baseline
+
+`MlpDenoiser` is the minimal channel-mixing backbone whose only job is to pin the
+objective and sampler wiring before the real backbone exists, and to stay the cheap
+default `D` for tests. It is distinct from `MlpGenerator`, the sanctioned L2
+baseline *generator* the target architecture keeps as the §16.4 reconstruction
+floor: one is a diffusion backbone behind this seam, the other a non-diffusion
+`ConditionalGenerator`. Keeping them separate types keeps the bakeoff arms from
+blurring into each other.
+
+== Boundaries
+
+* The seam owns the forward contract and capability advertisement. It owns no
+  objective math (link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`]),
+  no device RNG or step loop (the sampler and trainer), and no serialized
+  checkpoint layout (the checkpoint module).
+* Continuous targets only: the trait predicts a velocity over a continuous latent
+  canvas. The RVQ path (`GEN-6`) is a token-likelihood model, a different contract
+  entirely.
+
+== References
+
+* link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`] — slices 2..4 of its decomposition are written against this seam.
+* link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[backbone & inference-cost brief] — the function class this contract abstracts.
+* PRD FR-035, §11.4; `todos.adoc` `GEN~1` (`GEN-7` slices 3·seam / 3·serde / 3·train; 3·xattn parked).
+* Objective core: link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`]. Backbone: link:../unet/mod.adoc[`helena-model::unet`]. Drivers: link:../sampler/mod.adoc[`helena-model::sampler`] and link:../../../helena-train/src/diffusion/mod.adoc[`helena-train::diffusion`].

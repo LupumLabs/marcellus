@@ -199,7 +199,8 @@ open CircleProfiles
 
 variable [Fintype ι] {p : ι → V} {q : ι → ℝ} {S : Set V}
 
-private theorem recover (hS : IsCircle S)
+/-- Recover a balanced circular chart with an exceptional omitted point. -/
+theorem recover (hS : IsCircle S)
     (inf : {x | x ∈ S ∧ Exceptional p q x}.Infinite) :
     ∃ F : Frame p, S = insert (F.o - F.a) (Set.range F.path) ∧
       Exceptional p q (F.o - F.a) ∧ F.chart.Balanced q := by

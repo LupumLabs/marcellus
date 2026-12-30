@@ -4,12 +4,18 @@
 //!
 //! Every episode binds its problem specification to a canonical [`CanonicalId`],
 //! meters every attempted proof, refutation, or leaf-bisection probe through
-//! [`navier_core::Owner`], and preserves exact typed refusal diagnostics so
+//! [`hce::Owner`], and preserves exact typed refusal diagnostics so
 //! multi-turn policies can refine failed certificates without reward leakage.
+//!
+//! Needs the `certificates` feature.
 
 use std::io;
 use std::sync::Arc;
 
+use hce::{
+    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
+    WorkUsage,
+};
 use navier_arith::unit_sign::{
     DyadicLeaf, LeafProposalFailure, UNIT_SIGN_COEFFICIENTS, UNIT_SIGN_MAX_DEGREE,
     UNIT_SIGN_MAX_DEPTH, UNIT_SIGN_MAX_LEAVES, UNIT_SIGN_MAX_TERMS, UnitBracketClaim,
@@ -17,10 +23,6 @@ use navier_arith::unit_sign::{
     UnitSignCertificate, UnitSignClaim, UnitSignRefusal, UnitSquareTerm, UnitWeightedCertificate,
     UnitWeightedRefusal, propose_leaves, propose_leaves_with_checkpoint, refute_unit_sign,
     refute_unit_sign_bracket, verify_unit_sign, verify_weighted_unit_sign,
-};
-use navier_core::{
-    BudgetExceeded, CanonicalId, FrameError, FrameWriter, OwnerCounters, Verdict, WorkBudget,
-    WorkUsage,
 };
 use thiserror::Error;
 
@@ -303,7 +305,7 @@ pub type UnitSignVerdict = Verdict<
 /// Configuration knobs for [`UnitSignEnv`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitSignEnvConfig {
-    /// Resource ceilings enforced by the episode's [`navier_core::WorkMeter`].
+    /// Resource ceilings enforced by the episode's [`hce::WorkMeter`].
     pub budget: WorkBudget,
     /// Whether the policy may invoke [`UnitSignAction::ProbeLeaves`].
     pub allow_leaf_probe: bool,
@@ -1268,7 +1270,7 @@ mod tests {
             assert!(matches!(
                 s1.verdict,
                 Verdict::Refused(UnitSignRefusalReason::Budget(BudgetExceeded {
-                    resource: navier_core::WorkResource::ReadWords,
+                    resource: hce::WorkResource::ReadWords,
                     ..
                 }))
             ));
@@ -1381,7 +1383,7 @@ mod tests {
             assert!(matches!(
                 s1.verdict,
                 Verdict::Refused(UnitSignRefusalReason::Budget(BudgetExceeded {
-                    resource: navier_core::WorkResource::Rounds,
+                    resource: hce::WorkResource::Rounds,
                     ..
                 }))
             ));

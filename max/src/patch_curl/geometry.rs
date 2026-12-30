@@ -3,8 +3,8 @@ use std::{
     num::{NonZeroU32, NonZeroUsize},
 };
 
-use crate::FrozenWorkTest;
 use crate::ellipsoid_curl::Rational;
+use crate::replay::curl::FrozenWorkTest;
 use crate::tetrahedral::{
     MAX_CELLS, TetraMesh, TetraOverlapPiece, TetraTransfer, TetraTransferError, TickTetrahedron,
     oriented_six_volume,
@@ -80,8 +80,8 @@ pub struct WhitneyPatchGeometry<'a> {
 /// patch pairs. The meshes and common refinement use the exact geometric
 /// admission checks of [`WhitneyPatchGeometry`].
 ///
-/// [`WhitneyPatchTreeGeometry`]: crate::WhitneyPatchTreeGeometry
-/// [`WhitneyPatchGraphGeometry`]: crate::WhitneyPatchGraphGeometry
+/// [`WhitneyPatchTreeGeometry`]: crate::replay::whitney::WhitneyPatchTreeGeometry
+/// [`WhitneyPatchGraphGeometry`]: crate::replay::whitney::WhitneyPatchGraphGeometry
 #[derive(Clone, Copy, Debug)]
 pub struct WhitneyPatchChainGeometry<'a> {
     /// Original Whitney mesh, the conductor mesh of the refinement.

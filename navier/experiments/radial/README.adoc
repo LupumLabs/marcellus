@@ -1,0 +1,157 @@
+= Independent fixed-sphere diffusion reference
+
+The link:shells.adoc[moving-shell experiment] adds a fixed-order conservative
+reduction with stock-derived geometry and separate preparation, dynamics,
+time-step and reference-grid comparisons.
+The link:handoff.adoc[handoff continuation diagnostic] qualifies conservative
+reduction at intermediate times while retaining preparation ambiguity,
+global release and spent work.
+
+This experiment tests the concentration-to-rate convention before changing
+production kinetics. It solves molecular radial diffusion around a stationary,
+fixed-radius sphere, with an explicit outer Dirichlet bath. It uses Python's
+standard library; the native exporter requires the existing Rust toolchain.
+
+[source,sh]
+----
+python3 -B -m unittest discover -s experiments/radial -p 'test_*.py' -v
+python3 -B experiments/radial/run.py /path/to/new-output-directory
+----
+
+The output directory must be new. Failed runs retain their build logs and
+native output. A successful `report.json` contains native comparison rows,
+steady and transient refinement studies, declared tolerances, local Rust
+package and Python source hashes, the lockfile hash, compiler identity and
+the actual exporter binary hash. Sources and the executable are rechecked
+after the experiment. The report is diagnostic evidence, without certified
+rounding, discretization or domain-truncation bounds.
+
+== Boundary and normalization contract
+
+Let `a` be the fixed sphere radius, `D` the molecular diffusivity and
+`Delta_c = c_sat - c_b > 0`. The solver uses
+
+----
+r = physical_radius / a
+t = physical_time D / a²
+u = (c - c_b) / Delta_c
+q = physical_rate / (4 pi a D Delta_c)
+m = physical_released_amount / (4 pi a³ Delta_c)
+
+u_t = (r² u_r)_r / r²,   1 < r < B
+u(B,t) = 0
+----
+
+`FixedConcentration` prescribes `u(1,t) = 1`.
+`SurfaceReaction(Da)` prescribes `-u_r(1,t) = Da (1-u(1,t))`, where
+`Da = k_s a / D`. These are distinct concrete surface conditions. The
+outer boundary is always a specified concentration at `B = b/a`.
+Startup runs have `u(r,0)=0` in the fluid. The sphere is an inexhaustible
+boundary reservoir; this experiment does not evolve a finite solid stock.
+
+The steady references are
+
+----
+q_B = 1 / (1/Da + 1 - 1/B)
+u(r) = q_B (1/r - 1/B)
+q_infinity = 1 / (1/Da + 1)
+----
+
+For prescribed surface concentration, omit `1/Da`. The finite-annulus
+resistance contains only the diffusion between `a` and `b`. Combining
+concentration at `b` with an infinite-domain resistance counts an additional
+resistance `1/(4 pi D b)`. At `B=5` in the diffusion-limited case,
+`q_infinity/q_B=0.8`. This exact comparison concerns the two declared
+boundary problems; it is not an application error estimate.
+
+== Discrete reference and open inventory
+
+Uniform radial shells have exact volume factors
+`v_i = (r_right³-r_left³)/3`. The unknowns approximate center concentrations,
+not exact shell averages. A shared interior face conductance is
+`g = 1/(1/r_left_center - 1/r_right_center)`. The inner conductance includes
+only the surface resistance and the interval from radius one to the first
+center; the last conductance reaches the specified outer boundary.
+
+Backward Euler solves the tridiagonal balance
+
+----
+v_i (u_i_next-u_i) = dt (q_left_next-q_right_next).
+----
+
+The same boundary fluxes accumulate released and escaped amount. The
+diagnostic checks `inventory_change = released - escaped`, including a
+steady-profile regression with nonzero throughput at both boundaries.
+It refuses maximum-principle or ledger discrepancies beyond its declared
+floating-point tolerances and never clips concentrations. The steady
+face resistance reproduces a `1/r` profile by construction; startup
+comparisons additionally exercise shell volumes and time evolution.
+
+Inputs are deliberately bounded: `1.25 <= B <= 65`, at most 4096 shells,
+`1e-6 <= Da <= 1e6` for finite reaction, at most 100000 steps and 20000000
+cell-steps per evolution. Evolution horizons lie in `[1e-8,64]`.
+The bounds describe a synthetic diagnostic, not a physical admission policy.
+
+== Independent transient references
+
+The fixed-radius infinite-bath Dirichlet solution gives
+
+----
+u(r,t) = erfc((r-1)/(2 sqrt(t))) / r
+q(t) = 1 + 1/sqrt(pi t)
+m(t) = t + 2 sqrt(t/pi).
+----
+
+The startup flux is singular but its integral is finite. The experiment
+compares cumulative release and concentration profiles, without sampling a
+finite flux at time zero. The fixed-radius solution is also described in
+https://www.jstage.jst.go.jp/article/matertrans/62/2/62_MT-M2020310/_html/-char/en[A New Approximate Solution for Diffusional Growth and Dissolution of Spherical Precipitates (2021), section 2].
+Its use with an evolving radius would be an additional approximation.
+
+For the finite Robin boundary, set `beta=1+Da` and
+`E(t)=exp(beta² t) erfc(beta sqrt(t))`. The infinite-bath reference is
+
+----
+q(t) = Da/beta (1 + Da E(t))
+m(t) = Da/beta [t + Da ((E(t)-1)/beta² + 2 sqrt(t/pi)/beta)].
+----
+
+One derivation sets `w=r u`, `x=r-1`. Then `w_t=w_xx`, with zero initial
+data, decay at infinity and `-w_x(0,t)+beta w(0,t)=Da`. Its Laplace boundary
+value is `Da/[s(sqrt(s)+beta)]`. Subtracting `Da w(0,t)` from `Da` gives
+the stated flux. Integrating uses `E'(t)=beta² E(t)-beta/sqrt(pi t)`.
+Consequently `q(0+)=Da`, while `q(infinity)=Da/beta`.
+The analytic evaluator restricts `t>=1e-4` and `beta sqrt(t)<=26` to avoid
+startup cancellation and exponential overflow. This narrower window applies
+only to this analytic diagnostic, not the numerical Robin solver.
+
+Space and time are refined separately at fixed outer radius. Outer-radius
+checks keep `dr` and `dt` fixed. Dirichlet studies include four startup
+horizons; Robin studies cover `Da=1/16,1,16` and independently vary space,
+time and the outer boundary. The finite-domain solution is compared with
+an infinite-domain formula only together with these outer-boundary checks.
+An observed small change is a sensitivity result, not a certified tail bound.
+
+== Native comparison and decision boundary
+
+`examples/radial_rates.rs` exports 48 exact-word cases spanning three physical
+scales, four surface conditions and four bath concentrations. It calls
+`sherwood_mass_transfer`, `series_mass_transfer` and `dissolution_rate`.
+The independent radial solver calls none of these helpers. The native
+matrix compares the public helpers with infinite-domain resistance and
+keeps the finite-annulus discrepancy visible. Saturated and supersaturated
+cases test the native no-growth convention only; the positive-deficit
+radial normalization does not describe those cases.
+
+This exporter does not exercise the suspension's internal conductance
+composition before its single final rounding, time integrator, sampling
+operator or event resets. The existing suspension experiments cover those
+separate numerical questions. Agreement here cannot establish physical
+identification of an axial concentration with an outer spherical bath.
+
+link:moving.adoc[The shrinking-sphere reference] adds moving volumes and
+relative interface flux under an explicit equal-density Stefan model.
+Finite-sphere channel and interaction references remain necessary before
+selecting a physical source width, self-response correction or history
+closure. A fixed open sphere cannot validate a shrinking grain in a closed
+periodic bath.

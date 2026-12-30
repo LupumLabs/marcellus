@@ -15,12 +15,12 @@
 //!   compactness & spatial sampling remainder `(S22)-(S24)`, and zero-heap 300-face / 125-cell
 //!   conducting-box primal-dual optimality verifier `(S14)`.
 //!
-//! Wraps the `core`-only, Charon/Aeneas-ready [`kernel`] module with typed domain errors and
+//! Wraps the `core`-only, Charon/Aeneas-ready `kernel` module with typed domain errors and
 //! explicit caller premises.
 
 use core::fmt;
 
-pub mod kernel;
+mod kernel;
 
 pub use kernel::{
     BernsteinRayVerdict, CELL_COUNT_5X5X5, CirculationDualAudit, CirculationDualParams,

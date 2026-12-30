@@ -15,10 +15,10 @@ use crate::exact_limbs::{
 pub const MAX_SHOCK_PARAM: u64 = 1_000_000;
 
 /// Inclusive dyadic exponent cap (`60`) for small blend `a = 2^(-a_exp)` and large filter length
-/// `lambda = 2^(lam_exp)` in [`verify_curved_roof_obstruction`].
+/// `lambda = 2^(lam_exp)` in [`verify_curved_roof_obstruction`](super::super::verify_curved_roof_obstruction).
 pub const MAX_DYADIC_EXP: u32 = 60;
 
-/// Inclusive rational numerator/denominator cap (`10_000`) for [`classify_all_sonic_second_green_cutoff`].
+/// Inclusive rational numerator/denominator cap (`10_000`) for [`classify_all_sonic_second_green_cutoff`](super::super::classify_all_sonic_second_green_cutoff).
 pub const MAX_SONIC_PARAM: u64 = 10_000;
 
 /// Material normalization for all-sonic second-Green-identity long-range cutoffs.
@@ -31,7 +31,7 @@ pub enum ShockMaterialNorm {
     WeakSpitzer,
 }
 
-/// Parameters for [`verify_curved_roof_obstruction`]:
+/// Parameters for [`verify_curved_roof_obstruction`](super::super::verify_curved_roof_obstruction):
 /// verifies an individual capped finite cubed-rational contradiction strictly above the
 /// mathematical limiting threshold `s_0`, ruling out any `C^1` curved roof
 /// `e(u) <= W(u) <= e(m)` on `[z, m]` (`u_+ < z < m < 1`, `5/4 < s < 19/15`) at
@@ -65,7 +65,7 @@ pub struct CurvedRoofObstructionParams {
     pub lam_pos_exp: u32,
 }
 
-/// Exact audit returned by [`verify_curved_roof_obstruction`].
+/// Exact audit returned by [`verify_curved_roof_obstruction`](super::super::verify_curved_roof_obstruction).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CurvedRoofObstructionSummary {
     /// Certified strict gap numerator/denominator lower bound `e_lo - w_hi = gap_num / gap_den`.
@@ -76,7 +76,7 @@ pub struct CurvedRoofObstructionSummary {
     pub at_or_sharper_than_reference_s: bool,
 }
 
-/// Parameters for [`classify_all_sonic_second_green_cutoff`]:
+/// Parameters for [`classify_all_sonic_second_green_cutoff`](super::super::classify_all_sonic_second_green_cutoff):
 /// evaluates the exact `s = 9/5` dichotomy and the all-collapse long-range exclusion cutoff
 /// `lambda > (1 - a) * c * (J / 2)^7 / (7 * C(J / 2))` for `s > 19/15` in the collapse zone
 /// `a * (27 + 16 * A) <= 3`.
@@ -98,7 +98,7 @@ pub struct SonicSecondGreenParams {
     pub material: ShockMaterialNorm,
 }
 
-/// Exact classification returned by [`classify_all_sonic_second_green_cutoff`].
+/// Exact classification returned by [`classify_all_sonic_second_green_cutoff`](super::super::classify_all_sonic_second_green_cutoff).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SonicSecondGreenVerdict {
     /// `19/15 < s < 9/5` and `C(J / 2) <= 0`: the `a = 0` sonic compatibility lower bound is

@@ -28,10 +28,10 @@ pub use topology::{
     verify_cardinal_spline_div_free_stencil, verify_current_persistence_bar_threshold,
     verify_interval_jacobian_det_sign, verify_krawczyk_null_uniqueness, verify_miranda_face_degree,
 };
-/// Inclusive upper bound (`2^32`) on `|a_pot_f32|` entries in [`summarize_periodic_cartan_from_potential`].
+/// Inclusive upper bound (`2^32`) on `|a_pot_f32|` entries in [`certify_periodic_cartan_ideal`](super::certify_periodic_cartan_ideal) and [`certify_periodic_cartan_hodge`](super::certify_periodic_cartan_hodge).
 pub const POT_F32_CAP: i64 = 1_i64 << 32;
 
-/// Inclusive upper bound (`2^25`) on `|k_f24|` entries in [`summarize_periodic_cartan_from_potential`].
+/// Inclusive upper bound (`2^25`) on `|k_f24|` entries in [`certify_periodic_cartan_ideal`](super::certify_periodic_cartan_ideal) and [`certify_periodic_cartan_hodge`](super::certify_periodic_cartan_hodge).
 pub const HALL_K_F24_CAP: i64 = 1_i64 << 25;
 
 /// Inclusive upper bound (`2^60`) on intermediate F56 drift numerators `|g|` in Cartan summaries.
@@ -52,7 +52,7 @@ pub const EPS_F32_CAP: u64 = 1_u64 << 36;
 /// Inclusive upper bound (`64`) on periodic cubic grid size `n` in [`PeriodicGridSpec`].
 pub const MAX_CARTAN_GRID_N: usize = 64;
 
-/// Inclusive upper bound (`1024`) on periodic grid size `n` in [`verify_hall_ct_energy_discriminant`].
+/// Inclusive upper bound (`1024`) on periodic grid size `n` in [`verify_hall_ct_energy_discriminant`](super::verify_hall_ct_energy_discriminant).
 pub const MAX_HALL_GRID_N: u64 = 1_024;
 
 /// Inclusive upper bound (`2^40`) on signed integer preconditioner/Jacobian entries in `3x3`

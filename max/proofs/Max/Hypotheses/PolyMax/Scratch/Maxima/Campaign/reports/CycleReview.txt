@@ -1,0 +1,34 @@
+Independent review of Pole/Cycles and Reduction/OneSided
+
+E1. Passed. The six ordered inequalities compare Ψ(i,j) to c(i) − c(j).
+The three pairs and the two opposite orientations of the triangle exhaust the
+simple cycles without loops. The source end takes the longer of the direct
+and the two-edge path to zero. The sign is right for this direction of the
+inequality. The ordinary Chain arithmetic proves necessity after replacing
+the ignored diagonal by zero. The common slack r increases each length-d
+cycle sum by dr, so the largest slack is exactly the minimum of the five
+negated cycle means. The endpoint
+is attained. Strict compatibility holds exactly when that endpoint is positive.
+
+Checked all seven theorems, including full_iff. The latter needs nonpositive
+diagonal entries. External Lean tests covered a diagonal of 100 with all
+off-diagonal entries zero (weak only and no full compatibility), an oriented
+triangle with edges 1 and reverse edges −2 (all three two-cycle tests strict
+but incompatible), its transpose, and feasible slack −1 but infeasible
+slack −99/100 on the same example. Cycles.lean and these tests passed
+-DwarningAsError=true. All seven public theorem closures had only propext,
+Classical.choice and Quot.sound.
+
+Separate review of Reduction/OneSided
+
+Passed. Checked the exact T1 quantifiers and the call to the library crest_any.
+count and local_unique use the one-sided test only in the presence of a positive
+label. Zero positives are excluded by the separate geometric theorem. For a lone
+positive label, one strict side uses count as is, the opposite side reverses e,
+and the axial case gives an empty maximum set. The Fin 3 specialization uses the
+two distinct marked positions to construct the frame. A separate Lean test
+recovered uniqueness of the actual Local.NondegenerateMax set for Fin 3, and
+checked definitional equivalence of Pole.Ridge.Maximum to membership in
+Reduction.Statement.maxima. All five public theorems were checked with
+-DwarningAsError=true and #print axioms gave only propext, Classical.choice
+and Quot.sound.

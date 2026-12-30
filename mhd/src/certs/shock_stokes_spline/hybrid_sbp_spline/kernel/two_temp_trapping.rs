@@ -17,7 +17,7 @@ use crate::exact_limbs::{
 /// high-degree cleared polynomials fit cleanly inside `U512`.
 pub const MAX_SHOCK_RATIO_DEN: u64 = 10_000;
 
-/// Exact rational parameters for [`verify_two_slab_entropy_trap`] certifying positive whole-line
+/// Exact rational parameters for [`verify_two_slab_entropy_trap`](super::super::verify_two_slab_entropy_trap) certifying positive whole-line
 /// 2T shocks uniformly across `1 < s <= s_max`, `0 < a <= 1`, `lambda > 0`, and `0 < A <= a_mat`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwoSlabTrapParams {
@@ -39,7 +39,7 @@ pub struct TwoSlabTrapParams {
     pub a_mat_den: u64,
 }
 
-/// Verified geometry summary returned by [`verify_two_slab_entropy_trap`].
+/// Verified geometry summary returned by [`verify_two_slab_entropy_trap`](super::super::verify_two_slab_entropy_trap).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwoSlabTrapSummary {
     /// Scaled minimum ratio `X_lo = l / m = x_lo_num / x_lo_den` at `s = s_max`.
@@ -53,7 +53,7 @@ pub struct TwoSlabTrapSummary {
 }
 
 /// Exact subcritical two-slab trapping classification returned by
-/// [`classify_subcritical_two_slab_regime`].
+/// [`classify_subcritical_two_slab_regime`](super::super::classify_subcritical_two_slab_regime).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubcriticalTrapRegime {
     /// `1 < s <= 5/4` with `0 < A <= 5/2`: uniformly trapped for all `0 < a <= 1` and
@@ -61,7 +61,7 @@ pub enum SubcriticalTrapRegime {
     CertifiedAllBlendAllRangeTrapped,
     /// Subcritical `(s, A)` outside the fixed threshold regions below (e.g., `5/4 < s < 63/50`,
     /// `63/50 <= s < s_0` with `A < 1`, or `1 < s <= 5/4` with `A > 5/2`). A caller-supplied box
-    /// passed to [`verify_two_slab_entropy_trap`] may still certify trapping (for instance
+    /// passed to [`verify_two_slab_entropy_trap`](super::super::verify_two_slab_entropy_trap) may still certify trapping (for instance
     /// `s = 5/4, A = 3` or `s = 63/50, A = 1/100`).
     UnclassifiedByFixedThresholds,
     /// `63/50 <= s < s_0` (where `s_0` solves `2048 (s + 3)^5 (9 - 5 s)^3 = (5 s + 3)^8`,
@@ -79,7 +79,7 @@ pub enum SubcriticalTrapRegime {
     DownstreamSonicOrSupercritical,
 }
 
-/// Parameters for [`verify_collapse_high_mach_exclusion`].
+/// Parameters for [`verify_collapse_high_mach_exclusion`](super::super::verify_collapse_high_mach_exclusion).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CollapseHighMachParams {
     /// Shock Mach squared `s = s_num / s_den`.
@@ -96,7 +96,7 @@ pub struct CollapseHighMachParams {
     pub lambda_den: u64,
 }
 
-/// Verdict returned by [`verify_collapse_high_mach_exclusion`].
+/// Verdict returned by [`verify_collapse_high_mach_exclusion`](super::super::verify_collapse_high_mach_exclusion).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CollapseHighMachVerdict {
     /// Excluded by the long-range derivative-kernel bound (`s >= 6`, `lambda >= 1/3`, weak

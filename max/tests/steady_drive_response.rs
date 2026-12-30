@@ -1,9 +1,7 @@
 //! Exact steady responses to two motional drives on the same admitted circuit.
 
-use max::{
-    Axis, Circuit, Face, FaceState, HeatCheckedSolution, Limits, Node, PotentialInputs,
-    SolveOptions,
-};
+use max::heat::HeatCheckedSolution;
+use max::{Axis, Circuit, Face, FaceState, Limits, Node, PotentialInputs, SolveOptions};
 
 const EXACT: SolveOptions = SolveOptions {
     tolerance_amperes: 0.0,

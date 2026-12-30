@@ -1,0 +1,82 @@
+= Result: projection bias is not the specificity bottleneck
+
+Run date:: 2026-07-17
+Git revision:: `b75aa5fe6eaa87e71711e41b4e24a950df46506d`
+Projection evaluation date:: 2026-07-17
+Projection evaluation revision:: `cc51872f55f72d02e90b7762f6046c03b0a3fa11`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:86476abe401094b01e207446358731fcd939d2d953f41fff703b4a169dd40970`
+
+== Outcome
+
+Training completed all 1152 steps in `1443.7s` and published the final
+checkpoint as best, with epoch mean loss `10.69989` over 384 windows and final
+loss `6.64114`. Low-energy windows produced finite loss spikes up to `400.44`
+in epoch two and `123.06` in epoch three. Ordinary-window loss recovered and no
+optimizer step failed closed.
+
+The final checkpoint had active rank `2/16` over 144,000 observations. Across
+six exported reconstruction pairs, mean original RMS was `0.0080168`, mean
+reconstruction RMS was `0.0579017`, mean per-pair reconstruction-to-original
+RMS ratio was `8.2294x`, and mean per-pair error-to-original RMS ratio was
+`8.3079x`. Energy tracking was `-0.97840`, spectral tracking was `-0.43924`,
+and mean SI-SNR was `-35.23 dB`.
+
+The final ordinary fine-detail and skip-correction L1 terms were both
+`0.105414`, with equal means within `4e-10` (`0.04195106`) across 12 diagnostic
+samples. The bias-free architecture therefore preserved the correction
+objective's value and gradient-isolation algebra.
+
+== Latent-skip attribution
+
+The skip-ablated fine-detail waveform had mean RMS `0.00386699` and range
+`7.45e-7`. The combined fine-detail waveform had mean RMS `0.00388155` and
+range `5.03e-7`. The learned skip effect had mean RMS `0.0000605480`, range
+`1.12e-7` (`0.185%` of its mean), and source-RMS correlation `-0.966`. It was
+`0.0156x` surviving fine detail and `0.00105x` final waveform RMS. Additive
+reconstruction residuals stayed below `1.51e-9` RMS.
+
+The learned effective gain was `0.00361494` against maximum absolute gain
+`0.25`, or `1.44598%` of the configured range. Relative to the biased
+correction arm, gain fell `0.006804 -> 0.003615`, learned effect RMS fell
+`0.00009943 -> 0.00006055`, and relative effect range fell
+`0.289% -> 0.185%`. The effect's source-RMS correlation also reversed from
+`0.971` to `-0.966`.
+
+== Two-sided projection counterfactual
+
+The committed evaluator reran the same step-1152 checkpoint on WGPU with the
+recorded recipe, config hash, three input digests, 384-window denominator, and
+six exported pairs. Its staged report passed the denominator and bounded-schema
+publication gate. Both completion markers exist, no failure marker was written,
+and the published report digest is
+`sha256:8478cb8460e3fc78628bc4bc8c943313de4276569c74574d4f6dc6a0265b9ea0`.
+
+Forcing the positive gain limit produced mean effect RMS `0.00418023`, range
+`7.673e-6` (`0.184%` relative), and source-RMS correlation `-0.966`. The
+negative limit produced mean `0.00418544`, range `7.845e-6` (`0.187%`
+relative), and the same correlation. Their means were `69.04x` and `69.13x`
+the learned effect, about `1.077x` surviving fine-detail RMS and `0.0722x`
+final waveform RMS.
+
+The forced positive projection became `1.145x` larger than the biased arm, not
+smaller, while its relative input range fell from `0.289%` to `0.184%`.
+Removing the input-independent projection parameter therefore did not remove
+the nearly constant effect. The learned latent distribution and projection
+weights can still compose an almost invariant output without a bias term.
+
+== Decision
+
+The bias-free arm is falsified. It regressed active rank `6 -> 2`,
+reconstruction ratio `3.868x -> 8.229x`, error ratio `4.019x -> 8.308x`, and
+both response correlations, while not improving projection specificity. Mean
+SI-SNR improved, but that isolated read does not offset the rank, amplitude, and
+tracking failures.
+
+Do not keep the bias-free head as the next training baseline and do not sweep
+its gain or correction weight. Before choosing latent centering versus a
+variation-aware objective, add an evaluation-only decomposition of the trained
+biased checkpoint's projection into weight-only and bias-only counterfactuals.
+Bias-free retraining changes optimization globally; a same-checkpoint
+decomposition can identify whether latent mean or learned projection bias
+dominates the constant component without another training confound.

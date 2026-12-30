@@ -1,0 +1,105 @@
+= Result: waveform variogram arm fails the held-out one-step gate
+:revdate: 2026-08-13
+:status: Rejected at one-step gate
+
+== Decision
+
+Reject `physical_haar_energy_variogram_score_v1` under the fixed cap-64 arm.
+The exact training population clears every predeclared one-step check. The
+held-out population clears spectral flatness, path-specific RMS, and the paired
+physical energy-score interval, but fails two strict anti-noise checks:
+zero-crossing ratio is `1.81665x` against `< 1.75x`, and bounded-lag
+autocorrelation is `0.79638x` against `> 0.80x`.
+
+The ordered decision is `one_step_rejected`. The gate records `feedback:
+null`, so it did not inspect feedback WAVs after the one-step failure. Do not
+tune thresholds, lags, variogram weights, support, seeds, capacity, corpus, or
+rollout exposure against this result.
+
+== Pinned execution
+
+The WGPU launcher completed from clean revision
+`ed2fac257b442a292871703ecb31af416f01b965` with no failure marker. It
+reauthenticated the recreated source VAE, Haar teacher, macro attention, direct
+baseline, split, corpus, and experiment definition. Training and held-out
+evaluation each retained the exact nine-cell population, eight seeds, and
+32-token suffix. Both evaluation grids contain 189 bounded previews.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Source revision
+|`ed2fac257b442a292871703ecb31af416f01b965`
+
+|Canonical experiment config
+|`sha256:1f47604a213735e1939b0fc5ba54341dc611201f368dfd456e5b17f1063f5862`
+
+|Prior recipe
+|`sha256:686ade1ee5b47c98b69f46bb8164a507ff9277acf67a36523804925307700807`
+
+|Prior weights
+|`sha256:b9dc8ff2adf7cf4a65225fad0f3994da01fef254bfa4d5fc8d70628d9edbb652`
+
+|Checkpoint sidecar
+|`sha256:67331c88d0bc6008e0a10678b7c0bd1f4879cd1919530c340247d708d8ae8a69`
+
+|Training report
+|`sha256:fd265cde2712ceaf68bcc359c5a2133890cb17193497f3572cb14809f197eb60`
+
+|Held-out evaluation report
+|`sha256:76e870ee003c83853d60e980ab7e1ffc39e2131b4329f4a13337467db6686915`
+
+|Training-population evaluation report
+|`sha256:f292efac9152660c6f7066c309826d2dbfa07ba543014557ffc9398b7bee09dd`
+
+|Ordered gate
+|`sha256:d503c9891b8a5142c716d58a5bdf8a180daf39eb487d624efb091879177313e7`
+
+|Run log
+|`sha256:b2703aeaad03ef00a7088109875e1b4582f66bbbd40df3bbd2f2baa5a05e29b2`
+|===
+
+Corpus freezing completed in `10.14s`. Training committed all 3,072 finite
+steps in `1,081.5s`; the sole epoch had mean loss `0.17613`, and step 3,072
+was final and best. The final sampled loss was `0.11358`. The complete
+launcher took 53 minutes 48 seconds, including its dedicated release build,
+both evaluation populations, and the ordered gate.
+
+== One-step evidence
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Population |Flatness ratio |Zero-crossing ratio |Autocorrelation ratio |Maximum RMS
+
+|Training
+|`9.32102x` pass
+|`1.63662x` pass
+|`0.94654x` pass
+|`0.23589` pass
+
+|Held out
+|`12.35937x` pass
+|`1.81665x` *fail*
+|`0.79638x` *fail*
+|`0.25073` pass
+|===
+
+The RMS cap is `14.28882`. Held-out physical energy score is `0.15432`,
+versus `0.20200` for the authenticated direct baseline. The paired difference
+is `-0.04768` with a cell-blocked 95% interval of
+`[-0.05972, -0.03411]`, so the proper-score check passes.
+
+The objective materially reduces the recreated baseline noise signature:
+held-out flatness moves from `63.93x` to `12.36x`, zero crossing from
+`4.06x` to `1.82x`, and bounded-lag autocorrelation from `0.33x` to
+`0.80x`. The predeclared conjunction is strict; substantial movement does not
+convert failed checks into acceptance.
+
+== Boundary
+
+This result rejects the fixed waveform-variogram objective, not the stochastic
+architecture family. It shows that local dependence in the scoring rule matters,
+but the held-out one-step output still misses the closed gate. Continue with the
+already selected objective-only first-difference arm. Do not loosen the gate or
+introduce persistent state, capacity, support, data, seed, or rollout changes.

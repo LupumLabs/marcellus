@@ -1,0 +1,41 @@
+= SYNTH-12 additive latent-skip fine-detail head arm
+
+This directory is the durable definition of the matched WGPU arm that tests
+whether direct decoder-input access makes the fine-detail residual specific to
+its input. It is identical to `synth12-fine-detail-head-mlp3232-lr3e4` except
+that `fine_detail_head = latent_skip_mlp([32, 32])` replaces `mlp([32, 32])`.
+The Adam learning rate remains `0.0003`; objective, data, seed, 384-window
+denominator, and 1152-step horizon remain fixed.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-latent-skip-mlp3232-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-latent-skip-mlp3232-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher refuses to
+overwrite an existing run directory and records a failed exit status for
+incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same bounded active-rank and reconstruction diagnostics without
+representing the training run as complete.
+
+The hypothesis is accepted only if fine-detail RMS varies materially across
+inputs without the body-head arm's reconstruction, active-rank, or spectral
+collapse.
+
+The completed 2026-07-12 run is summarized in
+link:RESULT.adoc[`RESULT.adoc`].
+
+The 2026-07-16 post-bound latent-skip attribution rerun uses the same checkpoint,
+recipe, three-file corpus, 384-window denominator, and six exported pairs:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-latent-skip-mlp3232-lr3e4/evaluate-latent-skip-attribution.command
+----
+
+The launcher writes distinct attribution reports and WAVs and refuses to
+overwrite either the historical evaluation or a completed attribution rerun.

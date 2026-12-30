@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use crate::{RationalValue, ellipsoid_curl::Rational};
+use crate::ellipsoid_curl::{Rational, RationalValue};
 
 use super::super::{
     PlanarCoarseField, PlanarFineField, PlanarWhitneyRemap, PlanarWriteError, PlanarWriteWitness,

@@ -1,0 +1,61 @@
+= SYNTH-12 bounded latent-skip correction arm
+
+This directory defines the matched WGPU arm for the explicit latent-skip
+correction objective. It is identical to
+`synth12-fine-detail-head-bounded-latent-skip-mlp3232-gain025-lr3e4` except for
+experiment identity and
+`fine_detail_loss.latent_skip_correction_l1_weight = 1.0`. Architecture, gain
+cap, ordinary fine-detail loss, optimizer, data, seed, 384-window denominator,
+and 1152-step horizon remain fixed.
+
+The correction target is the residual left by the detached skip-ablated branch.
+At the identity gate it trains the scalar gate without shared-path or projection
+gradient. Projection weights begin receiving correction gradients after the gate
+moves away from zero. The arm is supported if the learned skip effect and its
+relative input variation become material without regressions in surviving fine
+detail, reconstruction, active rank, spectral and energy tracking, or SI-SNR.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or still-active runs before taking a persistent atomic claim.
+A failed attempt remains claimed so partial evidence cannot be overwritten
+without deliberate cleanup.
+
+The completed run's recipe and config hashes are pinned in
+`evaluate-projection.command`. After the original forced-gain and parameter
+decomposition evaluations, the script now writes distinct centered-projection
+outputs and atomically claims a one-time rerun with the committed attribution
+implementation. It requires full weight-only, per-example temporally centered
+weight-only, and bias-only metrics at both gain signs in addition to the
+original denominator and bounded attribution contract. Completed evidence and
+decisions are recorded in `RESULT.adoc`.
+
+`evaluate-carrier-projection.command` performs the later final-carrier
+diagnostic on the same retained checkpoint. It pins the training revision,
+checkpoint, train report, training log, recipe, config, and input bytes. The
+evaluator builds a locked binary in its persistent claim, requires clean source
+state through publication, and writes its authoritative completion marker last.
+Publication requires six exact stereo pairs and complete finite energy and
+spectral responsiveness for the weight-only, temporally centered weight-only,
+and bias-only carrier reads.
+
+The evaluator completed from revision `674b3ed5`; its report digest and
+architecture decision are recorded in `RESULT.adoc`. The linear carrier is a
+near-opposite sum of weight-only and bias-only waveforms whose individual RMS
+values are each more than `13x` the result. Useful signed tracking comes from
+the uncentered weight path, while temporal centering reverses both tracking
+axes. The next design boundary is explicit causal carrier shape-and-level
+factorization, not bias deletion or temporal centering.

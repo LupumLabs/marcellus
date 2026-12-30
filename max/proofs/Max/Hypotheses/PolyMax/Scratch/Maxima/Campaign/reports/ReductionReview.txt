@@ -1,0 +1,44 @@
+Independent review of Reduction, 20 December 2026
+Reviewer, coordinate sweep author. Verdict, pass for the five modules listed below.
+
+I compared Statement, Geometry, Count, Assembly and Local with Flow P1 and P7,
+FlowCheck, Challenge.Statement, Offplane.Hessian, Offplane.Twin.Form and Lone.Count.
+The scratch run max.mJFv80Qy under TMPDIR separately compiled those modules in that
+order from proofs with lean -j3 -DwarningAsError=true, a private object directory
+and the checkout's library objects. All ran silently. The files had unchanged checksums
+through the run. BAudit.lean used Lean.collectAxioms for 11 + 12 + 15 + 9 + 14 theorem
+and axiom declarations, including internal ones. All dependencies were among propext,
+Classical.choice and Quot.sound.
+
+The formal target counts nondegenerate maxima. The local predicate here really
+uses IsLocalMaxOn for the actual potential on the plane and excludes the sites. It
+requires nonsingularity only on tangent pairs. The planar field is tangent, so its own
+direction tests the full equilibrium equation. Semidefiniteness plus a nonzero mixed
+entry would contradict semidefiniteness along a suitable linear combination if a nonzero
+null direction existed. The converse uses the compact unit tangent circle, avoiding the
+mistake of inferring uniform local descent just from descent on each individual ray.
+
+The plane clause in maxima is explicit. Every counted point has a negative weight sum
+by crest_iff. Normal curvature is its opposite and tangent-normal entries vanish.
+Thus the ambient regularity equivalence at these points is valid. A light point alone
+has only nonpositive weight sum and need not lie in the plane. No converse to
+maxima_subset is used. In particular, the implication from T1 uses just the subset.
+T1 matches the designed crest_any hypotheses, including nonpositive marked charges, a
+third label and strict separation of every other site. The zero-positive case in
+one_sided is discharged separately.
+
+At transverse height zero the two marked displacements are orthogonal to the
+transverse test direction. Their rank-one terms vanish on it. Twin.transverse forbids
+negative definiteness. Projecting the field equation gives
+W y = Y. A nonempty crest side forces at least one strictly opposite positive label.
+The paper's sign assertion when the opposite side is empty needs to allow Y = 0 in
+the all-axial case. Geometry uses only Y ≥ 0 there, which suffices since W < 0 and y > 0.
+Count retains the axial labels in the three-way source partition and proves the
+collinear and no-positive cases. Reversing the frame is justified without any division
+by the length of e. Extended cardinality is used before any finiteness result.
+
+As a check independent of the shorthand, ProbeB.lean derived the m + 2 label statement
+for the set of actual plane local maxima with HasNondegenerateHessianAt from S1 and S2,
+then tested the empty-source-side and off-plane implications. The printed axiom sets
+of p7, p7_for_m, s2_only, one_sided, mem_iff_regular_localMax and finite_maxima were clean.
+Neither conjecture is asserted. There is no use of T1 in the two-conjecture P7 assembly.

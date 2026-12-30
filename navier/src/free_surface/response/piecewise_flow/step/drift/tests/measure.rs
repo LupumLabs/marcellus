@@ -1033,7 +1033,7 @@ fn report(label: &str, run: &Run, growth: f64) -> Summary {
 /// the whole kinetic channel declared; and at 1/128 s, 10 m/s, advection
 /// and shear only. Tables (a) to (d) of the work order, float estimates.
 #[test]
-#[ignore = "seven runs over 8 s, up to 2048 cells each; run in release"]
+#[ignore = "seven runs over 8 s, up to 2048 cells each, in eight minutes; run with --ignored"]
 fn drift_aware_route_over_eight_seconds_at_ten_and_five_meters_per_second() {
     let started = Instant::now();
     let op = operator();
@@ -1098,7 +1098,7 @@ fn drift_aware_route_over_eight_seconds_at_ten_and_five_meters_per_second() {
 /// on drift-aware cells of 1/32 s at 10 m/s: the channel and the mismatch
 /// move by less than a percent, so the measurement's space resolves them.
 #[test]
-#[ignore = "two fine spaces on 64 cells; run in release"]
+#[ignore = "two fine spaces on 64 cells, in minutes; run with --ignored"]
 fn fine_dual_norms_are_resolved() {
     let op = operator();
     let limits = PiecewiseFlowLimits::default();
@@ -1163,7 +1163,7 @@ fn fine_dual_norms_are_resolved() {
 /// `c`, per along-wind mode at the node times of radius cells of 1/256 s in
 /// the first certificate cell and of 1/32 s after it, maxima per range.
 #[test]
-#[ignore = "about 800 node times; run in release"]
+#[ignore = "about 800 node times, in minutes; run with --ignored"]
 fn surrogate_layer_words_of_the_difference() {
     let op = operator();
     let fine = Fine::new();

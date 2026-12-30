@@ -1,5 +1,6 @@
 use std::num::{NonZeroU64, NonZeroU128};
 
+use num_bigint::BigUint;
 use proptest::prelude::*;
 
 use super::super::branch::{ReadoutSign, SubjectId};
@@ -1012,5 +1013,52 @@ proptest! {
         for rec in [t3(binding, c0, b_far, budget, 10, 5), t2(binding, c0, budget, 10, 5)] {
             if tail_cert(binding, rec, r_lo).is_ok() { prop_assert!(tail_cert(binding, rec, r_hi).is_ok()); }
         }
+    }
+}
+
+/// Little-endian limbs with a random number of low bits set at random.
+fn limbs<const N: usize>() -> impl Strategy<Value = [u64; N]> {
+    (prop::array::uniform::<_, N>(any::<u64>()), 0..=64 * N).prop_map(|(mut a, bits)| {
+        for (i, limb) in a.iter_mut().enumerate() {
+            let keep = bits.saturating_sub(64 * i).min(64);
+            *limb &= u64::MAX.checked_shr(64 - keep as u32).unwrap_or(0);
+        }
+        a
+    })
+}
+
+fn check_ceil_div<const N: usize, const D: usize, const R: usize, const Q: usize>(
+    lhs: [u64; N],
+    den: [u64; D],
+) {
+    let big = |a: &[u64]| {
+        BigUint::from_slice(
+            &a.iter()
+                .flat_map(|&x| [x as u32, (x >> 32) as u32])
+                .collect::<Vec<_>>(),
+        )
+    };
+    let quotient = kernel::ceil_div_limbs::<N, D, R, Q>(lhs, den);
+    let den = big(&den);
+    if den == BigUint::ZERO {
+        assert_eq!(quotient, None);
+        return;
+    }
+    let exact = (big(&lhs) + &den - 1_u8) / den;
+    let expected = (exact.bits() <= 64 * Q as u64).then_some(exact);
+    assert_eq!(quotient.map(|q| big(&q)), expected);
+}
+
+proptest! {
+    #[test]
+    fn ceil_div_limbs_matches_integer_division(
+        a in limbs::<8>(), b in limbs::<6>(), c in limbs::<4>(), d in limbs::<5>(), e in limbs::<1>(),
+    ) {
+        check_ceil_div::<8, 6, 7, 2>(a, b);
+        check_ceil_div::<8, 6, 7, 5>(a, b);
+        check_ceil_div::<6, 4, 5, 2>(b, c);
+        check_ceil_div::<5, 1, 2, 2>(d, e);
+        check_ceil_div::<8, 6, 7, 2>([0; 8], b);
+        check_ceil_div::<8, 6, 7, 2>(a, [0; 6]);
     }
 }

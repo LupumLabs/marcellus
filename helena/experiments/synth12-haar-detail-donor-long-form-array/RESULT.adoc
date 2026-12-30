@@ -1,0 +1,286 @@
+= SYNTH-12 long-form Haar donor-array result
+:revdate: 2026-07-27
+:status: Cross-excerpt files ready; perceptual review pending
+
+== Decision boundary
+
+The end-to-end compatibility diagnostic completed and produced four synchronized
+25.25-second family files plus the sequential 59.25-second montage. Informal
+listening initially accepted identity, high-only, and high-mid-plus-high as
+clean long-form reconstructions. Direct comparison against the original later
+identified a consistent damped identity ceiling. The donor families remain
+effectively identity-like aside from noise.
+
+This retains the representation-ownership result but does not accept perceptual
+identity fidelity or establish a generative degree of freedom. Do not design
+stitching, retrieval, descriptors, or an atlas from this result. The corrected
+v4 donor controls show that low-band through full-code mismatch transports donor
+identity beneath the same carrier. The Haar retrieval ladder is closed without
+interpolation, atlas, or stitching work.
+
+This run is diagnostic evidence, not a perceptual pass or a runtime policy. Its
+donors are contiguous, non-overlapping excerpts from the same authenticated
+evaluation block and remain labeled `evaluation_diagnostic`.
+
+== Pinned evidence
+
+The synchronized CPU run completed from Git revision
+`81f2fa7dcec728126f4c856e758cf3043e19b5b8`. Its report digest is
+`sha256:9dee05f10148e93e79d0c1add056b3480f848331a213d38b084f6ebe4f88cbe2`.
+The completed evidence directory is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-long-form-array-v2`. It
+supersedes v1 for informal listening; v1 remains immutable historical evidence.
+
+The target and all six donors are 192,000-frame, four-second stereo passages at
+48 kHz. Each passage is frozen, Haar-encoded, transplanted, and decoded as one
+continuous sequence. The output contains original and identity controls, six
+high-only variants, six high-mid-plus-high variants, and a content-digested
+single-click montage. Four additional files separately group original, identity,
+high-only, and high-mid-plus-high audio on the same six-slot timeline. The
+launcher authenticated source and model provenance, exact interval coverage,
+report structure, file containment, WAV layout, frame counts, and every output
+digest before publishing its completion marker.
+
+== Structural mismatch evidence
+
+The structural CPU run completed from Git revision
+`25009cfdcebc3506f0f7d3f33b2e2a0042dffc99`. Its report digest is
+`sha256:6314548a3bb4c7a9fdcf577f648a95248a7308b01f1ca4ffa292ea71f50593a7`.
+The completed evidence directory is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-long-form-array-v3`.
+
+The run emits five synchronized 25.25-second family files for original,
+identity, low, low-plus-low-mid, and full mismatch, plus an 84.75-second
+sequential montage. Every donor intervention has a positive finite measured
+target-to-donor code distance. The launcher authenticated provenance, mode,
+intervention order, denominators, exact file set, equal family extents, WAV
+layout, containment, and digests before publishing its completion marker.
+
+[cols="2,1,1,1",options="header"]
+|===
+|Family |Normalized residual-fit error |Zero-lag correlation |Donor code RMS distance range
+
+|Identity |`0.137214` |`0.990545` |`0.000000`
+|Low |`1.289249` |`0.018360` |`1.113909..1.693920`
+|Low + low-mid |`1.292473` |`0.008262` |`1.069558..1.626848`
+|Full mismatch |`1.293767` |`0.004063` |`1.043666..1.596024`
+|===
+
+Low-band substitution alone accounts for nearly the full objective departure
+from identity. Adding low-mid and higher bands changes the aggregate metrics
+only slightly. This establishes a real structural intervention in code space;
+it does not establish that the results are coherent, useful, or perceptually
+similar. That determination remains a listening decision.
+
+== Attribution correction
+
+Informal v3 listening suggests that structural mismatch may reproduce the donor
+passage rather than create a new target variation. The v3 export cannot resolve
+that question: `original-array.wav` repeats the fixed target in all six slots,
+but the file set omits the six donor originals and their identity
+reconstructions. Its target-relative distance therefore establishes only that a
+candidate differs from the target.
+
+The corrected boundary requires every variation to report both target-relative
+and donor-relative controls over the same six donor slots. It also exports donor
+originals, donor identity reconstructions, seven synchronized family arrays, and
+one equal-length `target, donor, variant` montage per intervention. The v4 run
+uses that boundary to determine whether low-band and full mismatch are closer to
+their donors than to the fixed target.
+
+The corrected v4 CPU run completed from Git revision
+`457277d8e1a6d7d0c743b3c64a9a63c27feb8794`. Its report digest is
+`sha256:b5e6f55556141b95170017f6b908f4581c57dfd52bd691a7a4b09fe8e41ee94f`.
+The completed evidence directory is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-long-form-array-v4`.
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Family |Target residual error |Target correlation |Donor residual error |Donor correlation
+
+|Low |`1.289249` |`0.018360` |`0.192650` |`0.968971`
+|Low + low-mid |`1.292473` |`0.008262` |`0.146307` |`0.986355`
+|Full mismatch |`1.293767` |`0.004063` |`0.117915` |`0.993854`
+|===
+
+The donor identity reconstruction ceiling has normalized residual error
+`0.117915`, residual correlation `0.993854`, and waveform-error-to-donor RMS
+ratio `0.105287`. Full mismatch exactly matches its residual fit and has waveform
+error ratio `0.109149` beneath the target carrier. Low-only mismatch already has
+`0.968971` donor correlation and `0.235923` waveform error ratio to the donor.
+The variants converge on donor identity as more bands are replaced.
+
+This confirms donor identity transport. Full mismatch decodes the donor detail
+trajectory nearly at its identity ceiling, while the fixed target carrier makes
+only a small waveform difference. Low-band mismatch retains most donor temporal
+identity. Do not treat code interpolation as a generative follow-up: it would
+interpolate between target and donor identities without establishing a new
+variation mechanism. No atlas or stitching work follows from this ladder.
+
+== Target-anchored innovation diagnostic
+
+The old mismatched-code preview and the v4 full mismatch are the same operation:
+the target carrier plus complete donor detail codes. The four-second v4 donor
+controls therefore supersede a separate retrospective audit. They show that the
+operation shuffles an authenticated source trajectory rather than creating a new
+one.
+
+The next CPU diagnostic is not another retrieval rung. It retains the target's
+low-band mean independently in every local block and replaces only the donor's
+zero-mean fluctuation within that block. The three declared block extents are
+120, 240, and 480 code frames, corresponding to 40, 80, and 160 ms at the fixed
+48 kHz, stride-16 code clock. Higher bands and the carrier remain target-owned.
+
+The implementation makes the boundary explicit: `HaarCodeBlockFrames` rejects
+zero and carrier-misaligned extents, the complete trajectory must partition into
+whole blocks, and only `BlockInnovation` can carry a block extent. Reports
+separate raw target-to-donor distance from actual target-to-candidate distance.
+The v5 launcher exports one synchronized WAV family per scale plus the same
+target, donor, and identity controls used to diagnose v4. A completed run is
+evidence for listening, not a generative acceptance.
+
+The authenticated v5 CPU run completed from Git revision
+`0e2ce779a52c3b145ec103440f6cb2acbc0e147b`. Its report digest is
+`sha256:846f6544a0eb5757b6eddb4871091b4be034d43b4f6582324b212c96a73a5a21`.
+The completed evidence directory is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-long-form-array-v5`.
+Every candidate code displacement exceeds its scale-aware f32 numerical floor by
+more than 132,000 times, so no arm is a rounding artifact.
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Block |Target residual error |Target correlation |Donor residual error |Donor correlation
+
+|40 ms |`1.273204` |`0.063466` |`0.328262` |`0.906519`
+|80 ms |`1.285670` |`0.028875` |`0.233285` |`0.952551`
+|160 ms |`1.288665` |`0.019995` |`0.201505` |`0.965759`
+|===
+
+The objective evidence is directional, not a listening verdict. Shorter target
+anchors reduce donor correlation, but even the 40 ms arm remains much closer to
+its donor than to the target. Longer blocks converge toward the v4 donor-identity
+transport result. Listen to the three synchronized scale families before deciding
+whether 40 ms creates a coherent hybrid or merely changes the cadence of donor
+shuffling. If it still sounds donor-led, preserving only a local mean is too weak
+an anchor; the next mechanism must retain the target fluctuation and add a bounded
+innovation rather than replace it.
+
+== Continuous presentation correction
+
+The v5 listening presentation and mechanism confound continuity. Its synchronized
+arrays insert 250 ms separators between four-second donor slots, and its
+`BlockInnovation` operation independently centers adjacent 40, 80, or 160 ms
+code blocks without overlap. A chopped judgment cannot distinguish those
+declared boundaries from donor incoherence. V5 remains valid code-attribution
+evidence but is not a fair continuity test.
+
+The v6 diagnostic removes both boundaries. It uses one continuous four-second
+target and one continuous four-second donor. `CenteredInnovation` removes one
+passage-wide donor mean and adds the resulting uninterrupted low-band trajectory
+to the complete target at 5%, 10%, and 20% gains. Each listening file contains
+exactly one render with no separator, repetition, crossfade, waveform splice, or
+internal code partition. The target carrier and all unselected code bands remain
+unchanged.
+
+The authenticated v6 CPU run completed from Git revision
+`7eee1f600ce649628d38c7060ef6de8f009c31b5`. Its report digest is
+`sha256:b3a96d294ba56aece72954d777bfc798a0017f980b64c57b1373c2e05c60790e`.
+The completed evidence directory is
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-donor-long-form-array-v6`.
+All seven primary listening files contain exactly 192,000 frames, or four
+seconds at 48 kHz.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Gain |Code displacement |Target residual error |Target correlation |Donor correlation
+
+|5% |`0.062396` |`0.148307` |`0.988942` |`0.029095`
+|10% |`0.124792` |`0.177317` |`0.984179` |`0.084842`
+|20% |`0.249583` |`0.263110` |`0.965665` |`0.193510`
+|===
+
+Displacement scales linearly with gain and exceeds the numerical floor by at
+least 6,500 times. Unlike v4 and v5, every candidate remains strongly correlated
+with the target and weakly correlated with the donor. This establishes target
+ownership under the reported measures, not perceptual usefulness.
+
+Listening finds all three gains effectively identical to target identity and at
+most progressively noisier. Continuous additive innovation therefore fails to
+establish an audible variation axis on this excerpt. A post-listening spectral
+audit compared the v6 target and six authenticated v4 donor original/identity
+pairs with a 2,048-sample periodic Hann STFT and 256-sample hop. Across the seven
+four-second passages, median identity-to-original band-energy gains are
+`-0.048 dB` below 3 kHz, `-7.001 dB` from 3 to 6 kHz, `-3.586 dB` from 6 to
+12 kHz, `+3.568 dB` from 12 to 18 kHz, and `+11.282 dB` from 18 to 24 kHz.
+Every passage loses 3 to 6 kHz energy and gains energy above 12 kHz. This matches
+the damped-plus-noisier judgment and blocks the current decoder as a perceptual
+identity ceiling.
+
+Before changing the mechanism, the next diagnostic selects new authenticated
+source/block pairs while retaining the verified 5%, 10%, and 20% report profile.
+The cross-excerpt listening handoff holds gain fixed by delivering only original,
+identity, and 20% candidate files from each run. The CLI now accepts explicit
+donor-array source and evaluation-block indices; the launcher binds them into
+non-overwriting evidence paths. Every delivered file is one uninterrupted
+four-second render.
+
+== Cross-excerpt evidence
+
+Three committed CPU runs completed from Git revision
+`37c4fe4214c1e17ebb3471437f14b6d4feb0b75c`. They select source/block pairs
+`0:1`, `1:2`, and `2:1`, spanning all three authenticated recordings and
+excluding the original v6 `0:0` target. Each report retains the complete
+three-gain profile; the listening handoff uses only original, identity, and 20%
+files. Every delivered file is a four-second, 192,000-frame stereo WAV.
+
+[cols="1,2,1,1,1",options="header"]
+|===
+|Source:block |Report SHA-256 |20% target correlation |20% donor correlation |20% code displacement
+
+|`0:1` |`4d0c7e60...f06921` |`0.979856` |`0.266979` |`0.207078`
+|`1:2` |`ebc7bca1...6e7051` |`0.949316` |`0.220360` |`0.218746`
+|`2:1` |`59b4ed08...ad722` |`0.981255` |`0.159734` |`0.105406`
+|===
+
+The candidates remain objectively target-owned on all three new excerpts. The
+identity spectral bias also recurs: every new excerpt loses 3 to 6 kHz energy
+by `3.478` to `6.001 dB`, while all gain energy above 12 kHz. Neither result
+predicts whether the 20% candidate is audibly distinct from identity. That
+remains the sole listening question before changing architecture.
+
+== Measurements
+
+[cols="2,1,1,1",options="header"]
+|===
+|Control |Normalized residual-fit error |Increase over identity |Zero-lag correlation
+
+|Identity |`0.137214` |`0.000000` |`0.990545`
+|High donor |`0.142333` |`0.005118` |`0.989820`
+|High-mid + high donor |`0.149241` |`0.012027` |`0.988793`
+|===
+
+The higher-band substitutions remain close to the identity ceiling over four
+seconds, consistent with the short-window sweep. That is a compatibility result,
+not evidence that the variants are perceptually distinct or creatively useful.
+The identity itself retains a `0.137294` waveform-error-to-original RMS ratio,
+so audible differences must be judged against its reconstruction error rather
+than against the source alone.
+
+This is intentionally an overfit ceiling. Optimization and evaluation excerpts
+are disjoint, but both come from the same three recordings in the same small
+corpus. The low error demonstrates fidelity within that narrow source domain,
+not generalization to unseen recordings or performers.
+
+== Synchronized listening result
+
+The original, identity, high-only, and high-mid-plus-high family files are each
+1,212,000 frames, or 25.25 seconds at 48 kHz. Slots begin at `0.00`, `4.25`,
+`8.50`, `12.75`, `17.00`, and `21.25` seconds. Original and identity repeat the
+same target in every slot; each donor family places variant N in slot N. This
+makes the four files directly switchable at equal timestamps.
+
+The accepted compatibility judgment remains compatibility without meaningful
+diversity. The corrected attribution confirms that structural mismatch transports
+donor identity rather than producing a new target variation. This ends the Haar
+retrieval ladder as a generative mechanism. The evidence remains useful as an
+authenticated reconstruction and representation-ownership result.

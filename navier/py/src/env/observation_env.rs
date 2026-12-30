@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
+use hce::{Verdict, WorkBudget as RustWorkBudget};
 use navier::observation_certificates::{Edge, Refusal as KernelRefusal};
-use navier_core::{Verdict, WorkBudget as RustWorkBudget};
 use navier_env::{
     BinaryVerdictGrader as RustBinaryVerdictGrader, DEFAULT_OBSERVATION_BUDGET, Difficulty,
     Environment, OBSERVATION_MAX_EDGES, OBSERVATION_MAX_ENTRY, OBSERVATION_MAX_GENERATORS,

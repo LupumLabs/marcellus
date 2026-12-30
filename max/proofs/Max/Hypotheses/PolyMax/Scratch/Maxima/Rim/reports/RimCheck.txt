@@ -1,0 +1,216 @@
+REPORT -- adversarial verification of max.NIYItRdl (angle: rim)
+Directory: /Volumes/helio-clytie/scratch/max/tmp/max.oLBHV4sy     (19 Dec 2026, session 15, round two)
+
+Nothing under /Users/alp/max was changed. Numerics: one Lean 4 Float program of my own, V.lean (binary v11;
+v6 was the same source before the commands cusp, cone, convs, g were added), built with the pinned toolchain:
+  lean -c V11.c V.lean && leanc -O2 V11.c -o v11
+It does not use the report's frame code: charges F(x) and the Hessian come from the Cartesian formulas, the
+frontier is found by bisection of the largest eigenvalue on rays from a point of K, and the frame jets of the
+report (A2, A4) are a separate function compared against finite differences.
+Lean: ChordInj.lean (copy of the report's file) and RimLines.lean (mine), checked with
+  cd /Users/alp/max/proofs && lake env lean <file>
+Labels: Paper, Sketch, Float, Lean, Refuted as in the task. Verdicts: valid, gap, false, unchecked.
+
+=====================================================================================================
+0. OUTCOME
+=====================================================================================================
+The main result stands: `turns` of Rim.injOn fails for one-sided sums with m = 3, and the exact limit B1 is
+correct (I derived it on paper, section 2). The local turning law, the frame calculus, the gauge formula,
+the wall formula, the Caratheodory reduction, the cusp criterion and both Lean statements check.
+New findings against the report:
+ (a) FALSE: "the lobe K is convex in the x-plane on every loop" (C8, part of F-survive). Counterexample, m = 2,
+     positives (-1.19103, -0.0203729; 0.277015), (0.845603, -0.00842011; 1.90153):
+       x1 = (0.4137242286050, 29.70497236358)  g = -6.8e-8   (in K)
+       x2 = (1.441018093147, 29.75127686352)   g = -6.8e-8   (in K)
+       (x1 + x2)/2 = (0.9273711608761, 29.72812461355)  g = +3.0e-7  (outside K)
+     with g = lambda_max/|lambda_min| of Hess_x f_{F(x)}(x), K = {g < 0}. The dent is small (5e-6 of the chord
+     length) but 1e5 times the rounding level. 7 of 4738 one-sided loops are flagged by the polygon test (m = 2: 5,
+     m = 3: 2); the three I inspected have every charge shallow and the lobe far away (y about 30 to 60). The report's own ./convex prints "loop failed" on this
+     configuration, so its 598 loops never contained this regime.
+ (b) The hypothesis `line` of repair (a) is now Lean-checked: RimLines.lean (a copy of Rim.lean plus
+     Rim.injOn_of_lines) compiles, axioms propext, Classical.choice, Quot.sound.
+ (c) B1 is a Paper statement now (section 2), not a Sketch resting on the symbol table.
+ (d) Round one's (U) in the chart u is false already at m = 1 (the report's C9; I reproduced it with an explicit
+     witness, section 5). In the chart s = (r_a^2, r_b^2) the same lobe is convex in my test.
+ (e) Scope: "it suffices to check CC for frontier pairs" needs the closure of K to be a compact subset of H+
+     off the sites; that is round one V1 for one-sided sums, not "any configuration".
+ (f) S-tp is not established as written (weight and count, section 8); it is a discarded side remark.
+
+=====================================================================================================
+1. R-turns                                                                         verdict: valid
+=====================================================================================================
+Float, ./v11 one NP P x y q ...   (P = 1: no gauge)
+B2 = (0,-1.7320508; 3.4641), (0.9322,-0.01; 2.1146), (-0.9322,-0.01; 2.1146), NP = 1440:
+  total turning of the cokernel direction (angle of k~ = J kappa) -pi, backward 8.08828e-4 rad in 70 steps
+  (report 8.08819e-4), T_c < 0 at 69 of 1440 points, minimum at x = (0, 1.72627), F = (2.87262, 2.87262),
+  k~ parallel to (1,1); 3 cusps with images (2.97560,2.97560), (2.72244,3.01952), (3.01952,2.72244);
+  no self-crossing of the image polygon; sign(T_c) agrees with the sign of every step (0 mismatches).
+  Formula-free: for n_j = cokernel direction at point j, the sequence n_j.(F_{i+1} - F_i) changes sign 6 times
+  (3 cusps + 3 tangencies) for 135 of the 1440 directions, 4 times for the others.
+B3 = (0.978502,-0.00107434; 1.50273), (-0.993953,-0.000942934; 3.57462), (2.67189,-23.9017; 36.1289), NP = 2880:
+  backward 2.61132e-2 rad in 397 steps, T_c < 0 at 396 points, 6 sign changes for 733 directions, 3 cusps,
+  no self-crossing, min alpha 3.652, min beta 1.618.
+Frequency (./v6 batch M N SEED MODE 360 40 12 0, batch_runs.txt): T_c < 0 on 3 of 300 (m = 3, mode 1: a shallow
+  charge just inside each end), 23 of 300 (m = 3, mode 6: perturbations of B2), 2 of 200 and 5 of 200 (m = 4);
+  every one of these 33 loops is also flagged by the formula-free count, and no other loop is.
+The Lean map: Triangle/Beyond.lean `beyond` is (charge 0 / charge 2, charge 1 / charge 2), i.e. (alpha, beta)/q
+for m = 1, so the target chart of the report is the one of the library.
+
+=====================================================================================================
+2. B1-exact                                              verdict: valid (Paper below, and Float)
+=====================================================================================================
+Paper. x = i sqrt 3, kernel direction vertical, so v = 1 and c_j = 1/(x - p_j) = X_j + i Y_j, m_j = charge/r_j.
+  p0 = -i sqrt 3, q0 = 2 sqrt 3:  X = 0, Y = -1/(2 sqrt 3), m0 = 1.
+  p+- = +-p on the line, p^2 = 3(1-s)/(1+s), p^2 + 3 = 6/(1+s):  X^2 = (1-s)(1+s)/12, Y = -sqrt 3 (1+s)/6, mass m.
+  a, b:  X = +-1/4, Y = -sqrt 3/4, m_a = m_b.  D_ab = -sqrt 3/8, lambda_a = -2, lambda_b = 2.
+  sum m c = 0 gives m_a = -(1/3)(1 + 2m(1+s)).
+  f12 = 0 and f122 = 0 and g^22 = 0 by the symmetry X -> -X, so L1 = 0.
+  f22 = -1/24 + m(1+s)(2s-1)/4, so f22 = 0 iff m = 1/(6(1+s)(2s-1)).               (the report's disc mass)
+  With w = 2s - 1 and that m:   f11 = -1/12,
+     f222 = -(sqrt 3/72)(15/4 + (5/4) w),   f112 = sqrt 3 (35 + 5w)/288,   g^12 = -3 sqrt 3/4,
+     L3 = f112 - 2 f11 g^12 = -(sqrt 3/72)(1/4 - (5/4) w),
+     T_c = L1^2 - f222 L3 = -(1/1728) l2 l3,  l2 = 15/4 + (5/4)w, l3 = 1/4 - (5/4)w:  negative iff s < 3/5.
+     T_a = T_c - f222 f11 Y_a = (l2/1728)(5/4 + (5/4)w) > 0, and T_b = T_a.
+  f222 != 0, so the frontier is regular at x and T_c < 0 persists at a nearby frontier point for small depth.
+Float. ./v11 b1 0 (13 values of s in (1/2, 1)): hyy = 0 solved for q; q = m sqrt(3 + p^2) with the m above;
+  hxx = -0.0833333; f222/l2 = L3/l3 = -0.0240563 = -sqrt 3/72 at every s; T_c/(-l2 l3) = 5.78704e-4 = 1/1728.
+  ./v11 b1 0.001: T_c changes sign between s = 0.585 and 0.625.
+
+=====================================================================================================
+3. T1c, A-frame, Gauge                                                       verdict: valid (all three)
+=====================================================================================================
+Paper steps checked by hand: the expansion of |1+z|^-1 to third order and all seven jets of A2 (Legendre for
+the pure kernel jets, direct expansion of -(5/8) Re z^3 - (3/8)|z|^2 Re z for the mixed ones); k~ = (Y_a/r_a,
+Y_b/r_b); A4 (chain rule, the D^3u term cancels, H(D^2u(a,b), Jc) = Hess_x f(sigma(a,b), c)); the nu-component
+of sigma is the Hessian of g^; adj H = lambda k k^T; t = P_kkn k - P_kkk n; theta' = T/|lambda|; H t =
+-lambda P_kkk n; invariance of C(k,k,n)^2 - C(k,k,k)C(k,n,n) under n -> n + c k and its weight r^4 s^2;
+lambda = f11 |k~|^2/det J^2; T = T_c/(det J^2 |k~|^2); det J = 2y/(r_a^3 r_b^3). Gauge: c(n) = (1-p) n1 n2
+(n1/alpha - n2/beta), and with n = rot(k), m_a = -alpha u_a, m_b = -beta u_b the term is the report's X.
+Caveat (in the report's text, not in the one-line claim): "T_c takes both signs => `turns` fails" uses
+(P_kkk, P_kkn) != 0 at the change of sign.
+Float, ./v local M 100 11 MODE (run2.sh, local_runs.txt) and ./v6 bedlocal FLIP ... (run5.sh, bed_runs.txt): at a frontier
+point found by bisection, two neighbours on the frontier at distance 2e-4 (2e-6 near cusps) of the lobe size;
+measured against predicted, 8760 fold points (8424 random, 336 on beds), one-sided (modes 0,1,3,4,5,6), two-sided (mode 2, m = 2,3,5) and
+the beds gadA_m3, gadB_m3, gadC_m3, gadD_m4, m3c5, m4c7, m5c9b (the side where a lobe was found):
+  turning rate of the kernel in the chart u against T/(|lambda| |t|), with the orientation of t: worst 8.4e-5
+  frontier tangent against t: 1 - |cos| <= 4.4e-11;   image speed against |lambda||P_kkk|/|t|: worst 9.9e-5
+  image tangent against n: 1 - |cos| <= 6.7e-9;       lambda against f11|k~|^2/det J^2: 3e-9
+  D^3_u P(k~,k~,k~), (k~,k~,n~), (k~,n~,n~) by central differences of Hess_u P against f222, L1, L3: <= 2.2e-4
+  (5e-5 outside the family with far charges).
+Gauge, ./v11 one NP P ... with P = 0, -1, 3: the sign of T_p = T_c + (1-p)X agrees with every step of the
+measured cokernel direction of Phi_p o F (0 mismatches on B2 and B3). B2: no backward step for p = 0, -1
+(min T_p/scale 0.566, 0.631), 290 backward steps for p = 3. B3: backward 1.14e-2 rad in 347 steps (p = 0),
+3.0e-3 rad in 285 steps (p = -1). So the power gauges fail on B3, as claimed.
+
+=====================================================================================================
+4. F-m2 (valid as evidence), F-survive (false in one item), F-anti (valid; two figures not recomputed)
+=====================================================================================================
+batch_runs.txt: 4738 one-sided loops, m = 1,2,3,4,5,8,12, six families (generic; a shallow charge inside each
+end; near a or b; far charges; wide log ranges; perturbations of B2), 360 rays per loop.
+F-m2: T_c > 0 on all 1194 loops with m = 2 (min T_c/(L1^2 + |f222 L3|) = 0.346) and all 946 with m = 1 (0.505).
+  The report's search reproduced: ./conesearch2 3 2 60 8000 33 10 -> +6.14e-3; ./conesearch 3 2 40 4000 7 ->
+  +5.23e-3; 200 restarts (seed 77) -> +3.6e-3. Calibration: the same program with 3 atoms reaches negative
+  values in 7 of 40 and 16 of 200 restarts. My own climbs (adv_runs.txt, ./v11 cone 2 ...) end at 0.31 to 0.41
+  but are not calibrated: they did not rediscover T_c < 0 for m = 3 from generic starts, so they add little.
+F-survive, recomputed on the 4738 loops: exactly 3 cusps on every loop; no self-crossing of the image polygon
+  (also on the 33 loops with T_c < 0); alpha, beta > 0; gc > 0 at all 14 214 cusps, min gc/(3 f122^2) = 0.43212
+  (m = 1; 35/81 = 0.43210); min (gc - T_c)/(gc + T_c) = 0.5036 (5/7 exactly for m = 1).
+  NOT confirmed: convexity in the x-plane, see 0(a). Command: ./v11 convs 360 15 -1.19103e0 -2.03729e-2
+  2.77015e-1 8.45603e-1 -8.42011e-3 1.90153e0 (249 chord samples outside the closure of K).
+  Not recomputed: the count of zeros of Xi and det DXi < 0 (my program has no Xi chart).
+  Warning for anyone repeating the climbs: they drift to configurations with all charges shallow and the lobe
+  at y of 1e3 to 3e4, where the jets cancel to rounding; a value gc/(3 f122^2) = 0.4283 < 35/81 found there
+  moved between 0.4308 and 0.4341 with the number of rays and is noise, not a counterexample to -46/81.
+F-anti: Anti is a law on Fin 3 and Anti.complete is used in Lobe/Orient.lean (slope, linear_frame), Lobe/Cross.lean
+  (tilt_slope) and Lobe/Second.lean (bend): read. Float: T_c / [(S30 - 6 S12)^2 + 4(3 S21 - 2 S03)(S21 - S03)]
+  (raw moments S_jk = sum m X^j Y^k, the polynomial T of Moment.Anti) is 9/4 on all 946 loops with m = 1 and
+  ranges over [-0.49, 10.7] for m >= 2; it is negative where T_c < 0, so T of Anti stays positive there.
+  The figures 0.21 (Delta) and 0.07 (G) were not recomputed.
+
+=====================================================================================================
+5. L-chord (valid), P-CC-T1 (gap in scope), C-CC (unchecked conjecture), R-convex-u (valid), C-cusp (valid)
+=====================================================================================================
+L-chord: ChordInj.lean recompiled, no error, axioms propext, Classical.choice, Quot.sound. The statements are
+  as quoted; hF is asked on the closed chord, the negativity on the open one.
+P-CC-T1: the implication CC => T1 is correct (u is a diffeomorphism of H+ onto an open set, F o u^-1 = grad_u P,
+  derivative Hess_u P, apply ne_of_chord). Gap: the sentence "it suffices to check CC for pairs of frontier
+  points" extends the chord until it leaves u(K); this needs the closure of K to be compact inside H+ and off
+  the sites (round one V1 for one-sided sums; not shown for "any configuration"), and P must be C^2 along the
+  closed chord.
+C-CC: no counterexample. 4738 loops x 780 chords x 12 samples (44 million): no sample leaves u(H+), Hess_u P(d,d)
+  < 0 at every sample, largest normalised value -3.2e-4 (short chords), largest on the middle of long chords
+  -0.038. Climbs on the mid/long chords (adv obj 1, m = 2,3,4) end between -0.052 and -0.040.
+  B2 and B3 pass (./v11 chord 180 12 ...: 16110 chords, every sample inside the closure of K, max -2.1e-4, -3.0e-5).
+R-convex-u: ./v11 chord 180 12 -9.76962e-1 -1.64802e-1 4.79896e0: 3038 of 193 320 samples outside the closure of K,
+  largest g = 7.3e-4; witness x1 = (1.69879, 2.42064) g = -4.2e-5, x2 = (1.55657, 1.87810) g = -5.0e-5, the
+  point at t = 0.4615 of the u-chord is (1.65373, 2.12732) with g = +6.8e-4. CC still holds there (max -8e-5).
+  Random m = 1: 23 of 299 (generic), 114 of 294 (charge near a or b), 49 of 200 (far charge) loops are not convex
+  in u; m = 2: 91 of 1194; m = 3: 19 of 1276; m = 4: 2 of 593; m >= 5: 0 of 729. Not "a few cases" for m <= 2.
+  ./v11 convs 180 12 (same charge): no sample outside K on chords of the chart s = (r_a^2, r_b^2).
+C-cusp, Paper (mine). Fourth derivative along the kernel line: f2222 = D^4P(k~^4) + 6 C(k~,k~,a) + 3 H(a,a),
+  a = D^2u(kappa,kappa) = g^22 n~ + (.) k~, so at a cusp D^4P(k~^4) = f2222 - 6 f122 g^22 + 3 f11 g^22^2.
+  In coordinates u0 + kappa k~ + nu n~: det H = f11 (L1 nu + P4 kappa^2/2) - L1^2 kappa^2 + ..., so K is
+  {L1 nu < -(G2/2) kappa^2}, G2 = P4 - 2 L1^2/f11, and -f11 G2 = gc - L1^2 = gc - T_c. Convex iff G2 > 0.
+  On the symmetric chord (kappa = +-s) the value of Hess(d,d) at the middle is -2 G2 s^4, so CC fails on short
+  chords across the cusp iff G2 < 0. Same computation gives P4 - 3 L1^2/f11 = gc/|f11| (sharpness).
+  Float: at 14 214 one-sided and 750 two-sided cusps the middle of the u-chord between the frontier points at
+  +-0.004 rad is inside K and gc > T_c (agree 14 964, disagree 0); no cusp with gc < T_c was met, so the
+  converse direction is checked on paper only. Climbs (adv obj 2): 0.496 to 0.53 (m = 2,3,4), 5/7 (m = 1).
+
+=====================================================================================================
+6. S-lines                                                                         verdict: valid
+=====================================================================================================
+Lean: RimLines.lean = Rim.lean lines 1-599 + theorem Rim.injOn_of_lines (hypotheses cusps, sharp and
+  line : forall z in K, exists n != 0, exists psi in Ico 0 (2 pi), fderiv mu (x psi) (kappa psi) = 0 /\
+         dot n (F (x psi)) = dot n (F z) /\ {psi in Ico 0 (2 pi) | forall v, dot n (fderiv F (x psi) v) = 0}.Subsingleton)
+  with the body of Rim.injOn from "have hd" on and `turns n hn` replaced by the set from `line`. Compiles.
+Rims.card_le reads as the report says (Rims.lean:141).
+Float, ./v11 one: for each cusp, the number of normals met more than once whose line through the cusp image
+  cuts the image loop: B2: 0 for the cusp (2.9756, 2.9756), 67 and 67 for the other two; B3: 0 for the cusp
+  (3.69980, 1.67583), 347 and 386 for the others. So `line` holds with one cusp in both counterexamples.
+  It remains a two-point hypothesis with no proof.
+
+=====================================================================================================
+7. P-cara (valid), P-wall (valid)
+=====================================================================================================
+P-cara: at fixed x and frame, alpha and beta are linear in (q_k) (sum m c = 0), hence so are f11, f12, f22,
+  f222, f122, f112, f2222, and g^22, g^12 depend on x, a, b only; so (f12, f22, L1, f222, L3) is linear in q
+  and conic Caratheodory in R^5 (R^6 with f222 = 0 and (f122, N, f2222)) gives the statement without the disc
+  model. f11 = N < 0 is automatic one-sided (W y = Y). The identity Re(conj(e3)(zeta - e1)S2) = ... was
+  checked by hand at z = (1, i, -1), zeta = 0 and 1/2 (both sides -1 and -3/4); it is not used.
+P-wall: |x - w|^2 expanded; Hess = 3 Q^-5/2 [(sum lambda_i r_i^3 d_i)^2 - Q sum lambda_i r_i^4 d_i^2] and
+  Lagrange's identity with Q = sum lambda_j r_j^2; the determinant of the form in (r_a d_a, r_b d_b) is
+  lambda_a lambda_b lambda_0 r_a^2 r_b^2 Q up to a positive factor, and at most one lambda is negative
+  (lambda_a + lambda_b = 1; s > 1 excludes s^2 + z^2 < 1), so the others are saddles. Poisson step standard.
+
+=====================================================================================================
+8. S-oneloop (gap), S-tp (gap)
+=====================================================================================================
+S-oneloop: a Sketch with the gaps it names (det DXi < 0 on the closed lobe for N atoms; compactness along the
+  homotopy; the count of cusps from gc > 0). The parts I checked: proper local diffeomorphism onto a disc is a
+  diffeomorphism; index -1/2 of the kernel field at a simple zero of S; tangencies e - h = 3 for a line field
+  of total index -1/2 on a disc. Float: 3 cusps on all 4738 loops.
+S-tp: not derived in the report. On a vertical geodesic the sources are (tau + s_w)^-1/2 and the argument
+  bounds the critical points of f by 4. For a general geodesic the sources have affine parts of both slopes
+  and the kernel family is not (s + tau)^-3/2; after an inversion at an end of the geodesic the function that
+  the argument controls is |x - xi| (f - h), and the conformally natural density is sqrt(y)(f - h), not
+  (f - h)/sqrt(y). The bound 5 and the position of the level atom in the order are asserted. Not used.
+
+=====================================================================================================
+9. WHAT I TRIED THAT FAILED
+=====================================================================================================
+- Refuting CC by climbing on chords: values stay below -0.04 on long chords; nothing found.
+- Refuting T_c > 0 for m = 2 with my own fold-cone sampler (./v11 cone 2 20000 1 2000): min 0.31; the sampler
+  also finds nothing for m = 3 (min 0.34), so it is too weak to count.
+- Testing the converse of C-cusp numerically: no cusp with gc < T_c exists in any family, two-sided included.
+- My point finder misses the lobe in some configurations (skipped: 0 to 31 per cent of a family, mostly the
+  wide log-range family and the two-sided ones); those configurations are not in the counts.
+
+=====================================================================================================
+10. FILES
+=====================================================================================================
+V.lean (source), v6, v11 (binaries), run1.sh .. run5.sh, one_B2.txt, one_B3.txt, local_runs.txt, bed_runs.txt,
+batch_runs.txt, adv_runs.txt, adv4.txt, adv0m3.txt, ChordInj.lean, chordinj.out, RimLines.lean, rimlines.out.
+Commands: one NP P x y q ... | chord NP NS x y q ... | convs NP NS x y q ... | g X Y x y q ... |
+  local M NCFG SEED MODE | bedlocal FLIP x y z q ... | batch M NCFG SEED MODE NP NCH NS VERB |
+  adv OBJ M NREST NITER SEED MODE NP | cone M NSAMP SEED NCLIMB | cusp NP HX HY x y q ... | b1 DEPTH

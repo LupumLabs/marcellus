@@ -1,11 +1,12 @@
 [package]
 name = "max"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.98"
 description = "Conservative electromagnetic currents, steady heat certificates, and exact mesh transfers"
 license = "AGPL-3.0-only"
 repository = "https://github.com/LupumLabs/marcellus"
+documentation = "https://docs.rs/max"
 readme = "README.md"
 keywords = ["electromagnetics", "current", "continuity", "mhd"]
 categories = ["science", "simulation", "mathematics"]
@@ -14,160 +15,140 @@ include = ["/src", "/tests", "/examples", "/verification", "/README.md", "/CHANG
 [dependencies]
 
 [features]
-default = ["cert"]
-cert = [
-    "cert-curl",
-    "cert-whitney",
-    "cert-euler",
-    "cert-fracture",
-    "cert-circuit",
-]
-cert-curl = []
-cert-whitney = ["cert-curl"]
-cert-euler = []
-cert-fracture = []
-cert-circuit = ["cert-curl"]
+default = ["std", "field"]
+std = []
+field = ["std"]
+field-io = ["field"]
+cert = ["std"]
 
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
+# Only Charon sets this cfg. Cargo has no such feature.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("proof-capture"))'] }
+
+[[example]]
+name = "cavity_dispersion"
+test = true
+required-features = ["field"]
+
+[[example]]
+name = "coupled_eddy"
+required-features = ["std"]
+
+[[example]]
+name = "eddy_loop"
+required-features = ["std"]
+
+[[example]]
+name = "fresnel"
+test = true
+required-features = ["field"]
+
+[[example]]
+name = "heat_certificate"
+required-features = ["std"]
+
+[[example]]
+name = "periodic_damping"
+required-features = ["std"]
+
+[[example]]
+name = "rlc_resonance"
+required-features = ["std"]
+
+[[example]]
+name = "skin_depth"
+required-features = ["field"]
 
 [[test]]
-name = "collective_fracture"
-required-features = ["cert-fracture"]
+name = "block"
+required-features = ["std"]
+
+[[test]]
+name = "box_transfer"
+required-features = ["std"]
+
+[[test]]
+name = "branch_heat_probe"
+required-features = ["std"]
+
+[[test]]
+name = "certified_heat"
+required-features = ["std"]
+
+[[test]]
+name = "circuit_ordering"
+required-features = ["std"]
+
+[[test]]
+name = "coalescing_ownership"
+required-features = ["std"]
 
 [[test]]
 name = "contact_heat"
-required-features = ["cert-circuit"]
+required-features = ["cert"]
 
 [[test]]
-name = "curl_budget"
-required-features = ["cert-curl"]
+name = "coupled"
+required-features = ["std"]
 
 [[test]]
-name = "ellipsoid_curl"
-required-features = ["cert-curl"]
+name = "field"
+required-features = ["field"]
 
 [[test]]
-name = "euler_anchor"
-required-features = ["cert-euler"]
+name = "independent_slab"
+required-features = ["std"]
 
 [[test]]
-name = "euler_window"
-required-features = ["cert-euler"]
+name = "near_tangent_slab"
+required-features = ["std"]
 
 [[test]]
-name = "euler_word"
-required-features = ["cert-euler"]
+name = "nonmatching_affine"
+required-features = ["std"]
 
 [[test]]
-name = "exterior_cancellation"
-required-features = ["cert-whitney"]
+name = "nonmatching_tetrahedra"
+required-features = ["std"]
 
 [[test]]
-name = "exterior_positive_path"
-required-features = ["cert-whitney"]
+name = "physics"
+required-features = ["std"]
 
 [[test]]
-name = "fracture_load_interval"
-required-features = ["cert-fracture"]
-
-[[test]]
-name = "frozen_work"
-required-features = ["cert-curl"]
-
-[[test]]
-name = "gradient_defect_errors"
-required-features = ["cert-curl"]
-
-[[test]]
-name = "guard_face_envelope_replay"
-required-features = ["cert-euler"]
-
-[[test]]
-name = "guard_face_euler_word"
-required-features = ["cert-euler"]
-
-[[test]]
-name = "implicit_euler_rows"
-required-features = ["cert-euler"]
-
-[[test]]
-name = "ledger_step"
-required-features = ["cert-euler"]
-
-[[test]]
-name = "planar_pec_bank"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "rational_envelope_violation"
-required-features = ["cert-euler"]
-
-[[test]]
-name = "receipt_curl"
-required-features = ["cert-curl"]
-
-[[test]]
-name = "reciprocal_gradient"
-required-features = ["cert-curl"]
+name = "potential"
+required-features = ["std"]
 
 [[test]]
 name = "resistance_patch"
-required-features = ["cert-circuit"]
+required-features = ["cert"]
 
 [[test]]
-name = "rotation_polygon"
-required-features = ["cert-whitney"]
+name = "rigid_motion"
+required-features = ["std"]
 
 [[test]]
-name = "switched_quadratic_read"
-required-features = ["cert-euler"]
+name = "sampling"
+required-features = ["std"]
 
 [[test]]
-name = "two_bath_covariance"
-required-features = ["cert-circuit"]
+name = "series"
+required-features = ["std"]
 
 [[test]]
-name = "whitney_patch_chain"
-required-features = ["cert-whitney"]
+name = "sixth_moment"
+required-features = ["std"]
 
 [[test]]
-name = "whitney_patch_curl"
-required-features = ["cert-whitney"]
+name = "steady_drive_response"
+required-features = ["std"]
 
 [[test]]
-name = "whitney_patch_graph"
-required-features = ["cert-whitney"]
+name = "tetrahedron_motion"
+required-features = ["std"]
 
 [[test]]
-name = "whitney_patch_graph_cuts"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "whitney_patch_graph_trees"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "whitney_patch_tree"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "whitney_patch_tree_cuts"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "whitney_remesh"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "whitney_remesh_period"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "whitney_remesh_scalar"
-required-features = ["cert-whitney"]
-
-[[test]]
-name = "work_curl"
-required-features = ["cert-curl"]
+name = "transfer_solve_budget"
+required-features = ["std"]

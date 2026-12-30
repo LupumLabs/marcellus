@@ -1,0 +1,53 @@
+= SYNTH-12 frame-energy FiLM representation arm
+
+This directory defines the matched WGPU arm for keeping known frame energy
+separate from the stochastic latent. It is identical to the successful
+uncentered
+`synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4`
+arm except for experiment identity, replacing concatenative `frame_energy` with
+`frame_energy_film`, and the representation-implied decoder input width
+`18 -> 16`. The bounded latent-skip head, correction objective, gain cap,
+ordinary fine-detail loss, optimizer, data, seed, 384-window denominator, and
+1152-step horizon remain fixed.
+
+The FiLM projection is zero-initialized, so the decoder begins as a latent-only
+mapping while the energy features remain available through a separate bounded
+modulation path. The arm is supported if it preserves or improves surviving
+fine detail, reconstruction, active rank, spectral and energy tracking, and
+SI-SNR while making the stochastic latent less responsible for known acoustic
+energy. It is rejected if the representation change regresses those matched
+quality metrics or leaves no learned conditioning effect.
+
+Run from the repository root with:
+
+----
+open -a Terminal ./experiments/synth12-fine-detail-head-bounded-latent-skip-frame-energy-film-correction1-mlp3232-gain025-lr3e4/run.command
+----
+
+Heavy checkpoints, reports, logs, and WAVs are written outside the repository to
+`$HELENA_RUN_ROOT/synth12-fine-detail-head-bounded-latent-skip-frame-energy-film-correction1-mlp3232-gain025-lr3e4`.
+`HELENA_RUN_ROOT` defaults to `${HELENA_RUNS:-./helena-runs}`. The launcher atomically
+claims the run directory, refuses concurrent or repeated runs, and records a
+failed exit status for incomplete runs.
+
+If training fails after publishing a best checkpoint, `evaluate-best.command`
+runs the same active-rank and reconstruction diagnostics without representing
+training as complete. It requires the terminal training-failure marker and
+rejects completed or still-active runs before taking a persistent atomic claim.
+A failed attempt remains claimed so partial evidence cannot be overwritten
+without deliberate cleanup.
+
+The completed run's recipe and config hashes are pinned in
+`evaluate-projection.command`. It reruns reconstruction against the best
+step-1152 checkpoint and publishes only after all six pairs contain finite
+two-sided latent-skip projection, weight-only, temporally centered weight-only,
+and bias-only attribution. Do not reuse the baseline's evaluator because this
+arm has a different parameter layout. Completed evidence and the rejection
+decision are recorded in `RESULT.adoc`.
+
+`evaluate-film.command` is a distinct post-decision diagnostic publication
+boundary. It reuses the same pinned checkpoint, recipe, config, corpus digests,
+384-window denominator, and six exported pairs, while requiring complete FiLM
+identity-ablation, zero-feature, feature-effect, and bounded modulation metrics
+before publication. Its claim, log, reconstruction directory, report, and
+completion marker do not overwrite the earlier projection evidence.

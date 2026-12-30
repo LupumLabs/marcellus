@@ -24,7 +24,7 @@ def equationValue (leftLaplacian rightLaplacian : Slice I32)
 
 private theorem run_row_dot (laplacian : Slice I32) (witness : Slice I64)
     (shape : laplacian.length = witness.length) (width : witness.length ≤ 16) :
-    ∃ n : I128, MaxContactHeatSource.work_curl.kernel.dot laplacian 0#usize 1#usize witness = ok n ∧
+    ∃ n : I128, MaxContactHeatSource.strided.dot laplacian 0#usize 1#usize witness = ok n ∧
       n.val = rowDot laplacian witness ∧ n.val.natAbs ≤ 2 ^ 100 := by
   have wide : witness.length ≤ 64 := width.trans (by decide)
   have addresses (i : Nat) (hi : i < witness.length) :

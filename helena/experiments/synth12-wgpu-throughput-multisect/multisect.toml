@@ -1,0 +1,58 @@
+schema_version = 2
+
+[workload]
+type = "train_vae"
+backend = "wgpu"
+audio = [
+  { path = "../../corpus/000000.flac", sha256 = "sha256:1c0ff58dd0fe7864250d2cb0e8d71eef399a10141c473fb930b2d20e4ae1c9eb" },
+  { path = "../../corpus/000001.flac", sha256 = "sha256:808dc902cce2340106ec5baac9bf041b1e2edad5299eaf6564ddeeadfe1109cf" },
+  { path = "../../corpus/000002.flac", sha256 = "sha256:7dac2a1e8b8dfb2bdfca0dabce25a9f5cd1ebfdf64ee0cec12489c0b7b51c58d" },
+]
+windows = 16
+steps = 8
+warmup_steps = 3
+
+[[cases]]
+id = "concat_variation"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-bounded-latent-skip-frame-energy-variation005-correction1-mlp3232-gain025-lr3e4/vae.toml"
+
+[[cases]]
+id = "concat"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/vae.toml"
+
+[[cases]]
+id = "input_film"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-bounded-latent-skip-frame-energy-film-correction1-mlp3232-gain025-lr3e4/vae.toml"
+
+[[cases]]
+id = "body_film"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-bounded-latent-skip-frame-energy-body-film-correction1-mlp3232-gain025-lr3e4/vae.toml"
+
+[[cases]]
+id = "bias_free_skip"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-bias-free-bounded-latent-skip-correction1-mlp3232-gain025-lr3e4/vae.toml"
+
+[[cases]]
+id = "identity_skip"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-identity-latent-skip-mlp3232-lr3e4/vae.toml"
+
+[[cases]]
+id = "latent_skip"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-latent-skip-mlp3232-lr3e4/vae.toml"
+
+[[cases]]
+id = "body_head"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-body-mlp3232-lr3e4/vae.toml"
+
+[[cases]]
+id = "plain_head"
+experiment_config = "experiment.toml"
+vae_config = "../synth12-fine-detail-head-mlp3232-lr3e4/vae.toml"

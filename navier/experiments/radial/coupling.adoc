@@ -1,0 +1,163 @@
+= Disjoint radial coupling experiment
+:revdate: 2026-09-28
+:stem: latexmath
+
+The radial coupling experiment partitions one liquid domain at a fixed computational
+interface. It measures whether changing that interface converges toward the
+same declared radial diffusion problem. It changes no production Rust API,
+material law or dependency. There is no axial projection or fluid momentum
+model in this experiment.
+
+[source,sh]
+----
+python3 -B -m unittest discover -s experiments/radial -p 'test_coupling.py' -v
+python3 -B experiments/radial/run_coupling.py /path/to/new-output-directory
+----
+
+== Ownership and geometry
+
+The physical liquid occupies `[a,B]`. The local owner retains `[a,b]`; the
+exterior owner retains `[b,B]`, where `b` is fixed and `1 < b < B`. Both owners
+must have at least one cell. Their immutable partitions meet at exactly the
+same face and their combined count is at most 4,096. Bath data applies only at
+`B`. The local model has no artificial bath at `b`.
+
+Solid stock determines `a^3=3 epsilon S`. Local cells use the volume-coordinate
+geometry of link:shells.adoc[the moving-shell experiment], with `b` as their
+outer radius. Exterior physical faces and capacities remain fixed as stock
+falls. The shared geometry joins neighboring harmonic shell moments through
+positive half-cell resistances, including both sides of `b`. There is no
+additional interface resistance or interface reservoir. Every cell owns its
+actual volume once.
+
+`coupling.State` binds separate immutable local and exterior amount tuples to
+one admitted model and stock. All amounts must lie in `[0,V_i]`. Signed
+cumulative physical exchange is part of the global material ledger. Signed
+cumulative interface exchange is an audit receipt, not a material account.
+
+== Shared transfer and accepted steps
+
+With outward transfer positive, the intended owner balances are
+
+[source,text]
+----
+S' = -R
+N_local' = R - F_b
+N_exterior' = F_b - F_B
+E_B' = F_B
+----
+
+In particular, `R` is not deposited into the exterior. Some release remains
+in local liquid. The integrated transfer at `b` is computed once and used
+with opposite signs by the two neighboring cells. It may be negative; a more
+concentrated exterior can replenish the local liquid.
+
+One implicit tridiagonal solve spans both owners. The shared shell operator
+retains finite intrinsic kinetics, relative inner transfer, moving local-face
+sweep and the saturation-deficit solve. Local exposed volumes are
+`epsilon (1-x_i) (S_old-S_new)`; the interface and every exterior face have
+zero sweep. Geometry and transfers are evaluated at each bounded stock trial.
+The accepted kinetic transfer is relative to the retreating sphere; its
+laboratory diffusive part and swept part are reported separately.
+
+Acceptance checks every cell balance, the stock and kinetic residuals, the
+encoded whole-state ledger and both encoded owner ledgers. Owner checks use
+actual changes in stored cumulative receipts. A transfer lost when added to
+a large receipt therefore cannot silently pass because its ideal unrounded
+value was used in the audit. All accepted states validate their amounts against
+the new capacities. Failure leaves the prior immutable state intact, retaining
+work already charged. Every tridiagonal solve charges the combined cell count,
+including complementary deficit solves and rejected stock trials. The existing
+32-iteration root bound, radius floor and total cell-solve budget remain in force.
+
+These are numerical admissions with residual tolerances. They do not prove
+existence or uniqueness of the implicit nonlinear root, unconditional floating
+positivity, or a continuum error bound. No concentration clipping is applied.
+
+== Comparison meaning
+
+The runner holds `B=5`, `epsilon=0.2`, `kappa=1` and the physical initial field
+fixed while varying `b` over `1.5,2,3`. It uses 16, 32 and 64 total cells, both
+closed and concentration-controlled physical boundaries, and three preparations.
+A preparation is an explicit 128-cell physical field. The 256-cell reference
+splits those cells without changing their piecewise-constant initial field.
+Coarse initial states use the existing exact stored-word amount projection;
+its retained amounts, projection rounding errors and initial encoding discrepancy
+are recorded. A computational cut must coincide with a preparation face.
+
+The independently implemented anchored moving reference remains unchanged.
+The observation wrapper uses its actual `coupled_step` and work budget; tests
+compare its release, exchange, ledger and solve counts with `moving.evolve`.
+The runner records original and projected reference histories separately.
+Signed preparation and dynamic discrepancies must sum to the total discrepancy,
+for both release and fixed-window amounts. Each coarse preparation is identical
+across computational interfaces at a given cell count.
+
+Observations comprise cumulative release, time-bin release rate and physical
+window amounts on `[0.5,1.5]`, `[1.5,2]` and `[2,5]`. Windows are fixed across
+all runs and cover the admitted liquid domain as `a` retreats. A cut through a
+cell uses that scheme's piecewise-constant reconstructed concentration. This
+observation is reproducible but has reconstruction error; it is not an H1 field
+or the continuous reconstruction required by the continuous-interface reconstruction premise.
+
+The report separates coupled time changes (256 versus 512 steps), reference
+time changes and reference spatial changes (128 versus 256 cells), and records
+artificial-interface sensitivity. Source hashes bind every radial Python input
+through the run. The status `diagnostics_passed` means the numerical admissions
+and report consistency checks passed. Refinement discrepancies are observations,
+not certified error bounds, matched-accuracy speedups or material validation.
+
+== First comparison, 2026-09-28
+
+The 54 spatial/interface cases each have a companion time refinement.
+The table reports maximum measured discrepancies across six bath/preparation
+studies and all eight observation times, relative to the 128-cell, 512-step
+reference for the same physical initial field. All quantities are nondimensional.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Total cells |Release discrepancy |Window amount discrepancy |Interface release spread |Interface window spread
+|16 |`1.963e-3` |`1.866e-1` |`8.808e-5` |`8.538e-4`
+|32 |`4.655e-4` |`3.746e-2` |`4.076e-5` |`4.449e-4`
+|64 |`9.461e-5` |`7.058e-3` |`1.887e-5` |`2.090e-4`
+|===
+
+The reference itself changes by up to `3.118e-5` in release and `2.443e-3`
+in a window under time refinement, and by `1.370e-5` and `1.843e-3` under
+spatial refinement. Those uncertainties prohibit treating the finer reference
+as exact. The largest window discrepancy comes from the outer physical bath
+front in the initially empty controlled-bath case, while release samples the
+sphere's much more distant neighborhood. Thus a good release trace alone is
+insufficient evidence for a good liquid field.
+
+All measured fields remained in `[0,1]`. The maximum whole-trajectory ledger
+residual was below `1.2e-12`; the largest owner residual L1 sum was below
+`1.2e-12` locally and `1.6e-13` in the exterior. This supplies reproducible
+refinement evidence for the declared radial problem, including diminishing
+sensitivity to the artificial interface. It does not establish an order theorem
+or an application acceptance tolerance. Full source-bound histories are retained
+under `.helen/integrations/navier-radial-coupling-20260928` in the working checkout.
+
+== Mathematical boundary
+
+Minerva-backed `MovingRadial.advance_total` already proves exact-real total
+conservation for balanced signed face incidence. Its scope includes a combined
+radial chain of these accounts when that chain's balance premises hold. It does
+not prove this Python implementation, its geometry encoding, concentration range
+or approximation to a moving PDE. The native handoff arithmetic proofs remain a
+separate stored-word boundary.
+
+The disjoint ownership design provides a clear ownership contract. Its passive
+weighted-port counterexample also shows why a conservative dissipative coupling
+need not preserve nonnegative concentrations. Physical graph neighbors and
+positive conductances matter; an arbitrary averaged feedback port is not an
+adequate replacement.
+
+Theorem D4 compares existing range-preserving solutions and a sufficiently
+regular candidate reconstruction. It requires residual and initial-error bounds;
+ordinary shell-constant output is not directly admissible. Its deliberately
+pessimistic constants do not currently provide a useful release tolerance at
+the working radius and horizon. A sharper output estimate or validated numerical
+bound remains necessary before choosing a production shell count or handoff
+policy. Mapping spherical near-field memory into an axial model additionally
+requires declared channel geometry, source support and transverse projection.

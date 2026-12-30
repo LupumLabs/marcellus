@@ -5,6 +5,7 @@
 //! rounding. `ops` counts the rational operations, which the precharged work
 //! bound must dominate. The only rounding is [`sqrt_upper`], outward.
 
+use navier_rounding::Divisor;
 use num_bigint::{BigInt, BigUint, Sign};
 use num_rational::BigRational;
 
@@ -115,49 +116,12 @@ pub(super) fn sqrt_upper(value: &Rational) -> Rational {
 }
 
 /// The least binary64 word `>=` the rational, or infinity; diagnostics and
-/// export only. A shifted integer quotient seeds it; exact comparison settles it.
+/// export only.
 pub(super) fn upper_f64(value: &Rational) -> f64 {
-    let (numerator, denominator) = (value.numer(), value.denom());
-    let shift = 60_i64 - (numerator.bits() as i64 - denominator.bits() as i64);
-    let scaled = if shift >= 0 {
-        (numerator << shift as usize) / denominator
-    } else {
-        numerator / (denominator << (-shift) as usize)
-    };
-    let (sign, digits) = scaled.to_u64_digits();
-    let lead = digits.first().copied().unwrap_or(0) as f64;
-    let lead = if sign == Sign::Minus { -lead } else { lead };
-    if shift > 1200 {
-        // |value| < 2^-1139: the least positive word, or zero above a negative.
-        return if sign == Sign::Minus {
-            0.0
-        } else {
-            f64::from_bits(1)
-        };
-    }
-    if shift < -1100 {
-        // |value| > 2^1159: beyond every finite word.
-        return if sign == Sign::Minus {
-            f64::MIN
-        } else {
-            f64::INFINITY
-        };
-    }
-    let half = shift / 2;
-    let mut estimate = lead * 2f64.powi(-half as i32) * 2f64.powi(-(shift - half) as i32);
-    while let Some(exact) = word(estimate.to_bits()) {
-        if &exact >= value {
-            break;
-        }
-        estimate = estimate.next_up();
-    }
-    while let Some(exact) = word(estimate.next_down().to_bits()) {
-        if &exact < value {
-            break;
-        }
-        estimate = estimate.next_down();
-    }
-    estimate
+    Divisor::new(value.denom().magnitude())
+        .expect("nonzero rational denominator")
+        .bounds(value.numer(), 0)
+        .1
 }
 
 /// The checked operation context of one assessment.

@@ -15,34 +15,34 @@ set_option maxRecDepth 2048
 namespace MaxCurlBudgetSource
 
 /-- [max::curl_budget::kernel::Metric]
-    Source: 'src/curl_budget/kernel.rs', lines 7:0-11:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 4:0-8:1 -/
 structure curl_budget.kernel.Metric where
   coefficients : Slice Std.I32
   weights : Slice Std.U32
   denominator : Std.U32
 
 /-- [max::curl_budget::kernel::Threshold]
-    Source: 'src/curl_budget/kernel.rs', lines 13:0-16:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 10:0-13:1 -/
 structure curl_budget.kernel.Threshold where
   numerator : Std.U32
   denominator : Std.U32
 
 /-- [max::curl_budget::kernel::Primal]
-    Source: 'src/curl_budget/kernel.rs', lines 18:0-22:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 15:0-19:1 -/
 structure curl_budget.kernel.Primal where
   edge_numerators : Slice Std.I64
   denominator : Std.U32
   curl_numerators : Slice Std.I32
 
 /-- [max::curl_budget::kernel::Adjoint]
-    Source: 'src/curl_budget/kernel.rs', lines 24:0-28:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 21:0-25:1 -/
 structure curl_budget.kernel.Adjoint where
   lift : Slice Std.I64
   curl_image : Slice Std.I32
   work_multipliers : Slice Std.I64
 
 /-- [max::curl_budget::kernel::BudgetPrimalFailure]
-    Source: 'src/curl_budget/kernel.rs', lines 30:0-35:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 27:0-32:1 -/
 @[discriminant isize]
 inductive curl_budget.kernel.BudgetPrimalFailure where
 | Work : Std.Usize → curl_budget.kernel.BudgetPrimalFailure
@@ -51,7 +51,7 @@ inductive curl_budget.kernel.BudgetPrimalFailure where
 | OverBudget : curl_budget.kernel.BudgetPrimalFailure
 
 /-- [max::curl_budget::kernel::BudgetAdjointFailure]
-    Source: 'src/curl_budget/kernel.rs', lines 37:0-43:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 34:0-40:1 -/
 @[discriminant isize]
 inductive curl_budget.kernel.BudgetAdjointFailure where
 | Curl : Std.Usize → curl_budget.kernel.BudgetAdjointFailure
@@ -61,7 +61,7 @@ inductive curl_budget.kernel.BudgetAdjointFailure where
 | DoesNotExclude : curl_budget.kernel.BudgetAdjointFailure
 
 /-- [max::curl_budget::kernel::metric_dot]: loop body 0:
-    Source: 'src/curl_budget/kernel.rs', lines 55:4-58:5 -/
+    Source: 'src/curl_budget/kernel.rs', lines 52:4-55:5 -/
 @[rust_loop_body]
 def curl_budget.kernel.metric_dot_loop.body
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
@@ -88,7 +88,7 @@ def curl_budget.kernel.metric_dot_loop.body
   else ok (done total)
 
 /-- [max::curl_budget::kernel::metric_dot]: loop 0:
-    Source: 'src/curl_budget/kernel.rs', lines 55:4-58:5 -/
+    Source: 'src/curl_budget/kernel.rs', lines 52:4-55:5 -/
 @[rust_loop]
 def curl_budget.kernel.metric_dot_loop
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
@@ -102,7 +102,7 @@ def curl_budget.kernel.metric_dot_loop
     (total, i)
 
 /-- [max::curl_budget::kernel::metric_dot]:
-    Source: 'src/curl_budget/kernel.rs', lines 45:0-60:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 42:0-57:1 -/
 @[reducible]
 def curl_budget.kernel.metric_dot
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
@@ -112,10 +112,10 @@ def curl_budget.kernel.metric_dot
   curl_budget.kernel.metric_dot_loop coefficients start stride weights image
     0#i128 0#usize
 
-/-- [max::work_curl::kernel::dot]: loop body 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop body 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop_body]
-def work_curl.kernel.dot_loop.body
+def strided.dot_loop.body
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result (ControlFlow (Std.I128 × Std.Usize) Std.I128)
@@ -135,31 +135,31 @@ def work_curl.kernel.dot_loop.body
     ok (cont (total1, i8))
   else ok (done total)
 
-/-- [max::work_curl::kernel::dot]: loop 0:
-    Source: 'src/work_curl/kernel.rs', lines 18:4-22:5 -/
+/-- [max::strided::dot]: loop 0:
+    Source: 'src/strided.rs', lines 6:4-10:5 -/
 @[rust_loop]
-def work_curl.kernel.dot_loop
+def strided.dot_loop
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) (total : Std.I128) (i : Std.Usize) :
   Result Std.I128
   := do
   loop
-    (fun (total1, i1) => work_curl.kernel.dot_loop.body coefficients start
-      stride weights total1 i1)
+    (fun (total1, i1) => strided.dot_loop.body coefficients start stride
+      weights total1 i1)
     (total, i)
 
-/-- [max::work_curl::kernel::dot]:
-    Source: 'src/work_curl/kernel.rs', lines 13:0-24:1 -/
+/-- [max::strided::dot]:
+    Source: 'src/strided.rs', lines 1:0-12:1 -/
 @[reducible]
-def work_curl.kernel.dot
+def strided.dot
   (coefficients : Slice Std.I32) (start : Std.Usize) (stride : Std.Usize)
   (weights : Slice Std.I64) :
   Result Std.I128
   := do
-  work_curl.kernel.dot_loop coefficients start stride weights 0#i128 0#usize
+  strided.dot_loop coefficients start stride weights 0#i128 0#usize
 
 /-- [max::work_curl::kernel::first_primal_mismatch]: loop body 0:
-    Source: 'src/work_curl/kernel.rs', lines 34:4-42:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 22:4-30:1 -/
 @[rust_loop_body]
 def work_curl.kernel.first_primal_mismatch_loop.body
   (columns : Std.Usize) (coefficients : Slice Std.I32) (rhs : Slice Std.I32)
@@ -170,7 +170,7 @@ def work_curl.kernel.first_primal_mismatch_loop.body
   if row < i
   then
     let i1 ← row * columns
-    let lhs ← work_curl.kernel.dot coefficients i1 1#usize numerators
+    let lhs ← strided.dot coefficients i1 1#usize numerators
     let i2 ← Slice.index_usize rhs row
     let i3 ← lift (IScalar.cast .I128 i2)
     let i4 ← lift (UScalar.hcast .I128 denominator)
@@ -182,7 +182,7 @@ def work_curl.kernel.first_primal_mismatch_loop.body
   else ok (done none)
 
 /-- [max::work_curl::kernel::first_primal_mismatch]: loop 0:
-    Source: 'src/work_curl/kernel.rs', lines 34:4-42:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 22:4-30:1 -/
 @[rust_loop]
 def work_curl.kernel.first_primal_mismatch_loop
   (columns : Std.Usize) (coefficients : Slice Std.I32) (rhs : Slice Std.I32)
@@ -195,7 +195,7 @@ def work_curl.kernel.first_primal_mismatch_loop
     row
 
 /-- [max::work_curl::kernel::first_primal_mismatch]:
-    Source: 'src/work_curl/kernel.rs', lines 26:0-42:1 -/
+    Source: 'src/work_curl/kernel.rs', lines 14:0-30:1 -/
 @[reducible]
 def work_curl.kernel.first_primal_mismatch
   (columns : Std.Usize) (coefficients : Slice Std.I32) (rhs : Slice Std.I32)
@@ -206,7 +206,7 @@ def work_curl.kernel.first_primal_mismatch
     numerators denominator 0#usize
 
 /-- [max::curl_budget::kernel::first_image_mismatch]:
-    Source: 'src/curl_budget/kernel.rs', lines 62:0-69:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 59:0-66:1 -/
 def curl_budget.kernel.first_image_mismatch
   (columns : Std.Usize) (coefficients : Slice Std.I32)
   (numerators : Slice Std.I64) (image : Slice Std.I32) :
@@ -216,7 +216,7 @@ def curl_budget.kernel.first_image_mismatch
     1#u64
 
 /-- [max::curl_budget::kernel::first_unbalanced_column]: loop body 0:
-    Source: 'src/curl_budget/kernel.rs', lines 80:4-89:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 77:4-86:1 -/
 @[rust_loop_body]
 def curl_budget.kernel.first_unbalanced_column_loop.body
   (columns : Std.Usize) (work_coefficients : Slice Std.I32)
@@ -229,7 +229,7 @@ def curl_budget.kernel.first_unbalanced_column_loop.body
     let lhs ←
       curl_budget.kernel.metric_dot curl_coefficients column columns weights
         image
-    let rhs ← work_curl.kernel.dot work_coefficients column columns multipliers
+    let rhs ← strided.dot work_coefficients column columns multipliers
     if lhs != rhs
     then ok (done (some column))
     else let column1 ← column + 1#usize
@@ -237,7 +237,7 @@ def curl_budget.kernel.first_unbalanced_column_loop.body
   else ok (done none)
 
 /-- [max::curl_budget::kernel::first_unbalanced_column]: loop 0:
-    Source: 'src/curl_budget/kernel.rs', lines 80:4-89:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 77:4-86:1 -/
 @[rust_loop]
 def curl_budget.kernel.first_unbalanced_column_loop
   (columns : Std.Usize) (work_coefficients : Slice Std.I32)
@@ -252,7 +252,7 @@ def curl_budget.kernel.first_unbalanced_column_loop
     column
 
 /-- [max::curl_budget::kernel::first_unbalanced_column]:
-    Source: 'src/curl_budget/kernel.rs', lines 71:0-89:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 68:0-86:1 -/
 @[reducible]
 def curl_budget.kernel.first_unbalanced_column
   (columns : Std.Usize) (work_coefficients : Slice Std.I32)
@@ -264,7 +264,7 @@ def curl_budget.kernel.first_unbalanced_column
     curl_coefficients weights image multipliers 0#usize
 
 /-- [max::curl_budget::kernel::scaled_product]:
-    Source: 'src/curl_budget/kernel.rs', lines 91:0-98:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 88:0-95:1 -/
 def curl_budget.kernel.scaled_product
   (left : Std.I128) (right : Std.I128) (scale : Std.U32) :
   Result (Option Std.I128)
@@ -283,7 +283,7 @@ structure work_curl.WorkCurlRows where
   rhs : Slice Std.I32
 
 /-- [max::curl_budget::kernel::primal_failure]:
-    Source: 'src/curl_budget/kernel.rs', lines 100:0-138:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 97:0-135:1 -/
 def curl_budget.kernel.primal_failure
   (columns : Std.Usize) (work : work_curl.WorkCurlRows)
   (metric : curl_budget.kernel.Metric) (witness : curl_budget.kernel.Primal)
@@ -325,7 +325,7 @@ def curl_budget.kernel.primal_failure
   | some row => ok (some (curl_budget.kernel.BudgetPrimalFailure.Work row))
 
 /-- [max::curl_budget::kernel::adjoint_failure]:
-    Source: 'src/curl_budget/kernel.rs', lines 140:0-173:1 -/
+    Source: 'src/curl_budget/kernel.rs', lines 137:0-170:1 -/
 def curl_budget.kernel.adjoint_failure
   (columns : Std.Usize) (work : work_curl.WorkCurlRows)
   (metric : curl_budget.kernel.Metric) (witness : curl_budget.kernel.Adjoint)
@@ -350,8 +350,7 @@ def curl_budget.kernel.adjoint_failure
       then ok (some curl_budget.kernel.BudgetAdjointFailure.ZeroEnergy)
       else
         let pairing ←
-          work_curl.kernel.dot work.rhs 0#usize 1#usize
-            witness.work_multipliers
+          strided.dot work.rhs 0#usize 1#usize witness.work_multipliers
         let lhs ←
           curl_budget.kernel.scaled_product pairing pairing budget.denominator
         let i ← lift (UScalar.hcast .I128 metric.denominator)

@@ -2,8 +2,9 @@
 
 use std::num::NonZeroU64;
 
-use max::{
-    Axis, RigidMotionChart, RigidMotionError, RigidMotionProbe, RigidMotionRow, RigidMotionSample,
+use max::Axis;
+use max::mesh::{
+    RigidMotionChart, RigidMotionError, RigidMotionProbe, RigidMotionRow, RigidMotionSample,
     RigidMotionTerm, RigidMotionTransfer,
 };
 

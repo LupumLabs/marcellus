@@ -1,0 +1,230 @@
+= helena — Documentation Index
+:toc: left
+:toclevels: 2
+:icons: font
+
+The map to every design document in *helena*, a latent data-to-waveform
+generation platform. Start here, then follow the pointer to the document that
+owns the detail.
+
+== The five documents
+
+[cols="1,2,3",options="header"]
+|===
+|Document |Role |Read it when
+
+|link:docs/PRD.adoc[`docs/PRD.adoc`]
+|*Product source of truth.* Vision, use cases, requirements (FR/NFR), component
+contracts, losses, evaluation, milestones, open questions.
+|You need the *why* or the authoritative requirement behind a slice.
+
+|link:docs/target_arch/refoundation.adoc[`docs/target_arch/refoundation.adoc`]
+|*Architecture source of truth.* The type-contract design the workspace is
+built on (2026-07-04): the axes the types carry, the seams, the streaming law,
+provenance, the crate topology, and what stays value-level.
+|You need to know *how the workspace is shaped* and which bug classes are
+unrepresentable by design.
+
+|link:todos.adoc[`todos.adoc`]
+|*Engineering backlog.* Every slice grouped by epic (`TOPIC~N`) into stories
+(`TOPIC-N`), each citing the PRD requirement and the crate/module that owns it,
+plus the current focus and decision-gated work.
+|You need the *what next*, the status of a story, or the recommended next slice.
+
+|link:docs/lit-review/[`docs/lit-review/`]
+|*Research briefs.* Self-contained external-agent prompts and their returned
+findings, on questions that gate architecture decisions.
+|You need the *evidence* behind a gated `GEN`/`EVAL`/`SYNTH` decision.
+
+|*This file* (`DOCS.adoc`)
+|*Index.* The map you are reading.
+|You are lost.
+|===
+
+NOTE: `docs/target_arch/` also holds the earlier decision-grade cross-crate
+notes —
+link:docs/target_arch/conditional-generator.adoc[`conditional-generator.adoc`]
+(what to train on the §16.4 baseline posture),
+link:docs/target_arch/evaluation-trustworthiness.adoc[`evaluation-trustworthiness.adoc`]
+(how to know it worked), and
+link:docs/target_arch/source-conditioning.adoc[`source-conditioning.adoc`]
+(the source-data capability chain) — plus per-module `mod.adoc` design notes
+throughout the crates. For a module without one, that crate's rustdoc is its
+authoritative design note.
+
+link:docs/target_arch/control-evolution.adoc[Clocked control evolution] records
+the Navier-inspired direction for scheduled trajectories, complete decoder
+continuation, source-backed integer admission, and observable dynamic response.
+Its link:docs/control-evolution-progress.adoc[progress log] owns this work's
+implementation and verification status.
+
+link:docs/target_arch/expressive-control.adoc[Expressive control from observed history]
+describes matched intervention experiments, receipt-based composition, and the
+evidence needed to qualify a playable gesture.
+
+== Crate map
+
+Nine crates in a strict dependency layering (the refoundation topology).
+`helena` is the core vocabulary every other crate speaks: domain types
+carrying the system's axes (latent kind, time base, causality, lifecycle,
+provenance), the component seams, and the conformance laws. `helena-dsp` and
+`helena-io` are the two shared-vocabulary satellites: one spectral definition
+for training losses and evaluation metrics, one durability idiom for the
+effectful rim. Nothing in core or dsp touches a backend, a device, or the
+filesystem.
+
+[source,text]
+----
+                 helena ─────────────┐   core: time/signal/latent/seams/stream/
+              ┌────┼─────────┐       │         plan/laws/provenance/probe/config/
+              │    │         │       │         manifest/artifact/diffusion/eval
+        helena-dsp │   helena-io     │
+         (spectral │  (durability    │   dsp:  FrameSpec/hann/DFT bases/ladder
+          halves:  │   rim: atomic,  │         (features: burn = differentiable,
+          burn|fft)│   bounded,      │          fft = fast half)
+              │    │   staged)       │
+        ┌─────┴────┼────┬────────────┤
+   helena-model helena-data     helena-eval    model: Burn Modules, CausalStack,
+        │          │                 │                keyed weights, VAE/U-Net
+        ├────┬─────┘                 │         data:  ingest/audio/codec/encoders
+        │    │                       │         eval:  spectral (fft), synth
+   helena-train  helena-infer ───────┘                acceptance, FidelityProfile
+        │            │
+        └─────┬──────┘               train: Trainer/TrainStep, LossTerms,
+              │                             objectives, checkpoints, inspect
+         helena-cli                  infer: posture compositions, VaeCodec
+                                            (offline + streaming), latent ops,
+                                            stamped artifacts, wav export
+                                     cli:   the user trust boundary
+----
+
+[cols="1,3,2",options="header"]
+|===
+|Crate |Responsibility |Key modules
+
+|`helena`
+|The core vocabulary: domain types, seams, laws (PRD §9, §13; refoundation).
+Backend-agnostic, serde-friendly, fingerprintable.
+|`time`, `signal`, `tensor`, `latent`, `seams`, `stream`, `plan`, `laws`,
+`provenance`, `probe`, `latent_norm`, `diffusion`, `eval`, `stats`, `config`,
+`manifest`, `artifact`, `error`
+
+|`helena-dsp`
+|One spectral vocabulary (A8): framing, windows, DFT bases, the
+multi-resolution ladder — with a differentiable matmul half (`burn`) and a
+fast FFT half (`fft`) sharing the same host definitions.
+|`frame`, `window`, `dft`, `ladder`, `diff`, `fft`
+
+|`helena-io`
+|The rim's durability vocabulary (A7): atomic writes, bounded reads, staged
+two-phase commits, path guards.
+|`atomic`, `bounded`, `staged`, `path`
+
+|`helena-data`
+|Dataset ingestion, audio preprocessing, source encoders, the analytic PCM
+codec, latent caching (PRD §11.1–§11.3).
+|`manifest`, `source`, `audio`, `codec`, `encoders`, `profile`, `cache`
+
+|`helena-model`
+|Neural architectures with Burn `Module`s and runtime device selection,
+the `CausalStack` streaming combinator with branded caches, keyed
+exact-coverage weights (PRD §11.4).
+|`causal`, `vae`, `noiseband`, `denoiser`, `unet`, `sampler`, `mlp`,
+`weights`, `checkpoint`
+
+|`helena-train`
+|Training: the objective-blind `Trainer`/`TrainStep` loop, the `LossTerms`
+objective algebra, checkpoints, run inspection (PRD §11.4, §11.6, §12.2, §15).
+|`trainer`, `objective`, `training`, `diffusion`, `vae`, `mrstft`,
+`checkpoint`, `inspect`, `metrics`, `dataset`, `runtime`, `active_rank`,
+`bakeoff`
+
+|`helena-infer`
+|Generation and output: posture compositions over the seams, the `VaeCodec`
+(offline and streaming under the core law), latent manipulation, stamped
+artifacts, export (PRD §11.5, §11.7).
+|`pipeline`, `vae`, `control`, `latent_ops`, `acceptance`,
+`baselines`, `wav`, `artifact`, `latent_export`, `normalization`
+
+|`helena-eval`
+|Objective evaluation carrying eval-only dependencies: the MR-STFT spectral
+distance (dsp `fft` half), synth-acceptance reducers, and the per-stratum
+`FidelityProfile` against `Probe` targets (PRD §16.2). Dependency-free
+metrics stay in `helena::eval`.
+|`spectral`, `synth`, `fidelity`
+
+|`helena-cli`
+|Command-line interface and user-facing trust boundary (PRD §11.7): parse
+raw, resolve once, never touch an unvalidated value.
+|`commands`, `audio`, `reports`
+|===
+
+== Pipeline at a glance
+
+The engine is a trained causal continuous-latent VAE whose latent is a live
+control surface (PRD §9.2, resolved 2026-06-30); the frozen-codec +
+diffusion-prior path is the §16.4 baseline backend. Both are compositions of
+the same seams:
+
+[source,text]
+----
+source data ──▶ SourceEncoder ──▶ Conditioning ──▶ LatentGenerator<K>
+                                                        │
+                                                   Latent<K>  (on a TimeBase)
+                                                        │
+                                          AudioDecoder<K> — offline decode, or
+                                          StreamingDecoder<K> — block-wise,
+                                          bit-exactly equal by the streaming law
+                                                        ▼
+                                                  Pcm / PcmBlock
+----
+
+The latent kind `K` (continuous vs tokens) is a *type parameter*: wiring a
+token generator to a continuous decoder does not compile. Streaming is a core
+contract: `helena::laws::streaming_matches_offline` is instantiated by the
+real `VaeCodec` (CPU) — block-wise output is bit-exactly the offline decode.
+
+== Research briefs
+
+Unchanged from the pre-refoundation index; see
+link:docs/lit-review/[`docs/lit-review/`] for the returned objective,
+backbone, scarce-data, trustworthy-evaluation, and RAVE-streaming briefs, and
+the unreturned codec-integration prompt (`AUDIO-3`). Their conclusions are
+folded into the settled-decisions list in
+link:docs/target_arch/refoundation.adoc[`refoundation.adoc`] and the epic
+notes in link:todos.adoc[`todos.adoc`].
+
+== Open decisions
+
+Tracked in link:todos.adoc#open[`todos.adoc` → Open decisions gating work].
+The architecture posture is *resolved* (2026-06-30: the trained causal VAE is
+the engine; streaming is a P0 hard constraint). The live questions remain the
+frozen-codec backend choice for the baseline path (`AUDIO-3`), the flagship
+demo modality, and interpretability-vs-quality priority. The live *research*
+pressure is `SYNTH-12` (decoder output energy under-responsive to the
+latent), now instrumented by `ReconstructionResponsiveness` and the
+per-stratum `FidelityProfile`.
+
+== Conventions
+
+* *Types carry axes, values carry numbers* (refoundation A1). Illegal states
+  are unrepresentable where the type system can carry them: latent kinds are
+  type parameters, clocks are `TimeBase` values checked at construction
+  joints, raw and validated documents are different types, provenance
+  fingerprints are typed and mintable only from the real inputs.
+* *Laws over convention* (A3). Contracts beyond the type system — streaming ≡
+  offline, codec roundtrips, fingerprint determinism, probe superposition —
+  are generic conformance functions in `helena::laws`, instantiated as tests
+  by every implementation.
+* *Total core, isolated effects* (A7). Core and dsp are I/O- and
+  device-free; the rim shares `helena-io`'s durability vocabulary.
+* *One reproducibility model* (A9). Randomness enters through owned,
+  seed-threaded sources; replay is a local property (both trainers now carry
+  bit-exact two-run reproducibility tests).
+* *Provenance* (A6, PRD NFR-010). Artifacts are constructed only through
+  stamps whose signatures demand every provenance field; sidecars carry
+  explicit schema versions; the training-determining recipe is a typed
+  projection.
+* *Review gate.* Slices pass `fmt` / `clippy --all-features -D warnings` /
+  `test --all-features` / `cargo doc -D warnings` and the `helen elenchus`
+  review/risk gate before commit.

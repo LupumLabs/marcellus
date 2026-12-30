@@ -1,0 +1,164 @@
+= `helena-data::codec` — the frozen waveform interface
+
+The boundary between the learned prior's latent target space and audible
+waveforms: the one component of the pipeline the generator does *not* learn. A
+codec owns the `Waveform <-> AudioLatent` map in both directions; the prior owns
+only the conditional distribution over latents. Today the single production codec
+is the analytic [`PcmCodec`] (`AUDIO-6`); the gated neural backend (`AUDIO-3`) is
+the live frontier, and the kind of latent a codec emits is the single value that
+selects the entire generator path.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why the codec boundary has the
+shape it has*. The module rustdoc (`mod.rs`) is the API-level "what". The
+[`AudioCodec`] *trait* is in the core (`helena::traits`); this module owns the
+*implementations* and the closed resolver. The cross-crate direction is
+link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`]
+(its `<<paths>>` table branches on exactly this module's `latent_kind`); the slice
+history is `todos.adoc` `AUDIO~1` (`AUDIO-6` landed, `AUDIO-3` gated) and the
+`<<open>>` decision `PRD §22 Q4`. Both returned generator briefs take *this*
+boundary as their shared premise:
+link:../../../../docs/lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[Part 1 — objective & gradient flow]
+("make the codec good first, then trust latent-space supervision") and
+link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[Part 2 — backbone & inference cost]
+("the frozen decoder is usually the cheap part").
+====
+
+== Frozen is the whole point, so there is no differentiable-decode seam
+
+The generator predicts compressed latents, not raw samples (PRD §9.2), and the
+codec stays *frozen* while the prior trains. Both briefs converge on the same
+gradient discipline and it is encoded structurally here: the waveform seams
+(`Clocked` + `AudioEncoder<K>` + `AudioDecoder<K>`, together the blanket
+`AudioCodec<K>`) expose `time_base` / `encode` / `decode` and *deliberately no
+differentiable decode*. Part 1's verdict is that the main objective must not
+depend on waveform-domain gradients pushed back through a frozen codec (for RVQ
+the token choice is non-differentiable; for a continuous decoder it is merely
+expensive and ill-conditioned), so the prior is supervised in latent or token
+space and the decoder is touched only at synthesis. A method that returned
+decoder gradients would invite the anti-pattern the briefs name; its absence
+makes the supported path the easy one. A late, small decoded-audio auxiliary loss
+(Part 1's one sanctioned exception) would wrap a codec at the *training* boundary,
+not widen this trait.
+
+The corollary the note must state plainly: *the codec is a hard upper bound on
+quality.* Part 1, "if the codec reconstruction is poor, no prior objective can
+recover details the codec cannot represent." So the codec is a capability
+boundary in the strict sense, and improving fidelity is a codec question
+(`AUDIO-3`) before it is ever a prior question.
+
+== The latent *kind* is the §22 Q4 gate, now in the type
+
+A codec's output flavor is the [`LatentKind`] type parameter `K` its seams are
+generic over (`Continuous` or `Tokens`), and that single axis selects the whole
+downstream stack per the target-arch `<<paths>>` table: `Continuous` takes
+standardized latent *diffusion* (v-prediction U-Net, `GEN-7`); `Tokens` takes a
+*masked-parallel* coarse-to-fine token model (`GEN-6`). Refoundation moved this
+from a runtime `latent_kind()` method to the type: a token generator wired to a
+continuous decoder is a compile error, not a runtime discovery, and the old
+single-codebook-RVQ-vs-discrete inference is gone (codebook count is a
+`TokenGrid` fact, not a kind). The open product decision (PRD §22 Q4, "default
+codec backend") still reduces to one technical question: *which kind does the
+production neural codec emit?* The objective and the backbone are no longer
+independently open; fixing the codec fixes them.
+
+[`PcmCodec`] is an `AudioCodec<Continuous>`, which is the structural reason the
+continuous path is the only one developable today: it has a real target
+contract, while the token path waits on a neural codec that emits
+`Latent<Tokens>`. The recommended default is also continuous (both briefs:
+convolution has the higher floor under scarce data, the path is the more
+export-friendly one for Burn/WGPU/Metal, and the forecast is less uncertain than
+the speech/music-evidenced RVQ path).
+
+== `PcmCodec` makes the contract testable before any neural codec exists
+
+The analytic baseline is not a placeholder to delete: it is the
+perfect-reconstruction *ceiling* (PRD §16.4) and it unblocks the entire continuous
+stack (trainer, sampler, checkpoint, the `helena train` / `generate` boundary)
+against a real `AudioCodec<Continuous>` with no neural dependency and without
+waiting on the §22 Q4 decision. It reframes a `Pcm` clip's interleaved samples
+into a `[rows, width]` `FrameSeq` (`width = frame_size × channels`), so `encode`
+and `decode` are *exact inverses* both ways (proptested — and instantiated as
+the core roundtrip law `codec_roundtrip_stable` at tolerance zero, for mono and
+stereo).
+
+The invariants are carried by the type, not by runtime convention:
+
+* The rate is a `SampleRate` (nonzero) and the channel count a closed
+  `ChannelLayout` (mono/stereo), so a zero rate — which would collapse the
+  cadence contract below — is unrepresentable. Construction is now *infallible*:
+  the interleaved row width `frame_size × channels` cannot overflow (a `u32`
+  frame size times 1 or 2), so even the old stride-overflow guard is gone.
+* The latent clock is `TimeBase::new(rate, frame_size)`: one latent row advances
+  `frame_size` audio frames, so `latent.duration ≡ pcm.duration` independent of
+  channel count. The `FrameSeq` payload width (`frame_size × channels`) and the
+  clock stride (`frame_size`) are deliberately distinct.
+* `decode` *enforces* row-width-equals-stride rather than silently truncating or
+  padding, failing closed with an `Error::Shape` carrying both shapes. (Rank-2-ness
+  and `dim ≥ 1` are already `FrameSeq`'s own invariants, so those re-checks are
+  gone.) A generator that emits the wrong latent width is a bug to surface.
+* `BuiltinCodec::latent_frame_rate()` (the `TimeBase`'s frames-per-second) and
+  [`BuiltinCodec::latent_dim`] expose the cadence and width a generator must
+  match. The *codec*, not the checkpoint, is the source of truth here: at
+  generation time there are no encoded target sidecars to read the frame rate or
+  `latent_dim` from, so the codec defines them and the `train` / `generate`
+  boundary sizes the latent canvas from the codec (PRD §13.2). The codec only
+  ever sees a finished latent, so pairing a generator that runs at the codec's
+  rate is the caller's contract.
+
+== `BuiltinCodec` closed, `AudioCodec` open
+
+The resolver is a *closed* enum over first-party codecs while the seam stays the
+*open* one, the same capability shape the workspace uses for generators
+(`BuiltinGenerator` over `helena::LatentGenerator`). The closed enum is the
+config trust boundary: `from_config` takes the *validated* `AudioCodecSpec`,
+rejects any unknown `extra` key (`reject_unknown_extra`), and checks the declared
+latent kind (a `KindTag`, parsed once) against the codec's actual output kind so
+a config can never claim a flavor its codec does not produce. The zero-rate
+guard is gone: the sample rate reaching `from_config` is a `SampleRate`, nonzero
+by construction. Secure-by-default config parsing lives on the closed side; the
+open seam is where the future neural `AUDIO-3` backend or an external codec plugs
+in without widening the first-party surface.
+
+== The gated neural codec (`AUDIO-3`) and what the briefs already pin about it
+
+The neural codec is the substantive frontier this note grounds. It is gated on
+§22 Q4, but the briefs constrain what each branch must satisfy, and helena's
+existing types already encode those constraints:
+
+* *Continuous branch.* The prior trains on a standardized latent space, so the
+  codec must come with per-dimension normalization statistics. `helena::LatentNormalization`
+  (`GEN-8`) already fits / applies / inverts them, and they belong *with the codec
+  artifact*, not the training script, because they *define the prior's target
+  space* (Part 1's reproducibility point: codec hash, stats hash, dataset-manifest
+  hash travel together). Normalization is a *separate* artifact from the codec, fit
+  over the codec's outputs, which is why it is `helena::latent_norm` and not a codec
+  method.
+* *Token branch.* The codec emits frame-aligned codebooks, which is exactly the
+  `Latent<Tokens>` / `TokenGrid` invariant in the core: at least one codebook and
+  equal frames across all of them. That alignment is the structural premise
+  SoundStorm-style models rely on (a frame's coarse and fine codes describe the
+  same instant, so per-level embeddings sum within a frame); a ragged grid is not
+  a representable token latent.
+
+What the codec does *not* decide is its own backend: that is the product decision,
+not a code slice. Until it is made, continuous is the buildable default and the
+token path is blocked on a codec that does not yet exist.
+
+== Boundaries
+
+* The codec owns the `Pcm <-> Latent<Continuous>` map and nothing else: not
+  normalization (`helena::latent_norm`, fit over codec outputs as a separate
+  artifact), not generation (the prior in `helena-model` / `helena-train`), not
+  caching (`helena-data::cache`).
+* `Pcm` and `Latent<K>` (on a `TimeBase`) are core (`helena`) boundary types, so
+  the codec, the prior, and the inference pipeline share one vocabulary and the
+  codec carries no backend dependency.
+
+== References
+
+* link:../../../../docs/target_arch/conditional-generator.adoc[`docs/target_arch/conditional-generator.adoc`] — the `<<paths>>` table branches on this module's latent *kind* (now the `LatentKind` type parameter); the codec backend is its one open product gate.
+* link:../../../../docs/lit-review/objective-gradient-flow-frozen-codec-conditional-prior.md[Part 1 — objective & gradient flow] and link:../../../../docs/lit-review/frozen-codec-conditional-priors-audio.md[Part 2 — backbone & inference cost] — both take the frozen codec as their premise (quality ceiling; the decoder is the cheap part).
+* PRD §9.2 (predict latents, not raw audio), §11.2, §13.2 (codec contract), §16.4 (reconstruction ceiling), §22 Q4 (the open gate); `todos.adoc` `AUDIO~1` (`AUDIO-6` done, `AUDIO-3` gated).
+* Consumers of the target space: link:../../../helena/src/diffusion/mod.adoc[`helena::diffusion`] (objective core) and the link:../../../helena-model/src/denoiser/mod.adoc[`Denoiser` seam] both assume a continuous latent canvas the codec defines.

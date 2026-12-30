@@ -4,7 +4,7 @@
 //! evidence (gap `0`) and one irrational-optimum radial instance closed to tight
 //! relative gap by the untrusted Chebyshev producer + exact `unit_sign` checker.
 
-use navier_core::{Verdict, WorkBudget, WorkUsage};
+use hce::{Verdict, WorkBudget, WorkUsage};
 
 use crate::checker::CertifiedBracket;
 use crate::model::{Point2, RatTerm, SlabModel};
@@ -471,7 +471,7 @@ pub fn run_one_cell_radial(
 mod tests {
     use super::*;
     use crate::checker::{DualArcCertificate, verify_dual_arc};
-    use navier_core::{Owner, PrepareError, Verdict};
+    use hce::{BuildError, Owner, PrepareError, Verdict};
 
     #[test]
     fn exact_benchmarks_close_zero_gap_brackets() {
@@ -561,11 +561,11 @@ mod tests {
                     let dual_checked = verify_dual_arc(&model, &dual_cert, meter.remaining_budget());
                     meter
                         .charge(dual_checked.usage)
-                        .map_err(PrepareError::Budget)?;
+                        .map_err(BuildError::Budget)?;
                     let lower = match dual_checked.verdict {
                         Verdict::Certified(b) => b,
                         Verdict::Refused(refusal) => {
-                            return Err(PrepareError::Rejected(ProducerError::DualRejected {
+                            return Err(BuildError::Rejected(ProducerError::DualRejected {
                                 refusal,
                                 usage: dual_checked.usage,
                             }));
@@ -578,11 +578,11 @@ mod tests {
                         verify_primal_path(&model, &primal_witness, meter.remaining_budget());
                     meter
                         .charge(primal_checked.usage)
-                        .map_err(PrepareError::Budget)?;
+                        .map_err(BuildError::Budget)?;
                     let upper = match primal_checked.verdict {
                         Verdict::Certified(b) => b,
                         Verdict::Refused(refusal) => {
-                            return Err(PrepareError::Rejected(ProducerError::PrimalRejected {
+                            return Err(BuildError::Rejected(ProducerError::PrimalRejected {
                                 refusal,
                                 usage: sum_usage(dual_checked.usage, primal_checked.usage),
                             }));
@@ -591,11 +591,11 @@ mod tests {
                     };
                     let paired =
                         CertifiedBracket::new_metered(lower, upper, meter.remaining_budget());
-                    meter.charge(paired.usage).map_err(PrepareError::Budget)?;
+                    meter.charge(paired.usage).map_err(BuildError::Budget)?;
                     let bracket = match paired.verdict {
                         Verdict::Certified(b) => b,
                         Verdict::Refused(error) => {
-                            return Err(PrepareError::Rejected(ProducerError::Bracket {
+                            return Err(BuildError::Rejected(ProducerError::Bracket {
                                 error,
                                 usage: sum_usage(
                                     sum_usage(dual_checked.usage, primal_checked.usage),
@@ -675,13 +675,13 @@ mod tests {
                 let prep = o.prepare::<(), ProducerError>(|_, meter| {
                     match run_forced_jump(meter.remaining_budget()) {
                         Ok((bracket, u_lo, u_hi)) => {
-                            meter.charge(u_lo).map_err(PrepareError::Budget)?;
-                            meter.charge(u_hi).map_err(PrepareError::Budget)?;
+                            meter.charge(u_lo).map_err(BuildError::Budget)?;
+                            meter.charge(u_hi).map_err(BuildError::Budget)?;
                             Ok((Some(bracket), ()))
                         }
                         Err(err) => {
                             let _ = meter.charge(err.replay_usage());
-                            Err(PrepareError::Rejected(err))
+                            Err(BuildError::Rejected(err))
                         }
                     }
                 })?;

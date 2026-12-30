@@ -1,0 +1,234 @@
+= SYNTH-12 frozen-teacher Haar detail adapter result
+:revdate: 2026-07-23
+:status: Accepted integration boundary, limited fidelity
+
+== Decision
+
+Accept the frozen VAE -> adapter -> Haar decoder composition as a valid first
+integration boundary. On the authenticated temporal holdout, each window's own
+adapter prediction beats zero, temporal mean, and same-source cross-block
+mismatch. The trainable adapter therefore owns time-local information that is
+not reducible to a constant output or source identity.
+
+Do not treat this checkpoint as a fidelity endpoint or as evidence that the
+adapter learned all four qualified bands. Its held-out gain is modest and almost
+entirely low-band-owned. The accepted result validates the capability,
+provenance, clock, channel-layout, and optimizer boundaries; it does not match
+the frozen teacher's reconstruction quality.
+
+== Pinned evidence
+
+The corrected WGPU trainer and CPU evaluator ran from Git revision
+`f50a46f4a5928b260cbaf28d9907017814eeadfd`. Training used 384 windows from the
+embargoed training complement and 1,152 steps. WGPU materialization used bounded
+groups of 16 and completed in `5.187353` seconds. Evaluation used 18 windows:
+exactly two from each of three held-out blocks in each of three recordings.
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Adapter recipe
+|`sha256:2c827697406901cdc0ac868c0b0cf9c71e2adaf46d7c4814c03b38e4adca0777`
+
+|Adapter weights
+|`sha256:31e6f2a7a8cfcd398d10a036bad55c284bd49030ba2954bd5a356970dabc0a6a`
+
+|Adapter sidecar
+|`sha256:bf4a50a3e7f7d95d25519d06a880818eba50990450183ce1dbf60b6773be361e`
+
+|Training report
+|`sha256:8cd30f557bdf6bbf08873295f447ec1ce44fe87d2913a4d8899f32305b16103b`
+
+|Evaluation report
+|`sha256:d30d3bdf52d55db46fb913df15c5fd73568fd4bb8bcb25860357e0a06de73638`
+|===
+
+The final sampled training loss was `0.486525`. The best epoch mean loss was
+`0.424383` over epoch 3's 384 samples. These code-space losses are diagnostics,
+not the acceptance metric.
+
+== Held-out controls
+
+[cols="2,1,1,1",options="header"]
+|===
+|Control |Normalized residual error |Residual correlation |Reconstruction error/original RMS
+
+|Identity
+|`0.875212`
+|`0.361214`
+|`0.900769`
+
+|Zero
+|`0.999999`
+|`-0.000536`
+|`1.000810`
+
+|Temporal mean
+|`1.007141`
+|`-0.000237`
+|`1.011526`
+
+|Same-source cross-block mismatch
+|`1.094111`
+|`-0.062003`
+|`1.127713`
+|===
+
+Identity reduces normalized residual error by `12.48%` relative to zero,
+`13.10%` relative to temporal mean, and `20.01%` relative to mismatch. The
+frozen teacher's accepted identity result was `0.103808` on the same denominator,
+so this adapter preserves the ownership signature but not the teacher's
+fidelity.
+
+== Band ownership
+
+[cols="2,1,1",options="header"]
+|===
+|Ablated adapter code group |Normalized residual error |Increase over identity
+
+|Low
+|`0.999994`
+|`14.257%`
+
+|Low-mid
+|`0.875217`
+|`0.000610%`
+
+|High-mid
+|`0.875212`
+|`0.000001%`
+
+|High
+|`0.875213`
+|`0.000105%`
+|===
+
+The measurable reconstruction gain is low-band-owned. The remaining ablation
+deltas are negligible at this denominator and precision. This does not invalidate
+the fixed four-band representation; it shows that this adapter checkpoint has
+not made useful use of the higher-band outputs.
+
+== Boundary
+
+The next change is a research-design boundary, not a launcher or provenance
+repair. Before changing topology, horizon, or objective, add held-out per-band
+teacher-code error and correlation diagnostics so higher-band failure can be
+separated from low decoder sensitivity. Any subsequent experiment must keep the
+accepted carrier, teacher normalization, split, and fixed four-band decoder
+immutable.
+
+== Held-out teacher-code diagnosis
+
+The provenance-pinned CPU diagnostic completed at evaluator revision
+`dfda4c1cecea826a01e05309ca327d9bd3eb4c82`. It reused the accepted adapter
+trained at `f50a46f4a5928b260cbaf28d9907017814eeadfd`; no model, checkpoint,
+normalization, split, carrier, or decoder changed. The report is
+`sha256:f61b4f816ae7e7edf91d5116b139348769de3be659da27e6e710263fab50871c`.
+All prior controls, mismatch pairs, input identities, and split rows are
+unchanged from the accepted evaluation.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Band |Normalized code L1 |Improvement over zero |Prediction/teacher mean absolute magnitude |Mean window correlation
+
+|Low
+|`0.861349`
+|`13.865%`
+|`34.712%`
+|`0.352021`
+
+|Low-mid
+|`0.997347`
+|`0.265%`
+|`5.066%`
+|`0.068269`
+
+|High-mid
+|`0.999972`
+|`0.0028%`
+|`0.298%`
+|`0.005475`
+
+|High
+|`0.997521`
+|`0.248%`
+|`5.953%`
+|`0.100019`
+|===
+
+Every band contains 54,000 values over the same 18 held-out windows, and all 18
+windows contribute defined correlations. The low band carries the only material
+teacher-code prediction. The higher-band waveform ablation result is therefore
+not primarily hidden by decoder insensitivity: the adapter already predicts
+near-zero, near-zero-correlation codes before decoding.
+
+This held-out result does not separate failure to fit the training complement
+from failure to generalize beyond it. Do not select a longer horizon, larger
+adapter, or different objective from sampled training losses alone. The next
+diagnostic should measure the same per-band code statistics on a bounded,
+authenticated training-complement denominator. A train-side collapse would
+favor changing the deterministic information path; a material train/held-out
+gap would instead identify generalization as the immediate boundary.
+
+== Training-complement teacher-code diagnosis
+
+The pinned CPU diagnostic completed at evaluator revision
+`2e1883976c71b247f1ebd5275302b556a960c1d8`. Its report is
+`sha256:36534034f2731dc1dd9f3d5a723de5bb7edd70e64aa1163b417595a85671f5f8`.
+The report contains the exact 384-window complement bound into the accepted
+adapter recipe: 128 windows from each authenticated source, 1,152,000 code
+values per band, and all 384 defined window correlations. The launcher
+independently reconstructed the split-derived window order before publication.
+
+[cols="1,1,1,1,1,1,1",options="header"]
+|===
+|Band |Training normalized L1 |Held-out normalized L1 |Training prediction/teacher magnitude |Held-out prediction/teacher magnitude |Training correlation |Held-out correlation
+
+|Low
+|`0.873404`
+|`0.861349`
+|`44.248%`
+|`34.712%`
+|`0.382171`
+|`0.352021`
+
+|Low-mid
+|`0.995500`
+|`0.997347`
+|`6.331%`
+|`5.066%`
+|`0.070613`
+|`0.068269`
+
+|High-mid
+|`0.999958`
+|`0.999972`
+|`0.361%`
+|`0.298%`
+|`0.012888`
+|`0.005475`
+
+|High
+|`0.997457`
+|`0.997521`
+|`7.896%`
+|`5.953%`
+|`0.091649`
+|`0.100019`
+|===
+
+The higher bands are already collapsed on the adapter's training windows.
+Their training errors differ from held-out by less than `0.002`, correlations
+remain near zero, and predictions remain a small fraction of teacher magnitude.
+The low band also shows no material held-out degradation: its training
+correlation is only `0.030` higher, while its training normalized error is only
+`0.012` higher.
+Generalization is therefore not the immediate bottleneck.
+
+Do not widen this adapter or add generalization regularization. The next
+architecture slice should change the deterministic information path presented
+to the band predictors while preserving the accepted carrier, frozen teacher,
+normalization, split, and four-band decoder. Choosing between multiscale source
+encoder features, an explicit carrier-residual feature path, or another
+band-appropriate causal input is the next research-design boundary.

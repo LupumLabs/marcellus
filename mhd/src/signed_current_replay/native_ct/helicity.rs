@@ -12,6 +12,8 @@ use std::{
     num::{NonZeroU8, NonZeroU16},
 };
 
+use crate::cert::common::PeriodicGrid;
+
 use super::{
     NativeCtError, Shape,
     kernel::{curl as curl_row, site_neighbors},
@@ -58,6 +60,11 @@ impl Grid {
         })
     }
 
+    /// Convert to the shared Tier-1 [`PeriodicGrid`].
+    pub const fn as_periodic_grid(self) -> PeriodicGrid {
+        PeriodicGrid::from_parts(self.shape.as_periodic_shape(), self.lengths)
+    }
+
     /// Number of dense rows in each field.
     pub const fn site_count(self) -> usize {
         self.shape.site_count()
@@ -65,8 +72,7 @@ impl Grid {
 
     /// Site extents in x, y, z order.
     pub const fn extents(self) -> [usize; 3] {
-        let layout = self.shape.layout;
-        [layout.nx, layout.ny, layout.nz]
+        self.shape.as_periodic_shape().extents()
     }
 
     /// Cell lengths in x, y, z order.
@@ -86,16 +92,23 @@ impl Grid {
     }
 
     fn coordinates(self, site: usize) -> [usize; 3] {
-        let layout = self.shape.layout;
-        [
-            site % layout.nx,
-            site / layout.nx % layout.ny,
-            site / layout.plane,
-        ]
+        self.shape
+            .as_periodic_shape()
+            .coordinates(site)
+            .expect("site index is checked by grid site count")
     }
 
-    fn index(self, [x, y, z]: [usize; 3]) -> usize {
-        x + self.shape.layout.nx * y + self.shape.layout.plane * z
+    fn index(self, coords: [usize; 3]) -> usize {
+        self.shape
+            .as_periodic_shape()
+            .checked_index(coords)
+            .expect("grid coordinates are checked against extents")
+    }
+}
+
+impl From<Grid> for PeriodicGrid {
+    fn from(grid: Grid) -> Self {
+        grid.as_periodic_grid()
     }
 }
 

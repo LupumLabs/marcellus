@@ -43,6 +43,18 @@ captures = [
     "hall-contrast",
     "hall-residual",
     "hall-ct-energy-balance",
+    "hall-replay",
+    "native-ct-replay",
+    "eddy-midpoint",
+    "checkpoint",
+    "dyadic",
+    "drift-upper",
+    "word-sum",
+    "axial-helicity",
+    "periodic-helicity",
+    "case-scaling",
+    "coupled-arithmetic",
+    "coupled-pairing",
     "hall-square",
     "hall-slab",
     "hall-correction",
@@ -127,6 +139,7 @@ cache_get = [
     "Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics",
     "Mathlib.Analysis.SpecialFunctions.Pow.Deriv",
     "Mathlib.Analysis.SpecialFunctions.SmoothTransition",
+    "Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan",
     "Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic",
     "Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds",
     "Mathlib.Analysis.SpecialFunctions.Trigonometric.Chebyshev.Extremal",
@@ -206,6 +219,123 @@ captures = ["hall-residual"]
 [suite.hall-residual.lean]
 dir = "proofs"
 targets = ["Mhd.Kyp.Hall.Audit.Residual"]
+
+[suite.checkpoint]
+cargo_test_filter = "io::checkpoint::"
+captures = ["checkpoint"]
+
+[suite.checkpoint.lean]
+dir = "proofs"
+targets = ["Mhd.Restart.CheckpointAudit"]
+
+[suite.dyadic]
+cargo_test_filter = "binary64::"
+captures = ["dyadic", "checkpoint", "hall-ct-energy-balance"]
+
+[suite.dyadic.lean]
+dir = "proofs"
+targets = ["Mhd.Restart.DyadicAudit"]
+
+[suite.eddy-pulse]
+cargo_test_filter = "eddy::"
+captures = ["eddy-midpoint"]
+
+[suite.eddy-pulse.lean]
+dir = "proofs"
+targets = ["Mhd.Eddy.PulseAudit"]
+
+[suite.word-sum]
+cargo_test_filter = "binary64::tests::"
+captures = ["word-sum", "dyadic", "checkpoint", "hall-ct-energy-balance"]
+
+[suite.word-sum.lean]
+dir = "proofs"
+targets = ["Mhd.Restart.WordSumAudit"]
+
+[suite.coupled-drift]
+cargo_test_filter = "experiment::drift::"
+captures = ["drift-upper", "coupled-arithmetic", "checkpoint", "dyadic", "hall-ct-energy-balance"]
+
+[suite.coupled-drift.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.DriftAudit"]
+
+[suite.hall-waves]
+captures = ["coupled-arithmetic"]
+
+[suite.hall-waves.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.WavesAudit"]
+
+[suite.periodic-helicity]
+cargo_test_filter = "simplicial_helicity::"
+captures = ["periodic-helicity"]
+
+[suite.periodic-helicity.lean]
+dir = "proofs"
+targets = ["Mhd.Helicity.PeriodicAudit"]
+
+[suite.periodic-gauge]
+cargo_test_filter = "simplicial_helicity::"
+captures = ["periodic-helicity"]
+
+[suite.periodic-gauge.lean]
+dir = "proofs"
+targets = ["Mhd.Helicity.GaugeAudit"]
+
+[suite.oblique-restart]
+captures = ["periodic-helicity"]
+
+[suite.oblique-restart.lean]
+dir = "proofs"
+targets = ["Mhd.Helicity.ObliqueAudit"]
+
+[suite.axial-helicity]
+cargo_test_filter = "simplicial_helicity::"
+captures = ["axial-helicity"]
+
+[suite.axial-helicity.lean]
+dir = "proofs"
+targets = ["Mhd.Helicity.AxialAudit"]
+
+[suite.shear-mode]
+captures = ["transverse-slots"]
+
+[suite.shear-mode.lean]
+dir = "proofs"
+targets = ["Mhd.Joule.ShearAudit"]
+
+[suite.case-scaling]
+cargo_test_filter = "case::"
+captures = ["case-scaling", "eddy-midpoint"]
+
+[suite.case-scaling.lean]
+dir = "proofs"
+targets = ["Mhd.Case.Audit"]
+
+[suite.eddy-midpoint]
+cargo_test_filter = "eddy::"
+captures = ["eddy-midpoint", "transverse-slots"]
+
+[suite.eddy-midpoint.lean]
+dir = "proofs"
+targets = ["Mhd.Eddy.Audit"]
+
+[suite.hall-coupled]
+cargo_test_filter = "hall_ct::coupled"
+captures = ["coupled-arithmetic", "coupled-pairing", "native-ct-replay", "hall-replay"]
+
+[suite.hall-coupled.lean]
+dir = "proofs"
+targets = ["Mhd.Hall.CoupledAudit"]
+
+[suite.native-quantization]
+cargo_test_filter = "hall_ct::coupled::"
+captures = ["coupled-pairing", "dyadic", "drift-upper", "checkpoint", "hall-ct-energy-balance", "native-ct-replay", "hall-replay"]
+
+[suite.native-quantization.lean]
+dir = "proofs"
+targets = ["Mhd.Bridges.CoupledWordsAudit"]
 
 [suite.hall-directional]
 cargo_test_filter = "hall_ct::"

@@ -1,5 +1,6 @@
 //! Adversarial, refusal-order, and property-based soundness tests for `navier-action`.
 
+use hce::{Verdict, WorkBudget};
 use navier_action::benchmarks::{anisotropic_corner_model, forced_jump_model};
 use navier_action::checker::{
     CertifiedBracket, DualArcCertificate, DualArcPiece, DualArcRefusal, PrimalPathWitness,
@@ -11,7 +12,6 @@ use navier_action::producer::{
     ProducerError, RawDualPiece, RawPrimalPiece, certify_raw_dual, certify_raw_primal,
     chebyshev_fit_unit, lift_piece_envelope, quantize_f64, synthesize_sign_evidence,
 };
-use navier_core::{Verdict, WorkBudget};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use proptest::prelude::*;
@@ -907,9 +907,7 @@ fn over_cap_model_is_refused_before_mass_loop() {
     model.terms[0].slope.x = BigRational::from_integer(huge);
     assert!(matches!(
         model.validate(),
-        Err(ModelError::Framing(
-            navier_core::FrameError::CapacityExceeded
-        ))
+        Err(ModelError::Framing(hce::FrameError::CapacityExceeded))
     ));
 }
 
@@ -970,15 +968,11 @@ fn identity_cap_preflight_matches_exact_encoded_bytes_around_16kib() {
     let above = make_with_slope_bytes(room + 1);
     assert_eq!(
         above.check_identity_byte_cap(),
-        Err(ModelError::Framing(
-            navier_core::FrameError::CapacityExceeded
-        ))
+        Err(ModelError::Framing(hce::FrameError::CapacityExceeded))
     );
     assert_eq!(
         above.canonical_id(),
-        Err(ModelError::Framing(
-            navier_core::FrameError::CapacityExceeded
-        ))
+        Err(ModelError::Framing(hce::FrameError::CapacityExceeded))
     );
 }
 
@@ -2227,7 +2221,7 @@ fn over_cap_model_is_refused_by_verifiers_before_nested_mass_reservation() {
     assert!(matches!(
         dual_res.verdict,
         Verdict::Refused(DualArcRefusal::Model(ModelError::Framing(
-            navier_core::FrameError::CapacityExceeded
+            hce::FrameError::CapacityExceeded
         )))
     ));
     assert_eq!(
@@ -2239,7 +2233,7 @@ fn over_cap_model_is_refused_by_verifiers_before_nested_mass_reservation() {
     assert!(matches!(
         primal_res.verdict,
         Verdict::Refused(PrimalRefusal::Model(ModelError::Framing(
-            navier_core::FrameError::CapacityExceeded
+            hce::FrameError::CapacityExceeded
         )))
     ));
     assert_eq!(
@@ -2325,7 +2319,7 @@ fn quantize_f64_handles_full_i128_range_and_boundaries() {
 
 #[test]
 fn primal_shuffled_hull_vertices_reserve_n_log_n_comparison_work() {
-    use navier_core::{BudgetExceeded, WorkResource};
+    use hce::{BudgetExceeded, WorkResource};
 
     // Compare primal hull reservation for 4 vs 64 shuffled distinct equal-width
     // rational vertices along a parabola (all width-4 points): both fixtures use
@@ -3228,8 +3222,8 @@ fn primal_endpoint_eval_one_meters_growing_cancelling_coprime_sum_before_sign_re
     );
     assert!(matches!(
         mid_eval_refused.verdict,
-        Verdict::Refused(PrimalRefusal::Budget(navier_core::BudgetExceeded {
-            resource: navier_core::WorkResource::ReadWords,
+        Verdict::Refused(PrimalRefusal::Budget(hce::BudgetExceeded {
+            resource: hce::WorkResource::ReadWords,
             ..
         }))
     ));
@@ -3315,8 +3309,8 @@ fn dual_wide_scalar_scaling_many_narrow_coefficients_refuses_before_unaffordable
     let refused = verify_dual_arc(&model, &cert, tight);
     assert!(matches!(
         refused.verdict,
-        Verdict::Refused(DualArcRefusal::Budget(navier_core::BudgetExceeded {
-            resource: navier_core::WorkResource::ReadWords,
+        Verdict::Refused(DualArcRefusal::Budget(hce::BudgetExceeded {
+            resource: hce::WorkResource::ReadWords,
             ..
         }))
     ));
@@ -3850,10 +3844,10 @@ fn wide_reduced_polynomial_derivative_is_charged_before_differentiation_in_both_
 fn prepare_and_producer_error_chains_expose_replay_budget_exceeded() {
     use std::error::Error;
 
+    use hce::{BudgetExceeded, BuildError, Owner, PrepareError, WorkResource, WorkUsage};
     use navier_action::ActionError;
     use navier_action::benchmarks::run_forced_jump;
     use navier_action::producer::ProducerError;
-    use navier_core::{BudgetExceeded, Owner, PrepareError, WorkResource, WorkUsage};
 
     fn find_budget_source(err: &(dyn Error + 'static)) -> Option<BudgetExceeded> {
         let mut cur: Option<&(dyn Error + 'static)> = Some(err);
@@ -3872,7 +3866,7 @@ fn prepare_and_producer_error_chains_expose_replay_budget_exceeded() {
         let remaining = meter.remaining_budget();
         match run_forced_jump(remaining) {
             Ok(_) => Ok(((), ())),
-            Err(err) => Err(PrepareError::Rejected(err)),
+            Err(err) => Err(BuildError::Rejected(err)),
         }
     }) else {
         panic!("tight budget must refuse forced_jump replay");
@@ -4696,8 +4690,8 @@ fn weighted_sos_certifies_strict_positive_primal_mass_and_refuses_zero_offset() 
     );
     assert_eq!(
         tight_zero_order.verdict,
-        Verdict::Refused(PrimalRefusal::Budget(navier_core::BudgetExceeded {
-            resource: navier_core::WorkResource::ReadWords,
+        Verdict::Refused(PrimalRefusal::Budget(hce::BudgetExceeded {
+            resource: hce::WorkResource::ReadWords,
             requested: zero_order_fixed_ops,
             remaining: zero_order_fixed_ops - 1,
         })),

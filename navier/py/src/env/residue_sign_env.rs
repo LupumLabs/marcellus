@@ -4,10 +4,10 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
+use hce::{Verdict, WorkBudget as RustWorkBudget};
 use navier::residue_sign::{
     MAX_MODULI, MAX_TERMS, Modulus, Refusal as KernelRefusal, Scale, Sign, Term,
 };
-use navier_core::{Verdict, WorkBudget as RustWorkBudget};
 use navier_env::{
     BinaryVerdictGrader as RustBinaryVerdictGrader, DEFAULT_RESIDUE_SIGN_BUDGET, Difficulty,
     Environment, ResidueSignAction, ResidueSignEnv as RustResidueSignEnv, ResidueSignObservation,

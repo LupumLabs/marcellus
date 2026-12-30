@@ -45,11 +45,6 @@ pub const fn u256_cmp(a: U256, b: U256) -> i8 {
     0
 }
 
-/// Return `true` iff `a <= b`.
-pub const fn u256_le(a: U256, b: U256) -> bool {
-    crate::exact_limbs::u256_le(a, b)
-}
-
 /// Checked addition `a + b` in [`U256`].
 pub const fn u256_add(a: U256, b: U256) -> Option<U256> {
     crate::exact_limbs::u256_add(a, b)

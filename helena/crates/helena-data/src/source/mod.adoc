@@ -1,0 +1,105 @@
+= `helena-data::source` - source item ingestion boundary
+:icons: font
+
+The first typed gate between manifest-declared source files and helena's
+host-side tensor vocabulary. This module turns bytes for one source item into a
+[`SourceBatch`] of validated [`Tensor`]s. It does not choose an encoder, normalize
+features, align target audio, cache latents, or interpret item metadata.
+
+[NOTE]
+====
+This is the per-module (`DOCS-4`) design note: *why source ingestion has this
+shape*. The module rustdoc (`mod.rs`) is the API-level "what". The paired
+encoder note is link:../encoders/mod.adoc[`helena-data::encoders`]; the codec
+side of the data crate is link:../codec/mod.adoc[`helena-data::codec`]. The
+cross-crate source-conditioning contract is
+link:../../../../docs/target_arch/source-conditioning.adoc[`docs/target_arch/source-conditioning.adoc`].
+Product requirements are PRD §11.1, §11.3, §13.1, and §18.1; the live backlog
+is `todos.adoc` `INGEST~1` and `ENCODE~1`.
+====
+
+== The boundary reads tensors, not semantics
+
+`SourceReader` is intentionally narrow: `read_item(&[u8]) -> Tensor`. The reader
+normalizes serialization into a host tensor and then stops. Semantics such as
+"this column is a category", "these channels are a masked variable-length
+sequence", or "this vector should be standardized" belong to the encoder layer,
+where the output latent field is known.
+
+The first-party reader is selected from a manifest's `SourceKind` by
+`BuiltinReader::for_kind`, a *total* function — the closed enum has one reader
+per modality, so selection cannot fail (the old stringly
+`from_source_type(&str) -> Result` lookup, with its `Error::Unsupported` arm, is
+gone). The readers:
+
+* `tabular` and `embeddings` parse a JSON vector into a rank-1 tensor.
+* `time_series` parses a JSON matrix into `[steps, channels]`.
+
+That closed set is the current P0 baseline, not the final format story. The PRD
+examples mention richer storage such as Parquet; those belong as new
+`SourceReader` implementations or a future registry entry. The current contract
+is content shape under `SourceKind`, not file extension.
+
+== Manifest paths are root-confined by type
+
+The manifest is a trust boundary, but confinement is now carried by the *type*,
+not re-checked at I/O. A validated `Manifest`'s item paths are `ItemPath`s —
+provably relative and non-escaping (checked once at the manifest's serde /
+validation gate in `helena::manifest`) — so reading an item is a plain
+`ItemPath::join(root)`. The defensive `resolve_source_path` re-check the old API
+performed died with the untyped path it guarded: an escaping `Manifest` is
+unrepresentable, so there is nothing left to re-validate here.
+
+This is lexical confinement, not a process sandbox. It prevents a manifest from
+choosing `/etc/passwd` or `../../outside.wav`; it does not try to defeat a
+symlink already present inside a user-selected dataset root. If helena later
+operates untrusted datasets in a service, canonical root containment and file
+size limits should land at the same I/O boundary.
+
+== Validation is layered by ownership
+
+Each layer proves the invariant it owns once:
+
+* `RawDatasetManifest::validate` (in the core) proves manifest structure: a
+  nonzero `SampleRate`, unique non-empty item ids, paired-audio completeness,
+  positive durations, and `ItemPath`-confined item paths.
+* `BuiltinReader` proves serialized tensor shape: non-empty vectors,
+  non-empty non-ragged matrices, finite values, and `Tensor` shape/product
+  consistency.
+* `SourceEncoder` implementations prove their own latent contracts via the core
+  slot types: `GlobalLatent`'s rank-2 `[items, dim]`, `TemporalLatent`'s rank-2
+  `[steps, channels]`, categorical range, and standardization divisor safety.
+
+Duplicating all checks at every boundary would make drift likely. The important
+thing is that untrusted bytes cannot enter the core vocabulary without passing
+through a validating constructor or parser.
+
+== `SourceBatch` is ordered evidence
+
+`read_source_batch` preserves manifest item order exactly. Downstream training
+and evaluation rely on that order to pair source rows with manifest items and
+target windows. The batch does not copy every item's metadata into the tensor
+payload. Item ids, split labels, paths, and target-audio alignment remain in the
+manifest; `SourceBatch::metadata()` is batch-level provenance for callers that
+need to carry it (the batch's fields are private now — accessed through
+`items()` / `metadata()`).
+
+The current implementation is eager: it reads every source file into memory and
+returns one `SourceBatch`. That is acceptable for the small MVP datasets the
+baseline encoders target. Streaming or chunked readers are a future resource
+boundary for larger corpora, and should preserve the same manifest-order and
+path-confinement invariants.
+
+== Boundaries
+
+* Owns file bytes to `Tensor` conversion for source items.
+* Does not normalize, fit, one-hot, pad, mask, or otherwise choose conditioning
+  latent semantics. That is `helena-data::encoders`.
+* Does not validate audio sample contents or segment waveforms. That is
+  `helena-data::audio` and the codec/training consumers.
+
+== References
+
+* link:../encoders/mod.adoc[`helena-data::encoders`] - the next boundary, turning source tensors into slot-typed `Conditioning`.
+* link:../../../../docs/PRD.adoc[`docs/PRD.adoc`] §11.1, §11.3, §13.1, §18.1.
+* `todos.adoc` `ENCODE~1`, `INGEST~1`, and `PLAT-3`.

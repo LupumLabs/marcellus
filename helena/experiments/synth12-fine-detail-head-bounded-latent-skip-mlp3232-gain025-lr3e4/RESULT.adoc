@@ -1,0 +1,108 @@
+= Result: bounded mixing suppresses the latent-skip projection
+
+Run date:: 2026-07-16
+Git revision:: `81744cd3fcc450f02970551b39cd6ca714a860a9`
+Gain-report evaluation date:: 2026-07-17
+Gain-report revision:: `cbd4fc458b50e9cbcaf46aa3496c38f592d15492`
+Projection evaluation date:: 2026-07-17
+Projection evaluation revision:: `9aac27ff9ba43e0bf4ae71c0bfd08a433dfcc6e9`
+Backend:: WGPU through Terminal
+Recipe:: `sha256:e8ada5cfaecee39b8666c1885ba33b3b10a7fa8fe261791e746a4dd69f46af6d`
+
+== Outcome
+
+Training completed all 1152 steps in `1230.5s` and published the final
+checkpoint as best, with epoch mean loss `8.71724` over 384 windows and final
+loss `7.04876`. Low-energy windows produced finite loss spikes up to `348.11`
+early in epoch two and `206.45` early in epoch three; ordinary-window loss
+recovered without intervention and no optimizer step failed closed.
+
+The final checkpoint had active rank `3/16` over 144,000 observations. Across
+six exported reconstruction pairs, mean original RMS was `0.0080168`, mean
+reconstruction RMS was `0.0479028`, mean per-pair reconstruction-to-original
+RMS ratio was `6.8038x`, and mean per-pair error-to-original RMS ratio was
+`6.8906x`. The carrier supplied mean RMS `0.0478004` (`0.99786x` final waveform
+RMS). The combined direct-waveform branch supplied mean RMS `0.00185742`, or
+`0.03877x` final waveform RMS. Energy tracking was `0.94089`; spectral tracking
+was `0.24647`; mean SI-SNR was `-54.30 dB`.
+
+The reports agree on recipe, config, checkpoint step, 384-window denominator,
+and the three input digests. The completed marker exists and no failure marker
+was written.
+
+== Latent-skip attribution
+
+The skip-ablated fine-detail waveform had mean RMS `0.00185887` and varied by
+only `7.08e-9` across inputs. The post-bound skip effect had mean RMS
+`0.00006316`, varied by `1.09e-7` (`0.172%` of its mean), and correlated `0.967`
+with source RMS. The effect was `0.001319x` final waveform RMS and `0.0340x` the
+surviving combined fine-detail RMS on average. Additive reconstruction residuals
+were below `1.22e-9` RMS.
+
+The bounded head therefore removes the destructive cancellation regime. The
+identity-preserving arm's skip effect was `4.566x` surviving fine detail with a
+`1.42e-5` range; this arm reduces those values to `0.0340x` and `1.09e-7`, about
+`130x` less effect variation. The high source correlation survives only in a
+tiny absolute response and is not evidence of materially useful coupling.
+
+The gain-reporting rerun resolved one effective signed gain for the checkpoint:
+`0.0032663033` against the configured maximum absolute gain of `0.25`, or
+`1.30652%` of the available range. All six pairs report the same value. The
+rerun retained checkpoint step `1152`, recipe and config hashes, the three input
+digests, 384-window denominator, and WGPU backend; active rank remained `3/16`
+over 144,000 observations.
+
+== Interpretation
+
+`max_gain = 0.25` is not a quality win. Relative to the stable MLP arm, active
+rank fell `6 -> 3`, reconstruction ratio worsened `3.350x -> 6.804x`, error ratio
+worsened `3.507x -> 6.891x`, and mean SI-SNR fell `-45.30 -> -54.30 dB`.
+Spectral tracking remained positive and near the stable denominator
+(`0.246 -> 0.291`), while energy tracking stayed comparable (`0.941 -> 0.968`),
+but those reads do not compensate for the amplitude, rank, and signal-quality
+regressions.
+
+The combined fine-detail RMS returned near the stable MLP magnitude
+(`0.001857` versus `0.001831`) but varied by only `1.71e-7` across inputs. The
+bound replaced destructive cancellation with an effectively invariant direct
+correction. The learned gate used only `1.31%` of its allowed range, so the
+effective gain is unsaturated. That measurement does not identify the cause of
+the small skip effect: `max_gain` scales both the applied gain and the gate's
+optimization gradient, and the report does not measure the bounded projection
+independently.
+
+That made a checkpoint diagnostic, rather than another training arm, the next
+slice. The implemented two-sided forced-gain counterfactual separates the current
+checkpoint's bounded projection from suppression by its learned scalar.
+
+== Two-sided projection counterfactual
+
+The committed projection evaluator reran the same step-1152 checkpoint on WGPU
+with the original recipe, config hash, three input digests, 384-window
+denominator, and six exported pairs. Its staged report passed the launcher's
+denominator and bounded-schema publication gate; both completion markers exist
+and no failure marker was written. The published report digest is
+`sha256:b3c28a0fe7be881251294a8ee09e347004d73c44bb02d9ffb48007bd150e6ff5`.
+
+At the checkpoint's learned gain, skip-effect RMS had mean `0.0000631636` and
+range `1.0864e-7` (`0.1720%` of its mean). Forcing the configured positive gain
+limit produced mean effect RMS `0.00482488` and range `8.2700e-6`; the negative
+limit produced mean `0.00482455` and range `8.2762e-6`. The two signs were nearly
+symmetric (`1.00007x` positive-to-negative mean ratio). Their means were
+`76.387x` and `76.382x` the learned-gain effect, about `2.598x` surviving
+fine-detail RMS and `0.1007x` final waveform RMS. Both effect ranges retained
+about `0.967` source-RMS correlation.
+
+The bounded projection is therefore not small at the configured limits. The
+learned scalar is the immediate magnitude suppressor in this checkpoint. That
+does not establish why optimization selected the small scalar or what a different
+`max_gain` would have trained: the cap also changes the gate gradient. It also
+does not solve the residual-specificity problem. The configured-limit effects'
+relative ranges remain `0.171%`, effectively the same as the learned-gain
+effect, so forcing the scalar scales the input-varying range and the nearly
+constant component together.
+
+Do not run an unplanned cap sweep. The next slice is a training-policy decision:
+choose between a deterministic non-zero gate schedule, which preserves identity
+only at initialization, and an explicit objective on direct-path contribution or
+variation. Either changes optimization semantics and needs its own matched arm.

@@ -1,0 +1,280 @@
+VERIFIER REPORT (angle: convex) on /Volumes/helio-clytie/scratch/max/tmp/max.6uwah8D8/REPORT.txt
+directory: /Volumes/helio-clytie/scratch/max/tmp/max.7QrDMqtq          date: 19 Dec 2026
+Labels as in the task: Paper / Sketch / Float (program, command) / Conjecture / Lean (lake env lean, file) / Refuted.
+Verdicts: valid, gap, false, unchecked.  Nothing under /Users/alp/max was edited, created, staged or committed.
+The machine was at load 200 on 16 cores; all runs are small.
+
+==========================================================================================================
+0. OUTCOME
+==========================================================================================================
+No claim of the report is false.  The headline holds: (U) IS FALSE FOR m = 1; both exact certificates recompile
+and I reproduce them with an independent Hessian (chain rule in the plane, no closed form, no jets).
+Theorems A, B, C, D, E, Proposition 8, Lemma 6 and Lemma N: every step rechecked by hand and by my own Float
+programs; valid.  One gap: Lemma 7 (cusp count) lacks an orientation hypothesis and its index remark is a
+sketch.  The conjectures (U1), (GK), "K convex in the angle chart for sums" survive my own, differently built
+tests (about 6.7 million chords over 2800 sums with K rasterised globally, 14 million chords over 500 single
+lobes, hill climbs).
+Three things the report does not say and should:
+ (a) Certificate 2 "for all large h": at the three Lean points the signs are (+,-,+) only for h of order
+     10^3 and more; at h = 40 and h = 400 all three points are OUTSIDE K.  (The statement is still true.)
+ (b) The cusp counts 2 and 4 in 26 of the 494 lobes are not an effect of "360 rays": they come from taking
+     Euclidean angles and dot products of the kernel in the raw u-chart, where a lobe near a site or far away
+     is a sliver.  I get the same 2 and 4 with that method at 720 and 1440 rays, and 3 in every case once the
+     u-chart is whitened by a linear map (1735 lobes, 1535 of them sums, 0 exceptions).  "The count must be odd" is
+     true only because k = 1, which I measured (kernel rotation -pi) and the report did not.
+ (c) The (U1) margin: over points of chords that lie outside K, sup of P''/(|tr Hess_u P| |e|^2) is about
+     -5.8e-3 (reached where the pocket is born, charge tending to b from the direction c = -2.69), not the
+     -1.3e-4 quoted, which is an end-of-chord value and tends to 0 for trivial reasons.  (U1) has a small but
+     definite margin for m = 1.  The report's programs count a chord leaving u(H+) as a failure of (U) only;
+     I found no chord leaving u(H+) at all, so this did not matter.
+Rounding traps met and removed (they produce fake counterexamples; anyone repeating this should know):
+(GK) "failures" up to 2e-2 for pairs 1e-6 apart or lobes where Hess_u P is 1e-5 (the report itself has none); "reflex vertices" at 1e-7 on
+sliver polygons; "chords leaving K" between frontier points that nearly coincide.  All vanish with a rounding
+guard, whitening and well spread frontier points; details in section 4.
+
+==========================================================================================================
+1. LEAN (recompiled: cd /Users/alp/max/proofs && lake env lean FILE; copies and outputs in lean/)
+==========================================================================================================
+ lean/CexU.lean      no error; Scratch.cex: axioms propext, Classical.choice, Quot.sound.            valid
+ lean/CexField.lean  no error; cexField, cexField_closed: the same axioms.                         valid
+ lean/Ident.lean     no error, no sorry warning.                                                   valid
+ lean/FieldDeriv.lean (MINE, new; no error, axioms propext, Classical.choice, Quot.sound):
+   d_fe_a, d_fe_b : HasDerivAt of fe in u_a, u_b with values fea, feb;
+   d_fea_a, d_fea_b, d_feb_a, d_feb_b : HasDerivAt of fea, feb with values feaa, feab, feab, febb.
+   The definitions fxi, fe, fea, feb, feaa, feab, febb are copied character for character from CexField.lean
+   (compared with grep).  So the derivatives "written out by hand, not derived in Lean" are now Lean, and
+   Certificate 2 is Lean up to the textbook identity d_i d_j sqrt e = (2 e e_ij - e_i e_j)/(4 e^(3/2)).
+Statements read against their use:
+ CexU.g is tau1 tau2 tau3 (1/z1 + 1/z2 + 1/z3) for p = (1,-h): y = (0, 2/h, h/2), z1 = (1-xi)/eta,
+   z2 = (h(1+xi)+2 eta)/(eta h), z3 = (xi^2+eta^2-1+h eta)/(2 eta), tau1 tau2 tau3 = r_a^2 r_b^2/(2 eta^3).  Checked.
+   D_B at the three points: 1 - xi > 0 (xi < 0), the other two denominators are the hypotheses hd2, hd3.  The
+   theorem quantifies over eta_i > 0 with eta_i^2 = eta2(..), which exist since the proof bounds eta2 below.
+ Ident: sum_tau_z (Step 3 of B), e2_single (C1), e2_sum and pair_x (Steps 5, 6), heron_mixed (Step 2), tau_tau
+   and centre_shape (C3) are the identities the proofs use, with the hypotheses the proofs have.
+
+==========================================================================================================
+2. MY PROGRAMS (Lean 4 Float, pinned toolchain; ./build.sh NAME BIN parts...)
+==========================================================================================================
+ VLib.lean   planar: P, grad, Hess of P at x; F = (alpha, beta) from grad P = alpha grad u_a + beta grad u_b;
+             Hess_x f_F = Hess P - alpha Hess u_a - beta Hess u_b; Hess_u P = J^-T (Hess_x f_F) J^-1.  This is the
+             task's definition of K and uses nothing from the report.  shape: the report's Ebar, crit =
+             e_2(Ebar)/S_0^2, gamma.  Frontier by rays of the angle chart and bisection.
+ VLibN.lean  the same with ray directions spread evenly as seen from the centre in the upper half plane,
+             and polygon convexity tested after whitening (an affine map).
+ ALib/ALibN/ALibM.lean  one lobe: convexity of the frontier polygon in the angle, log and u charts; kernel
+             of Hess_u P at frontier points, cusps = sign changes of T x v, total rotation of T and of the
+             kernel line, monotonicity of the kernel angle (= "turns", by (7b)); all chords between frontier
+             points: leave K, leave u(H+), sign of P'' (U1), (GK).  ALibN/M: kernel and tangent in whitened
+             u-coordinates, rounding guard for (GK), turning of the frontier at cusps.
+ v1  = VLib V1Main        ./v1 NTRIAL SEED            Theorems A, B, E, (C1)-(C3) on random data
+ v2  = VLib ALib V2Main   ./v2 cert | lobe PX H N NT STRIDE SHRINK | rand NCFG SEED N NT STRIDE MODE
+ v2n = VLibN ALibN V2Main (same commands)
+ v3, v3b = VLib V3(b)Main ./v3b M NCFG SEED MODE NP    sums: K rasterised in three log-polar charts (around a,
+             b, the origin; 3 x 130 x 64 points), K points next to the frontier and the frontier points on
+             their rays; all pairs, 7 points per chord in the angle chart, the log chart and the u-chart
+ v4  = VLib V4Main        ./v4 n1 | n3 NTRIAL SEED     (N1) numbers; (N3)
+ v5n = VLibN ALibN GenLib V5Main    ./v5n N NT STRIDE PAIRS px h q ...    one configuration from the command line
+ v5r (raw u-chart), v5rn, v5m (whitened; v5m also checks convexity at cusps)   ./v5m M NCFG SEED MODE N
+ v7, v7b = V7(b)Main      ./v7 grid NB N NT | climb PX H N NT ITER SEED;  ./v7b fam H C0 C1 NC N NT
+ v8  one (GK) pair in detail;  v9 hill climb against convexity in the angle chart;
+ v10, v11  pocket analysis with a stable inverse of the u-chart and the sign of P'' through (2.1)
+Generators (GenLib.lean): mode 0: each charge near a, near b, far below or generic, charges scaled so that
+the weights w_p at (0, sqrt 3) agree within 3 decades; mode 1: the report's mode 1; mode 2: one charge near a,
+one near b, one far below; mode 3: mode 0 with 6 decades; mode 4: charges beyond b or beyond a close to the
+line, below the segment close to the line, far below, generic, with weights balanced within 2 decades at a
+random point (near a, near b or far).  Modes 2-4 aim at the transition zones where no single charge dominates.
+
+==========================================================================================================
+3. VERDICTS, CLAIM BY CLAIM
+==========================================================================================================
+U-refuted-finite                                                                                      VALID
+ Lean recompiled (section 1).  Float, independent of (C1): ./v2 cert (cert_out.txt): at u_1, u_m, u_2
+   det/tr^2 of Hess_u P (chain rule) = +1.518201e-2, -7.181628e-3, +4.249735e-3, trace < 0 at all three;
+   planar Hess f_F: +7.378798e-4, -3.408313e-4, +3.784527e-4; crit = 9/g - 2 agrees with the planar value to all
+   digits printed; all z_k > 1.2.  The report's ./cert prints the same digits.
+ ./v2 lobe 1.0 0.1 720 16 1 1.0: the frontier polygon has 16 reflex vertices in the u-chart (none in the
+   angle or log chart); 688 of 258840 chords between frontier points have a sampled point outside K.
+U-refuted-field                                                                                       VALID
+ Lean recompiled; the hand-written derivatives are now proved (lean/FieldDeriv.lean).  The reduction
+ "Hess_u(-sqrt e) < 0 iff M > 0" is the stated one-line identity; e > 0 at the three points is in cexField.
+ The limit: R^2/|x-(0,-R)| - R is analytic in 1/R near 0 with value -eta at 0, so all u-derivatives converge
+ locally uniformly; correct.  Float (./v2 cert): for q = h^2 at (0,-h), det/tr^2 of Hess_u P at the three Lean
+ points is  h = 1e5: +9.5e-4, -1.70e-3, +9.5e-4;  h = 4000: +2.7e-4, -2.39e-3, +2.7e-4;
+            h = 400: -6.2e-3, -8.9e-3, -6.2e-3;    h = 40: -7.8e-2, -8.1e-2, -7.8e-2.
+ So "for all large h" means h of order 10^3 at these points (remark (a)).  The report's Float at h = 40 is a
+ different witness (frontier chords of that lobe); confirmed: ./v2 lobe 0.0 40.0 720 16 1 1.0: 39 reflex
+ vertices in the u-chart, 3833 of 258840 chords leave K.
+A-distance                                                                                            VALID
+ Recomputed by hand: tau = (r_a^2, r_b^2, 4)/(2 eta); sum tau_k y_k = [(xi-xi_p)^2+eta^2+h^2]/(eta h);
+ B(x,y) = 1 + |x-p*|^2/(2 eta h) = cosh d.  Float ./v1: max relative error 2.4e-11 on 800 000 points.
+B-hessian                                                                                             VALID
+ Steps 1-6 redone by hand: the slice U = (u_a,u_b,1/2), l = 8|x-p|^2, degree 1 of phi; psi_i, psi_ij; the two
+ "zero row sum" reductions; (sqrt H)_ij = 2 t_k x_k/H; l_i = c z_i; a_i = z_i tau_i/L; the factor
+ sqrt 8 l^(-1/2)/L = (eta h)^(-1/2) L^(-3/2); the 2x2 matrix [[E2+E3,-E3],[-E3,E1+E3]] with determinant e_2(E);
+ B(x,Ebar) = S_0/2 and the two nappes.  No hidden hypothesis: x in H+ (eta > 0, H(t) > 0), charges in the open
+ lower half plane (h > 0, L > 0), q_p > 0 only for S_0 > 0.
+ Float ./v1 400000 3 (v1_out.txt), m = 1..6, px in [-4,4], h in [10^-2.5, 10^1.5], q over 3 decades, points
+ over the whole angle simplex and eta in [0.03, 30]: the matrix (2.1) against the chain-rule Hessian: max
+ relative error 6.0e-11 (1.0e-10 over 800 000 points with seeds 1, 2); sign of e_2(Ebar) against negative
+ definiteness of the planar Hessian: 0 mismatches; e_2(Ebar) > 0 with e_1(Ebar) <= 0: never.  My chain rule
+ against central differences of P(u): 4e-4 at worst on 2585 points (truncation of the differences).
+C1-closed-form                                                                                        VALID
+ e2_single gives e_2(Ebar)/w^2 = 9 z1z2z3/(L tau1tau2tau3) - 2; z_i + z_j = tau_k(x) + tau_k(y) > 0 so at
+ most one z_k <= 0; L/(z1z2z3) = sum 1/z_k; tau_k = sin^2 A_k/prod sin A.  Float ./v1: |crit - (9/g - 2)| <=
+ 3.2e-12 on 29 800 points of D_B.
+C2-C3-hyperbolic-centre                                                                               VALID
+ c_i c_j = a_k, e_2(c) = 1; (*) L sum a_i a_j tau_k = tau1tau2tau3; g = (sum tau_k c_k)^2; Xi + x = c/B(x,c);
+ |Xi|^2 = 1 - 1/B^2; x = c forces y_k = (1-x_k^2)/(2x_k) = cot(pi - 2A_k) and conversely.  Outside D_B,
+ |Xi|^2 = 1 - 4 z1z2z3/(L tau1tau2tau3) >= 1, so the zero of Xi is unique in H+ (used in Lemma 7's remark).
+ Float ./v1: the identities to 4.3e-12; crit at the centre = 1/4 to 1.5e-10 on about 133 000 random charges;
+ smallest g met 4.0001.
+C4-angle-bound                                                                                        VALID
+ n = (1,1,-1) is unit spacelike with B(v,n) = v_3; a segment from x with x_k < 0 to c in T crosses {v_k = 0};
+ sinh(ln sqrt 2) = 1/(2 sqrt 2); cot(arccos(-1/3)) = -1/(2 sqrt 2).
+ Float: min cot A_k over the frontiers of 700 single lobes (rand_m0.txt, randn_m1.txt, randn_m2.txt,
+ m_m1_mode4.txt): -0.343705, -0.353524, -0.353471, -0.353537, all above -0.3535534.  Sums: K points with
+ cot A_k = -4.54 (m = 4), -3.29 (m = 5), -2.88 (m = 3), -2.76 (m = 2): the bound fails for sums, as claimed.
+D-angle-convex                                                                                        VALID
+ Hess log T_k is a sum of three squares of the forms dA_k, dA_i, dA_j with positive coefficients and any two
+ of them independent; T_i >= sin B_i/sin A_k and T_k >= sin B_k/sin(A_k+B_k) at the boundary; det Hess_u P =
+ (positive) (9/g - 2) on D_B.  Float: 0 reflex vertices of the frontier polygon in the angle chart on 700
+ single lobes (240 to 1440 rays).
+P8-U1-implies-T1                                                                                      VALID
+ (U) => (U1) => (GK) are one line each; (U1) => T1: p' nonincreasing with p'(0) = p'(1) forces p'' = 0 on
+ [0,1], against p''(0) = Hess_u P(x_1)[e,e] < 0.  Lemma A (max.ppAZeYjO REPORT, lines 90-98) read again: g(u) =
+ P(u) + <F(u), u_2 - u> - P(u_2) >= 0 with g(u_1) = 0 (equal levels from (GK) both ways), grad g = Hess (u_2-u).
+ Correct; it needs P of class C^2 and Hess invertible on K, both true on K.
+E-charge-map                                                                                          VALID
+ The constant: sqrt 8 * 4 * 2^(3/2)/8^(3/2) = sqrt 2.  Float ./v1: (gamma_1, gamma_2) against (alpha, beta)
+ solved from grad P = alpha grad u_a + beta grad u_b: 3.5e-11; P = alpha u_a + beta u_b + gamma_3/2: 3.6e-11.
+L6-chart-exponent                                                                                     VALID
+ The computation is right (v_1'v_2'' - v_2'v_1'' = p^2 v_1 v_2 [k - p T_1T_2(T_2-T_1)], Jacobian of positive
+ determinant).  Independent Float check that does not use the formula: convexity of the frontier polygon in
+ the chart ((r_a/r_a0)^p, (r_b/r_b0)^p), bisection in p (./v2 lobe, ./v5n): p_- = -0.7845, p_+ = 21.6 for
+ (1,-0.1); -0.7511 for (1,-0.001); for three configurations of sum_runs.txt p_+ = 27.18, 18.30, 19.80 against
+ the report's 27.19, 18.31, 19.80 from the formula.
+p-range                                                                                    VALID (Float)
+ Recomputed (prange_out.txt, 1440 rays): p_- = -0.75008 at (1,-1e-4), -0.75005 at (-1,-1e-5), -0.7514 at
+ (0,-1000), -0.764 at (+-300,-1000), -0.784 at (1 -+ 0.5 h, -h), -0.954 at (1 -+ 2h, -h), about -1.19 for charges
+ close to the line away from the sites; p_+ between 21.0 and 26.2 for single charges, 18.30 for the report's
+ m = 5 configuration.  Log chart: 0 reflex vertices in 700 single lobes and 1535 lobes of sums.  The u-chart
+ (p = -1) is outside [-0.75, 18.3].  Caveat: the report's p_- on its thin lobes is unreliable (cfg 31 of
+ "sum 1 60 3 360 4": -2.088 there, -1.142 with well spread points); this does not move the supremum.
+L7-cusp-count                                                                                         GAP
+ (7a)-(7d) recomputed and correct, with (v,w) positively oriented (the quantities c_2^2 - c_1c_3, S, Lam do
+ not depend on the choice).  The counting argument is correct once the relative angle gains (k+2) pi.
+ Gap 1 (missing hypothesis).  "The tangent of C rotates by 2 pi" holds iff K lies inside C.  If C bounds a
+   hole of K then "K on its left" makes C clockwise, the tangent turns by -2 pi, the relative angle gains
+   (k-2) pi and the same argument gives k >= 2 and exactly k - 2 cusps.  The lemma must assume that C is the
+   outer boundary of the component (true if K is a disc with frontier C).
+ Gap 2 (the value of k).  "k = |sum of the indices of the zeros of Xi inside C|" is given in three lines.
+   What is needed and not written: tr of the form of E with respect to the form of x equals 2B(x,E) (true:
+   it is the polarisation of det = e_2); the rotation number of a line field along C does not depend on the
+   frame as long as the frame extends over the disc bounded by C (true: u(H+) is simply connected); the
+   zeros of Xi inside C are isolated.  For m = 1 these hold (unique nondegenerate zero), so k = 1 is right.
+ (7e) is a leading-order sketch, as the report says.
+ Float: tangent rotation 2 pi, kernel rotation -pi, kernel angle strictly decreasing, 3 cusps: 700 single
+ lobes, 0 exceptions (200 of them, shapes B uniform in the simplex, in the raw u-chart, where they are not slivers).
+N-no-linear-condition                                                                                 VALID
+ R^2/|x-(+-R,-1)| - R = +-xi + O(1/R) and R^2/|x-(0,-R)| - R = -eta + O(1/R), analytic in 1/R, so the limits
+ pass through any differential operator with continuous coefficients; Lop[R] = 0 is where Lop[1] = 0 is used.
+ (N1) d^4 xi/du_b^4 = -30 u_b^-6: yes.  Float ./v4 n1 (n_out.txt; five-point stencil with Richardson):
+   R = 50: -3015.52 and -5527.30 (the report's numbers); R = 200, 1000, 10^4: -3467.5, -3584.1, -3609.7 and
+   -6854.2, -7229.3, -7314.9, tending to -30 u_b^-6 = -3612.8 and -30 u_a^-6 = -7324.2.
+ (N2) rederived: h'' + h = sec^3(theta) p''(tan theta) on a great arc, s'' + s = p'''' + 4p'' at theta = 0 for
+   orthonormal (U,V), and the general formula |U|^4 p'''' + 8|U|^2(U.V)p''' + (8(U.V)^2 + 4|U|^2|V|^2)p'' follows
+   from p(t) = (1+ta) p_perp(t/(1+ta)).  Lop[xi] for V = e_b is -6 U_2^-6 times the quartic stated; the
+   quartic is 5 G_11^2 at e_1, hence not identically zero, hence (being homogeneous) not zero on any open
+   subset of the slice U_3 = 1/2.  The evaluation at e_1 is of the polynomial, not at a point of the chart;
+   the report should say so.
+ Scope: the lemma needs the inequality on one open set for ALL p in H-, far ones included.  It says nothing
+ about conditions imposed only for p in a bounded family or only on a set that moves with p.
+N3-matrix-concavity                                                              VALID (Refuted, Float)
+ Reprogrammed (./v4 n3 400000 7): of 4996 segments with both ends in K, midpoint concavity fails on 4970, 4988,
+ 4995, 4995, 4995, 4994, 4574, 4108, 3667, 3306, 3030, 2838, 2688 for e = -3, ..., 3; with the factor
+ eta^(-1/2) that the report's form drops: 4942, ..., 2723.  The form tested is Hess_u P as a tensor, written in
+ the differentials dA (delta_i - delta_j = -(x_i dA_i - x_j dA_j)), not the Hessian of P in the angle chart.
+N4-inclusions                                                                    VALID (Refuted, Float)
+ My rasters: K points with some z^p_k <= 0 in 275/400, 371/400, 388/400 (m = 2, 3, 3), 312/400, 379/400, 280/300
+ (mode 4, m = 2, 3, 4), 190/200 (m = 5) configurations.
+U1-conjecture                                                              UNCHECKED (conjecture), not refuted
+ m = 1: 500 lobes, 14 340 000 chords between frontier points, 7 interior points each (rand_m0.txt, randn_m1.txt,
+ randn_m2.txt): chords leaving K 59 986; P'' > 0 at a sampled point: 0; chords leaving u(H+): 0.
+ The quantity that decides: R = P''/(|tr Hess_u P| |e|^2) at chord points OUTSIDE K ((U1) fails iff R > 0
+ there).  ./v7 grid 40 240 8: 741 shapes B, 207 not u-convex, max R = -3.8e-2.  Two hill climbs on B
+ (k_climb1.txt, k_climb2.txt) run to the edge of the set of non-u-convex shapes, where the pocket is born:
+ R -> -5.8e-3 and -7.0e-3.  The family (1 - c h, -h), h = 1e-4 (fam_neg.txt, fam_pos.txt, 720 rays, 15 points
+ per chord): pocket for -2.68 <= c (none at c <= -2.70), R = -5.9e-3 at c = -2.68, -6.4e-3 at c = -2.60;
+ on the other side -6.4e-2 at c = 2.1 rising to -5.0e-2 at c = 2.6 (pocket still there); -0.59 at c = 0, h = 1e-3.  Random extreme shapes: -6.2e-3, -4.5e-3.  So sup R is about -5e-3:
+ the inflexion of the frontier is born about 4 degrees away from the kernel direction, not at a cusp.
+ Sums: 2800 configurations, 6 749 149 chords: P'' > 0 at a point outside K: 0 (max R = -1.1e-2); chords leaving
+ u(H+): 0; (U) fails in 251 configurations.
+ Not done: any chord with an end in the interior of K far from the frontier other than through the raster
+ points; m > 5; sources off the plane.
+GK-conjecture                                                              UNCHECKED (conjecture), not refuted
+ Same pairs, both orders: 0 failures above rounding.  Without a guard my programs flagged pairs in 12 single
+ lobes (normalised defect up to 7.3e-3) and one pair in a sum (6.4e-3): pairs 1e-6 apart or lobes with
+ |Hess_u P| of order 1e-5, where the defect 2e-17 is one unit in the last place of P.  ./v8 -0.999717 0.000107 240 integrates (1-s)P''(s) along the worst
+ chord: -8.2e-19, negative, against the "measured" +2.5e-17.
+angle-convex-sums                                                          UNCHECKED (conjecture), not refuted
+ Chord test on the K points of a global raster (it would also see a second component of K): 2800
+ configurations, 6 749 149 chords, 7 points each: 0 points outside K in the angle chart, 0 in the log chart.
+ Frontier polygons: 1535 lobes of sums, 720 rays: 0 reflex vertices in either chart.  Hill climb on the
+ configuration (./v9, 13 starts, m = 2, 3): the smallest sine of a turning angle times n/(2 pi) (1 for a
+ circle) goes from 0.57-0.87 down to 0.34 at best.  K was found in 2769 of 2800 configurations; in the other
+ 31 the rasters saw no K point (not examined).
+ The report's test alone would not see a second component of K (rays from one interior point, first exit);
+ mine would, and found none.  A heuristic reason: the weight w_p decays with d(x, p*), while the lobe of p
+ is centred at the shape (pi - B)/2, on the other side of the equilateral point from p*; a charge never
+ dominates near its own lobe when the lobes are far apart, so two far lobes cannot both survive.
+rim-data-sums                                                              VALID (Float), with a correction
+ Recomputed without jets: "turns" as strict monotonicity of the kernel angle along the frontier, cusps as
+ sign changes of T x v, the frontier convex at the cusps (Lam >= 0) as positive turning of the polygon at the
+ three vertices around each cusp, S >= 0 from 3 crossings for a gain of 3 pi.
+ rn_*.txt (992 lobes, m = 2, 3, 4, 5) and m_*.txt (743 lobes: 200 single, 543 sums with m = 2, 3, 5), 720 rays: 3 cusps in all 1735,
+ tangent rotation 2 pi and kernel rotation -pi in all, kernel angle monotone in all, frontier convex at
+ every cusp in the 743 where it was tested.
+ Correction: remark (b) of section 0.  With the raw u-chart (r_*.txt, my first version) I get 2 or 4 cusps in
+ 8/150, 36/150, 1/98 lobes, with kernel angle jumps up to 1.4 rad between neighbouring rays, also for a single
+ charge at (3,-0.1) where the answer is known to be 3.  recheck_cusps.txt: ten configurations of sum_runs.txt
+ that show 2 or 4 there, at 1440 rays, whitened: 3 cusps, kernel rotation -pi in each.
+ Lam > 0 and S > 0 as numbers (fourth derivatives) were not recomputed.
+lean-identities                                                                                       VALID
+ Section 1.
+
+==========================================================================================================
+4. WHAT I TRIED THAT FAILED, AND WHY
+==========================================================================================================
+ 1. Disconnecting K by scale separation (one charge with its lobe near a site or far up, another with its
+    lobe elsewhere, charges tuned so that each dominates near its own lobe): impossible, see the heuristic
+    under angle-convex-sums; modes 2, 3, 4 of the generator search the balanced zones and find one convex K.
+ 2. A (U1) failure near the birth of the pocket: R stays below -5e-3.
+ 3. A chord between two points of K leaving u(H+) (u(H+) is not convex, and K of a sum reaches angles of
+    167 degrees): none in 6.7 million chords.
+ 4. First version of the frontier analysis (uniform ray angles in the angle chart, raw u-chart for the
+    kernel): wrong on lobes near a site or far away.  Symptoms: 2 or 4 cusps, kernel rotation 0, up to 217
+    "reflex" vertices with sines of order 1e-7.  Cause: the lobe is a sliver in those charts; rays miss its
+    ends, Euclidean angles alias, cross products drown in rounding.  Fixed in VLibN/ALibN.
+ 5. ./v7 near (g_near.txt): reported R > 0 up to 3.6e-6 for charges (+-3,-0.001), (+-2.5,-0.001): artefact of
+    the same kind (chords between frontier points that almost coincide, membership decided by rounding).
+    ./v10 with well spread points, a stable inverse of the u-chart (Heron) and the sign of P'' through (2.1):
+    these lobes are u-convex, no chord leaves K.  Corrected scan ./v11 6 7 180 6 (g_near_stable_small.txt, 126
+    lobes: charges (1 - c h, -h), far charges, charges (c, -h) with h down to 1e-4): 75 not u-convex (28 near b,
+    35 far below, 12 of the third kind, all with px = +-1); the sign quantity RS at points outside K is at
+    most -8.3e-2; no chord point outside u(H+).  The larger scan ./v11 12 13 240 8 (g_near_stable.txt) was still
+    running when this was written.
+Not done: two-sided configurations (every claim here is one-sided or chart-level; Theorem A has no meaning
+for a charge in H+ since h < 0), the test beds (two-sided), sources off the plane, the Lean library
+statements cited in section 11 of the report beyond checking that the declarations exist
+(Offplane.Lobe.turns_of_cross, .cusps, .sharp, .rim, Offplane.Rim.injOn at Rim.lean:448, Offplane.crest_iff at
+Hessian.lean:137, Offplane.three_crest_any, Triangle.Wide / the theorem `wide` in Lobe/Wide.lean).
+
+==========================================================================================================
+5. FILES
+==========================================================================================================
+ Sources: VLib.lean VLibN.lean ALib.lean ALibN.lean ALibM.lean GenLib.lean V1Main ... V11Main.lean, build.sh.
+ Outputs: v1_out.txt cert_out.txt n_out.txt prange_out.txt recheck_cusps.txt rand_m0.txt randn_m1.txt
+ randn_m2.txt (rand_m1_old_with_rounding_GK.txt: before the guard) s_*.txt t_*.txt (sums, chords) r_*.txt
+ (raw u-chart, artefacts) rn_*.txt m_*.txt (whitened) g_grid.txt g_near.txt (artefacts) g_near_stable.txt
+ g_near_stable_small.txt k_climb1.txt k_climb2.txt fam_neg.txt fam_pos.txt c_m2.txt c_m3.txt (v9 stopped after 13
+ starts) lean/*.lean lean/*.out

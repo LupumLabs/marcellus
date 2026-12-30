@@ -1,6 +1,7 @@
 //! Exact native controls for registered box transfer.
 
-use max::{Axis, BoxIndex, BoxTransfer, BoxTransferError};
+use max::Axis;
+use max::mesh::{BoxIndex, BoxTransfer, BoxTransferError};
 
 const CONDUCTOR: [&[u16]; 3] = [&[0, 50, 100]; 3];
 const FIELD: [&[u16]; 3] = [&[0, 28, 70, 100], &[0, 38, 63, 100], &[0, 31, 74, 100]];

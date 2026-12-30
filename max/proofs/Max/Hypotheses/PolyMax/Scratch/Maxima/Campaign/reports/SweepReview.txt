@@ -1,0 +1,70 @@
+Independent preimplementation review of A4, 20 December 2026
+Reduction author. Interfaces read in Offplane/Side/Stub/Sweep and Side/DERIV.md, section 5.
+All thirteen statements pass mathematical review. This verdict concerns the planned statements.
+
+Line (four). Write Q(u) = h²u⁴ + (A + h² + c²)u² + c² and D² = A + (h+c)².
+Independent derivation avoiding the coincident-roots case. Invert the positive half-line by
+u ↦ c/(hu). The absolute Jacobian is c/(hu²) and Q at the image is c²Q(u)/(h²u⁴).
+Thus 2/Q(u) transforms to (hu²/c) 2/Q(u). The sum of these integrands is
+(2/c) y'/(y²+D²) for y = hu − c/u since u²(y²+D²) = Q(u). This change of variable is
+increasing onto the real line. The sum integrates to 2π/(cD), hence the requested value is
+π/(cD). Integrability follows also from Q ≥ c²(1+u²). Substituting m = u² gives the
+root formula and integrability with the correct factor of two. A = 0 and c = h > 0 give
+π/(2h²) directly. No division by the difference between the two quadratic factors is needed.
+
+Mix (one). Put t = sm at fixed s > 0. The Jacobian s cancels the s in s+t, the square-root
+quotient gives 1/√m, and the exponential has rate c² + mh² + mA/(1+m) ≥ c² > 0. Tonelli
+applies to the measurable nonnegative integrand. Integration in s leaves exactly the Line
+integrand. In particular the prefactor in the result contains c, not h.
+
+Gauss (six). Scaling the Gamma integrals at 1/2 and 3/2 gives √π/√r and √π/(2(√r)³).
+Both are integrable at 0. For the plane integral, the weighted centre is (sa+tb)/(s+t).
+Translating the two coordinates after scaling the first by δ costs 1/δ. The Gaussian has
+rate s+t > 0, integral π/(s+t), and constant factor exp(−st|a−b|²/(s+t)). At t=0 this
+is π/(δs), including arbitrary b. The hypotheses do not require strict positivity of t.
+
+Plane (two). Integrating the unnormalized kernel by radial coordinates gives 2π/(δc).
+The second reciprocal distance is bounded by 1/h, so both real integrals are meaningful.
+Multiplying the two Gamma representations, Gaussian, Mix and normalization gives
+(2/π) (π/δ) (π/(cD)) (δc/(2π)) = 1/D. The sign is c+h for positive depths on opposite
+sides of the wall. At a=b, c=h, direct polar integration gives 1/(2c), as expected.
+
+Independent implementation review of A2, same date and reviewer
+Kernel, Loewner and Source all pass. Read the implementation against the three stubs and
+Support/reports/Support.txt, sections 3.3–3.4. The public names, binder order and formulas
+agree. Recompiled each of the three real files with -DwarningAsError=true. The #print axioms
+audit for the 33 public theorems imported from Side.Source found only propext, Classical.choice
+and Quot.sound. Checks ran from proofs with the Lake search path, using max.kjP2QqV3 for scratch.
+
+I checked the factors of two against the unordered pair convention. The two kernels vanish
+on the diagonal and are symmetric, so half the double sum in the certificate is correct.
+Each positive node has hom4(t,t) = 5 t⁴. The proof of divided_self uses left and right slopes
+to cover repeated positive nodes without cancellation by zero. The Gram calculation exchanges
+finite sums with integrals only after proving integrability. The dominating integrand also
+works with x = 0, y > 0. The graph pairing applies the form to m_i/(r+x_i), so no sign or
+symmetry assumption on individual edges is needed. The exponents are 4/5 at reciprocal fifth
+powers for the base and 1/5 at fifth powers for the tip, with the latter multiplied by the
+squared ratios. The resulting diagonal terms before forming the squared differences are
+ρ and 1/4. The source proof uses the positive square roots of both sums and τ = √l₂/√l₁,
+consistent with the endpoint in the paper, allowing arbitrary signs of individual atoms.
+No strict inequality or equality-case characterization is claimed by this port.
+
+Independent implementation review of A4, same date and reviewer
+The real Sweep/Line, Gauss, Mix and Plane pass. Their thirteen planned declarations retain
+the design interfaces. Plane adds kernel_mass. All four files recompiled with warnings as
+errors in max.kjP2QqV3. I audited all fourteen public theorems via #print axioms. Only
+propext, Classical.choice and Quot.sound occur.
+
+The author used the inversion argument I suggested above. I rechecked it against the
+paper's factorization, including the double root when A = 0 and h = c. The change of
+variables in symmetrize accounts for the absolute value of the negative derivative of
+the inversion. Scaling the increasing variable by 1/D gives the Cauchy normalization.
+The uses of integrability from a nonzero real integral are legitimate. The equalities
+giving that nonzero value were proved first, using changes of variables and known
+integrals. Integrability of the unknown integral is never presumed.
+
+The s and t integrations are on open positive half-lines. The t = 0 Gaussian identity
+used separately for kernel_mass has s > 0. I checked nonnegativity and measurability
+before the Tonelli swaps, and the finite right sides before returning to real values.
+The mass 2π/(δc) is before normalization. The normalized sweep returns exactly 1/D.
+This review does not cover later differentiation or transport into the ambient space.

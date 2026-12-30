@@ -1,0 +1,140 @@
+= SYNTH-12 Haar four-channel identity result
+:revdate: 2026-07-27
+:status: Authenticated run complete; listening pending
+
+== Decision boundary
+
+The transient-spectral objective is not retained. Listening found greater
+resonant blur on A, slightly less grain but no restored clarity on B, and no
+meaningful change on C. It improved aggregate spectral balance while increasing
+waveform error on every excerpt and worsening C's short-time transient deficit.
+That is an objective trade, not a higher fidelity ceiling.
+
+The current topology maps each four-coefficient band block into two continuous
+coordinates. The matched arm selects `four_channel_v1`, which emits four
+coordinates per band and frame. It changes no temporal, hidden-width, objective,
+data, or optimization parameter. Checkpoint metadata, reports, and recipes bind
+the topology, and code sets carry the same identity so a narrow decoder cannot
+accept wide codes.
+
+== Run
+
+The Terminal-launched WGPU run completed at
+`${HELENA_RUNS:-./helena-runs}/synth12-haar-detail-probe-four-channel` from clean source
+revision `a5791f73ab9d400009cf23930d5a9aa457e07e79`. It froze 384 windows in 4.2
+seconds with WGPU batches of 16 and completed all 1,152 training steps in 17.2
+seconds. The six authenticated CPU evaluations cover the baseline and
+four-channel arms on A, B, and C.
+
+[cols="1,1",options="header"]
+|===
+|Artifact |SHA-256
+
+|Recipe
+|`sha256:a715547fe1cdbab6cb8e361d78cafd313d8f658a765c8f15b592218e4f7691c5`
+
+|Training report
+|`68ce82cd12e7a455ba76791c1fcbcc337a406cc013456b587c8837c0ecf03662`
+
+|Checkpoint sidecar
+|`63f53f2e27cb0ef1f7bfb4215cf01bd806d19b95ae709fa960fc027b984507b9`
+
+|Checkpoint weights
+|`6256397c1085c78f6bed6bd9091f7823b19e847915950f2399aa5d5327f1cf66`
+
+|Listening manifest
+|`54f661308750399e1bf767b536b4c3d68b98eed23349e920ebd06ad019c3ebb6`
+|===
+
+The handoff contains three stereo 48 kHz files of exactly 576,000 frames. Each
+uses the same continuous timeline with no gaps: A at 0 to 4 seconds, B at 4 to
+8 seconds, and C at 8 to 12 seconds. The baseline and four-channel evaluations
+produced byte-identical original controls.
+
+== Objective evidence
+
+The audit uses the same measures as the transient-spectral comparison. Aggregate
+band energy uses a 2,048-sample periodic Hann window and 256-sample hop. The
+short-time measures use a 256-sample periodic Hann window and 64-sample hop.
+`P99` is the 99th percentile of short-frame band energy; onset flux is the
+positive frame-to-frame stereo magnitude change across 3 to 18 kHz. Spectral
+values are identity relative to original in dB.
+
+[cols="1,1,1,1,1,1,1,1",options="header"]
+|===
+|Excerpt |Arm |3-6 kHz aggregate |18-24 kHz aggregate |6-12 kHz P99 |3-18 kHz onset-flux P99 |Waveform L1 |Correlation
+
+|A |Baseline |`-3.48` |`+11.37` |`-3.38` |`-2.92` |`0.00832` |`0.99864`
+|A |Four-channel |`-1.57` |`+6.98` |`-1.89` |`-1.11` |`0.00600` |`0.99933`
+|B |Baseline |`-6.00` |`+21.09` |`-3.65` |`-3.31` |`0.04053` |`0.96864`
+|B |Four-channel |`-3.19` |`+18.70` |`-0.90` |`-1.23` |`0.03040` |`0.98196`
+|C |Baseline |`-4.57` |`+7.44` |`-3.66` |`-3.30` |`0.00666` |`0.99335`
+|C |Four-channel |`-2.47` |`+4.40` |`-0.82` |`-1.33` |`0.00461` |`0.99729`
+|===
+
+The wider topology improves every tracked measure on every excerpt. Waveform L1
+falls by 27.9 percent on A, 25.0 percent on B, and 30.8 percent on C. The 3 to
+6 kHz deficit recovers by 1.90 to 2.81 dB, the 18 to 24 kHz excess falls by 2.40
+to 4.39 dB, and both short-time deficits move materially toward zero. This is
+strong evidence that the two-channel per-band bottleneck limits the present
+identity ceiling.
+
+It is not yet a perceptual pass. The four-channel result retains measurable
+mid-band deficits and a 4.40 to 18.70 dB extreme-high-band excess. Listen for
+clearer resonant tones in A, less blur or grain in B, and restored hi-hat spikes
+in C without added hiss. If those improvements are audible across the excerpts,
+promote this topology as the new identity teacher before designing controlled
+variation. If they are not, retain the narrow baseline and test temporal context
+or cross-band coupling rather than increasing width again.
+
+== Verification
+
+The implementation passed focused model, train, infer, and CLI tests; the full
+all-feature workspace suite; strict all-target Clippy; formatting; diff checks;
+warning-denied workspace rustdoc; launcher shell and embedded-Python parsing;
+and Helen review. One existing WGPU-only test remains ignored. Helen accepted
+the deliberate public constructor changes for unpublished crates before commit
+`a5791f73`.
+
+== Qualified evidence recreation
+
+The accepted four-channel topology was recreated from clean revision
+`b520d9ed4fcc1af9d4a8647d20ae52626de4883f`. The WGPU trainer froze the same
+384-window corpus and completed all 1,152 steps. The new checkpoint keeps the
+historical recipe and has newly content-addressed weights:
+
+[cols="1,3",options="header"]
+|===
+|Artifact |Identity
+
+|Checkpoint sidecar
+|`sha256:531b236751ff5cb651e7411d146dd1226c6ed347b6d3a0efa90c5a10be8b48bf`
+
+|Checkpoint weights
+|`sha256:f8b1e37d9f3d5aeba1b298327913aacf7363ab9a40a3b25fff0e92423d6058f0`
+
+|Training report
+|`sha256:00924700d037c662d629c2046cd89e1f71ee0c2274d85aa509a76eceb42fd68e`
+
+|Baseline A/B/C reports
+|`sha256:4122abebf98455dba968420d369f060a3c903a5204a824a3bc9d114dbf7ea70f`
+`sha256:a4edf70d0ea3425a79274a792c6eab294b7d1a5566d8dbf6b6c6ab4493a7b7f0`
+`sha256:3f249127914f8d3a97762d42d97570ed2f64bc4539cd03c1656d8eade29f850d`
+
+|Four-channel A/B/C reports
+|`sha256:164ca64119423be27c28c45abc57b0cd57cc9efe2a4559fa8ef284f3f5035d6a`
+`sha256:abbc15725a0a9ffdcb8b4b9a01c4a54f11746dae67d9f8ea88710c7235c977e1`
+`sha256:b6fc7b57b2d74873e8672e39fdd7934862bfe0105abf6d283a3af5b898d247a6`
+
+|Listening manifest
+|`sha256:92f64c09a53a0a49d2929bea78dfb84bd0e6f0beda0000c28a3aa0a0076dbb56`
+|===
+
+The recreated checkpoint preserves the topology's held-out identity advantage.
+Normalized residual error falls from `0.104075` for the recreated two-channel
+control to `0.073173`, while residual correlation rises from `0.985696` to
+`0.992918`. Mean reconstruction error relative to original RMS falls from
+`0.129891` to `0.091311`. All three paired evaluations completed and reproduced
+byte-identical original controls. The exact reports and listening manifest are
+now required by the immediate macro-attention launcher; historical listening
+promotes the topology, while the new package remains pending.

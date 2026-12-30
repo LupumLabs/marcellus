@@ -840,3 +840,73 @@ prefix on an equatorial axis and the diagonal at $t=3/26$. Positive
 weights cancel both sextic modes and the zonal and order-four octic
 modes. The remaining quartic coefficient is nonpositive. Strict
 positivity therefore forces a positive coefficient of $J$.
+
+== Using a measured radius
+
+For this test put $q=r^2$, $0<q<=1$, and allow either shell to be empty.
+Only balance through degree eight is required. For $Z_d=P_d(z)$ and
+$S=(11t-1)R$, use the ordered basis
+$ (Z_2, Z_4, R, Z_6, S, Z_8, L, J). $
+Evaluate an `OcticProfile` on the outside as written and on the inside
+with the four degree blocks scaled by $q,q^2,q^3,q^4$. A strict sign on
+each allowed support contradicts balance since some weight is positive.
+Assume $x y F$ vanishes at every active outer site and all sphere zeros
+of $F$ lie in the belt. Each such site lies on a meridian or in the belt.
+An active inner zero jet forces a pole or a zero of $F$. Strict separation
+therefore forces detection independently of degree or multiplicity.
+
+*Moving width.* Choose $(-100q,100,-35q,51,49,-47,40,5)$.
+The outer profile interpolates between two positive polynomials on the
+meridians and $t<=201/1000$. On the inner support let
+$G=100(Z_4-Z_2)$, $C=2G+51Z_6+49S-35R$ and let $B$ be the outer
+profile at $q=1$. For $s<=1/5+q/1000$ the inner value divided by $q^2$ is
+$
+ (1-q)^2 (G+7q/16) + q(1-q)(C-7/16) + q^2 (B+7(1-q)/16).
+$
+The first term uses $G+7q/16=7((1-t)(200-1000t+q)+q t)/16$
+on the belt. The poles give $G=0$. Square identities prove $C>=7/16$
+and $B>0$ on this support, so the last term gives strictness.
+
+*Half radius.* For $q=1/4$ choose $(-341,1000,-117,1527,375,-180,511,16)$.
+Completing the square in $R$ up to $t=1/100$ and comparing with the
+meridian above it proves the outer sign through $s=1/4$. The inner
+value exceeds $1/4$. Replacing 16 by 17 passes every outer axis and
+diagonal and the entire inner test, yet fails at $t=0$, $R=-7/25$.
+The original test itself fails at the inner pole when $q=1/16$.
+
+*Contact.* Write $M_d=mu(Z_d)$ and $N=nu(1)$. The first two even zonal
+rows give the identity
+$
+ 35(s-1/5)(q^2 N + q M_2) - 12(M_4-q M_2)
+ = 105/2 q^2 nu((s-t)(1-t)).
+$
+On the allowed inner support the right side is nonnegative. Equality
+forces every active inner height to be a pole or the belt edge. This
+necessary condition makes no assumption about the outer sites.
+
+*Sharpness criterion.* Suppose a nonnegative profile has only two possible
+outer meridian heights, an outer equatorial orbit, an inner edge orbit and
+the poles on the inner shell as contacts. Two double roots determine the
+meridian quartic up to scale. The outer test then bounds the quadratic
+in $(1-t)^2-R$. On the inner belt the difference from the edge at fixed
+$R$ is affine in $R$. Divide by $s-t$ and test the four coefficient
+partial sums at $s$ for each of $R=plus.minus 1$.
+
+Balance restricts active sites to these contacts. Use rows $Z_2,Z_6,S,J$.
+Take the three outer columns $(q^2 Z_2,Z_6,S,J)$ and the edge column
+$(Z_2-1,Z_6-1,S,q J)$. If the determinant is nonzero, the inner total
+determines all masses, even when that total is zero. A normalized rule
+with positive edge mass then excludes every narrower strip.
+This conditional criterion requires separate evidence for the contacts.
+
+*Negative verdict.* At $q=1/4$, `Half.rule` places six outer orbits on
+meridians and the equator, two inner orbits at $t=25159/100000$ and one
+at a pole. Each orbit splits its mass equally across sixteen sign and
+exchange images, including repetitions. The eight invariant moments
+cancel exactly. Squaring the product of $z^2-t_i$ over the required
+belt heights gives $F$. At the poles $x y$ already kills the first jet.
+This realizes a failure of detection under balance through eight.
+
+`radial_strip` returns `Bad` at that radius from the witness width inclusive.
+`Safe` supplies a strict separator. `Unknown` leaves existence open,
+including the interval between the two half-radius certificates.

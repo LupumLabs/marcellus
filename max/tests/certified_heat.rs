@@ -1,9 +1,7 @@
 //! Exact-reference controls for opt-in heat certification.
 
-use max::{
-    Axis, Circuit, Face, HeatCertificateError, HeatCheckedSolution, Inputs, Limits, Node,
-    PotentialInputs, SolveOptions, WattInterval,
-};
+use max::heat::{HeatCertificateError, HeatCheckedSolution, WattInterval};
+use max::{Axis, Circuit, Face, Inputs, Limits, Node, PotentialInputs, SolveOptions};
 
 fn face(tail: Node, head: Node, conductance: f64) -> Face {
     Face {

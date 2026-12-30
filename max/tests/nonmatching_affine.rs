@@ -1,8 +1,8 @@
 //! Physical work and heat replay on two independently registered affine box meshes.
 
+use max::mesh::{BoxIndex, BoxTransfer};
 use max::{
-    Axis, BoxIndex, BoxTransfer, Circuit, Face, Limits, Node, PotentialInputs, PotentialSolution,
-    SolveError, SolveOptions,
+    Axis, Circuit, Face, Limits, Node, PotentialInputs, PotentialSolution, SolveError, SolveOptions,
 };
 
 const CONDUCTOR: [&[u16]; 3] = [&[0, 2, 4]; 3];

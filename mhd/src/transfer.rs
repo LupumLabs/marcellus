@@ -1,12 +1,11 @@
-use navier::cartesian::{Axis3, Grid3};
-use num_bigint::{BigInt, BigUint};
+use navier::cartesian::Grid3;
 
 use crate::{
     ArithmeticStage, Error,
-    binary64::{nearest, units},
+    binary64::{WeightedSum, split},
     error::finite,
     filled,
-    transfer_kernel::{quadratic_taps, transverse_slots},
+    kernels::transfer::{quadratic_taps, transverse_slots},
 };
 
 /// Collocation of transverse velocities and the matching force transpose.
@@ -27,11 +26,20 @@ impl TransverseTransfer {
             Self::OrientedQuadratic => 6,
         }
     }
+
+    /// Weight of the untransferred normal component over the common denominator.
+    fn normal_weight(self) -> i32 {
+        1 << self.shift()
+    }
 }
 
-/// Exact density × stored cell volume, in units of 2^-2148 kg.
+/// Exact density × stored cell volume, as `odd * 2^(exponent - 2148)` kg.
 #[derive(Debug)]
-pub(crate) struct FaceMass(BigUint);
+pub(crate) struct FaceMass {
+    /// Product of the odd significands of two finite positive binary64 words (`< 2^106`).
+    odd: u128,
+    exponent: i64,
+}
 
 impl FaceMass {
     pub(crate) fn new(density: f64, volume: f64) -> Result<Self, Error> {
@@ -41,15 +49,25 @@ impl FaceMass {
         if !(density.is_finite() && density > 0.0 && rounded.is_finite() && rounded > 0.0) {
             return Err(Error::Mass);
         }
-        let mass = units(density) * units(volume);
-        Ok(Self(mass.into_parts().1))
+        let (dm, de) = split(density);
+        let (vm, ve) = split(volume);
+        let dm = dm.unsigned_abs();
+        let vm = vm.unsigned_abs();
+        let dtz = dm.trailing_zeros();
+        let vtz = vm.trailing_zeros();
+        let odd = u128::from(dm >> dtz) * u128::from(vm >> vtz);
+        let exponent = i64::from(de) + i64::from(ve) + i64::from(dtz) + i64::from(vtz);
+        Ok(Self { odd, exponent })
     }
 
-    fn acceleration(&self, numerator: BigInt, transfer: TransverseTransfer) -> f64 {
-        // Force units are 2^(-1074-shift) N and mass units are 2^-2148 kg.
-        nearest(numerator, &self.0, 1074 - transfer.shift() as i64)
+    fn acceleration(&self, force: &TransferSum, transfer: TransverseTransfer) -> f64 {
+        // Force units are 2^(-1074-shift) N.
+        force.divide_u128(self.odd, 1074 - transfer.shift() as i64 - self.exponent)
     }
 }
+
+/// Holds one transposed row: a normal term and two transverse tensors.
+type TransferSum = WeightedSum<19>;
 
 enum Row {
     Normal(usize),
@@ -58,62 +76,169 @@ enum Row {
 }
 
 impl Row {
-    fn numerator(
+    /// Add the row to `sum` over the common denominator `2^shift`.
+    fn add_to(
         self,
+        sum: &mut TransferSum,
         transfer: TransverseTransfer,
-        load: impl Fn(usize) -> Result<BigInt, Error>,
-    ) -> Result<BigInt, Error> {
-        let mut result = BigInt::default();
+        load: impl Fn(usize) -> Result<f64, Error>,
+    ) -> Result<(), Error> {
         match self {
-            Self::Normal(i) => return Ok(load(i)? << transfer.shift()),
+            Self::Normal(i) => sum.add(load(i)?, transfer.normal_weight()),
             Self::Midpoint(slots) => {
                 for i in slots {
-                    result += load(i)?;
+                    sum.add(load(i)?, 1);
                 }
             }
             Self::Quadratic(taps) => {
                 for (i, weight) in taps.into_iter().flatten() {
-                    result += load(i)? * weight;
+                    sum.add(load(i)?, weight);
                 }
             }
         }
-        Ok(result)
+        Ok(())
     }
 }
 
-fn face_rows(grid: &Grid3, transfer: TransverseTransfer) -> impl Iterator<Item = [Row; 3]> + '_ {
-    grid.faces().enumerate().map(move |(index, face)| {
-        let normal = face.axis().index();
-        let tail = face.tail();
-        let head = face.head();
-        std::array::from_fn(|component| {
-            if component == normal {
-                return Row::Normal(index);
-            }
-            let axis = [Axis3::X, Axis3::Y, Axis3::Z][component];
-            let base = component * grid.cells();
-            // Grid3 bounds every periodic neighbor and all three face blocks.
-            match transfer {
-                TransverseTransfer::Midpoint => {
-                    let tail_back = grid.neighbor(tail, axis, false).unwrap();
-                    let head_back = grid.neighbor(head, axis, false).unwrap();
-                    let (a, b, c, d) = transverse_slots(base, tail, tail_back, head, head_back);
-                    Row::Midpoint([a, b, c, d])
-                }
-                TransverseTransfer::OrientedQuadratic => {
-                    // Half a step forward along the normal, backward along the component.
-                    let back = grid.neighbor(tail, face.axis(), false).unwrap();
-                    let (a, b, c) = quadratic_taps(0, back, tail, head);
-                    let taps = [a, b, c].map(|(cell, outer)| {
-                        let plus = grid.neighbor(cell, axis, true).unwrap();
-                        let minus = grid.neighbor(cell, axis, false).unwrap();
-                        let (i, j, k) = quadratic_taps(base, plus, cell, minus);
-                        [i, j, k].map(|(slot, inner)| (slot, outer * inner))
+/// Visit every face in `Grid3::faces()` order (`axis` block 0..3, `z`, `y`, `x`)
+/// without per-neighbor integer division or nested `FlatMap` state machines.
+fn for_each_face_row(
+    grid: &Grid3,
+    transfer: TransverseTransfer,
+    mut visit: impl FnMut(usize, [Row; 3]) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let [nx, ny, nz] = grid.shape();
+    let cells = grid.cells();
+    let xy = nx * ny;
+    for normal in 0..3usize {
+        let mut head_d = [1, 1, 1];
+        head_d[normal] = 2;
+        let mut back_d = [1, 1, 1];
+        back_d[normal] = 0;
+        let block = normal * cells;
+        for z in 0..nz {
+            let zm = if z == 0 { nz - 1 } else { z - 1 } * xy;
+            let z0 = z * xy;
+            let zp = if z + 1 == nz { 0 } else { z + 1 } * xy;
+            let zs = [zm, z0, zp];
+            for y in 0..ny {
+                let ym = if y == 0 { ny - 1 } else { y - 1 } * nx;
+                let y0 = y * nx;
+                let yp = if y + 1 == ny { 0 } else { y + 1 } * nx;
+                let ys = [ym, y0, yp];
+                let yz0 = y0 + z0;
+                for x in 0..nx {
+                    let xm = if x == 0 { nx - 1 } else { x - 1 };
+                    let xp = if x + 1 == nx { 0 } else { x + 1 };
+                    let xs = [xm, x, xp];
+                    let cell_at = |d: [usize; 3]| xs[d[0]] + ys[d[1]] + zs[d[2]];
+                    let tail = x + yz0;
+                    let index = block + tail;
+                    let head = cell_at(head_d);
+                    let back = cell_at(back_d);
+                    let rows = std::array::from_fn(|component| {
+                        if component == normal {
+                            return Row::Normal(index);
+                        }
+                        let base = component * cells;
+                        match transfer {
+                            TransverseTransfer::Midpoint => {
+                                let mut tb_d = [1, 1, 1];
+                                tb_d[component] = 0;
+                                let mut hb_d = head_d;
+                                hb_d[component] = 0;
+                                let (a, b, c, d) = transverse_slots(
+                                    base,
+                                    tail,
+                                    cell_at(tb_d),
+                                    head,
+                                    cell_at(hb_d),
+                                );
+                                Row::Midpoint([a, b, c, d])
+                            }
+                            TransverseTransfer::OrientedQuadratic => {
+                                // Half a step forward along the normal, backward along the component.
+                                let (a, b, c) = quadratic_taps(0, back, tail, head);
+                                let taps =
+                                    [(a, 0usize), (b, 1), (c, 2)].map(|((cell, outer), n_off)| {
+                                        let mut p_d = [1, 1, 1];
+                                        p_d[normal] = n_off;
+                                        p_d[component] = 2;
+                                        let mut m_d = [1, 1, 1];
+                                        m_d[normal] = n_off;
+                                        m_d[component] = 0;
+                                        let (i, j, k) =
+                                            quadratic_taps(base, cell_at(p_d), cell, cell_at(m_d));
+                                        [i, j, k].map(|(slot, inner)| (slot, outer * inner))
+                                    });
+                                Row::Quadratic(taps)
+                            }
+                        }
                     });
-                    Row::Quadratic(taps)
+                    visit(index, rows)?;
                 }
             }
-        })
+        }
+    }
+    Ok(())
+}
+
+/// Visit every weight of the collocation as `(face, component, slot, weight)`.
+#[cfg(any(test, feature = "rlvr"))]
+pub(crate) fn visit_weights(
+    grid: &Grid3,
+    transfer: TransverseTransfer,
+    mut visit: impl FnMut(usize, usize, usize, f64),
+) {
+    let unit = 1.0 / f64::from(1_u8 << transfer.shift());
+    let _ = for_each_face_row(grid, transfer, |face, rows| {
+        for (component, row) in rows.into_iter().enumerate() {
+            match row {
+                Row::Normal(slot) => visit(face, component, slot, 1.0),
+                Row::Midpoint(slots) => {
+                    for slot in slots {
+                        visit(face, component, slot, unit);
+                    }
+                }
+                Row::Quadratic(taps) => {
+                    for (slot, weight) in taps.into_iter().flatten() {
+                        visit(face, component, slot, f64::from(weight) * unit);
+                    }
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
+/// Collocate native face velocities in Grid3 face order into a caller-supplied scratch buffer.
+pub(crate) fn reconstruct_into(
+    grid: &Grid3,
+    transfer: TransverseTransfer,
+    native: &[f64],
+    velocity: &mut [[f64; 3]],
+) -> Result<(), Error> {
+    debug_assert_eq!(native.len(), grid.face_count());
+    debug_assert_eq!(velocity.len(), grid.face_count());
+    for &value in native {
+        finite(value, ArithmeticStage::VelocityTransfer)?;
+    }
+    for_each_face_row(grid, transfer, |index, rows| {
+        let face_velocity = &mut velocity[index];
+        for (component, row) in face_velocity.iter_mut().zip(rows) {
+            *component = match row {
+                Row::Normal(slot) => native[slot],
+                row => {
+                    let mut sum = TransferSum::new();
+                    row.add_to(&mut sum, transfer, |i| Ok(native[i]))?;
+                    finite(
+                        sum.round(-1074 - transfer.shift() as i64),
+                        ArithmeticStage::VelocityTransfer,
+                    )?
+                }
+            };
+        }
+        Ok(())
     })
 }
 
@@ -123,26 +248,8 @@ pub(crate) fn reconstruct(
     transfer: TransverseTransfer,
     native: &[f64],
 ) -> Result<Vec<[f64; 3]>, Error> {
-    debug_assert_eq!(native.len(), grid.face_count());
     let mut velocity = filled(grid.face_count(), [0.0; 3])?;
-    for &value in native {
-        finite(value, ArithmeticStage::VelocityTransfer)?;
-    }
-    let one = BigUint::from(1_u8);
-    for (face_velocity, rows) in velocity.iter_mut().zip(face_rows(grid, transfer)) {
-        for (component, row) in face_velocity.iter_mut().zip(rows) {
-            *component = match row {
-                Row::Normal(slot) => native[slot],
-                row => {
-                    let sum = row.numerator(transfer, |i| Ok(units(native[i])))?;
-                    finite(
-                        nearest(sum, &one, -1074 - transfer.shift() as i64),
-                        ArithmeticStage::VelocityTransfer,
-                    )?
-                }
-            };
-        }
-    }
+    reconstruct_into(grid, transfer, native, &mut velocity)?;
     Ok(velocity)
 }
 
@@ -155,24 +262,22 @@ pub(crate) fn scatter_acceleration(
     load_at: impl Fn(usize) -> [f64; 3],
 ) -> Result<Vec<f64>, Error> {
     let mut acceleration = filled(grid.face_count(), 0.0)?;
-    for (index, (slot, rows)) in acceleration
-        .iter_mut()
-        .zip(face_rows(grid, transfer))
-        .enumerate()
-    {
-        let component = index / grid.cells();
-        let load = |i| finite(load_at(i)[component], ArithmeticStage::ForceTransfer).map(units);
+    let cells = grid.cells();
+    for_each_face_row(grid, transfer, |index, rows| {
+        let component = index / cells;
+        let load = |i| finite(load_at(i)[component], ArithmeticStage::ForceTransfer);
         // Exchanging normal and component negates both offsets and
         // transposes the tensor weights. The same rows enumerate Rᵀ.
-        let mut numerator = BigInt::default();
+        let mut force = TransferSum::new();
         for row in rows {
-            numerator += row.numerator(transfer, load)?;
+            row.add_to(&mut force, transfer, load)?;
         }
-        *slot = finite(
-            face_mass.acceleration(numerator, transfer),
+        acceleration[index] = finite(
+            face_mass.acceleration(&force, transfer),
             ArithmeticStage::ForceTransfer,
         )?;
-    }
+        Ok(())
+    })?;
     Ok(acceleration)
 }
 
@@ -230,6 +335,102 @@ mod tests {
                 }
             }
             assert_eq!(force, expected_force);
+        }
+    }
+
+    #[test]
+    fn face_mass_decomposition_matches_exact_bigint_product() {
+        use crate::binary64::units;
+        use num_bigint::BigUint;
+
+        let values = [
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            1e-150,
+            0.1,
+            1.0,
+            1.5,
+            std::f64::consts::PI,
+            1e150,
+            f64::MAX,
+        ];
+        for &density in &values {
+            for &volume in &values {
+                let res = FaceMass::new(density, volume);
+                let rounded = density * volume;
+                if rounded.is_finite() && rounded > 0.0 {
+                    let mass = res.expect("admitted positive finite mass");
+                    let exact = (units(density) * units(volume)).into_parts().1;
+                    let tz = exact.trailing_zeros().unwrap();
+                    assert_eq!(BigUint::from(mass.odd), exact >> tz);
+                    assert_eq!(mass.exponent, tz as i64);
+                } else {
+                    assert!(matches!(res, Err(Error::Mass)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fast_face_rows_match_grid_neighbor_reference_on_non_cubic_grids() {
+        use navier::cartesian::Axis3;
+
+        for shape in [[3, 3, 3], [3, 4, 5], [5, 3, 4], [4, 5, 3]] {
+            let cells = shape[0] * shape[1] * shape[2];
+            let faces = 3 * cells;
+            let grid = Grid3::new(
+                shape,
+                [shape[0] as f64, shape[1] as f64, shape[2] as f64],
+                GridLimits { cells, faces },
+            )
+            .unwrap();
+            for transfer in [Midpoint, OrientedQuadratic] {
+                let mut got = Vec::new();
+                visit_weights(&grid, transfer, |f, c, s, w| got.push((f, c, s, w)));
+                let mut expected = Vec::new();
+                let unit = 1.0 / f64::from(1_u8 << transfer.shift());
+                for (index, face) in grid.faces().enumerate() {
+                    let normal = face.axis().index();
+                    let tail = face.tail();
+                    let head = face.head();
+                    for component in 0..3 {
+                        if component == normal {
+                            expected.push((index, component, index, 1.0));
+                            continue;
+                        }
+                        let axis = [Axis3::X, Axis3::Y, Axis3::Z][component];
+                        let base = component * cells;
+                        match transfer {
+                            Midpoint => {
+                                let tb = grid.neighbor(tail, axis, false).unwrap();
+                                let hb = grid.neighbor(head, axis, false).unwrap();
+                                let (a, b, c, d) = transverse_slots(base, tail, tb, head, hb);
+                                for slot in [a, b, c, d] {
+                                    expected.push((index, component, slot, unit));
+                                }
+                            }
+                            OrientedQuadratic => {
+                                let back = grid.neighbor(tail, face.axis(), false).unwrap();
+                                let (a, b, c) = quadratic_taps(0, back, tail, head);
+                                for (cell, outer) in [a, b, c] {
+                                    let plus = grid.neighbor(cell, axis, true).unwrap();
+                                    let minus = grid.neighbor(cell, axis, false).unwrap();
+                                    let (i, j, k) = quadratic_taps(base, plus, cell, minus);
+                                    for (slot, inner) in [i, j, k] {
+                                        expected.push((
+                                            index,
+                                            component,
+                                            slot,
+                                            f64::from(outer * inner) * unit,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                assert_eq!(got, expected, "shape={shape:?} transfer={transfer:?}");
+            }
         }
     }
 

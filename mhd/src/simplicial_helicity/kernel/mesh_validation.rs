@@ -160,6 +160,8 @@ pub(super) fn validate_state(
 /// Packed face incidence counter: low 32 bits store `+1` outward count, bits 32..64 store `-1` count.
 const NEG_INCIDENT_BIT: i128 = 1_i128 << 32;
 const POS_INCIDENT_MASK: i128 = 0xFFFF_FFFF;
+/// Count of a face shared by two tetrahedra with opposite signs.
+const INTERIOR: i128 = 1 + NEG_INCIDENT_BIT;
 
 #[inline]
 fn record_face_incidence(
@@ -245,6 +247,9 @@ pub(super) fn validate_closed_boundary(
 /// Verify manifold face incidence and that `boundary` is strictly sorted by `face` and
 /// matches `partial(mesh)` exactly (every nonzero induced boundary face appears once with
 /// its exact outward sign, and no extra interior or duplicate faces appear).
+///
+/// Also rejects a face that belongs to no tetrahedron. Such a face can span a handle, and
+/// deducing an edge from it would certify a first Betti number that is too small.
 pub(crate) fn validate_exact_boundary(
     mesh: &SimplicialMesh<'_>,
     boundary: &[BoundaryTriangle],
@@ -283,17 +288,16 @@ pub(crate) fn validate_exact_boundary(
         if !matches {
             return Err(SimplicialReject::BoundaryIncidenceMismatch);
         }
-        face_scratch[fid] = 0;
+        face_scratch[fid] = INTERIOR;
         i += 1;
     }
 
     let mut f = 0;
     while f < mesh.faces.len() {
-        let cur = face_scratch[f];
-        let pos = cur & POS_INCIDENT_MASK;
-        let neg = (cur >> 32) & POS_INCIDENT_MASK;
-        if pos != neg {
-            return Err(SimplicialReject::BoundaryIncidenceMismatch);
+        match face_scratch[f] {
+            INTERIOR => {}
+            0 => return Err(SimplicialReject::NonManifoldFace),
+            _ => return Err(SimplicialReject::BoundaryIncidenceMismatch),
         }
         f += 1;
     }

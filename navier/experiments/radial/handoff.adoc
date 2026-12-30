@@ -1,0 +1,378 @@
+= Conservative shell handoff continuations
+:revdate: 2026-09-28
+
+This diagnostic qualifies state reduction within the
+link:shells.adoc[moving-shell family]. It compares the original fine trajectory,
+the fine evolution of a uniform coarse reconstruction, and the coarse evolution.
+It retains global release, preparation ambiguity and spent work across handoffs.
+It selects no production closure, shell count, handoff time or physical tolerance.
+
+[source,sh]
+----
+python3 -B -m unittest discover -s experiments/radial -p 'test*handoff.py' -v
+python3 -B experiments/radial/run_handoff.py /path/to/new-output-directory
+----
+
+The output directory must be new. Source hashes are checked before and after
+the bounded matrix. A complete `report.json` is published only after the
+controls, comparisons and summaries finish. Progress and failure details go
+to the console; redirect stdout and stderr to retain a log. Expected capacity
+refusals are explicit incomplete comparisons. Other refusals and interruption
+abort without a success report. Reports are numerical evidence, not certified
+rounding, discretization or preparation enclosures.
+
+== Handoff invariants
+
+`Coarsening` binds ordered, covering cell groups to one source partition.
+Every coarse face is a source face word. The immutable state retains solid
+stock, signed external exchange, surface kinetics and bath condition. Geometry
+is derived from the retained stock. Amounts are summed as exact rationals of
+their stored words, then encoded once per target cell. The receipt records
+each signed encoding error, its L1 norm, and the discrepancy between the coarse
+capacity and the sum of the actual fine capacities.
+
+`lift` reconstructs a uniform concentration within each group. It divides
+the coarse amount by the sum of actual fine capacity words. A positive
+amount excess raises `LiftCapacityRefusal` with exact group excesses; neither
+amounts nor concentrations are clipped. The default encoding allowance is
+`1e-12` in normalized amount L1. It bounds representation error, not loss of
+physical information. A large external exchange cannot hide local encoding
+loss because the ledger comparison uses exact stored-word rationals.
+
+The exact-real
+link:../../proofs/Navier/Semantics/ShellHandoff.lean[`ShellHandoff`] contract
+assigns every fine amount to one populated coarse group. `aggregate_total`
+preserves total amount, and `realization_iff` makes admission against the
+grouped fine capacities necessary and sufficient for a bounded conservative
+reconstruction. `lift_admitted` and `aggregate_lift` provide that reconstruction
+using the uniform concentration from `ShellProjection.remainder_realization`.
+Thus even a tiny positive capacity excess forbids every bounded conservative
+lift, not just the chosen uniform lift. Coarse geometry's encoded capacity
+does not replace the sum of the actual fine capacities in this premise.
+
+`encoded_ledger` identifies total discrepancy with the sum of the actual
+signed amount errors; `encoded_ledger_bound` bounds it by their L1 norm.
+`aggregate_l1`, `composed_encoding_bound` and `roundtrip_bound` account for
+repeated reductions and encoded lift/coarsen round trips without charging
+discarded shape as material loss. `remap_between_advances` carries the receipt
+through exact signed face transfers before and after remapping. Its evolution
+ledger comes from `MovingRadial` and Minerva's Petri semiflow conservation.
+Exact regressions retain unequal fine capacities, a `2^-57` capacity excess,
+and a tiny amount receipt beside a large signed-exchange account.
+
+The proof's grouping permits arbitrary populated fibres; the Python plan
+additionally requires contiguous groups and matching source partition words.
+The semantic contract keeps positive volumes, interpreted amounts and exact
+face updates as explicit inputs. The native admission below supplies the
+capacity premises for its own stored words. The native reconstruction below
+also supplies encoded amounts and signed receipts. These proofs do not connect
+Python execution, floating geometry or work budgets to those inputs. Neither
+contract certifies subsequent Python evolution or a PDE error bound.
+`ShellProjection.observation_error_floor` separately establishes
+the obstruction when distinct states share the retained observation.
+
+== Native stored-word admission
+
+link:../../src/reference/handoff.rs[`reference::handoff::admit_lift`] checks
+borrowed owner indices, fine capacity words and coarse amount words. It requires
+1 through 4096 fine cells, 1 through 64 coarse groups, equal owner/capacity
+lengths and no more groups than cells. Every owner is in range, every group
+is populated, every capacity is finite and positive, and every amount is
+finite and nonnegative. Signed zero is admitted only for amounts. Amounts and
+capacities must already use the same units; this checker does not establish
+their physical meaning.
+
+Each amount is compared with the exact sum of its owned fine capacity words,
+using the existing binary64 decoder and 33-limb integer register in units of
+`2^-1074`. There is no floating sum or tolerance. At most 4096 finite words
+sum to less than `2^2110`, below the register limit `2^2112`. The checked carry
+remains fail-closed. An accepted `Liftable` retains immutable borrows of the
+inputs; its private field prevents callers from constructing an unchecked
+witness. It neither constructs rounded fine amounts nor authorizes installing
+simulation state.
+
+The checker allocates no heap storage. Its dimension limits bound owner
+comparisons by `4096 * 65` and 33-limb additions by 4096. Refusals do not mutate
+the inputs. It has no cancellation points; repeated scheduling belongs to the
+caller. Errors distinguish shape, owner, word-domain, empty-group and exact
+overcapacity failures, retaining the relevant cell or group index.
+
+Pinned Aeneas/Charon extraction includes the public admission and borrowed
+accessor. link:../../proofs/Navier/Handoff/Admission.lean[`admit_lift_iff`]
+proves that the generated function accepts exactly the layout and word-capacity
+predicate; its total specification also excludes panic and divergence in that
+model. link:../../proofs/Navier/Verification/ShellHandoff.lean[`accepted_realization`]
+derives a populated partition, positive interpreted capacities and a bounded
+conservative real-valued reconstruction from the actual successful return.
+All 19 new theorem guards use only the standard logical axioms. The semantic
+entry point remains independent of Aeneas and native source proofs.
+
+The Rust regressions cover signed zero, subnormal and maximum words, exact
+`2^-57` excess, dimensions and owner bounds, empty groups and borrowed-input
+identity. Property tests compare admission with independent `BigUint` group
+sums. This API is not called by the Python diagnostic; it proves no source
+correspondence for that diagnostic's geometry, lifting or continuation.
+
+== Native uniform reconstruction
+
+`Liftable::uniform_group` prepares one admitted group and retains its exact
+capacity sum. `UniformGroup::round_cell` reconstructs an owned fine cell from
+the original borrowed words. Both returned types retain the inputs' lifetime;
+their payloads are sealed within the handoff module. A cell receipt can outlive
+the preparation objects while the original inputs remain borrowed. The new
+public types and methods are additive and do not change existing contracts.
+
+Let `A` be the coarse amount, `C_i` the cell capacity and `D` the exact sum of
+the group's capacities, all interpreted as integers in minimum binary64
+subnormal units. The ideal fine amount is `A * C_i / D` in those units.
+Reconstruction computes the product exactly and rounds this rational once to
+the nearest finite nonnegative binary64 value, with midpoint ties to even.
+For capacities `3` and `7` with amount `1`, it returns the nearest words for
+`0.3` and `0.7`; it does not first round the intermediate concentration `0.1`.
+Zero amount, including negative zero, reconstructs to positive zero.
+
+The search compares exact 66-limb cross products over at most 63 bisections.
+Admission gives `A <= D`, so the ideal amount does not exceed `C_i`.
+The output remains within that capacity without clipping, and the proof
+establishes nearest-even selection among all finite nonnegative words, including
+words beyond the search ceiling. `BinaryEncoding.decode_strict_mono` supplies
+the ordering premise; `magnitudeBits_parity` identifies word and significand
+parity across subnormal and binade boundaries.
+
+For output magnitude `B`, `Roundoff` records the signed integer `D * B - A * C_i`.
+Its `Exact` variant represents zero; `Increase` and `Decrease` carry nonzero
+66-limb magnitudes. Dividing by `D * 2^1074` gives the actual amount error.
+Independently rounded cells need not sum exactly to the coarse amount. Their
+receipts retain that discrepancy without adjusting amounts or hiding it in
+stock or exterior exchange.
+
+Group preparation scans at most 4096 owners once. Each cell call has bounded
+integer work, no heap allocation, no input mutation and no cancellation point.
+Callers can cancel between independent calls. Public errors distinguish an
+out-of-range group or cell and a cell belonging to another group; internal
+admission or arithmetic failures remain fail-closed. The total source proofs
+exclude those internal failures for properly admitted preparations.
+
+Pinned Aeneas/Charon extraction includes preparation, reconstruction and every
+accessor, without added external models. Explicit `Option` branches avoid
+unsupported `Try` models in the pinned translator. The
+link:../../proofs/Navier/Handoff/Reconstruction.lean[native specifications]
+prove input identity, total valid-selector success, capacity bounds, global
+nearest-even selection and canonical receipts. The
+link:../../proofs/Navier/Verification/UniformHandoff.lean[uniform handoff bridge]
+derives the exact-real uniform target and signed amount error from actual
+successful admission, group and cell calls. Every fine cell has such a return.
+For a complete family of those returns, total discrepancy equals the sum of
+the signed errors and is bounded by their amount L1 norm. This ledger composes
+with Minerva-backed signed face evolution before and after reconstruction.
+
+The focused Rust tests use an independent rational quotient/remainder oracle.
+They cover double-rounding regressions, halfway ties, the normal boundary,
+signed zero, saturation, extreme ratios, maximum dimensions, selector errors,
+borrowed input identity and complete random partitions' signed ledgers.
+
+`Liftable::reconstruct_uniform` now collects every fine cell in source order,
+retaining the original input borrows. One attempt credit covers at most 4096
+cell reconstructions and 64 groups. The synchronous call allocates no heap
+storage and has no internal cancellation points; the per-cell interface remains
+available when cancellation must be checked between cells.
+
+For each group, the collector sums absolute receipt numerators and divides
+upward by the exact group denominator. The sum of these integer charges bounds
+the complete amount L1 encoding error in units of `2^-1074`. Opposite rounding
+errors cannot cancel. Upward division can overstate each group's error by less
+than one unit. `UniformField::check` consumes the complete field and compares
+that bound with an admitted finite nonnegative `EncodingLimit`. Success retains
+the field and limit in `CheckedUniformField`; refusal is inconclusive about the
+actual error. Spent reconstruction credit is not refunded.
+
+Source proofs bind complete coverage, capacity bounds, exact charge accumulation,
+the budget debit and allowance comparison to actual native returns. The real
+bridge bounds the stored field's L1 discrepancy from the uniform lift and carries
+its ledger allowance through Minerva-backed signed face advances on both sides
+of the handoff. Neither collection nor the checked allowance grants installation
+authority. The optional diagnostic consumer below now uses this native path.
+Physical volume, discarded preparation information and moving-PDE accuracy
+remain separate obligations; the production axial simulation has a different
+state space and does not consume these shell fields.
+
+== Native reconstruction in the shell continuation
+
+Build a local executable bundle, then select it explicitly for the existing
+270-case diagnostic. Both output directories must be new. The adapter requires
+a POSIX host; it adds no Python package or Rust dependency.
+
+[source,sh]
+----
+python3 -B experiments/radial/build_native_handoff.py /path/to/native-bundle
+NAVIER_NATIVE_HANDOFF_BUNDLE=/path/to/native-bundle \
+  python3 -B -m unittest discover -s experiments/radial -p 'test_native_handoff.py' -v
+python3 -B experiments/radial/run_handoff.py /path/to/new-native-evidence \
+  --native-handoff /path/to/native-bundle
+----
+
+The builder uses `cargo build --locked --example handoff_reconstruct`, with a
+fingerprint of the native sources, Cargo inputs, local dependency sources and
+adapter/build scripts embedded through `NAVIER_HANDOFF_SOURCE_SHA256`. The
+bundle retains the compiler version, source hashes, copied executable hash and
+source revision. An ordinary unbound example build refuses execution. The
+adapter checks the bundle against the current sources and records its identity
+again before publishing results. This is local build provenance; the compiler
+and supplied executable remain trusted. It is not a proof of compilation or
+process correspondence.
+
+The Rust executable reads one bounded request and invokes `admit_lift`, complete
+uniform reconstruction and the consuming encoding-limit check. It returns the
+actual checked words, not an independently calculated approximation. Its binary
+protocol uses little-endian integers and binary64 words without decimal
+conversion:
+
+[cols="1,3",options="header"]
+|===
+|Message |Layout
+|Request
+|`NVHND001`, u32 fine count, u32 coarse count, u64 allowance bits, one
+u16 owner/u64 capacity pair per fine cell, then coarse u64 amount words.
+|Successful response
+|`NVHNR001`, 64 ASCII source-fingerprint bytes, one byte recording the spent
+credit, u32 request length, the exact request bytes, 66 little-endian u64 bound
+limbs, then one u64 amount word per fine cell in source order.
+|Refusal
+|No successful field; exit 2 is format, 3 capacity admission, 4 reconstruction,
+5 inconclusive encoding allowance, and 6 I/O. Unexpected exits also abort.
+|===
+
+The input is at most 41,496 bytes and a successful response at most 74,869 bytes.
+The adapter caps diagnostic stderr at 4096 bytes, bounds each process attempt
+to 30 seconds, and kills and reaps the direct child on timeout, malformed-output
+refusal or interruption. It admits at most 1024 attempts. Work is debited before
+starting a process and is never refunded. The native collector separately
+consumes its single reconstruction credit. The trusted helper starts no child
+processes. This work account is separate from the existing linear-solve budget.
+
+The existing exact-rational Python lift is retained as an independent oracle.
+Its preflight can reject an impossible capacity or encoding allowance before
+native work starts. After a native success, the adapter checks request and build
+identity, complete output length, every nearest-even word, every group's upward
+error charge and the total allowance. An inconclusive native bound remains a
+refusal even if the oracle's exact error fits the allowance. There is no Python
+fallback after starting native work.
+
+Only then does the adapter construct a new `shells.State` from the returned
+native words and the original stock and external exchange. That constructor
+rechecks the actual stock-derived capacities and model. `run_handoff` passes
+this exact object into its lifted continuation, retaining the original prefix,
+release history and spent solve work. Each accepted native receipt is linked to
+its case by attempt number. Expected capacity refusals still withhold the lifted
+branch; other failures abort publication. The default Python path is unchanged.
+
+These runtime checks join the existing native encoding theorem to a real
+diagnostic consumer. They do not formalize Python geometry, IPC, branch evolution
+or a continuum error estimate. Source checks and the entire diagnostic must
+complete before a success report is published.
+
+== Retained prefix
+
+An immutable prefix snapshot carries the original state, handoff state,
+time, remaining cell-solve credit, solve count and accumulated kinetic and
+interface residual observations. Each counterfactual branch inherits that
+same snapshot. Changing shell count changes subsequent work cost; it does
+not restore spent credit. Release is always original solid stock minus current
+stock, including the prefix. The ledger is measured against the original
+inventory. Identity remaps and their continuations agree exactly; a same-step
+restart agrees with uninterrupted stock evolution.
+
+== Three trajectories and inherited ambiguity
+
+At every common observation time, with `F` the original fine release,
+`L` the reconstructed fine release and `C` the coarse release:
+
+[source,text]
+----
+preparation loss = L - F
+dynamic discrepancy = C - L
+total discrepancy = C - F
+----
+
+The signed sum is checked for release and finite-bin rates. A small total
+can result from cancellation. No discrepancy is reset at the handoff, and
+splitting a reconstructed shell supplies no new observation of its interior.
+The preparation ensemble retains its inherited release diameter. Its four
+sampled witnesses are not interval endpoints over all admitted preparations.
+
+If a lift refuses, the original and coarse trajectories still supply their
+total comparison. The preparation/dynamics split and lifted trajectory are
+absent. Any ensemble or refinement comparison needing that missing trajectory
+is marked unavailable, rather than silently using fewer preparations.
+
+== Recorded matrix, 2026-09-28
+
+The synthetic cases use `epsilon=0.2`, `kappa=1`, outer radius `B=5`,
+controlled concentration `0.25` or a closed bath, horizon `0.25`, and bin
+width `0.015625`. Profiles `(cells,steps)` are `(64,256)`, `(64,512)` and
+`(128,512)`. Handoffs occur at `0`, `0.03125` and `0.125`, with one, three
+or eight coarse shells. Preparations are clean, uniform, near-filled,
+far-filled and centered-band. Non-clean preparations put one quarter of
+the capacity into each initial physical shell bounded by radii `1,1.5,2,5`;
+their exact observation-encoding errors remain visible.
+
+There are 270 cases: 268 complete three-way comparisons and two lift refusals.
+Both refusals concern the immediate eight-shell reduction of the saturated
+128-cell near-filled state, one per bath. Two encoded groups exceed their
+fine capacity sums by `2^-57` and `3*2^-55`. These are representability
+failures, not a license to widen the physical concentration range.
+
+For the controlled bath at 128 cells and 512 steps, an immediate three-shell
+handoff gives bit-identical coarse states for these preparations:
+
+[cols="1,1,1",options="header"]
+|===
+|Preparation |Fine endpoint release |Coarse endpoint release
+|Near-filled |0.1045780242 |0.1402150521
+|Uniform |0.1436459340 |0.1402150521
+|Centered band |0.1523620622 |0.1402150521
+|===
+
+Thus these retained observations do not determine future release. The
+far-filled witness reaches `0.1658536631`; its first coarse amount differs
+by exactly `-2^-55`, so it is not another bit-identical state. The four-witness
+fine endpoint diameter is `0.0612756389`. By a delayed handoff at `0.125`,
+the ensemble already has release diameter `0.0364667215`. The three-shell
+continuations retain sampled endpoint diameter `0.0620228989`.
+
+For the closed, near-filled, one-shell handoff at `0.125`, the next readout
+has preparation discrepancy `+0.00350761047`, dynamic discrepancy
+`-0.00351484596`, and total `-0.00000723549`. Reporting only the total would
+hide both errors. At 128 cells and 512 steps, maximum absolute release
+discrepancies over the ten preparation/bath cases and remaining readouts are:
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Handoff time |Shells |Preparation |Dynamics |Total
+|0.03125 |3 |0.00890379 |0.00422389 |0.00567735
+|0.03125 |8 |0.00154524 |0.00173245 |0.000350768
+|0.125 |3 |0.00226440 |0.00337704 |0.00184519
+|0.125 |8 |0.000274790 |0.000278139 |0.000214706
+|===
+
+Columns are separate maxima. Later handoff improves these nominal comparisons
+but does not remove uncertainty about the original preparation. Maximum remap
+encoding L1 is below `8.96e-16`, and global ledger discrepancy below `1.48e-12`.
+Those small bookkeeping errors coexist with the much larger observable errors.
+
+Independent time and grid changes in the original branch reach `4.70e-5`
+and `3.55e-4`. Lifted time and grid changes reach `9.09e-5` and `4.11e-4`;
+coarse changes reach `6.61e-5` and `4.19e-4`. These are sensitivities, not
+certified bounds or evidence of speedup at matched accuracy. Fine and coarse
+branches share the moving-shell family. The independent anchored radial
+comparator remains necessary to assess common model or spatial errors.
+
+== Next boundary
+
+Choose release and finite-bin rate tolerances, minimum bin width, preparation
+provenance and physical regime before selecting a production order or handoff
+policy. A finite-radius coupling to the axial field must also identify the
+represented liquid and use one shared exchange flux, with an explicit rule
+for overlapping volume and diffusion resistance. The
+link:../../docs/pde-fidelity-priorities.adoc[fidelity priorities] keep these
+physical obligations separate from conservative and numerically stable code.

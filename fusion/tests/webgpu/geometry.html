@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checking geometry coverage</title>
+<pre id="log"></pre>
+<script type="module">
+// Serve the repository on loopback and open tests/webgpu/geometry.html.
+const log = document.getElementById("log");
+function check(ok, name) {
+    if (!ok) throw Error(name);
+    log.textContent += "PASS " + name + "\n";
+}
+
+async function shader(name) {
+    const response = await fetch("../../src/render/" + name + ".wgsl");
+    if (!response.ok) throw Error("Cannot read " + name);
+    return response.text();
+}
+
+// Capture linear RGBA before blending unless testing the final composition.
+async function renderer(device, file, entry, count = 1, composite = false) {
+    const code = await shader("camera") + "\n" + await shader(file);
+    const module = device.createShaderModule({code});
+    const {messages} = await module.getCompilationInfo();
+    for (const m of messages) {
+        if (m.type === "error") throw Error("WGSL line " + m.lineNum + " " + m.message);
+    }
+    const format = "rgba8unorm";
+    const position = {format: "float32x3", shaderLocation: 0, offset: 0};
+    const attributes = entry === "shell" ? [
+        position,
+        {format: "float32x3", shaderLocation: 1, offset: 12},
+        {format: "float32", shaderLocation: 2, offset: 24},
+    ] : [position, {format: "float32x4", shaderLocation: 1, offset: 12}];
+    const blend = composite ? {
+        color: {srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha"},
+        alpha: {srcFactor: "one", dstFactor: "one-minus-src-alpha"},
+    } : undefined;
+    const pipeline = await device.createRenderPipelineAsync({
+        layout: "auto",
+        multisample: {count},
+        vertex: {module, entryPoint: entry + "_vertex", buffers: [{arrayStride: 28, attributes}]},
+        fragment: {module, entryPoint: entry + "_fragment", targets: [{format, blend}]},
+    });
+    const size = [128, 128];
+    const upload = (usage, values) => {
+        const data = usage === GPUBufferUsage.INDEX ? new Uint32Array(values) : new Float32Array(values);
+        const buffer = device.createBuffer({size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST});
+        device.queue.writeBuffer(buffer, 0, data);
+        return buffer;
+    };
+    const identity = [1,0,0,1, 0,1,0,1, 0,0,1,1];
+    return async (style, vertices, view = identity, indices = null) => {
+        const camera = upload(GPUBufferUsage.UNIFORM, [...view, ...style]);
+        const geometry = upload(GPUBufferUsage.VERTEX, vertices.flat());
+        const group = device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0), entries: [{binding: 0, resource: {buffer: camera}}],
+        });
+        const texture = device.createTexture({
+            size, format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const samples = count === 1 ? null : device.createTexture({
+            size, format, sampleCount: count, usage: GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        const output = device.createBuffer({
+            size: 128 * 128 * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({colorAttachments: [{
+            view: (samples ?? texture).createView(),
+            resolveTarget: samples ? texture.createView() : undefined,
+            loadOp: "clear", storeOp: "store",
+        }]});
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, group);
+        pass.setVertexBuffer(0, geometry);
+        const index = indices ? upload(GPUBufferUsage.INDEX, indices) : null;
+        if (index) {
+            pass.setIndexBuffer(index, "uint32");
+            pass.drawIndexed(indices.length);
+        } else {
+            pass.draw(vertices.length);
+        }
+        pass.end();
+        encoder.copyTextureToBuffer({texture}, {buffer: output, bytesPerRow: 512}, size);
+        device.queue.submit([encoder.finish()]);
+        await output.mapAsync(GPUMapMode.READ);
+        const pixels = new Uint8Array(output.getMappedRange()).slice();
+        index?.destroy();
+        samples?.destroy();
+        for (const resource of [geometry, camera, texture, output]) resource.destroy();
+        return (x, y) => pixels.subarray(4 * (128 * y + x), 4 * (128 * y + x + 1));
+    };
+}
+
+async function shell(device) {
+    const draw = await renderer(device, "marching_tets", "shell");
+    const style = [0, 0, 0, 1];
+    const face = (color, z) => [[-0.75, -0.75], [0.75, -0.75], [0, 0.75]]
+        .map(([x, y]) => [x, y, z, 0, 0, 1, color]);
+    const hot = await draw(style, face(1, 0));
+    const cold = await draw(style, face(-1, 0));
+    const back = await draw(style, face(1, 0).reverse());
+    const clipped = await draw(style, face(1, 0.75));
+    const a = hot(64, 64), b = cold(64, 64);
+    check(a[0] > a[2] && b[0] < b[2], "signed scalar tint");
+    check(a[3] > 0 && back(64, 64)[3] > a[3], "winding selects transmission");
+    check(!hot(0, 0)[3] && !clipped(64, 64)[3], "geometric and depth clipping");
+
+    // Camera projection runs on the host before the binary32 upload.
+    const c = Math.SQRT1_2;
+    const diamond = scale => {
+        const gain = 0.5 / scale;
+        const plane = [[-scale, -scale], [scale, -scale], [-scale, scale]]
+            .map(([x, y]) => [c*(x+y)*gain, c*(y-x)*gain, 0, 0, 0, 1, 1]);
+        return draw(style, plane, [c,c,0,gain, -c,c,0,gain, 0,0,1,1]);
+    };
+    const large = await diamond(1);
+    const tiny = await diamond(2 ** -126);
+    let same = true;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+        if (large(x, y)[3] !== tiny(x, y)[3]) same = false;
+    }
+    check(same && tiny(40, 64)[3] > 0, "rotated coverage survives a power-of-two rescaling");
+
+    const mixed = face(-1, 0);
+    mixed[2][6] = 9;
+    const gradient = await draw(style, mixed);
+    check(gradient(64, 89)[0] > gradient(64, 89)[2] && gradient(64, 108)[0] < gradient(64, 108)[2],
+          "unequal signed endpoints saturate after interpolation");
+
+    // The lower edge cuts row 64 above the pixel center. Extrapolating
+    // to that center would turn the positive gradient negative.
+    const msaa = await renderer(device, "marching_tets", "shell", 4);
+    const edge = peak => [[16,64.32,1], [112,64.32,1], [64,48,peak]]
+        .map(([x,y,t]) => [x / 64 - 1, 1 - y / 64, 0, 0, 0, 1, t]);
+    const solid = await msaa(style, edge(1));
+    const sloped = await msaa(style, edge(512));
+    const rim = sloped(64, 64);
+    check(rim[3] > 0 && rim[3] < sloped(64, 63)[3] && rim[0] > rim[2]
+          && rim.every((x, k) => Math.abs(x - solid(64, 64)[k]) <= 1),
+          "four-sample partial coverage keeps the signed tint inside its range");
+}
+
+async function ribbons(device) {
+    const draw = await renderer(device, "field_ribbons", "ribbon");
+    const strip = turn => {
+        const sample = (x, side) => [x, side * 0.25, 0, x / 1.5 + 0.5, side, turn, 0];
+        const lo = sample(0, -1), hi = sample(0, 1);
+        return [sample(-0.75, 0), hi, lo, lo, hi, sample(0.75, 0)];
+    };
+    const style = [1, 0.25, 0, 1];
+    const plus = await draw(style, strip(1));
+    const minus = await draw(style, strip(-1));
+    const later = await draw([1, 0.25, 0.2, 1], strip(1));
+    const quiet = await draw([0, 0.25, 0, 1], strip(1));
+    const hot = plus(64, 64), cold = minus(64, 64);
+    check(hot[0] > hot[2] && cold[2] > cold[0], "opposite turns exchange the two tints");
+    check(hot[3] > quiet(64, 64)[3] && quiet(64, 64)[3] > 0,
+          "salience changes opacity without removing the centerline");
+    check(plus(64, 54)[3] > 0 && !plus(21, 54)[3] && !plus(107, 54)[3] && !plus(64, 46)[3],
+          "a ribbon tapers toward both tips and respects the admitted width");
+    // At 1/24 of the path the smoothstep is below half-width.
+    // Independent side pairs distinguish the profile from a triangular cap.
+    const long = Array.from({length: 25}, (_, i) => {
+        const u = Math.min(1, Math.min(i, 24 - i) / (24 * 0.09));
+        const radius = 0.25 * u * u * (3 - 2 * u);
+        return [-1, 1].map(side => [-0.75 + i / 16, side * radius, 0, i / 24, radius ? side : 0, 0, 0]);
+    }).flat();
+    const cells = Array.from({length: 24}, (_, i) =>
+        [0, 1, 2, 2, 1, 3].map(j => 2 * i + j)).flat();
+    const taper = await draw(style, long, undefined, cells);
+    check(taper(20, 61)[3] && !taper(20, 53)[3] && taper(26, 53)[3]
+          && taper(107, 61)[3] && !taper(107, 53)[3] && taper(101, 53)[3],
+          "the first and last interior pairs have reduced width");
+    // A fifth of a cycle advances the pulse by 96 * 0.2 / 2.5 pixels.
+    let fast = 0, moved = 0;
+    for (let i = 58; i <= 93; i++) {
+        if (plus(i, 64)[3] > plus(fast, 64)[3]) fast = i;
+        if (later(i, 64)[3] > later(moved, 64)[3]) moved = i;
+    }
+    check(moved - fast >= 7 && moved - fast <= 9, "pulse travels with increasing step fraction");
+
+    const composite = await renderer(device, "field_ribbons", "ribbon", 4, true);
+    const strands = [1, -1].flatMap(turn => {
+        const [a, b, c, , , d] = strip(turn);
+        return [a, b, c, d];
+    });
+    const order = [0, 1, 2, 2, 1, 3], second = order.map(i => i + 4);
+    const front = await composite(style, strands, undefined, [...order, ...second]);
+    const behind = await composite(style, strands, undefined, [...second, ...order]);
+    const matches = (result, lower, upper) => {
+        const a = lower[3] / 255, b = upper[3] / 255;
+        return result.every((x, k) => {
+            const value = k === 3 ? 255 * (a + b - a * b) : lower[k] * a * (1 - b) + upper[k] * b;
+            return Math.abs(x - value) <= 2;
+        });
+    };
+    const red = plus(fast, 64), blue = minus(fast, 64);
+    check(matches(front(fast, 64), red, blue) && matches(behind(fast, 64), blue, red)
+          && behind(fast, 64)[0] > front(fast, 64)[0],
+          "four-sample indexed strips blend in seed order with straight alpha");
+}
+
+try {
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (!adapter) throw Error("WebGPU adapter unavailable");
+    const device = await adapter.requestDevice();
+    device.pushErrorScope("validation");
+    await shell(device);
+    await ribbons(device);
+    const error = await device.popErrorScope();
+    if (error) throw error;
+    device.destroy();
+    document.title = "PASS geometry GPU regressions";
+} catch (error) {
+    document.title = "FAIL " + error.message;
+    log.textContent += document.title;
+    throw error;
+}
+</script>

@@ -7,10 +7,10 @@
 use super::StokesFortinSplineReject;
 use crate::exact_limbs::{u256_lt, u256_mul_u128_exact};
 
-/// Maximum rational parameter accepted by [`verify_spline_cubic_interval_exclusion`].
+/// Maximum rational parameter accepted by [`verify_spline_cubic_interval_exclusion`](super::super::verify_spline_cubic_interval_exclusion).
 pub const MAX_SPLINE_INTERVAL_PARAM: u64 = 1_000_000_000;
 
-/// Parameters for [`verify_conducting_box_circulation`].
+/// Parameters for [`verify_conducting_box_circulation`](super::super::verify_conducting_box_circulation).
 ///
 /// Uses the canonical 125-cell (`5 x 5 x 5`, `index(c0, c1, c2) = 25 c0 + 5 c1 + c2`), 300-face
 /// interior conducting-box ordering: `axis in 0..3`, then lexicographic `(c0, c1, c2) in (0..5)^3`
@@ -27,7 +27,7 @@ pub struct ConductingBoxFlowParams {
     pub interior_m: [[i8; 3]; 3],
 }
 
-/// Audit record for [`verify_conducting_box_circulation`].
+/// Audit record for [`verify_conducting_box_circulation`](super::super::verify_conducting_box_circulation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConductingBoxFlowAudit {
     /// Number of nonzero interior face fluxes out of 300.
@@ -202,7 +202,7 @@ pub fn verify_conducting_box_circulation(
     })
 }
 
-/// Parameters for [`verify_spline_cubic_interval_exclusion`].
+/// Parameters for [`verify_spline_cubic_interval_exclusion`](super::super::verify_spline_cubic_interval_exclusion).
 ///
 /// Encodes a positive peak-height interval `[w_lo, w_hi] = [w_lo_num / w_den, w_hi_num / w_den]`
 /// with `1 < w_lo <= w_hi <= 10` (`w_den < w_lo_num <= w_hi_num <= 10 * w_den`) and a certified
@@ -227,7 +227,7 @@ pub struct SplineIntervalExclusionParams {
     pub lb_den: u64,
 }
 
-/// Audit record for [`verify_spline_cubic_interval_exclusion`].
+/// Audit record for [`verify_spline_cubic_interval_exclusion`](super::super::verify_spline_cubic_interval_exclusion).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SplineIntervalExclusionAudit {
     /// True iff the interval-box criterion `w_hi - 2 * lb * w_lo^3 < 1` holds strictly.

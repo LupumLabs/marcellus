@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.2.0 (2026-12-30)
+
+### Migrating to 0.2.0
+
+- Field callbacks, readings and errors now use `max::Axis`. Iterate with
+  `Axis::ALL` and index component arrays with `axis.index()`. In 2D TM,
+  the electric field and vector potential still point along `Axis::Z`.
+- Defaults now include `std` and `field`. Enable `field-io` for checkpoints
+  and ParaView, and `cert` for exact circuit checks. The file format is
+  unchanged. For circuits alone, disable defaults and enable `std`.
+- Import `Action`, `Impulse`, `Governor` and `CoupledGovernor` from
+  `max::governor`. This module also works in a freestanding build with all
+  features disabled.
+- Import heat results and branch probes from `max::heat`. Import mesh
+  registrations, transfers and rigid motion checks from `max::mesh`.
+  These types moved from the crate root. Calls on `Circuit` are unchanged.
+- **Breaking change from 0.1.0.** Use the `cert` feature and import
+  resistance and contact heat types from `max::cert::circuit`. The five
+  domain feature flags are gone. Other research witnesses, including
+  two-bath covariance, are now private to tests and proof extraction.
+  See the [migration guide](README.md#migrating-from-010).
+
+### Changes for users of the development branch
+
+- `field::Maxwell::resistive_port` connects a closed winding to one
+  resistor. `field::ResistivePort::step` reports its heat as part of
+  the field energy balance, with both states preserved on refusal.
+- `field::Maxwell::rl_port` connects a winding to a series resistor and
+  inductor. `field::RlPort::step` includes the extra stored energy and the
+  resistor heat in the balance. Save the endpoint current separately when
+  checkpointing the field.
+- `max::governor::BoundedGovernor` integrates signed errors with a deadband,
+  separate rise and fall rates and a symmetric cap. It works without `std`.
+- The rectangular cavity model and its resonance readings now live in the
+  [cavity dispersion example](examples/cavity_dispersion/cavity.rs).
+- Construct circuits with `SeriesRlc::new` (usable in const contexts) or
+  `CoupledLoops::new` (at run time). Handle component errors there and
+  time step and initial state errors at `start`.
+- Use `field::Limits::new` for the cell cap, `field::Domain::new` for mixed
+  boundaries and `field::Setup::new` to check the grid and induction bound.
+  Solver construction checks stability against the actual medium.
+  The checkpoint format is unchanged.
+- Read samples, step reports and energy ledgers through methods, as in
+  `report.energy().after()`. Include a fallback arm when matching the
+  non-exhaustive error, boundary and time step enums. This includes
+  `BlockError`, `Wall` and `Span` even with the `field` feature disabled.
+  Keep the returned copy when calling `setup.with_step(request)`.
+
 ## 0.1.0 (2026-12-06)
 
 ### Circuits and heat

@@ -1,0 +1,45 @@
+[package]
+name = "helena-model"
+description = "Neural model architectures for helena with Burn device dispatch."
+# Kept unpublished until further testing; only `helena` is released for now.
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+ndarray = ["burn/ndarray"]
+wgpu = ["dep:burn-core", "dep:burn-wgpu"]
+
+[dependencies]
+helena = { workspace = true }
+helena-dsp = { workspace = true }
+# The rim's durability vocabulary: atomic staging, bounded reads, and path
+# confinement for checkpoint/weights I/O (PRD NFR-011), adopted in place of the
+# crate-local write/stage/read copies the refoundation deleted.
+helena-io = { workspace = true }
+# Callers can pass autodiff devices through Cargo feature unification.
+# Inspect their checkpointing strategy even in otherwise plain inference builds.
+burn = { workspace = true, features = ["std", "autodiff"] }
+# Select WGPU dispatch and kernel fusion without CubeCL's persistence defaults.
+burn-core = { workspace = true, features = ["wgpu"], optional = true }
+burn-wgpu = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Stochastic generation head (seeded / OS-entropy RNG); PRD FR-031, FR-032.
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+rand_core = { workspace = true }
+# Gaussian initial-noise draw for the diffusion sampler; PRD FR-035.
+rand_distr = { workspace = true }
+
+[dev-dependencies]
+# CPU tests also exercise derivatives and optimizer steps.
+burn = { workspace = true, features = ["ndarray", "optim"] }
+# Property tests for the streaming-equivalence invariant (SYNTH-1 causal conv).
+proptest = { workspace = true }
+# Checkpoint/weights safety tests write into temp dirs; the durable I/O itself is
+# helena-io's job now, so tempfile is only a test-time need for the model crate.
+tempfile = { workspace = true }
+futures-lite = { workspace = true }

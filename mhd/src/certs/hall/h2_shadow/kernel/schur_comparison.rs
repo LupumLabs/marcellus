@@ -11,11 +11,11 @@ use crate::exact_limbs::{
 
 use super::ShadowCertReject;
 
-/// Maximum matrix dimension for [`verify_triangular_m_matrix_comparison`] and
-/// [`verify_two_weight_block_schur`].
+/// Maximum matrix dimension for [`verify_triangular_m_matrix_comparison`](super::super::verify_triangular_m_matrix_comparison) and
+/// [`verify_two_weight_block_schur`](super::super::verify_two_weight_block_schur).
 pub const MAX_COMPARISON_DIM: usize = 512;
 
-/// Input contract for [`verify_block_schur_mixed_inverse_majorant`] (`(P6)-(P7)`).
+/// Input contract for [`verify_block_schur_mixed_inverse_majorant`](super::super::verify_block_schur_mixed_inverse_majorant) (`(P6)-(P7)`).
 ///
 /// **Caller premises**: For an **orthogonal** block decomposition `V = V_L +_perp V_H` of
 /// `B = A P^-1 = [[B_LL, B_LH], [B_HL, B_HH]]` with independently certified invertible high block

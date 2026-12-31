@@ -79,7 +79,7 @@ Navier.
   fixed. The caller establishes the forcing condition. Build
   `Navier.CyclicTail.Galerkin` for the captured arithmetic, the two propagation
   bounds and the resulting low-mode error estimate. See the
-  [proof notes](../../proofs/Navier/CyclicTail/README.md) for the assumptions
+  [proof notes](https://github.com/LupumLabs/marcellus/blob/main/navier/proofs/Navier/CyclicTail/README.md) for the assumptions
   and the separate experimental spectral bracket.
 
 ## Homogeneous polynomial kernels

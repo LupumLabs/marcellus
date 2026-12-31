@@ -588,8 +588,8 @@ impl StagedDir {
 
     /// Remove this staged directory and its descriptor-contained contents.
     ///
-    /// Cleanup refuses more than [`MAX_TRAVERSAL_ENTRIES`] entries or
-    /// [`MAX_TRAVERSAL_DEPTH`] nested directory levels. Drop invokes the same
+    /// Cleanup refuses more than `MAX_TRAVERSAL_ENTRIES` entries or
+    /// `MAX_TRAVERSAL_DEPTH` nested directory levels. Drop invokes the same
     /// bounded best-effort cleanup when publication or explicit cleanup is skipped.
     /// [`NamespaceMutationError::DurabilityUncertain`] means removal completed
     /// but synchronizing the parent failed, so cleanup must not be retried.

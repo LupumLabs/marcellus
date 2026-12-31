@@ -5,6 +5,9 @@ on:
     branches: [main, dev]
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -25,24 +28,24 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Documentation
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps
+        run: cargo doc --locked --workspace --no-deps
 
       - name: Workspace tests
-        run: cargo test --workspace --lib
+        run: cargo test --locked --workspace --lib
 
       - name: Navier RLVR tests
-        run: cargo test -p navier-env --tests
+        run: cargo test --locked -p navier-env --tests
 
       - name: MHD doctests
-        run: cargo test -p mhd --doc
+        run: cargo test --locked -p mhd --doc
 
       - name: MHD RLVR integration, corpus, and rollout checks
-        run: cargo test -p mhd --features rlvr --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
+        run: cargo test --locked -p mhd --features rlvr --test rlvr_cli --test rlvr_corpus --example rlvr_rollout
 
   chiaroscuro:
     name: Chiaroscuro (Format, Clippy, Docs, Tests, and Proof Audit)
@@ -79,3 +82,65 @@ jobs:
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 proofs/security-analysis/check.py
           PYTHONDONTWRITEBYTECODE=1 python3 proofs/security-analysis/test_check.py
+
+  fusion:
+    name: Fusion (Format, Clippy, Docs, Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fusion
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fusion
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps
+
+      - name: Tests
+        run: cargo test --locked
+
+  helena:
+    name: Helena Core CPU (Format, Clippy, Docs, Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: helena
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: helena
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked -p helena --all-targets -- -D warnings
+
+      - name: Documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked -p helena --no-deps
+
+      - name: Tests
+        run: cargo test --locked -p helena

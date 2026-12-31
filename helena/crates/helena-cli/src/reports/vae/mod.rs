@@ -413,7 +413,10 @@ impl ScalarAccumulator {
     }
 
     fn finish(self) -> Option<ScalarSummaryReport> {
-        (self.samples > 0).then(|| ScalarSummaryReport {
+        if self.samples == 0 {
+            return None;
+        }
+        Some(ScalarSummaryReport {
             samples: self.samples,
             first: self.first,
             last: self.last,

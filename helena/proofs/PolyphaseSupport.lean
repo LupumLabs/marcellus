@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-!
 # Projected-frame support of the two-stage cached fixture
 
@@ -24,6 +26,8 @@ structure Decoder (P A B C D E F : Type) where
   up2 : Layer C D
   res2 : Layer D E
   head : Int → E → F
+
+variable {P A B C D E F S O : Type}
 
 private def sameRate (op : Layer A B) (x : Int → A) (t : Int) :=
   op t (fun i => x (t - (i.val : Int)))

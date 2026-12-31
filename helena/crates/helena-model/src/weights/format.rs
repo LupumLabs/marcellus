@@ -83,8 +83,11 @@ pub(super) fn parse(bytes: &[u8], limits: WeightParseLimits) -> Result<Vec<Tenso
     }
     let count = usize::try_from(declared_count)
         .map_err(|_| Error::Checkpoint("checkpoint tensor count exceeds usize".into()))?;
-    let mut records = Vec::with_capacity(count);
-    let mut keys = HashSet::with_capacity(count);
+    // Each tensor record requires at least 4 bytes (key_len) + 1 byte (rank), so cap
+    // pre-allocation to what the remaining slice can physically hold.
+    let initial_cap = count.min(cur.len() / 5);
+    let mut records = Vec::with_capacity(initial_cap);
+    let mut keys = HashSet::with_capacity(initial_cap);
     let mut total_elements = 0usize;
     for _ in 0..count {
         let key_len = usize::try_from(take_u32(&mut cur)?)

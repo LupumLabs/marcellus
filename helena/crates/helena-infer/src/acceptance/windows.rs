@@ -65,14 +65,16 @@ impl OodKlWindowPolicy {
                         "ood_kl.window_seconds must be finite and positive, got {window_seconds}"
                     )));
                 }
+                const USIZE_UPPER_BOUND: f64 = ((usize::MAX as u128) + 1) as f64;
                 let frames = window_seconds * f64::from(rate);
-                if !frames.is_finite() || frames > usize::MAX as f64 {
+                let rounded = frames.round();
+                if !rounded.is_finite() || rounded >= USIZE_UPPER_BOUND {
                     return Err(Error::validation(format!(
                         "ood_kl.window_seconds {window_seconds} overflows a frame count at \
                          sample_rate {rate}"
                     )));
                 }
-                let rounded = frames.round() as usize;
+                let rounded = rounded as usize;
                 let aligned = rounded - rounded % stride;
                 NonZeroUsize::new(aligned).ok_or_else(|| {
                     Error::validation(format!(
@@ -372,5 +374,21 @@ mod tests {
         let sliced = slice_pcm(&pcm, 1, 2).unwrap();
         assert_eq!(sliced.samples(), &[2.0, 3.0, 4.0, 5.0]);
         assert_eq!(sliced.layout(), ChannelLayout::Stereo);
+    }
+
+    #[test]
+    fn window_policy_rejects_exact_power_of_two_usize_overflow() {
+        let upper = ((usize::MAX as u128) + 1) as f64;
+        let err = OodKlWindowPolicy::new(
+            Some(upper / 16_000.0),
+            1,
+            rate(16_000),
+            NonZeroUsize::new(1).unwrap(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("overflows a frame count"),
+            "unexpected error: {err}"
+        );
     }
 }

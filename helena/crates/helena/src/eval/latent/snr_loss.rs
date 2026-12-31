@@ -87,7 +87,7 @@ impl SnrBin {
 
     /// The mean clean-target loss in this bin, or `None` if it is empty.
     pub fn mean_loss(&self) -> Option<f64> {
-        (self.count > 0).then(|| self.sum / self.count as f64)
+        (self.count > 0).then_some(self.sum / self.count as f64)
     }
 }
 

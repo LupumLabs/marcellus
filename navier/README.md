@@ -5,6 +5,10 @@ measure heat transport between plates, or restart a run from a checkpoint.
 Navier also provides checked numerical operators, hybrid simulations with
 audited interventions, and exact arithmetic environments for verifiable rewards.
 
+> **Standalone Use & Dependencies (`#![no_std]` core / `std` simulation, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`):**
+> Use `navier` standalone via `cargo add navier@0.5.0` (or `pip install navier`) for 2D/3D incompressible flow, conservative transport, and exact certificate kernels.
+> Workspace crates: `navier-arith` (exact integer/polynomial sign kernels), `navier-core` (staggered grids and projections), `navier-rounding` (nearest-`f64` rational bounds), and `stokes` (Fourier Stokes solver); optional `minerva` (causal concurrency helpers) and `vav` (bounded fragment helpers) are feature-gated.
+
 ## Pick Your Entry Point
 
 Rust requires 1.98 or later. Put Rust dependency lines under `[dependencies]` in `Cargo.toml`.

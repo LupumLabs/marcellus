@@ -54,6 +54,15 @@ use; training and inference share one registration per process and reject later
 changes. Call `helena_model::metal_device()` before reporting any timing
 measurement as Metal.
 
+## Formal verification
+
+[`proofs/`](proofs/) contains 10 authored Lean 4 modules (151 theorems and
+lemmas) covering cue scheduling, loop phase, polyphase support, receipt
+readiness, ring-buffer touch semantics, VAE stream sessions, and a
+Charon/Aeneas-extracted `frame_advance` proof
+([`proofs/frame_advance/Proofs.lean`](proofs/frame_advance/Proofs.lean)),
+alongside workspace property tests (`proptest`).
+
 ## Build & test
 
 Requires Rust `1.88+` (edition 2024) for the `helena` core crate.

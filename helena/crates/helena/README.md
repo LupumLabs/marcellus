@@ -26,10 +26,12 @@ source data -> SourceEncoder -> Conditioning -> LatentGenerator<K>
 ```rust
 use helena::{SourceBatch, SourceFingerprint, Tensor};
 
-let batch = SourceBatch::new(vec![Tensor::vector([0.5, -0.5, 0.25])]);
-let stamp = SourceFingerprint::of(&batch)?;
-assert!(stamp.to_string().starts_with("sha256:"));
-# Ok::<(), helena::Error>(())
+fn main() -> Result<(), helena::Error> {
+    let batch = SourceBatch::new(vec![Tensor::vector([0.5, -0.5, 0.25])]);
+    let stamp = SourceFingerprint::of(&batch)?;
+    assert!(stamp.to_string().starts_with("sha256:"));
+    Ok(())
+}
 ```
 
 ## What is in this crate
@@ -57,6 +59,15 @@ Model, training, and inference crates in the workspace (`helena-model`,
 `helena-train`, `helena-infer`, currently unpublished) run on
 [Burn](https://burn.dev) `0.22.1` (`burn-ndarray` for CPU and `burn-wgpu` on
 `wgpu 30` for GPU) and convert `helena::Tensor` values at device edges.
+
+## Formal verification
+
+The workspace [`proofs/`](https://github.com/LupumLabs/marcellus/tree/main/helena/proofs)
+directory holds 10 authored Lean 4 modules (151 theorems and lemmas) covering
+scheduling, streaming, and cue invariants, plus a Charon/Aeneas-extracted
+`frame_advance` proof
+([`Proofs.lean`](https://github.com/LupumLabs/marcellus/blob/main/helena/proofs/frame_advance/Proofs.lean)),
+complemented by workspace property tests.
 
 ## Status
 

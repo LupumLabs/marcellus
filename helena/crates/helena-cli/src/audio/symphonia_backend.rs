@@ -11,12 +11,13 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
+use super::DEFAULT_MAX_AUDIO_SAMPLES;
 use super::pcm::pcm_from_parts;
 
 pub(super) fn decode_path(path: &Path) -> Result<Pcm> {
     let file = File::open(path).map_err(Error::Io)?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
-    decode_stream(path, stream, usize::MAX)
+    decode_stream(path, stream, DEFAULT_MAX_AUDIO_SAMPLES)
 }
 
 pub(super) fn decode_bytes_bounded(

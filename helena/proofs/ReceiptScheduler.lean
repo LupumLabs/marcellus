@@ -1,5 +1,7 @@
 import Std
 
+set_option autoImplicit false
+
 /-!
 At a fixed cut there are n distinct, one-shot pushes. Slot i publishes receipt i
 when it succeeds. A seed is an already-issued receipt at the same occurrence.
@@ -14,6 +16,8 @@ structure Graph (n : Nat) where
   needs : Fin n → List (Fin n)
 
 abbrev Slots (n : Nat) := List (Fin n)
+
+variable {n : Nat}
 
 private def remove (v : Fin n) (xs : Slots n) := xs.filter (· != v)
 

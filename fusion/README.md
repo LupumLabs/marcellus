@@ -12,10 +12,14 @@ carries no renderer, filesystem, clock, or scheduler dependency.
 ## Install
 
 ```sh
-cargo add fusion@0.1.0
+cargo add fusion@0.1.0 hce@0.1.1
 ```
 
 Requires Rust 1.98 or later. API reference: [docs.rs/fusion](https://docs.rs/fusion).
+
+> **Standalone Use & Dependencies (`#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`):**
+> Use `fusion` standalone via `cargo add fusion@0.1.0 hce@0.1.1` with no gateway or host runtime required.
+> Runtime dependencies (all `MIT OR Apache-2.0`): `hce` (metered work budgets and exact `f64` sums), `affectio` (single-use affine execution plans), and `affectus` (finite simplex and cube geometry).
 
 ## Cartesian geometry
 
@@ -32,12 +36,14 @@ reserves its entire `hce` work charge before allocating its index buffer.
 use fusion::geom::{Axis, Lattice};
 use hce::{WorkBudget, WorkMeter};
 
-let grid = Lattice::new([2, 3, 1])?;
-let mut work = WorkMeter::new(WorkBudget::new(0, 12, 48));
-let cells = grid.tetrahedra().run((), &mut work)?;
-let slice = grid.plane(Axis::Z, 1)?.triangles().run((), &mut work)?;
-assert_eq!((cells.len(), slice.len()), (36, 12));
-# Ok::<(), fusion::geom::GeometryError>(())
+fn main() -> Result<(), fusion::geom::GeometryError> {
+    let grid = Lattice::new([2, 3, 1])?;
+    let mut work = WorkMeter::new(WorkBudget::new(0, 12, 48));
+    let cells = grid.tetrahedra().run((), &mut work)?;
+    let slice = grid.plane(Axis::Z, 1)?.triangles().run((), &mut work)?;
+    assert_eq!((cells.len(), slice.len()), (36, 12));
+    Ok(())
+}
 ```
 
 Run `cargo test --locked` with Rust 1.98 or later. The test suite checks

@@ -14,11 +14,7 @@ of these fixtures.
 
 See [arithmetic certificates](ARITHMETIC.md) for the determinant and
 finite-group results and [checking a Lean change](DEVELOPMENT.md) for
-dependency-aware builds. With Python 3.11 or later, run
-`python3 -B check-docs.py` from this directory to check local file links,
-literal Lean paths, static Lake targets and declarative capture names in
-the main guides. Check heading fragments, shell loops and adapted extractor
-profiles separately.
+dependency-aware builds.
 
 Run `lake build Max JordanPick` from this directory with Lean 4.31.0 to check all proofs, including steady heat and the extracted Rust kernels. Lake can elaborate independent modules at the same time, and each certificate module of the section "Diamond order sign certificates on [-3/4, 3/4]" takes up to about 3 GB of resident memory, and each kernel-check module of the section "Square fan tables from the Whitney fields" up to about 7 GB. Run the serial builds of those two sections first; the full build reuses their artifacts. The two standalone rational models also build with Lean's standard library.
 
@@ -29,10 +25,12 @@ lean -DwarningAsError=true Max/BackwardEuler/ReducedDrag.lean
 
 ## Rust capture tools
 
-Lake builds the checked-in Lean files. To check them against Rust, use a
-trusted `merci` checkout next to `max`. The native extractor depends on
-`../merci` relative to the Max root. With Rust 1.98.0 and an absolute
-`CARGO_TARGET_DIR` set, run these commands from the Max root.
+Lake builds the checked-in Lean files. To check them against Rust, provide a
+trusted [`merci`](https://github.com/LupumLabs/merci) checkout placed at
+`../merci` relative to the `max/` root (the path pinned in
+`proofs/native/Cargo.toml` as `../../../merci`, which is not bundled in a fresh
+`marcellus` clone). With Rust 1.98.0 and an absolute `CARGO_TARGET_DIR` set,
+run these commands from the `max/` root.
 
 ```sh
 rustup run 1.98.0 cargo build --release --locked --manifest-path ../merci/Cargo.toml --bin merci

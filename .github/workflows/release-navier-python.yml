@@ -1,0 +1,164 @@
+name: Release Navier Python Wheels (PyPI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload to PyPI (requires protected pypi environment)
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'navier-v*'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MATURIN_VERSION: "1.16.0"
+
+jobs:
+  wheels:
+    name: Wheel (navier / ${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+            smoke: true
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+            smoke: true
+          - label: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            manylinux: ""
+            smoke: true
+          - label: macos-x64
+            os: macos-14
+            target: x86_64-apple-darwin
+            manylinux: ""
+            smoke: false
+          - label: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            manylinux: ""
+            smoke: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: navier/py
+
+      - name: Build abi3 wheel (Linux manylinux_2_28)
+        if: matrix.manylinux != ''
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: navier/py
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          args: --release --locked --out dist
+
+      - name: Build abi3 wheel (macOS / Windows)
+        if: matrix.manylinux == ''
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: navier/py
+          target: ${{ matrix.target }}
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          args: --release --locked --out dist
+
+      - name: Smoke-test built wheel
+        if: matrix.smoke
+        shell: bash
+        working-directory: navier/py
+        run: |
+          python -m venv .smoke-venv
+          if [ -x .smoke-venv/bin/python ]; then
+            PY=.smoke-venv/bin/python
+          else
+            PY=.smoke-venv/Scripts/python.exe
+          fi
+          "$PY" -m pip install --no-index --find-links dist navier
+          "$PY" -c "import navier; print(navier.__file__)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-navier-${{ matrix.label }}
+          path: navier/py/dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: Source distribution (navier)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build sdist
+        working-directory: navier/py
+        run: |
+          python -m pip install "maturin==${MATURIN_VERSION}"
+          maturin sdist --out dist
+          ls -lh dist/*.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist-navier
+          path: navier/py/dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Verify bundle & publish navier to PyPI
+    needs: [wheels, sdist]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/navier
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Enforce 5 wheels + 1 sdist completeness gate
+        run: |
+          ls -lh dist
+          test "$(find dist -maxdepth 1 -name '*.whl' | wc -l)" -eq 5
+          test "$(find dist -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 1
+
+      - name: Publish to PyPI (OIDC Trusted Publishing)
+        if: github.event_name == 'push' || inputs.publish == true
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          verify-metadata: true

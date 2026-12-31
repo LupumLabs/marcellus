@@ -86,8 +86,10 @@ impl Magnitude {
     }
 
     pub(super) fn add(&mut self, rhs: &Self) {
-        for i in rhs.first..rhs.end {
-            self.add_word(i, rhs.words[i]);
+        if let Some(words) = rhs.words.get(rhs.first..rhs.end) {
+            for (offset, &word) in words.iter().enumerate() {
+                self.add_word(rhs.first + offset, word);
+            }
         }
     }
 
@@ -119,14 +121,21 @@ impl Magnitude {
 
     pub(super) fn times(&self, rhs: &Self) -> Self {
         let mut out = Self::ZERO;
-        for i in self.first..self.end {
-            if self.words[i] == 0 {
+        let (Some(lhs_words), Some(rhs_words)) = (
+            self.words.get(self.first..self.end),
+            rhs.words.get(rhs.first..rhs.end),
+        ) else {
+            return out;
+        };
+        for (i_off, &lhs_word) in lhs_words.iter().enumerate() {
+            if lhs_word == 0 {
                 continue;
             }
-            for j in rhs.first..rhs.end {
-                let product = u128::from(self.words[i]) * u128::from(rhs.words[j]);
-                out.add_word(i + j, product as u64);
-                out.add_word(i + j + 1, (product >> 64) as u64);
+            let i = self.first + i_off;
+            for (j_off, &rhs_word) in rhs_words.iter().enumerate() {
+                let product = u128::from(lhs_word) * u128::from(rhs_word);
+                out.add_word(i + rhs.first + j_off, product as u64);
+                out.add_word(i + rhs.first + j_off + 1, (product >> 64) as u64);
             }
         }
         out

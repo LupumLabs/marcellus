@@ -10,10 +10,14 @@
 
 The Stokes-MHD part uses Navier for the staggered fluid grid and pressure solve, and Max for the conducting circuit and steady potential solve. The Hall runtime uses neither. [Quasi-static MHD equations](https://onlinelibrary.wiley.com/doi/full/10.1002/fld.5321)
 
+> **Standalone Use & Dependencies (`std`, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`):**
+> Use `mhd` standalone via `cargo add mhd@0.3.0` for periodic quasi-static MHD, implicit Hall induction, and numerical certificates (add `--features rlvr` for RLVR tasks).
+> Sibling dependencies: `max` (electromagnetics and conducting circuits) and `navier` (incompressible fluid grids and pressure solves), plus standard `num-*` and `thiserror`.
+
 ## Install
 
-The published 0.2 series uses Rust 1.98 or later. The examples below target
-the development API. See [Migrating from 0.2.0](https://github.com/LupumLabs/marcellus/blob/main/mhd/CHANGELOG.md#migrating-from-020).
+`mhd` 0.3.0 requires Rust 1.98 or later. The examples below target the 0.3 API.
+See [Migrating from 0.2.0](https://github.com/LupumLabs/marcellus/blob/main/mhd/CHANGELOG.md#migrating-from-020).
 Choose features in the application that uses MHD.
 
 | Build | Includes |
@@ -54,7 +58,7 @@ Use `cargo install --path . --features rlvr --bin mhd_rlvr` for the CLI.
 - Enable `rlvr` to use environments or replay transcripts. Feature selection
   leaves the transcript and JSONL formats unchanged.
 
-For development builds, `Case::limits()` returns a copy. Edit it and call
+In 0.3, `Case::limits()` returns a copy. Edit it and call
 `case.set_limits(limits)?` before borrowing the case for a run. See the
 [checked example](https://github.com/LupumLabs/marcellus/blob/main/mhd/src/case.rs).
 
@@ -67,7 +71,7 @@ resource limits internally.
 
 ## Run from source
 
-Build with Rust 1.98 or later and sibling source checkouts of Max 0.1.0 in `../max` and Navier 0.4.1 in `../navier`. No other sibling checkouts are needed. The lockfile matches those releases, so `--locked` can fail with later development versions.
+Build with Rust 1.98 or later and sibling source checkouts of Max 0.2.0 in `../max` and Navier 0.5.0 in `../navier`. No other sibling checkouts are needed. The lockfile matches those releases, so `--locked` can fail with later development versions.
 
 ```sh
 cargo run --locked -- 4
@@ -337,7 +341,7 @@ fluxes. The example checks both losses
 and all magnetic flux and velocity components.
 
 Each ideal Hall row carries a conditional [point or slab endpoint
-bound](src/hall_ct/certify/branch.rs) in Wb for that one installed step,
+bound](https://github.com/LupumLabs/marcellus/blob/main/mhd/src/hall_ct/certify/branch.rs) in Wb for that one installed step,
 including reconstruction mismatch. It assumes the producer's physical
 anchor, continuous centers, lift, slab estimates and any point attachment.
 Each resistive Hall row gives a lower bound on the Hodge-scaled Jacobian's
@@ -390,9 +394,9 @@ Use `model.with_transverse_transfer(TransverseTransfer::OrientedQuadratic)`
 before creating a state to select a signed nine-point tensor rule and its
 force transpose. The one-dimensional weights are `(-1, 6, 3)/8` toward the
 half step. This preserves magnetic damping in the [alternating shear
-test](tests/coupling.rs). It breaks reflection symmetry and can overshoot
+test](https://github.com/LupumLabs/marcellus/blob/main/mhd/tests/coupling.rs). It breaks reflection symmetry and can overshoot
 the input range. A nonfinite result refuses the step. The [projected heat
-bound](proofs/Mhd/Joule/ResolvedShear.lean) applies to a unit grid with
+bound](https://github.com/LupumLabs/marcellus/blob/main/mhd/proofs/Mhd/Joule/ResolvedShear.lean) applies to a unit grid with
 constant material, y-directed field and z-independent z velocity.
 
 Navier solves backward Euler with each proposed Lorentz load. The coupling then solves the circuit at the trial velocity and measures the momentum residual with that endpoint's own load. An accepted step meets the fluid and current tolerances and bounds the measured signed defects in force transfer, heat transfer, closed-circuit electromagnetic work and full energy balance. The full balance adds the kinetic energy change, backward-Euler temporal loss, viscous loss and the Ohmic heat allocated to cells. The ledger reports pressure, momentum and current residual work separately.
